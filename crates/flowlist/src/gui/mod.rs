@@ -4953,8 +4953,8 @@ impl FlowlistApp {
     /// value cannot be mistaken for the other's setting.
     fn view_summary(&self) -> String {
         let mut parts = vec![
-            format!("Sort {}", sort_label(self.sort)),
-            format!("Group {}", group_label(self.group)),
+            sort_label(self.sort).to_string(),
+            group_label(self.group).to_string(),
             match self.layout {
                 session::RowLayout::Fluid => "Fluid".to_string(),
                 session::RowLayout::Columns => "Columns".to_string(),

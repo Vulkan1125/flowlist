@@ -82,7 +82,7 @@ Setting `FLOWLIST_TEST_STATE=/path/to/state.json` makes the window write:
   "header_view_menu": false,
   "header_view_tab": "sort",
   "header_view_label": "View",
-  "header_view_summary": "Sort Default · Group Default · Fluid · Comfortable",
+  "header_view_summary": "Default · Default · Fluid · Comfortable",
   "header_view_dot": false,
   "header_priority_menu": false,
   "header_priority_visible": true,
