@@ -953,6 +953,11 @@ pub struct FlowlistApp {
     reminder_snoozed: BTreeMap<TaskId, chrono::DateTime<chrono::Utc>>,
     /// Whether a full-screen reminder window is open.
     reminder_open: bool,
+    /// Last shared-dismissal sequence already handled. A new reminder starts
+    /// from the server's current sequence so old dismissals cannot close it.
+    reminder_dismissal_seq: u64,
+    /// Appearance's default-layout menu, painted as a root dropdown.
+    settings_layout_menu_open: bool,
     /// Last time this device checked for a dismissal from the other device.
     reminder_polled_at: Option<Instant>,
     /// The backdrop of the last test reminder, for the GUI probe.
@@ -1420,6 +1425,8 @@ impl FlowlistApp {
             reminder_seen: BTreeSet::new(),
             reminder_snoozed: BTreeMap::new(),
             reminder_open: false,
+            reminder_dismissal_seq: 0,
+            settings_layout_menu_open: false,
             reminder_polled_at: None,
             last_reminder_backdrop: None,
             reminder_background,
@@ -1728,12 +1735,14 @@ impl FlowlistApp {
             }
         });
         let task = reminder::ReminderTask {
-            id: TaskId::from_string("flowlist-test-reminder"),
+            id: TaskId::new(),
             title: "Full-screen reminder test".to_string(),
             project: Some("Flowlist".to_string()),
             time: "09:00".to_string(),
             due_at: now(),
         };
+        self.reminder_dismissal_seq =
+            crate::serve::reminder_dismissals(&self.store.paths().root, u64::MAX).0;
         if reminder::show(
             cx.weak_entity(),
             self.theme,
@@ -1825,6 +1834,12 @@ impl FlowlistApp {
             self.reminder_snoozed.remove(&task.id);
         }
         let backdrop = self.reminder_backdrop();
+        // Only a fresh window starts from the current sequence; adding tasks
+        // to an open reminder must keep watching for new dismissals.
+        if !self.reminder_open {
+            self.reminder_dismissal_seq =
+                crate::serve::reminder_dismissals(&self.store.paths().root, u64::MAX).0;
+        }
         if let Err(error) = reminder::show(
             cx.weak_entity(),
             self.theme,
@@ -1866,7 +1881,11 @@ impl FlowlistApp {
             return;
         }
         self.reminder_polled_at = Some(now);
-        let dismissed = crate::serve::reminder_dismissals(&self.store.paths().root);
+        let (seq, dismissed) = crate::serve::reminder_dismissals(
+            &self.store.paths().root,
+            self.reminder_dismissal_seq,
+        );
+        self.reminder_dismissal_seq = seq;
         if dismissed.is_empty() {
             return;
         }
@@ -5762,6 +5781,7 @@ impl FlowlistApp {
         self.modal_scroll.set_offset(point(px(0.), px(0.)));
         self.view_menu_open = false;
         self.priority_menu_open = false;
+        self.settings_layout_menu_open = false;
         self.sidebar_menu = None;
         self.focus = FocusArea::Modal;
         // A sheet belongs to the window rather than a field session, so the
@@ -7042,6 +7062,11 @@ impl FlowlistApp {
             }
             // Modals without text fields still need Escape and Return.
             if stroke.key == "escape" {
+                if self.settings_layout_menu_open {
+                    self.settings_layout_menu_open = false;
+                    cx.notify();
+                    return;
+                }
                 self.close_modal(cx);
                 return;
             }
@@ -10246,6 +10271,9 @@ impl Render for FlowlistApp {
         }
         if self.quick_open.is_some() {
             root = root.child(self.render_quick_open(window, cx));
+        }
+        if let Some(layer) = self.render_settings_layout_menu_layer(cx) {
+            root = root.child(layer);
         }
         if let Some(layer) = self.render_view_menu_layer(cx) {
             root = root.child(layer);

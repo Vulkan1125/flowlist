@@ -142,36 +142,40 @@ pub fn post_reminder_dismissal(root: &Path, task_id: &str) {
         .send_string(&body);
 }
 
-/// Task ids dismissed recently by either device. The list is short-lived and
-/// only used while a full-screen reminder is on screen.
-pub fn reminder_dismissals(root: &Path) -> Vec<String> {
+/// Task ids dismissed recently by either device, limited to entries newer
+/// than `after`. Returns the server's current sequence so the caller can skip
+/// a dismissal it has already acted on and, more importantly, ignore entries
+/// that predate the reminder now on screen.
+pub fn reminder_dismissals(root: &Path, after: u64) -> (u64, Vec<String>) {
     let Some(info) = running(root) else {
-        return Vec::new();
+        return (0, Vec::new());
     };
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_millis(400))
         .build();
     let Ok(response) = agent
         .get(&format!(
-            "http://127.0.0.1:{}/api/v1/reminders/dismissed?after=0",
+            "http://127.0.0.1:{}/api/v1/reminders/dismissed?after={after}",
             info.port
         ))
         .call()
     else {
-        return Vec::new();
+        return (after, Vec::new());
     };
     let Ok(text) = response.into_string() else {
-        return Vec::new();
+        return (after, Vec::new());
     };
     let Ok(value) = serde_json::from_str::<Value>(&text) else {
-        return Vec::new();
+        return (after, Vec::new());
     };
-    value["dismissals"]
+    let seq = value["seq"].as_u64().unwrap_or(after);
+    let ids = value["dismissals"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|entry| entry["task_id"].as_str().map(str::to_string))
-        .collect()
+        .collect();
+    (seq, ids)
 }
 
 /// The addresses a phone can use. Tailscale appears as a `utun` interface, so
@@ -1493,10 +1497,16 @@ mod tests {
         // through the Android token.
         post_reminder_dismissal(&paths.root, "mac-side");
         assert!(
-            reminder_dismissals(&paths.root)
+            reminder_dismissals(&paths.root, 0).1
                 .iter()
                 .any(|id| id == "mac-side")
         );
+        // A reminder starting now skips the existing entries and only sees
+        // dismissals that arrive after its cursor.
+        let (cursor, existing) = reminder_dismissals(&paths.root, u64::MAX);
+        assert!(existing.is_empty());
+        let (_, after) = reminder_dismissals(&paths.root, cursor);
+        assert!(after.is_empty());
     }
 
     #[test]

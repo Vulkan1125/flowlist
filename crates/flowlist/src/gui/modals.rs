@@ -285,8 +285,6 @@ pub enum Modal {
         toolbar_labels: bool,
         /// Row layout for a view that has never chosen one.
         default_layout: RowLayout,
-        /// Whether the default-layout choices are showing.
-        default_layout_open: bool,
         /// Drop saved views from the rail while their filter matches nothing.
         hide_empty_views: bool,
         follow_system: bool,
@@ -757,7 +755,6 @@ impl Modal {
             focus_banner: app.show_focus_banner,
             toolbar_labels: app.show_toolbar_labels,
             default_layout: app.default_layout,
-            default_layout_open: false,
             hide_empty_views: app.hide_empty_views,
             follow_system: app.follow_system,
             theme: app.theme.kind(),
@@ -3277,6 +3274,120 @@ impl FlowlistApp {
                 .left(px(x))
                 .top(px(y))
                 .child(self.render_view_menu(field, cx))
+                .into_any_element(),
+        )
+    }
+
+    /// The default-layout dropdown is a root layer, so it floats over the
+    /// card instead of expanding it and pushing the rest of Settings down.
+    pub(super) fn render_settings_layout_menu_layer(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !self.settings_layout_menu_open {
+            return None;
+        }
+        let Some(Modal::Settings {
+            section: SettingsSection::Appearance,
+            default_layout,
+            ..
+        }) = &self.modal
+        else {
+            return None;
+        };
+        let anchor = {
+            let boxes = self.theme_boxes.borrow();
+            let [x, y, width, height] = *boxes.get("settings-default-layout")?;
+            Bounds {
+                origin: point(px(x), px(y)),
+                size: size(px(width), px(height)),
+            }
+        };
+        let (x, y) = super::menu_position(
+            anchor,
+            self.window_size.unwrap_or((1254.0, 1404.0)),
+            150.0,
+            58.0,
+        );
+        let theme = self.theme;
+        let current = *default_layout;
+        let mut menu = div()
+            .id("settings-layout-menu")
+            .w(px(150.))
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .p_1()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.raised)
+            .shadow_lg();
+        for layout in [RowLayout::Fluid, RowLayout::Columns] {
+            let active = current == layout;
+            menu = menu.child(
+                div()
+                    .on_children_prepainted(
+                        self.theme_probe(format!("settings-layout:{}", layout.slug())),
+                    )
+                    .child(
+                        div()
+                            .id(super::sid(format!("settings-layout-{}", layout.slug())))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .text_sm()
+                            .text_color(if active { theme.accent } else { theme.text_dim })
+                            .bg(if active { theme.selection } else { theme.clear })
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.hover))
+                            .child(match layout {
+                                RowLayout::Fluid => "Fluid",
+                                RowLayout::Columns => "Columns",
+                            })
+                            .when(active, |this| {
+                                this.child(icons::icon(Icon::Check, 11.0, theme.accent))
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(Modal::Settings { default_layout, .. }) =
+                                    &mut this.modal
+                                {
+                                    *default_layout = layout;
+                                }
+                                this.settings_layout_menu_open = false;
+                                cx.notify();
+                            })),
+                    ),
+            );
+        }
+        Some(
+            div()
+                .id("settings-layout-scrim")
+                .absolute()
+                .left_0()
+                .top_0()
+                .size_full()
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.settings_layout_menu_open = false;
+                        cx.notify();
+                    }),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(x))
+                        .top(px(y))
+                        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                            cx.stop_propagation()
+                        })
+                        .child(menu),
+                )
                 .into_any_element(),
         )
     }
@@ -7408,59 +7519,11 @@ impl FlowlistApp {
             Some(Modal::Settings { default_layout, .. }) => *default_layout,
             _ => RowLayout::Fluid,
         };
-        let default_layout_open = matches!(
-            &self.modal,
-            Some(Modal::Settings {
-                default_layout_open: true,
-                ..
-            })
-        );
+        let layout_menu_open = self.settings_layout_menu_open;
         let layout_name = |layout: RowLayout| match layout {
             RowLayout::Fluid => "Fluid",
             RowLayout::Columns => "Columns",
         };
-        let mut layout_options = div().flex().flex_col().gap(px(1.));
-        for layout in [RowLayout::Fluid, RowLayout::Columns] {
-            let active = default_layout == layout;
-            layout_options = layout_options.child(
-                div()
-                    .on_children_prepainted(
-                        self.theme_probe(format!("settings-layout:{}", layout.slug())),
-                    )
-                    .child(
-                        div()
-                            .id(super::sid(format!("settings-layout-{}", layout.slug())))
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .px_2()
-                            .py_1()
-                            .rounded_sm()
-                            .text_sm()
-                            .text_color(if active { theme.accent } else { theme.text_dim })
-                            .bg(if active { theme.selection } else { theme.clear })
-                            .cursor_pointer()
-                            .hover(|style| style.bg(theme.hover))
-                            .child(layout_name(layout))
-                            .when(active, |this| {
-                                this.child(icons::icon(Icon::Check, 11.0, theme.accent))
-                            })
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if let Some(Modal::Settings {
-                                    default_layout,
-                                    default_layout_open,
-                                    ..
-                                }) = &mut this.modal
-                                {
-                                    *default_layout = layout;
-                                    *default_layout_open = false;
-                                }
-                                cx.notify();
-                            })),
-                    ),
-            );
-        }
         let layout_trigger = div()
             .on_children_prepainted(self.theme_probe("settings-default-layout".to_string()))
             .child(
@@ -7475,18 +7538,18 @@ impl FlowlistApp {
                     .gap_2()
                     .rounded_md()
                     .border_1()
-                    .border_color(if default_layout_open {
+                    .border_color(if layout_menu_open {
                         theme.accent
                     } else {
                         theme.border
                     })
-                    .bg(if default_layout_open {
+                    .bg(if layout_menu_open {
                         theme.selection
                     } else {
                         theme.field
                     })
                     .text_sm()
-                    .text_color(if default_layout_open {
+                    .text_color(if layout_menu_open {
                         theme.accent
                     } else {
                         theme.text
@@ -7497,20 +7560,14 @@ impl FlowlistApp {
                     .child(icons::icon(
                         Icon::ChevronDown,
                         11.0,
-                        if default_layout_open {
+                        if layout_menu_open {
                             theme.accent
                         } else {
                             theme.text_faint
                         },
                     ))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        if let Some(Modal::Settings {
-                            default_layout_open,
-                            ..
-                        }) = &mut this.modal
-                        {
-                            *default_layout_open = !*default_layout_open;
-                        }
+                        this.settings_layout_menu_open = !this.settings_layout_menu_open;
                         cx.notify();
                     })),
             );
@@ -7519,28 +7576,11 @@ impl FlowlistApp {
             Some("Views without their own layout start here."),
             div()
                 .flex()
-                .flex_col()
-                .gap_2()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .child(div().flex_1().text_sm().child("Default row layout"))
-                        .child(layout_trigger),
-                )
-                .when(default_layout_open, |this| {
-                    this.child(
-                        div()
-                            .p_1()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(theme.border_soft)
-                            .bg(theme.raised)
-                            .child(layout_options),
-                    )
-                }),
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .child(div().flex_1().text_sm().child("Default row layout"))
+                .child(layout_trigger),
         );
         let toolbar_labels = matches!(
             &self.modal,

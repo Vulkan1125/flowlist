@@ -294,6 +294,27 @@ assert settings["default_custom_notification_time"].startswith("07:45"), setting
 print("  defaults and 07:45 saved")
 PY
 
+echo "8b. The full-screen test stays up and reopens"
+open_settings
+"$helpers/flowctl" key 21 cmd
+wait_value settings_section reminders
+wait_map theme_boxes "fullscreen-test"
+click_map theme_boxes "fullscreen-test"
+wait_value reminder_open True
+sleep 3
+wait_value reminder_open True
+"$helpers/flowctl" key 53
+wait_value reminder_open False
+click_map theme_boxes "fullscreen-test"
+wait_value reminder_open True
+sleep 3
+wait_value reminder_open True
+echo "  full-screen test stayed open twice"
+"$helpers/flowctl" key 53
+wait_value reminder_open False
+"$helpers/flowctl" key 53
+wait_value modal ""
+
 echo "9. Settings can be resized and grows a scrollbar when squeezed"
 open_settings
 wait_map settings_toggle_rows "settings-resize"

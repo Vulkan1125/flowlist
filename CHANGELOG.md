@@ -41,6 +41,11 @@
 
 ### Bug fixes
 
+- **The full-screen test no longer closes itself.** A test reminder used a
+  fixed task id, so a dismissal left in the shared phone list matched the next
+  test and closed it at the first poll. Test reminders now use a fresh id, and
+  the Mac tracks the shared dismissal sequence so only new dismissals close a
+  reminder. The test can be opened repeatedly and stays up.
 - **Columns follow the inspector.** Saved column widths are tied to the pane
   width they were set in, so opening the inspector shrinks the columns
   proportionally and closing it restores them instead of leaving the table

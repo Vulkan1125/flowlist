@@ -378,8 +378,8 @@ library:
 - `scripts/gui/settings-probe.sh` checks the sectioned sheet, the `⌘1`–`⌘7`
   section shortcuts, Plain's keyboard accent presets, the default layout
   dropdown in Appearance, Escape's undo pair, the saved accent pair and
-  default layout, relaunch persistence, Reset to ink and the remembered
-  Settings size.
+  default layout, the full-screen test staying open twice in a row, relaunch
+  persistence, Reset to ink and the remembered Settings size.
 - `scripts/gui/notification-parity-probe.sh` removes and restores a default
   notification, adds relative and custom notifications through the Add
   Notification menu, checks the full-screen reminder and collapses the section.
