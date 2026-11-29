@@ -42,6 +42,8 @@ pub(super) const FLUID_FIELDS: [(&str, &str); 7] = [
 
 /// Every column the one-line layout can show, in paint order. Project, Tags,
 /// Due and Flag are on by default; the rest are opt-in.
+const VIEW_MENU_LIST_HEIGHT: f32 = 300.0;
+
 pub(super) const COLUMN_FIELDS: [(&str, &str); 8] = [
     ("project", "Project"),
     ("tags", "Tags"),
@@ -1970,8 +1972,7 @@ impl FlowlistApp {
             .flex()
             .flex_col()
             .gap(px(1.))
-            .max_h(px(300.))
-            .pr(px(8.))
+            .max_h(px(VIEW_MENU_LIST_HEIGHT))
             .overflow_y_scroll()
             .track_scroll(&self.view_tab_scroll);
         let options: Vec<Option<SortBy>> = vec![
@@ -2018,7 +2019,6 @@ impl FlowlistApp {
                         theme.clear
                     })
                     .cursor_pointer()
-                    .hover(|style| style.bg(theme.hover))
                     .on_children_prepainted(move |bounds, _, _| {
                         if let Some(bounds) = bounds.first() {
                             sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
@@ -2042,8 +2042,7 @@ impl FlowlistApp {
             .flex()
             .flex_col()
             .gap(px(1.))
-            .max_h(px(300.))
-            .pr(px(8.))
+            .max_h(px(VIEW_MENU_LIST_HEIGHT))
             .overflow_y_scroll()
             .track_scroll(&self.view_tab_scroll);
         let options: Vec<Option<GroupBy>> = vec![
@@ -2090,7 +2089,6 @@ impl FlowlistApp {
                         theme.clear
                     })
                     .cursor_pointer()
-                    .hover(|style| style.bg(theme.hover))
                     .on_children_prepainted(move |bounds, _, _| {
                         if let Some(bounds) = bounds.first() {
                             sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
@@ -2107,29 +2105,28 @@ impl FlowlistApp {
         self.view_tab_scroll_area(theme, list)
     }
 
-    /// Wrap the scrolling Sort/Group list with a thin, passive scrollbar.
-    /// The wheel and trackpad still move the list; the thumb only reports the
-    /// position so pointer movement over the menu stays smooth.
+    /// Put the Sort/Group list and its scrollbar side by side. Keeping the
+    /// scrollbar out of the list's hit area means pointer movement over the
+    /// rows never crosses an overlay.
     fn view_tab_scroll_area(&self, theme: super::theme::Theme, list: impl IntoElement) -> AnyElement {
         div()
-            .relative()
-            .child(list)
+            .flex()
+            .gap_1()
+            .child(div().flex_1().min_w_0().child(list))
             .child(self.view_tab_scrollbar(theme))
             .into_any_element()
     }
 
     fn view_tab_scrollbar(&self, theme: super::theme::Theme) -> AnyElement {
         const THUMB_WIDTH: f32 = 5.0;
-        const TRACK_WIDTH: f32 = 12.0;
-        const PADDING: f32 = 3.0;
+        const TRACK_WIDTH: f32 = 9.0;
         const MIN_THUMB: f32 = 24.0;
 
         let handle = &self.view_tab_scroll;
-        let bounds = handle.bounds();
-        let viewport = f32::from(bounds.size.height);
+        let viewport = VIEW_MENU_LIST_HEIGHT;
         let max_offset = f32::from(handle.max_offset().height);
-        if viewport <= 0.0 || max_offset <= 1.0 {
-            return div().into_any_element();
+        if max_offset <= 1.0 {
+            return div().w(px(TRACK_WIDTH)).into_any_element();
         }
         let scrolled = (-f32::from(handle.offset().y)).clamp(0.0, max_offset);
         let content = viewport + max_offset;
@@ -2137,18 +2134,16 @@ impl FlowlistApp {
         let travel = (viewport - thumb_height).max(1.0);
         let thumb_top = (scrolled / max_offset) * travel;
         div()
-            .id("view-menu-scroll-track")
-            .absolute()
-            .top_0()
-            .right_0()
-            .h_full()
+            .relative()
+            .flex_shrink_0()
             .w(px(TRACK_WIDTH))
+            .h(px(viewport))
             .child(
                 div()
                     .id("view-menu-scroll-thumb")
                     .absolute()
                     .top(px(thumb_top))
-                    .right(px(PADDING))
+                    .left(px((TRACK_WIDTH - THUMB_WIDTH) / 2.0))
                     .w(px(THUMB_WIDTH))
                     .h(px(thumb_height))
                     .rounded_full()
