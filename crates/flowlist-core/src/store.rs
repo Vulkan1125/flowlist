@@ -120,7 +120,6 @@ impl Store {
             }
         }
 
-        let recovery_warning = warning.clone();
         // A recovered state becomes the primary file immediately, with its
         // recovered_from marker, so a later launch cannot silently fall back
         // to the same stale snapshot again.
@@ -139,6 +138,12 @@ impl Store {
         }
 
         let history = persist::load_history(&paths, &data.db);
+        if recovered && history.entries.len() <= 1 {
+            if let Some(message) = warning.as_mut() {
+                message.push_str(" Undo history starts fresh at the recovered state.");
+            }
+        }
+        let recovery_warning = warning.clone();
         // A fresh history is written by the first mutation. Rewriting the whole
         // undo log on every launch was a needless write (and it can be large).
         let last_mtime = mtime(&paths.data());

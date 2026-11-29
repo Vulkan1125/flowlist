@@ -645,6 +645,7 @@ fn recovery_report_names_commands_after_the_backup() {
     let warning = store.warning().expect("recovery warning");
     assert!(warning.contains("LOST"), "{warning}");
     assert!(warning.contains("recovered from"), "{warning}");
+    assert!(warning.contains("Undo history starts fresh"), "{warning}");
     let value: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(paths.data()).unwrap()).unwrap();
     assert!(value.get("recovered_from").is_some(), "{value}");
@@ -696,6 +697,11 @@ fn invalid_repeat_and_review_storage_is_repaired() {
     let mut rule = RepeatRule::new(RepeatMode::DueAgain, 1, IntervalUnit::Days);
     rule.every = 0;
     task.repeat = Some(rule);
+    task.checklist
+        .push(flowlist_core::model::ChecklistItem::new("  "));
+    let step = flowlist_core::model::ChecklistItem::new("Step");
+    task.checklist.push(step.clone());
+    task.checklist.push(step);
     db.add_task_to_inbox(task);
 
     assert!(db.validate().is_err());
@@ -704,10 +710,9 @@ fn invalid_repeat_and_review_storage_is_repaired() {
     db.validate().unwrap();
     assert_eq!(db.projects[&project].review_interval_days, 365);
     assert_eq!(db.settings.default_review_days, 1);
-    assert_eq!(
-        db.tasks.values().next().unwrap().repeat.as_ref().unwrap().every,
-        1
-    );
+    let task = db.tasks.values().next().unwrap();
+    assert_eq!(task.repeat.as_ref().unwrap().every, 1);
+    assert_eq!(task.checklist.len(), 1);
 }
 
 #[test]

@@ -36,6 +36,9 @@
   folder and tag parent cycles, `doctor --fix` detaches cyclic items and
   repairs missing parent references, and every parent-chain walk now has a
   depth guard.
+- **Repair covers checklist and order damage.** Empty or duplicate checklist
+  items are dropped, duplicate task entries are re-indexed, and orphaned tasks
+  are reattached to their parent or project.
 - **Repair covers stored ranges and orphaned items.** Repeat intervals and
   counts outside 1–999, review cadences outside 1–365 and oversized day
   settings are clamped on load. Missing completion dates, orphaned tasks,
@@ -54,10 +57,16 @@
   transaction containing both files before replacing either one. If the app
   stops mid-save, the next open completes the interrupted commit instead of
   leaving the data and Undo history out of step.
+- **Recovery says when Undo resets.** A recovery warning now states when the
+  recovered state has no matching Undo history.
 - **Recovery names the lost changes.** A small journal records each mutation.
   When recovery falls back to a snapshot, the warning lists the commands
   applied after it (for example, `Add task “B”; Add task “C”`), so the user
   knows what was lost instead of only being told that something was.
+- **MCP scalar types are strict.** Strings, booleans, numbers and arrays now
+  reject wrong JSON types instead of silently ignoring them.
+- **Date ranges are clamped.** Saved-view date ranges and stored settings
+  cannot push calendar arithmetic outside chrono's range.
 - **Repeat and review ranges are shared.** The core now rejects repeat
   intervals and counts outside 1–999 and review cadences outside 1–365, so the
   CLI and MCP return errors instead of silently clamping. MCP also rejects

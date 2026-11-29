@@ -1996,6 +1996,18 @@ impl Db {
                 task.completed_at = Some(task.modified_at);
                 repaired.push(format!("restored completion date on task {}", task.id));
             }
+            let mut checklist_ids: HashSet<ChecklistId> = HashSet::new();
+            let before_checklist = task.checklist.len();
+            task.checklist.retain(|item| {
+                if item.title.trim().is_empty() || !checklist_ids.insert(item.id.clone()) {
+                    false
+                } else {
+                    true
+                }
+            });
+            if task.checklist.len() != before_checklist {
+                repaired.push(format!("removed invalid checklist items from task {}", task.id));
+            }
             if let Some(rule) = &mut task.repeat {
                 let before = (rule.every, rule.end);
                 rule.every = rule.every.clamp(1, 999);

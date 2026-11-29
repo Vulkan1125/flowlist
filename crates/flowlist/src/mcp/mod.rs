@@ -229,35 +229,35 @@ impl Server {
         let title = require_string(args, "title")?;
         let reference = now();
         let mut new_task = NewTask::new(title);
-        if let Some(notes) = string_arg(args, "notes") {
+        if let Some(notes) = string_arg(args, "notes")? {
             new_task.notes = notes;
         }
-        if let Some(project) = string_arg(args, "project") {
+        if let Some(project) = string_arg(args, "project")? {
             new_task.project_path = Some(project);
         }
-        if let Some(parent) = string_arg(args, "parent") {
+        if let Some(parent) = string_arg(args, "parent")? {
             new_task.parent = Some(self.store.db().resolve_task(&parent)?);
         }
         new_task.tag_paths = string_array(args, "tags")?;
-        if let Some(due) = string_arg(args, "due") {
+        if let Some(due) = string_arg(args, "due")? {
             new_task.due = Some(parse_stamp(&due, reference)?);
         }
-        if let Some(defer) = string_arg(args, "defer") {
+        if let Some(defer) = string_arg(args, "defer")? {
             new_task.defer = Some(parse_stamp(&defer, reference)?);
         }
-        if let Some(planned) = string_arg(args, "planned") {
+        if let Some(planned) = string_arg(args, "planned")? {
             new_task.planned = Some(parse_stamp(&planned, reference)?);
         }
         if let Some(estimate) = estimate_patch(args)? {
             new_task.estimate_min = estimate;
         }
-        if bool_arg(args, "flagged").unwrap_or(false) {
+        if bool_arg(args, "flagged")?.unwrap_or(false) {
             new_task.flagged = true;
         }
-        if let Some(priority) = string_arg(args, "priority") {
+        if let Some(priority) = string_arg(args, "priority")? {
             new_task.priority = Some(parse_priority(&priority)?);
         }
-        if let Some(alerts) = string_arg(args, "alerts") {
+        if let Some(alerts) = string_arg(args, "alerts")? {
             new_task.alerts = if alerts.eq_ignore_ascii_case("none") {
                 Vec::new()
             } else {
@@ -288,7 +288,7 @@ impl Server {
         if let Some(repeat) = repeat_patch(args, reference)? {
             new_task.repeat = repeat;
         }
-        if bool_arg(args, "sequential").unwrap_or(false) {
+        if bool_arg(args, "sequential")?.unwrap_or(false) {
             new_task.sequential = true;
         }
         new_task.attachments = string_array(args, "attachments")?;
@@ -315,27 +315,27 @@ impl Server {
         let id = self.store.db().resolve_task(&require_string(args, "id")?)?;
         let reference = now();
         let mut patch = TaskPatch::default();
-        if let Some(title) = string_arg(args, "title") {
+        if let Some(title) = string_arg(args, "title")? {
             patch.title = Some(title);
         }
-        if let Some(notes) = string_arg(args, "notes") {
+        if let Some(notes) = string_arg(args, "notes")? {
             patch.notes = Some(notes);
         }
         patch.due = stamp_patch(args, "due", reference)?;
         patch.defer = stamp_patch(args, "defer", reference)?;
         patch.planned = stamp_patch(args, "planned", reference)?;
         patch.estimate_min = estimate_patch(args)?;
-        if let Some(flagged) = bool_arg(args, "flagged") {
+        if let Some(flagged) = bool_arg(args, "flagged")? {
             patch.flagged = Some(flagged);
         }
-        if let Some(priority) = string_arg(args, "priority") {
+        if let Some(priority) = string_arg(args, "priority")? {
             patch.priority = if priority.eq_ignore_ascii_case("none") {
                 Some(None)
             } else {
                 Some(Some(parse_priority(&priority)?))
             };
         }
-        if let Some(alerts) = string_arg(args, "alerts") {
+        if let Some(alerts) = string_arg(args, "alerts")? {
             patch.alerts = Some(if alerts.eq_ignore_ascii_case("none") {
                 Vec::new()
             } else {
@@ -374,10 +374,10 @@ impl Server {
         if let Some(parent) = parent_patch(args)? {
             patch.parent = Some(parent);
         }
-        if let Some(sequential) = bool_arg(args, "sequential") {
+        if let Some(sequential) = bool_arg(args, "sequential")? {
             patch.sequential = Some(sequential);
         }
-        if bool_arg(args, "clear_attachments").unwrap_or(false) {
+        if bool_arg(args, "clear_attachments")?.unwrap_or(false) {
             patch.attachments = Some(Vec::new());
         } else if args.get("attachments").is_some() {
             patch.attachments = Some(string_array(args, "attachments")?);
@@ -391,7 +391,7 @@ impl Server {
 
     fn tool_complete_task(&mut self, args: &Value) -> Result<Value> {
         let id = self.store.db().resolve_task(&require_string(args, "id")?)?;
-        let completed = bool_arg(args, "completed").unwrap_or(true);
+        let completed = bool_arg(args, "completed")?.unwrap_or(true);
         let outcome = self.store.execute(CoreCommand::CompleteTasks {
             ids: vec![id.clone()],
             completed,
@@ -405,7 +405,7 @@ impl Server {
 
     fn tool_delete_task(&mut self, args: &Value) -> Result<Value> {
         let id = self.store.db().resolve_task(&require_string(args, "id")?)?;
-        let series = bool_arg(args, "series").unwrap_or(false);
+        let series = bool_arg(args, "series")?.unwrap_or(false);
         if series {
             self.store.execute(CoreCommand::DeleteTaskSeries {
                 ids: vec![id.clone()],
@@ -468,21 +468,21 @@ impl Server {
 
     fn tool_move_task(&mut self, args: &Value) -> Result<Value> {
         let id = self.store.db().resolve_task(&require_string(args, "id")?)?;
-        let position = if let Some(before) = string_arg(args, "before") {
+        let position = if let Some(before) = string_arg(args, "before")? {
             Position::Before(self.store.db().resolve_task(&before)?)
-        } else if let Some(after) = string_arg(args, "after") {
+        } else if let Some(after) = string_arg(args, "after")? {
             Position::After(self.store.db().resolve_task(&after)?)
         } else {
             Position::End
         };
-        let placement = if bool_arg(args, "inbox").unwrap_or(false) {
+        let placement = if bool_arg(args, "inbox")?.unwrap_or(false) {
             TaskPlacement::Inbox(position)
-        } else if let Some(parent) = string_arg(args, "parent") {
+        } else if let Some(parent) = string_arg(args, "parent")? {
             TaskPlacement::Parent {
                 parent: self.store.db().resolve_task(&parent)?,
                 position,
             }
-        } else if let Some(project) = string_arg(args, "project") {
+        } else if let Some(project) = string_arg(args, "project")? {
             let project = self
                 .store
                 .db()
@@ -596,7 +596,7 @@ impl Server {
     fn tool_update_checklist_item(&mut self, args: &Value) -> Result<Value> {
         let task = self.store.db().resolve_task(&require_string(args, "id")?)?;
         let item = self.resolve_checklist_item(&task, &require_string(args, "item")?)?;
-        let title = string_arg(args, "title").unwrap_or_else(|| {
+        let title = string_arg(args, "title")?.unwrap_or_else(|| {
             self.store
                 .db()
                 .tasks
@@ -642,7 +642,7 @@ impl Server {
 
     fn tool_convert_task(&mut self, args: &Value) -> Result<Value> {
         let id = self.store.db().resolve_task(&require_string(args, "id")?)?;
-        let folder = match string_arg(args, "folder") {
+        let folder = match string_arg(args, "folder")? {
             Some(path) => Some(self.ensure_folder(&path)?),
             None => None,
         };
@@ -658,7 +658,7 @@ impl Server {
         self.store.refresh()?;
         let at = now();
         let db = self.store.db();
-        let view = string_arg(args, "view").unwrap_or_else(|| "all".to_string());
+        let view = string_arg(args, "view")?.unwrap_or_else(|| "all".to_string());
         let limit = args
             .get("limit")
             .and_then(Value::as_u64)
@@ -680,7 +680,7 @@ impl Server {
             "trash" => query::view(db, BuiltinPerspective::Trash, at),
             "review" => Vec::new(),
             "custom" | "perspective" => {
-                let spec = string_arg(args, "perspective")
+                let spec = string_arg(args, "perspective")?
                     .ok_or_else(|| anyhow!("view=custom requires perspective"))?;
                 let perspective = find_perspective(db, &spec)?;
                 let perspective: Perspective = db.perspectives[&perspective].clone();
@@ -688,32 +688,32 @@ impl Server {
             }
             _ => {
                 let mut conditions: Vec<Condition> = Vec::new();
-                let mut show_completed = bool_arg(args, "show_completed").unwrap_or(false);
-                if bool_arg(args, "flagged").unwrap_or(false) {
+                let mut show_completed = bool_arg(args, "show_completed")?.unwrap_or(false);
+                if bool_arg(args, "flagged")?.unwrap_or(false) {
                     conditions.push(Condition::Flagged { value: true });
                 }
-                if bool_arg(args, "completed").unwrap_or(false) {
+                if bool_arg(args, "completed")?.unwrap_or(false) {
                     conditions.push(Condition::Status {
                         value: TaskStatus::Completed,
                     });
                     show_completed = true;
                 }
-                if bool_arg(args, "inbox").unwrap_or(false) {
+                if bool_arg(args, "inbox")?.unwrap_or(false) {
                     conditions.push(Condition::InInbox);
                 }
-                if bool_arg(args, "available").unwrap_or(false) {
+                if bool_arg(args, "available")?.unwrap_or(false) {
                     conditions.push(Condition::Status {
                         value: TaskStatus::Available,
                     });
                 }
-                if let Some(project) = string_arg(args, "project") {
+                if let Some(project) = string_arg(args, "project")? {
                     let id = db
                         .find_project_by_path(&project)
                         .or_else(|| db.find_project_by_name(&project))
                         .ok_or_else(|| anyhow!("project not found: {project}"))?;
                     conditions.push(Condition::Project { id });
                 }
-                if let Some(folder) = string_arg(args, "folder") {
+                if let Some(folder) = string_arg(args, "folder")? {
                     let id = db
                         .find_folder_path(&folder)
                         .ok_or_else(|| anyhow!("folder not found: {folder}"))?;
@@ -728,22 +728,22 @@ impl Server {
                         include_children: true,
                     });
                 }
-                if let Some(due) = string_arg(args, "due") {
+                if let Some(due) = string_arg(args, "due")? {
                     conditions.push(Condition::Due {
                         window: due_window(&due, at)?,
                     });
                 }
-                if let Some(priority) = string_arg(args, "priority") {
+                if let Some(priority) = string_arg(args, "priority")? {
                     conditions.push(Condition::Priority {
                         value: parse_priority(&priority)?,
                     });
                 }
                 let filter = FilterNode::all_conditions(conditions);
-                let sort = string_arg(args, "sort")
+                let sort = string_arg(args, "sort")?
                     .map(|value| parse_sort(&value))
                     .transpose()?
                     .unwrap_or(SortBy::Manual);
-                let group_by = string_arg(args, "group")
+                let group_by = string_arg(args, "group")?
                     .map(|value| parse_group(&value))
                     .transpose()?
                     .unwrap_or(GroupBy::Project);
@@ -758,7 +758,7 @@ impl Server {
             }));
         }
 
-        if let Some(query_text) = string_arg(args, "search") {
+        if let Some(query_text) = string_arg(args, "search")? {
             let wanted: std::collections::HashSet<TaskId> =
                 search_engine::task_ids(db, &query_text, 1000)
                     .into_iter()
@@ -801,7 +801,7 @@ impl Server {
 
     fn tool_list_projects(&mut self, args: &Value) -> Result<Value> {
         self.store.refresh()?;
-        let include_closed = bool_arg(args, "include_closed").unwrap_or(false);
+        let include_closed = bool_arg(args, "include_closed")?.unwrap_or(false);
         let db = self.store.db();
         let ids: Vec<ProjectId> = db
             .flatten_containers()
@@ -826,27 +826,27 @@ impl Server {
     fn tool_create_project(&mut self, args: &Value) -> Result<Value> {
         let name = require_string(args, "name")?;
         let reference = now();
-        let folder = match string_arg(args, "folder") {
+        let folder = match string_arg(args, "folder")? {
             Some(path) => Some(self.ensure_folder(&path)?),
             None => None,
         };
         let mut project = NewProject::new(name);
         project.folder = folder;
-        project.notes = string_arg(args, "notes").unwrap_or_default();
+        project.notes = string_arg(args, "notes")?.unwrap_or_default();
         project.due = optional_stamp(args, "due", reference)?;
         project.defer = optional_stamp(args, "defer", reference)?;
         project.planned = optional_stamp(args, "planned", reference)?;
         project.review_interval_days = optional_u32(args, "review_interval_days")?;
-        project.kind = string_arg(args, "kind")
+        project.kind = string_arg(args, "kind")?
             .as_deref()
             .map(parse_project_kind)
             .transpose()?
             .unwrap_or(ProjectKind::Parallel);
-        project.sequential = bool_arg(args, "sequential").unwrap_or(false)
+        project.sequential = bool_arg(args, "sequential")?.unwrap_or(false)
             || project.kind == ProjectKind::Sequential;
         project.complete_with_last_action =
-            bool_arg(args, "complete_with_last_action").unwrap_or(true);
-        if let Some(icon) = string_arg(args, "icon") {
+            bool_arg(args, "complete_with_last_action")?.unwrap_or(true);
+        if let Some(icon) = string_arg(args, "icon")? {
             project.icon = parse_project_icon(&icon)?;
         }
         project.attachments = string_array(args, "attachments")?;
@@ -863,10 +863,10 @@ impl Server {
             .resolve_project(&require_string(args, "id")?)?;
         let reference = now();
         let mut patch = ProjectPatch::default();
-        if let Some(name) = string_arg(args, "name") {
+        if let Some(name) = string_arg(args, "name")? {
             patch.name = Some(name);
         }
-        if let Some(notes) = string_arg(args, "notes") {
+        if let Some(notes) = string_arg(args, "notes")? {
             patch.notes = Some(notes);
         }
         if let Some(folder) = folder_patch(args)? {
@@ -881,29 +881,29 @@ impl Server {
         if let Some(days) = optional_u32(args, "review_interval_days")? {
             patch.review_interval_days = Some(days);
         }
-        if let Some(next) = string_arg(args, "next_review") {
+        if let Some(next) = string_arg(args, "next_review")? {
             patch.next_review = Some(flowlist_core::parse::parse_date(&next, reference)?);
         }
-        if let Some(kind) = string_arg(args, "kind") {
+        if let Some(kind) = string_arg(args, "kind")? {
             patch.kind = Some(parse_project_kind(&kind)?);
-        } else if let Some(sequential) = bool_arg(args, "sequential") {
+        } else if let Some(sequential) = bool_arg(args, "sequential")? {
             patch.sequential = Some(sequential);
         }
-        if let Some(complete) = bool_arg(args, "complete_with_last_action") {
+        if let Some(complete) = bool_arg(args, "complete_with_last_action")? {
             patch.complete_with_last_action = Some(complete);
         }
-        if let Some(archived) = bool_arg(args, "archived") {
+        if let Some(archived) = bool_arg(args, "archived")? {
             patch.archived = Some(archived);
         }
-        if let Some(icon) = string_arg(args, "icon") {
+        if let Some(icon) = string_arg(args, "icon")? {
             patch.icon = Some(parse_project_icon(&icon)?);
         }
-        if bool_arg(args, "clear_attachments").unwrap_or(false) {
+        if bool_arg(args, "clear_attachments")?.unwrap_or(false) {
             patch.attachments = Some(Vec::new());
         } else if args.get("attachments").is_some() {
             patch.attachments = Some(string_array(args, "attachments")?);
         }
-        if let Some(alerts) = string_arg(args, "alerts") {
+        if let Some(alerts) = string_arg(args, "alerts")? {
             patch.alerts = Some(if alerts.eq_ignore_ascii_case("none") {
                 Vec::new()
             } else {
@@ -962,7 +962,7 @@ impl Server {
         for spec in specs {
             ids.push(self.store.db().resolve_project(&spec)?);
         }
-        let archived = bool_arg(args, "archived").unwrap_or(true);
+        let archived = bool_arg(args, "archived")?.unwrap_or(true);
         let outcome = self.store.execute(CoreCommand::ArchiveProjects {
             ids: ids.clone(),
             archived,
@@ -988,7 +988,7 @@ impl Server {
             })
             .map(|project| project.id.clone())
             .collect();
-        let archived = bool_arg(args, "archived").unwrap_or(true);
+        let archived = bool_arg(args, "archived")?.unwrap_or(true);
         let outcome = self.store.execute(CoreCommand::ArchiveProjects {
             ids: ids.clone(),
             archived,
@@ -1026,7 +1026,7 @@ impl Server {
         let path = require_string(args, "path")?;
         let id = self.ensure_tag_chain(&path)?;
         let mut patch = TagPatch::default();
-        if let Some(status) = string_arg(args, "status") {
+        if let Some(status) = string_arg(args, "status")? {
             patch.status = Some(parse_tag_status(&status)?);
         }
         if let (Some(lat), Some(lon)) = (
@@ -1105,7 +1105,7 @@ impl Server {
             .store
             .db()
             .resolve_project(&require_string(args, "id")?)?;
-        let reviewed_on = match string_arg(args, "on") {
+        let reviewed_on = match string_arg(args, "on")? {
             Some(value) => flowlist_core::parse::parse_date(&value, now())?,
             None => local_date(now()),
         };
@@ -1144,7 +1144,7 @@ impl Server {
     }
 
     fn tool_export(&mut self, args: &Value) -> Result<Value> {
-        let format = string_arg(args, "format").unwrap_or_else(|| "json".to_string());
+        let format = string_arg(args, "format")?.unwrap_or_else(|| "json".to_string());
         let content = match format.to_lowercase().as_str() {
             "json" => export::to_json(self.store.db())?,
             "taskpaper" | "tp" => taskpaper::export(self.store.db()),
@@ -1155,7 +1155,7 @@ impl Server {
 
     fn tool_import(&mut self, args: &Value) -> Result<Value> {
         let data = require_string(args, "data")?;
-        let format = string_arg(args, "format").unwrap_or_else(|| "auto".to_string());
+        let format = string_arg(args, "format")?.unwrap_or_else(|| "auto".to_string());
         let normalised = format.to_lowercase();
         let resolved = match normalised.as_str() {
             "auto" => {
@@ -1172,7 +1172,7 @@ impl Server {
             "taskpaper" | "tp" => taskpaper::import(&data)?,
             other => bail!("unknown import format: {other}"),
         };
-        let mode = if bool_arg(args, "merge").unwrap_or(false) {
+        let mode = if bool_arg(args, "merge")?.unwrap_or(false) {
             ImportMode::Merge
         } else {
             ImportMode::Replace
@@ -1848,12 +1848,20 @@ fn require_string(args: &Value, key: &str) -> Result<String> {
         .ok_or_else(|| anyhow!("missing required argument: {key}"))
 }
 
-fn string_arg(args: &Value, key: &str) -> Option<String> {
-    args.get(key).and_then(Value::as_str).map(str::to_string)
+fn string_arg(args: &Value, key: &str) -> Result<Option<String>> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(value)) => Ok(Some(value.clone())),
+        _ => bail!("{key} must be a string or null"),
+    }
 }
 
-fn bool_arg(args: &Value, key: &str) -> Option<bool> {
-    args.get(key).and_then(Value::as_bool)
+fn bool_arg(args: &Value, key: &str) -> Result<Option<bool>> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(value)) => Ok(Some(*value)),
+        _ => bail!("{key} must be true, false or null"),
+    }
 }
 
 fn string_array(args: &Value, key: &str) -> Result<Vec<String>> {
@@ -2158,6 +2166,26 @@ mod tests {
         assert!(
             server
                 .tool_add_task(&json!({"title": "Bad", "estimate_min": 1e30}))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn add_task_rejects_wrong_scalar_types() {
+        let (_dir, mut server) = server();
+        assert!(
+            server
+                .tool_add_task(&json!({"title": "Bad", "project": 5}))
+                .is_err()
+        );
+        assert!(
+            server
+                .tool_add_task(&json!({"title": "Bad", "flagged": "yes"}))
+                .is_err()
+        );
+        assert!(
+            server
+                .tool_add_task(&json!({"title": "Bad", "due": 123}))
                 .is_err()
         );
     }

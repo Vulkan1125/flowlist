@@ -624,7 +624,7 @@ fn range_matches(date: DateTime<Utc>, range: &DateRangeFilter, at: DateTime<Utc>
         DateRangeFilter::Tomorrow => date_only == today + Duration::days(1),
         DateRangeFilter::InPast { amount, unit } => {
             if *unit == DateUnit::Hours {
-                let edge = at - Duration::hours(*amount as i64);
+                let edge = shift(at, DateUnit::Hours, -(*amount as i64));
                 date <= at && date >= edge
             } else {
                 let edge = local_date(shift(at, *unit, -(*amount as i64)));
@@ -633,7 +633,7 @@ fn range_matches(date: DateTime<Utc>, range: &DateRangeFilter, at: DateTime<Utc>
         }
         DateRangeFilter::InNext { amount, unit } => {
             if *unit == DateUnit::Hours {
-                let edge = at + Duration::hours(*amount as i64);
+                let edge = shift(at, DateUnit::Hours, *amount as i64);
                 date >= at && date <= edge
             } else {
                 let edge = local_date(shift(at, *unit, *amount as i64));
@@ -647,6 +647,9 @@ fn range_matches(date: DateTime<Utc>, range: &DateRangeFilter, at: DateTime<Utc>
 }
 
 fn shift(at: DateTime<Utc>, unit: DateUnit, amount: i64) -> DateTime<Utc> {
+    // A corrupt or hand-typed perspective can carry a huge range. Clamp
+    // before touching chrono so evaluation can never overflow the calendar.
+    let amount = amount.clamp(-100_000, 100_000);
     let months = |count: u32| {
         if amount < 0 {
             at.checked_sub_months(Months::new(count))
@@ -769,6 +772,21 @@ mod tests {
     use crate::ids::{FolderId, ProjectId, TaskId};
     use crate::model::{Folder, ItemKindFilter, Project, ProjectKind, Tag, Task};
     use crate::time::Stamp;
+
+    #[test]
+    fn huge_date_range_shifts_are_clamped() {
+        let at = Utc::now();
+        for unit in [
+            DateUnit::Hours,
+            DateUnit::Days,
+            DateUnit::Weeks,
+            DateUnit::Months,
+            DateUnit::Years,
+        ] {
+            let _ = shift(at, unit, i64::MAX);
+            let _ = shift(at, unit, i64::MIN);
+        }
+    }
 
     fn db_with_task(task: Task) -> (Db, Task) {
         let mut db = Db::new();
