@@ -136,7 +136,8 @@ the view straight away. The header order is **Available**, **View**,
 
 ## The inspector
 
-Toggle the inspector with `i` or `⌘I`. It edits the selected task without
+Toggle the inspector with `i` or `⌘I`. A first launch opens with it visible;
+later launches remember the last choice. It edits the selected task without
 leaving the list.
 
 ![The task inspector](images/gui-inspector-v2.png)
@@ -522,13 +523,14 @@ The status bar names the last action and its Undo until the next one.
 Press `⌘,`. The sheet opens at a fixed size and can be resized from the grip in
 its bottom-right corner. When the content no longer fits, a thin Zed-style
 scrollbar appears along the right edge; drag its thumb or click the track to
-move. The section rail stays put while the chosen section scrolls. It has
+move. Dragging the thumb keeps the grabbed point under the pointer instead of
+snapping its top to the cursor. The section rail stays put while the chosen section scrolls. It has
 eight sections on the left (`⌘1`…`⌘8` jump between them):
 
 - **Appearance** — theme family, light/dark, Plain's accent presets and custom
   colour picker, screen eyedropper, six Dock icon colours, the default row
-  layout (Fluid or Columns), button titles, a background with a shared
-  opacity, and the window controls. The default layout is where a view that
+  layout (Fluid or Columns), button titles, a background with a slider for its
+  opacity and the image name under its thumbnail, and the window controls. The default layout is where a view that
   has never chosen its own row style starts. **Use one layout for every view**
   captures the current view's mode, density, fields, columns, order, widths and
   pins and applies them to every perspective, saved view, folder and project.

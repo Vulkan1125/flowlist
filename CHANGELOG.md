@@ -48,6 +48,17 @@
 
 ### Bug fixes
 
+- **Scrollbar dragging keeps its grip.** Dragging the Settings or inspector
+  scrollbar thumb no longer jumps the thumb's top to the pointer; the grabbed
+  point stays under the cursor.
+- **Columns hide before their content clips.** Auto-hide now uses each
+  column's content width, not just the column minimum, so a narrow window no
+  longer leaves a date or tag half cut off at the edge.
+- **Background controls are clearer.** Background opacity is a slider instead
+  of preset chips, and each background thumbnail shows its file name beneath
+  it with room to the left.
+- **The first launch opens the inspector.** A new session starts with the
+  inspector visible; later launches remember the last choice.
 - **The full-screen test no longer closes itself.** A test reminder used a
   fixed task id, so a dismissal left in the shared phone list matched the next
   test and closed it at the first poll. Test reminders now use a fresh id, and

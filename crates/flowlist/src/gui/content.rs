@@ -116,11 +116,24 @@ pub(super) fn visible_column_ids(columns: &[String]) -> Vec<&str> {
         .collect()
 }
 
+/// The width a column needs before its content starts clipping. Dates carry
+/// an icon plus a full day and time, so they need more room than a count.
+fn column_content_min(id: &str) -> f32 {
+    match id {
+        "project" => 100.0,
+        "tags" => 90.0,
+        "due" | "defer" | "planned" => 120.0,
+        "estimate" | "checklist" => 56.0,
+        "flag" => 36.0,
+        _ => COLUMN_MIN,
+    }
+}
+
 /// The visible columns after dropping unpinned columns that the pane would
-/// squeeze below the readable minimum. The rightmost cramped column is
-/// dropped first, and pinned columns are never dropped. Computed without the
-/// user's widths so resizing a column cannot make another column appear or
-/// disappear mid-drag.
+/// squeeze below the width their content needs. The rightmost cramped column
+/// is dropped first, and pinned columns are never dropped. Computed without
+/// the user's widths so resizing a column cannot make another column appear
+/// or disappear mid-drag.
 pub(super) fn effective_column_ids<'a>(
     columns: &'a [String],
     pinned: &BTreeSet<String>,
@@ -135,7 +148,7 @@ pub(super) fn effective_column_ids<'a>(
             .rev()
             .find(|(index, id)| {
                 let id: &str = id;
-                !pinned.iter().any(|pin| pin == id) && widths[*index] < COLUMN_MIN
+                !pinned.contains(id) && widths[*index] < column_content_min(id)
             })
             .map(|(index, _)| index);
         match cramped {
@@ -5235,14 +5248,16 @@ mod tests {
         let wide = effective_column_ids(&columns, &none, 1254.0);
         assert_eq!(wide.len(), 6);
         let narrow = effective_column_ids(&columns, &none, 694.0);
-        assert!(!narrow.contains(&"flag"), "{narrow:?}");
+        assert!(!narrow.contains(&"due"), "{narrow:?}");
+        assert!(!narrow.contains(&"defer"), "{narrow:?}");
+        assert!(narrow.contains(&"flag"), "{narrow:?}");
         assert!(narrow.contains(&"checklist"), "{narrow:?}");
 
         let pinned = BTreeSet::from(["tags".to_string(), "due".to_string()]);
         let narrow = effective_column_ids(&columns, &pinned, 694.0);
         assert!(narrow.contains(&"tags"), "{narrow:?}");
         assert!(narrow.contains(&"due"), "{narrow:?}");
-        assert!(!narrow.contains(&"flag"), "{narrow:?}");
+        assert!(narrow.len() < 6, "{narrow:?}");
         // Widening brings the dropped column back.
         let wide = effective_column_ids(&columns, &pinned, 1254.0);
         assert_eq!(wide.len(), 6);

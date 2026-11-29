@@ -459,8 +459,8 @@ inside = d["column_rendered_widths"]["project"]
 assert inside < before * 0.8, (before, inside)
 effective = set(d["effective_columns"])
 assert {"tags", "due"} <= effective, effective
-assert "flag" not in effective, effective
-print(f"  inspector open: project {before:.0f}px -> {inside:.0f}px, Flag auto-hidden")
+assert "defer" not in effective, effective
+print(f"  inspector open: project {before:.0f}px -> {inside:.0f}px, Defer auto-hidden")
 PY
 click_map column_boxes "value:$task:checklist"
 wait_value inspector_tab subtasks
@@ -473,8 +473,8 @@ d = json.load(open(sys.argv[1]))
 before = float(sys.argv[2])
 after = d["column_rendered_widths"]["project"]
 assert abs(after - before) <= 1.0, (before, after)
-assert "flag" in d["effective_columns"], d["effective_columns"]
-print(f"  inspector closed: project back to {after:.0f}px, Flag returned")
+assert "defer" in d["effective_columns"], d["effective_columns"]
+print(f"  inspector closed: project back to {after:.0f}px, Defer returned")
 PY
 
 echo "7. Dropping anywhere on the header strip reorders the columns"

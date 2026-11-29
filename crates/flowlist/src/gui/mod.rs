@@ -1182,7 +1182,9 @@ impl FlowlistApp {
         let show_completed = session.show_completed.unwrap_or(false);
         let keep_completed_subtasks = session.keep_completed_subtasks.unwrap_or(false);
         let hide_empty_views = session.hide_empty_views.unwrap_or(false);
-        let show_inspector = session.inspector.unwrap_or(true);
+        // A brand-new session has no saved window and opens with the
+        // inspector visible. Later launches remember the last choice.
+        let show_inspector = session.inspector.unwrap_or(true) || session.window.is_none();
         let vim_mode = session.vim_mode.unwrap_or(true);
         let due_notifications = session.notifications.unwrap_or(false);
         let calendar_events_enabled = session.calendar_events.unwrap_or(false);

@@ -21,6 +21,13 @@ state=$tmp/state.json
 "$bin" --data-dir "$lib" add 'Read the strategy doc' >/dev/null
 
 launch() {
+  # Keep exactly one test instance alive: a relaunch must stop the previous
+  # one before opening the next.
+  if [ -n "$pid" ]; then
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    pid=""
+  fi
   rm -f "$state"
   # The first launch seeds a known Plain/light session. The relaunch keeps the
   # file so the probe can see what Save actually wrote.

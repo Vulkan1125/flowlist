@@ -1,7 +1,7 @@
 //! Modal sheets: new project/folder/tag/perspective, import, settings,
 //! locations and the keyboard help card.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::Duration;
@@ -1288,6 +1288,13 @@ pub(super) enum IconTarget {
     Project(ProjectId),
 }
 
+/// Which background opacity a Settings slider edits.
+#[derive(Clone, Copy)]
+enum OpacityTarget {
+    App,
+    Reminder,
+}
+
 impl FlowlistApp {
     pub(super) fn render_modal(
         &mut self,
@@ -2199,8 +2206,10 @@ impl FlowlistApp {
             .bg(theme.border)
             .hover(|style| style.bg(theme.text_faint))
             .on_drag(DragSettingsScroll, move |payload, position, window, cx| {
-                let pointer = f32::from(position.y);
-                let drag_offset = (pointer - thumb_top_window).clamp(0.0, thumb_height);
+                // `position` is the grab point inside the thumb, not the
+                // window position. Keeping that offset stops the thumb top
+                // jumping to the pointer when the drag starts.
+                let drag_offset = f32::from(position.y).clamp(0.0, thumb_height);
                 grab.set(Some(drag_offset));
                 settings_scroll_ghost(payload, position, window, cx)
             });
@@ -6753,6 +6762,127 @@ impl FlowlistApp {
         card.into_any_element()
     }
 
+    fn set_opacity(&mut self, target: OpacityTarget, value: f32, cx: &mut Context<Self>) {
+        let value = value.clamp(0.05, 1.0);
+        if let Some(Modal::Settings {
+            wallpaper_opacity,
+            reminder_wallpaper_opacity,
+            ..
+        }) = &mut self.modal
+        {
+            match target {
+                OpacityTarget::App => *wallpaper_opacity = value,
+                OpacityTarget::Reminder => *reminder_wallpaper_opacity = value,
+            }
+        }
+        cx.notify();
+    }
+
+    /// A 0–100% slider. The grab point stays under the pointer instead of
+    /// snapping the thumb to the cursor.
+    fn opacity_slider(
+        &self,
+        target: OpacityTarget,
+        value: f32,
+        key: &'static str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        const WIDTH: f32 = 180.0;
+        const THUMB: f32 = 10.0;
+        let theme = self.theme;
+        let value = value.clamp(0.0, 1.0);
+        let track_width = WIDTH - THUMB;
+        let bounds: Rc<Cell<Option<Bounds<gpui::Pixels>>>> = Rc::new(Cell::new(None));
+        let capture = bounds.clone();
+        let down = bounds.clone();
+        let moving = bounds.clone();
+        let boxes = self.theme_boxes.clone();
+        let track = div()
+            .relative()
+            .w(px(WIDTH))
+            .h(px(18.))
+            .on_children_prepainted(move |children, _, _| {
+                if let Some(bounds) = children.first() {
+                    capture.set(Some(*bounds));
+                    boxes.borrow_mut().insert(
+                        key.to_string(),
+                        [
+                            f32::from(bounds.origin.x),
+                            f32::from(bounds.origin.y),
+                            f32::from(bounds.size.width),
+                            f32::from(bounds.size.height),
+                        ],
+                    );
+                }
+            })
+            .child(
+                div()
+                    .absolute()
+                    .left(px(THUMB / 2.0))
+                    .top(px(7.))
+                    .w(px(track_width))
+                    .h(px(4.))
+                    .rounded_full()
+                    .bg(theme.field),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px(THUMB / 2.0))
+                    .top(px(7.))
+                    .w(px(track_width * value))
+                    .h(px(4.))
+                    .rounded_full()
+                    .bg(theme.accent),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px(THUMB / 2.0 + track_width * value - THUMB / 2.0))
+                    .top(px(4.))
+                    .size(px(THUMB))
+                    .rounded_full()
+                    .bg(theme.text),
+            )
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
+                    let Some(bounds) = down.get() else {
+                        return;
+                    };
+                    let x = f32::from(event.position.x - bounds.origin.x);
+                    let v = (x / f32::from(bounds.size.width)).clamp(0.0, 1.0);
+                    this.set_opacity(target, v, cx);
+                }),
+            )
+            .on_mouse_move(cx.listener(
+                move |this, event: &gpui::MouseMoveEvent, _, cx| {
+                    if event.pressed_button != Some(gpui::MouseButton::Left) {
+                        return;
+                    }
+                    let Some(bounds) = moving.get() else {
+                        return;
+                    };
+                    let x = f32::from(event.position.x - bounds.origin.x);
+                    let v = (x / f32::from(bounds.size.width)).clamp(0.0, 1.0);
+                    this.set_opacity(target, v, cx);
+                },
+            ));
+        div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .child(track)
+            .child(
+                div()
+                    .w(px(34.))
+                    .text_xs()
+                    .text_color(theme.text_faint)
+                    .child(format!("{}%", (value * 100.0).round() as i32)),
+            )
+            .into_any_element()
+    }
+
     pub(super) fn settings_card(
         &self,
         title: &'static str,
@@ -7382,8 +7512,9 @@ impl FlowlistApp {
                 section = section.child(
                     div()
                         .flex()
-                        .items_center()
-                        .gap_2()
+                        .flex_col()
+                        .gap_1()
+                        .pl_2()
                         .child(
                             img(path.clone())
                                 .object_fit(ObjectFit::Cover)
@@ -7392,7 +7523,14 @@ impl FlowlistApp {
                                 .rounded_md()
                                 .opacity(app_wallpaper_opacity),
                         )
-                        .child(div().text_xs().text_color(theme.text_faint).child(name)),
+                        .child(
+                            div()
+                                .max_w(px(180.))
+                                .text_xs()
+                                .whitespace_normal()
+                                .text_color(theme.text_faint)
+                                .child(name),
+                        ),
                 );
             }
             if use_app_wallpaper {
@@ -7400,35 +7538,24 @@ impl FlowlistApp {
             }
         }
         if use_app_wallpaper && has_app_wallpaper {
-            let mut opacity_row = div().flex().items_center().gap_1();
-            for percent in [20, 35, 50, 70, 90] {
-                let value = percent as f32 / 100.0;
-                let active = (app_wallpaper_opacity - value).abs() < 0.005;
-                let key = format!("app-wallpaper-opacity:{percent}");
-                opacity_row = opacity_row.child(
-                    div()
-                        .id(super::sid(key))
-                        .cursor_pointer()
-                        .child(widgets::toggle_chip(theme, format!("{percent}%"), active))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(Modal::Settings {
-                                wallpaper_opacity, ..
-                            }) = &mut this.modal
-                            {
-                                *wallpaper_opacity = value;
-                            }
-                            cx.notify();
-                        })),
-                );
-            }
-            background_body = background_body
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.text_faint)
-                        .child("Background opacity"),
-                )
-                .child(opacity_row);
+            background_body = background_body.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.text_faint)
+                            .child("Background opacity"),
+                    )
+                    .child(self.opacity_slider(
+                        OpacityTarget::App,
+                        app_wallpaper_opacity,
+                        "app-wallpaper-opacity",
+                        cx,
+                    )),
+            );
         }
         if use_app_wallpaper && let Some(note) = &app_wallpaper_note {
             let success = {
@@ -8759,28 +8886,6 @@ impl FlowlistApp {
                         ),
                 )
                 .when(reminder_use_wallpaper, |this| {
-                    let mut row = div().flex().items_center().gap_1();
-                    for percent in [20, 35, 50, 70, 90] {
-                        let value = percent as f32 / 100.0;
-                        let active = (reminder_opacity - value).abs() < 0.005;
-                        let key = format!("reminder-opacity:{percent}");
-                        row = row.child(
-                            div()
-                                .id(super::sid(key))
-                                .cursor_pointer()
-                                .child(widgets::toggle_chip(theme, format!("{percent}%"), active))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if let Some(Modal::Settings {
-                                        reminder_wallpaper_opacity,
-                                        ..
-                                    }) = &mut this.modal
-                                    {
-                                        *reminder_wallpaper_opacity = value;
-                                    }
-                                    cx.notify();
-                                })),
-                        );
-                    }
                     this.child(
                         div()
                             .flex()
@@ -8792,7 +8897,12 @@ impl FlowlistApp {
                                     .text_color(theme.text_faint)
                                     .child("Background opacity"),
                             )
-                            .child(row),
+                            .child(self.opacity_slider(
+                                OpacityTarget::Reminder,
+                                reminder_opacity,
+                                "reminder-opacity",
+                                cx,
+                            )),
                     )
                 });
         }
@@ -8917,8 +9027,9 @@ impl FlowlistApp {
                 section = section.child(
                     div()
                         .flex()
-                        .items_center()
-                        .gap_2()
+                        .flex_col()
+                        .gap_1()
+                        .pl_2()
                         .child(
                             img(path.clone())
                                 .object_fit(ObjectFit::Cover)
@@ -8927,7 +9038,14 @@ impl FlowlistApp {
                                 .rounded_md()
                                 .opacity(reminder_opacity),
                         )
-                        .child(div().text_xs().text_color(theme.text_faint).child(name)),
+                        .child(
+                            div()
+                                .max_w(px(180.))
+                                .text_xs()
+                                .whitespace_normal()
+                                .text_color(theme.text_faint)
+                                .child(name),
+                        ),
                 );
             }
             background_body = background_body.child(section);

@@ -711,8 +711,10 @@ impl FlowlistApp {
             .bg(theme.border)
             .hover(|style| style.bg(theme.text_faint))
             .on_drag(DragInspectorScroll, move |payload, position, window, cx| {
-                let pointer = f32::from(position.y);
-                let drag_offset = (pointer - thumb_top_window).clamp(0.0, thumb_height);
+                // `position` is the grab point inside the thumb, not the
+                // window position. Keeping that offset stops the thumb top
+                // jumping to the pointer when the drag starts.
+                let drag_offset = f32::from(position.y).clamp(0.0, thumb_height);
                 grab.set(Some(drag_offset));
                 inspector_scroll_ghost(payload, position, window, cx)
             });
