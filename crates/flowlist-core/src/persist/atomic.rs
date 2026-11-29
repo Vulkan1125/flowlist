@@ -46,6 +46,7 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
         // A failed copy is not fatal: the rename below still preserves the
         // new data, and the old backup may still be usable.
         let _ = fs::copy(path, &backup);
+        maybe_snapshot(path, parent, file_name);
     }
 
     if let Err(error) = fs::rename(&tmp, path) {
@@ -132,7 +133,8 @@ pub fn read_with_backup<T: DeserializeOwned>(path: &Path) -> Result<(T, Option<S
     }
 }
 
-/// The current backup and the rotating snapshots behind it.
+/// The current backup, the rotating snapshots behind it, then the
+/// time-based snapshots in `backups/`.
 fn backup_candidates(path: &Path) -> Vec<PathBuf> {
     let name = path
         .file_name()
@@ -142,7 +144,86 @@ fn backup_candidates(path: &Path) -> Vec<PathBuf> {
     for index in 1..=3 {
         out.push(path.with_file_name(format!("{name}.bak.{index}")));
     }
+    if let Some(parent) = path.parent()
+        && let Ok(entries) = fs::read_dir(parent.join("backups"))
+    {
+        let mut snapshots: Vec<PathBuf> = entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with("data-") && name.ends_with(".json"))
+            })
+            .collect();
+        snapshots.sort_by(|a, b| b.cmp(a));
+        out.extend(snapshots.into_iter().take(12));
+    }
     out
+}
+
+/// Keep frequent snapshots for the last two hours, then one per hour for two
+/// days, then one per day for a month. The four `.bak` copies stay immediate.
+fn maybe_snapshot(path: &Path, parent: &Path, file_name: &str) {
+    if file_name != "data.json" {
+        return;
+    }
+    let dir = parent.join("backups");
+    if fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or_default();
+    let newest = snapshot_stamps(&dir).into_iter().max();
+    if newest.is_none_or(|stamp| now.saturating_sub(stamp) >= 10 * 60) {
+        let destination = dir.join(format!("data-{now}.json"));
+        let _ = fs::copy(path, destination);
+    }
+    prune_snapshots(&dir, now);
+}
+
+fn snapshot_stamps(dir: &Path) -> Vec<u64> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            let name = name.to_str()?;
+            name.strip_prefix("data-")?
+                .strip_suffix(".json")?
+                .parse::<u64>()
+                .ok()
+        })
+        .collect()
+}
+
+fn prune_snapshots(dir: &Path, now: u64) {
+    let mut stamps = snapshot_stamps(dir);
+    stamps.sort_by(|a, b| b.cmp(a));
+    let mut recent = 0usize;
+    let mut hours: std::collections::HashSet<u64> = std::collections::HashSet::new();
+    let mut days: std::collections::HashSet<u64> = std::collections::HashSet::new();
+    for stamp in stamps {
+        let age = now.saturating_sub(stamp);
+        let keep = if age <= 2 * 60 * 60 && recent < 12 {
+            recent += 1;
+            true
+        } else if age <= 48 * 60 * 60 {
+            hours.insert(stamp / 3600)
+        } else if age <= 30 * 24 * 60 * 60 {
+            days.insert(stamp / 86_400)
+        } else {
+            false
+        };
+        if !keep {
+            let _ = fs::remove_file(dir.join(format!("data-{stamp}.json")));
+        }
+    }
 }
 
 /// Shift `.bak` into `.bak.1`, `.bak.1` into `.bak.2`, and so on. The write

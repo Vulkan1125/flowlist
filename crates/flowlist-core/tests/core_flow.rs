@@ -633,6 +633,24 @@ fn command_ranges_for_repeats_and_reviews_are_shared() {
 }
 
 #[test]
+fn recovery_report_names_commands_after_the_backup() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths.clone()).unwrap();
+    add(&mut store, "KEEP");
+    add(&mut store, "LOST");
+    drop(store);
+
+    std::fs::write(paths.data(), b"not json").unwrap();
+    let store = Store::open(paths.clone()).unwrap();
+    let warning = store.warning().expect("recovery warning");
+    assert!(warning.contains("LOST"), "{warning}");
+    assert!(warning.contains("recovered from"), "{warning}");
+    let value: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(paths.data()).unwrap()).unwrap();
+    assert!(value.get("recovered_from").is_some(), "{value}");
+}
+
+#[test]
 fn query_views_and_stats_agree() {
     use flowlist_core::model::BuiltinPerspective;
     use flowlist_core::query;

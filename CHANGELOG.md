@@ -35,10 +35,15 @@
 - **Parent cycles cannot freeze the app.** Load validation detects task,
   folder and tag parent cycles, `doctor --fix` detaches cyclic tasks to the
   Inbox, and every parent-chain walk now has a depth guard.
-- **Backups rotate.** Writes keep the latest four snapshots. A corrupt or
-  missing primary file recovers from the newest readable snapshot, names that
-  file in the warning, writes the recovered state immediately, and records a
-  `recovered_from` marker.
+- **Backups rotate by time.** Writes keep the latest four immediate copies and
+  time-based snapshots: frequent copies for two hours, hourly copies for two
+  days, and daily copies for a month. A corrupt or missing primary file
+  recovers from the newest readable snapshot, names that file, writes the
+  recovered state immediately, and records a `recovered_from` marker.
+- **Recovery names the lost changes.** A small journal records each mutation.
+  When recovery falls back to a snapshot, the warning lists the commands
+  applied after it (for example, `Add task “B”; Add task “C”`), so the user
+  knows what was lost instead of only being told that something was.
 - **Repeat and review ranges are shared.** The core now rejects repeat
   intervals and counts outside 1–999 and review cadences outside 1–365, so the
   CLI and MCP return errors instead of silently clamping. MCP also rejects

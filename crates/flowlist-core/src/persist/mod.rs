@@ -4,6 +4,9 @@ pub mod atomic;
 pub mod lock;
 pub mod migrate;
 
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -110,6 +113,51 @@ impl HistoryFile {
             })
             .flatten()
     }
+}
+
+/// One mutation, written to `journal.jsonl`. Recovery uses the revision to
+/// list the commands applied after the snapshot it fell back to.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct JournalEntry {
+    pub revision: u64,
+    #[serde(default = "now")]
+    pub at: DateTime<Utc>,
+    pub label: String,
+}
+
+pub fn append_journal(paths: &DataPaths, entry: &JournalEntry) -> Result<()> {
+    paths.ensure()?;
+    let path = paths.journal();
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)?;
+    writeln!(file, "{}", serde_json::to_string(entry)?)?;
+    file.sync_data()?;
+    if fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0) > 1_000_000 {
+        trim_journal(&path)?;
+    }
+    Ok(())
+}
+
+fn trim_journal(path: &std::path::Path) -> Result<()> {
+    let text = fs::read_to_string(path).unwrap_or_default();
+    let lines: Vec<&str> = text.lines().rev().take(500).collect();
+    let mut kept = String::new();
+    for line in lines.into_iter().rev() {
+        kept.push_str(line);
+        kept.push('\n');
+    }
+    atomic::atomic_write(path, kept.as_bytes())
+}
+
+/// Commands applied after the snapshot revision, oldest first.
+pub fn journal_since(paths: &DataPaths, revision: u64) -> Vec<JournalEntry> {
+    let text = fs::read_to_string(paths.journal()).unwrap_or_default();
+    text.lines()
+        .filter_map(|line| serde_json::from_str::<JournalEntry>(line).ok())
+        .filter(|entry| entry.revision > revision)
+        .collect()
 }
 
 pub fn load_data(paths: &DataPaths) -> Result<(DataFile, Option<String>)> {

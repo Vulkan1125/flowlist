@@ -58,7 +58,24 @@ impl Store {
         };
 
         let recovered = warning.is_some();
-        if let Some(message) = &warning {
+        let lost = if recovered {
+            persist::journal_since(&paths, data.revision)
+        } else {
+            Vec::new()
+        };
+        if let Some(message) = warning.as_mut() {
+            if !lost.is_empty() {
+                let listed = lost
+                    .iter()
+                    .take(5)
+                    .map(|entry| entry.label.as_str())
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                message.push_str(&format!(" Lost after that snapshot: {listed}"));
+                if lost.len() > 5 {
+                    message.push_str(&format!("; and {} more", lost.len() - 5));
+                }
+            }
             data.recovered_from = Some(message.clone());
         }
 
@@ -81,6 +98,7 @@ impl Store {
             }
         }
 
+        let recovery_warning = warning.clone();
         // A recovered state becomes the primary file immediately, with its
         // recovered_from marker, so a later launch cannot silently fall back
         // to the same stale snapshot again.
@@ -88,6 +106,14 @@ impl Store {
             data.revision = data.revision.saturating_add(1);
             data.updated_at = now();
             persist::save_data(&paths, &data)?;
+            let _ = persist::append_journal(
+                &paths,
+                &persist::JournalEntry {
+                    revision: data.revision,
+                    at: data.updated_at,
+                    label: "Recovered from backup".to_string(),
+                },
+            );
         }
 
         let history = persist::load_history(&paths, &data.db);
@@ -108,6 +134,11 @@ impl Store {
         // open. The purge is a normal command, so it stays in history and can
         // be undone.
         store.sweep_trash()?;
+        // Seeding and sweeping are mutations of their own; a recovery warning
+        // from this launch still has to reach the user.
+        if store.warning.is_none() {
+            store.warning = recovery_warning;
+        }
         Ok(store)
     }
 
@@ -366,6 +397,14 @@ impl Store {
 
         persist::save_data(&self.paths, &data)?;
         persist::save_history(&self.paths, &history)?;
+        let _ = persist::append_journal(
+            &self.paths,
+            &persist::JournalEntry {
+                revision: data.revision,
+                at: data.updated_at,
+                label: outcome.label.clone(),
+            },
+        );
 
         self.data = data;
         self.history = history;
@@ -414,6 +453,20 @@ impl Store {
 
         persist::save_data(&self.paths, &data)?;
         persist::save_history(&self.paths, &history)?;
+        let _ = persist::append_journal(
+            &self.paths,
+            &persist::JournalEntry {
+                revision: data.revision,
+                at: data.updated_at,
+                label: format!(
+                    "{} {label}",
+                    match direction {
+                        Travel::Undo => "Undo",
+                        Travel::Redo => "Redo",
+                    }
+                ),
+            },
+        );
 
         self.data = data;
         self.history = history;

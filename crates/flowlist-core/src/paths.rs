@@ -44,6 +44,11 @@ impl DataPaths {
         self.root.join("history.json.bak")
     }
 
+    /// One line per mutation, used to explain what a backup recovery lost.
+    pub fn journal(&self) -> PathBuf {
+        self.root.join("journal.jsonl")
+    }
+
     pub fn session(&self) -> PathBuf {
         self.root.join("session.json")
     }
