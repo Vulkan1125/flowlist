@@ -33,8 +33,18 @@
   is rejected, and a successful import is recorded as one undoable history
   entry.
 - **Parent cycles cannot freeze the app.** Load validation detects task,
-  folder and tag parent cycles, `doctor --fix` detaches cyclic tasks to the
-  Inbox, and every parent-chain walk now has a depth guard.
+  folder and tag parent cycles, `doctor --fix` detaches cyclic items and
+  repairs missing parent references, and every parent-chain walk now has a
+  depth guard.
+- **Repair covers stored ranges and orphaned items.** Repeat intervals and
+  counts outside 1–999, review cadences outside 1–365 and oversized day
+  settings are clamped on load. Missing completion dates, orphaned tasks,
+  folders and tags are restored to a valid place instead of blocking startup.
+- **Wrong-shaped JSON is not an empty library.** A valid JSON document such as
+  `{}` or `{"db":{}}` no longer opens as an empty library when a real backup
+  exists; it is treated as corrupt and recovered normally.
+- **Schema versions cannot wrap.** A `schema_version` larger than `u32` is
+  rejected instead of truncating back to an old schema.
 - **Backups rotate by time.** Writes keep the latest four immediate copies and
   time-based snapshots: frequent copies for two hours, hourly copies for two
   days, and daily copies for a month. A corrupt or missing primary file
@@ -47,7 +57,8 @@
 - **Repeat and review ranges are shared.** The core now rejects repeat
   intervals and counts outside 1–999 and review cadences outside 1–365, so the
   CLI and MCP return errors instead of silently clamping. MCP also rejects
-  non-numeric or oversized estimates and non-string repeat objects.
+  non-numeric or oversized estimates, invalid review values, non-string repeat
+  objects and non-string array members.
 - **View chip glow.** Only a non-default sort or grouping lights the View
   chip now. Layout, density and field changes stay quiet.
 - **View menu without scrolling.** Sort and Group options now sit in two

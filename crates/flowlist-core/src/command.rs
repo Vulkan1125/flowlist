@@ -1568,13 +1568,11 @@ impl Command {
                 project.defer = new_project.defer;
                 project.planned = new_project.planned;
                 ensure_dates_in_order(project.due, project.defer)?;
-                if let Some(days) = new_project.review_interval_days {
-                    ensure_review_days(days)?;
-                }
-                project.review_interval_days = new_project
+                let review_days = new_project
                     .review_interval_days
-                    .unwrap_or(db.settings.default_review_days)
-                    .max(1);
+                    .unwrap_or(db.settings.default_review_days);
+                ensure_review_days(review_days)?;
+                project.review_interval_days = review_days;
                 project.complete_with_last_action = new_project.complete_with_last_action;
                 project.next_review = new_project.next_review.unwrap_or_else(|| {
                     local_date(at) + chrono::Duration::days(project.review_interval_days as i64)
@@ -2261,7 +2259,8 @@ impl Command {
             Command::UpdateSettings(patch) => {
                 let settings = &mut db.settings;
                 if let Some(value) = patch.default_review_days {
-                    settings.default_review_days = value.max(1);
+                    ensure_review_days(value)?;
+                    settings.default_review_days = value;
                 }
                 if let Some(value) = patch.show_completed_days {
                     settings.show_completed_days = value.min(3650);

@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use crate::error::{Error, Result};
 use crate::ids::{ChecklistId, ContainerId, FolderId, PerspectiveId, ProjectId, TagId, TaskId};
 use crate::model::{
-    Folder, Geo, Perspective, Project, ProjectStatus, Settings, Tag, TagStatus, Task,
+    Folder, Geo, Perspective, Project, ProjectStatus, RepeatEnd, Settings, Tag, TagStatus, Task,
 };
 use crate::time::{Stamp, now};
 
@@ -1043,6 +1043,9 @@ impl Db {
     fn collect_containers(&self, folder: &FolderId, out: &mut Vec<ContainerId>) {
         if let Some(folder) = self.folders.get(folder) {
             for child in &folder.child_order {
+                if out.contains(child) {
+                    continue;
+                }
                 out.push(child.clone());
                 if let ContainerId::Folder(id) = child {
                     self.collect_containers(id, out);
@@ -1572,6 +1575,16 @@ impl Db {
             if task.completed && task.completed_at.is_none() {
                 problems.push(format!("completed task {id} has no completion date"));
             }
+            if let Some(rule) = &task.repeat {
+                if !(1..=999).contains(&rule.every) {
+                    problems.push(format!("task {id} has a repeat interval outside 1–999"));
+                }
+                if let RepeatEnd::AfterCount(count) = rule.end
+                    && !(1..=999).contains(&count)
+                {
+                    problems.push(format!("task {id} has a repeat count outside 1–999"));
+                }
+            }
             let mut checklist_ids: HashSet<ChecklistId> = HashSet::new();
             for item in &task.checklist {
                 if item.title.trim().is_empty() {
@@ -1593,8 +1606,23 @@ impl Db {
                     project.id
                 ));
             }
-            if project.review_interval_days == 0 {
-                problems.push(format!("project {id} has a zero review interval"));
+            if !(1..=365).contains(&project.review_interval_days) {
+                problems.push(format!(
+                    "project {id} has a review interval outside 1–365"
+                ));
+            }
+        }
+        if !(1..=365).contains(&self.settings.default_review_days) {
+            problems.push("settings default review days is outside 1–365".to_string());
+        }
+        for (label, value) in [
+            ("show completed days", self.settings.show_completed_days),
+            ("changed days", self.settings.changed_days),
+            ("due soon days", self.settings.due_soon_days),
+            ("trash retention days", self.settings.trash_retention_days),
+        ] {
+            if value > 3650 {
+                problems.push(format!("settings {label} is larger than 3650"));
             }
         }
         for (id, folder) in &self.folders {
@@ -1866,6 +1894,7 @@ impl Db {
                 task.child_order.retain(|child| !cyclic.contains(child));
                 if cyclic.contains(&task.id) {
                     task.parent = None;
+                    task.project = None;
                 }
             }
             for id in &cyclic {
@@ -1876,10 +1905,73 @@ impl Db {
             }
         }
 
+        let mut cyclic_folders: HashSet<FolderId> = HashSet::new();
+        for id in self.folders.keys() {
+            let mut seen: HashSet<FolderId> = HashSet::new();
+            let mut current = Some(id.clone());
+            while let Some(cursor) = current {
+                if !seen.insert(cursor.clone()) {
+                    cyclic_folders.insert(id.clone());
+                    break;
+                }
+                current = self
+                    .folders
+                    .get(&cursor)
+                    .and_then(|folder| folder.parent.clone());
+            }
+        }
+        if !cyclic_folders.is_empty() {
+            for folder in self.folders.values_mut() {
+                folder.child_order.retain(|child| match child {
+                    ContainerId::Folder(id) => !cyclic_folders.contains(id),
+                    _ => true,
+                });
+                if cyclic_folders.contains(&folder.id) {
+                    folder.parent = None;
+                }
+            }
+            for id in &cyclic_folders {
+                let container = ContainerId::Folder(id.clone());
+                if !self.root.contains(&container) {
+                    self.root.push(container);
+                }
+                repaired.push(format!("detached folder {id} from a parent cycle"));
+            }
+        }
+
+        let mut cyclic_tags: HashSet<TagId> = HashSet::new();
+        for id in self.tags.keys() {
+            let mut seen: HashSet<TagId> = HashSet::new();
+            let mut current = Some(id.clone());
+            while let Some(cursor) = current {
+                if !seen.insert(cursor.clone()) {
+                    cyclic_tags.insert(id.clone());
+                    break;
+                }
+                current = self.tags.get(&cursor).and_then(|tag| tag.parent.clone());
+            }
+        }
+        if !cyclic_tags.is_empty() {
+            for tag in self.tags.values_mut() {
+                tag.child_order.retain(|child| !cyclic_tags.contains(child));
+                if cyclic_tags.contains(&tag.id) {
+                    tag.parent = None;
+                }
+            }
+            for id in &cyclic_tags {
+                if !self.tag_roots.contains(id) {
+                    self.tag_roots.push(id.clone());
+                }
+                repaired.push(format!("detached tag {id} from a parent cycle"));
+            }
+        }
+
         let known_tasks: HashSet<TaskId> = self.tasks.keys().cloned().collect();
         let known_projects: HashSet<ProjectId> = self.projects.keys().cloned().collect();
         let known_folders: HashSet<FolderId> = self.folders.keys().cloned().collect();
+        let known_tags: HashSet<TagId> = self.tags.keys().cloned().collect();
 
+        let mut detached_parent_tasks: Vec<TaskId> = Vec::new();
         for task in self.tasks.values_mut() {
             let before = task.child_order.len();
             task.child_order
@@ -1892,6 +1984,32 @@ impl Db {
                     task.project = None;
                     repaired.push(format!("cleared missing project on task {}", task.id));
                 }
+            }
+            if let Some(parent) = &task.parent {
+                if !known_tasks.contains(parent) {
+                    task.parent = None;
+                    detached_parent_tasks.push(task.id.clone());
+                    repaired.push(format!("cleared missing parent on task {}", task.id));
+                }
+            }
+            if task.completed && task.completed_at.is_none() {
+                task.completed_at = Some(task.modified_at);
+                repaired.push(format!("restored completion date on task {}", task.id));
+            }
+            if let Some(rule) = &mut task.repeat {
+                let before = (rule.every, rule.end);
+                rule.every = rule.every.clamp(1, 999);
+                if let RepeatEnd::AfterCount(count) = &mut rule.end {
+                    *count = (*count).clamp(1, 999);
+                }
+                if (rule.every, rule.end) != before {
+                    repaired.push(format!("clamped repeat rule on task {}", task.id));
+                }
+            }
+        }
+        for id in detached_parent_tasks {
+            for task in self.tasks.values_mut() {
+                task.child_order.retain(|child| child != &id);
             }
         }
 
@@ -1930,14 +2048,41 @@ impl Db {
                 task.child_order = list;
             }
         }
-        for task_id in known_tasks {
-            if !seen.contains(&task_id) {
-                if let Some(task) = self.tasks.get(&task_id) {
-                    if task.parent.is_none() && task.project.is_none() {
-                        self.inbox_order.push(task_id.clone());
-                        repaired.push(format!("re-added orphaned inbox task {task_id}"));
+        let mut reattach: Vec<(TaskId, Option<TaskId>, Option<ProjectId>)> = Vec::new();
+        for task_id in &known_tasks {
+            if seen.contains(task_id) {
+                continue;
+            }
+            if let Some(task) = self.tasks.get(task_id) {
+                let parent = task
+                    .parent
+                    .clone()
+                    .filter(|parent| known_tasks.contains(parent));
+                let project = task
+                    .project
+                    .clone()
+                    .filter(|project| known_projects.contains(project));
+                reattach.push((task_id.clone(), parent, project));
+            }
+        }
+        for (task_id, parent, project) in reattach {
+            if let Some(parent) = parent {
+                if let Some(parent_task) = self.tasks.get_mut(&parent) {
+                    if !parent_task.child_order.contains(&task_id) {
+                        parent_task.child_order.push(task_id.clone());
                     }
                 }
+                repaired.push(format!("re-attached task {task_id} under its parent"));
+            } else if let Some(project) = project {
+                if let Some(project) = self.projects.get_mut(&project) {
+                    if !project.task_order.contains(&task_id) {
+                        project.task_order.push(task_id.clone());
+                    }
+                }
+                repaired.push(format!("re-added task {task_id} to its project"));
+            } else {
+                self.inbox_order.push(task_id.clone());
+                repaired.push(format!("re-added orphaned inbox task {task_id}"));
             }
         }
 
@@ -1951,11 +2096,52 @@ impl Db {
         });
         self.root = root;
 
+        for project in self.projects.values_mut() {
+            if !(1..=365).contains(&project.review_interval_days) {
+                project.review_interval_days = project.review_interval_days.clamp(1, 365);
+                repaired.push(format!(
+                    "clamped review interval on project {}",
+                    project.id
+                ));
+            }
+        }
+        if !(1..=365).contains(&self.settings.default_review_days) {
+            self.settings.default_review_days = self.settings.default_review_days.clamp(1, 365);
+            repaired.push("clamped default review days".to_string());
+        }
+        for (label, value) in [
+            ("show completed days", &mut self.settings.show_completed_days),
+            ("changed days", &mut self.settings.changed_days),
+            ("due soon days", &mut self.settings.due_soon_days),
+            ("trash retention days", &mut self.settings.trash_retention_days),
+        ] {
+            if *value > 3650 {
+                *value = 3650;
+                repaired.push(format!("clamped settings {label}"));
+            }
+        }
+        let mut root_folders: Vec<FolderId> = Vec::new();
         for folder in self.folders.values_mut() {
             folder.child_order.retain(|container| match container {
                 ContainerId::Folder(id) => known_folders.contains(id),
                 ContainerId::Project(id) => known_projects.contains(id),
             });
+            if let Some(parent) = &folder.parent {
+                if !known_folders.contains(parent) {
+                    folder.parent = None;
+                    root_folders.push(folder.id.clone());
+                    repaired.push(format!("moved folder {} to root", folder.id));
+                }
+            }
+        }
+        for id in root_folders {
+            let container = ContainerId::Folder(id.clone());
+            for folder in self.folders.values_mut() {
+                folder.child_order.retain(|child| child != &container);
+            }
+            if !self.root.contains(&container) {
+                self.root.push(container);
+            }
         }
         for project in self.projects.values_mut() {
             if let Some(folder) = &project.folder {
@@ -1963,6 +2149,24 @@ impl Db {
                     project.folder = None;
                     repaired.push(format!("moved project {} to root", project.id));
                 }
+            }
+        }
+        let mut root_tags: Vec<TagId> = Vec::new();
+        for tag in self.tags.values_mut() {
+            if let Some(parent) = &tag.parent {
+                if !known_tags.contains(parent) {
+                    tag.parent = None;
+                    root_tags.push(tag.id.clone());
+                    repaired.push(format!("moved tag {} to root", tag.id));
+                }
+            }
+        }
+        for id in root_tags {
+            for tag in self.tags.values_mut() {
+                tag.child_order.retain(|child| child != &id);
+            }
+            if !self.tag_roots.contains(&id) {
+                self.tag_roots.push(id);
             }
         }
 

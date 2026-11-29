@@ -87,10 +87,22 @@ impl Store {
                 data.revision = data.revision.saturating_add(1);
                 data.updated_at = now();
                 persist::save_data(&paths, &data)?;
-                warning = Some(format!(
+                let _ = persist::append_journal(
+                    &paths,
+                    &persist::JournalEntry {
+                        revision: data.revision,
+                        at: data.updated_at,
+                        label: "Repaired library".to_string(),
+                    },
+                );
+                let repair_message = format!(
                     "Library repaired ({problem}); applied: {}",
                     fixes.join(", ")
-                ));
+                );
+                warning = Some(match warning.take() {
+                    Some(existing) => format!("{existing} {repair_message}"),
+                    None => repair_message,
+                });
             } else {
                 return Err(Error::Corrupt(format!(
                     "library invariants failed: {problem}"
@@ -149,6 +161,13 @@ impl Store {
         if self.data.db.settings.seeded_running_view
             && self.data.db.settings.cleared_running_icon
         {
+            return Ok(());
+        }
+        // Never append a seed step to an existing undo trail. A fresh library
+        // has only its initial history entry; after an import or any real
+        // change, seeding would become the top Undo target instead of the
+        // user's last action.
+        if self.history.entries.len() > 1 {
             return Ok(());
         }
         self.mutate(|db, _at| {

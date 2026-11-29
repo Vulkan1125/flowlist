@@ -238,7 +238,7 @@ impl Server {
         if let Some(parent) = string_arg(args, "parent") {
             new_task.parent = Some(self.store.db().resolve_task(&parent)?);
         }
-        new_task.tag_paths = string_array(args, "tags");
+        new_task.tag_paths = string_array(args, "tags")?;
         if let Some(due) = string_arg(args, "due") {
             new_task.due = Some(parse_stamp(&due, reference)?);
         }
@@ -291,7 +291,7 @@ impl Server {
         if bool_arg(args, "sequential").unwrap_or(false) {
             new_task.sequential = true;
         }
-        new_task.attachments = string_array(args, "attachments");
+        new_task.attachments = string_array(args, "attachments")?;
         let outcome = self.store.execute(CoreCommand::CreateTask(new_task))?;
         let created = outcome
             .created
@@ -380,7 +380,7 @@ impl Server {
         if bool_arg(args, "clear_attachments").unwrap_or(false) {
             patch.attachments = Some(Vec::new());
         } else if args.get("attachments").is_some() {
-            patch.attachments = Some(string_array(args, "attachments"));
+            patch.attachments = Some(string_array(args, "attachments")?);
         }
         self.store.execute(CoreCommand::UpdateTask {
             id: id.clone(),
@@ -511,8 +511,8 @@ impl Server {
                     .map_err(|error| anyhow!("{error}"))
             })
             .collect::<Result<Vec<_>>>()?;
-        let add = string_array(args, "add");
-        let remove = string_array(args, "remove");
+        let add = string_array(args, "add")?;
+        let remove = string_array(args, "remove")?;
         let mut add_ids = Vec::new();
         for path in add {
             add_ids.push(self.ensure_tag_chain(&path)?);
@@ -722,7 +722,7 @@ impl Server {
                         include_children: true,
                     });
                 }
-                for tag in string_array(args, "tags") {
+                for tag in string_array(args, "tags")? {
                     conditions.push(Condition::Tag {
                         id: resolve_tag(db, &tag)?,
                         include_children: true,
@@ -836,10 +836,7 @@ impl Server {
         project.due = optional_stamp(args, "due", reference)?;
         project.defer = optional_stamp(args, "defer", reference)?;
         project.planned = optional_stamp(args, "planned", reference)?;
-        project.review_interval_days = args
-            .get("review_interval_days")
-            .and_then(Value::as_u64)
-            .map(|value| value as u32);
+        project.review_interval_days = optional_u32(args, "review_interval_days")?;
         project.kind = string_arg(args, "kind")
             .as_deref()
             .map(parse_project_kind)
@@ -852,7 +849,7 @@ impl Server {
         if let Some(icon) = string_arg(args, "icon") {
             project.icon = parse_project_icon(&icon)?;
         }
-        project.attachments = string_array(args, "attachments");
+        project.attachments = string_array(args, "attachments")?;
         let outcome = self.store.execute(CoreCommand::CreateProject(project))?;
         let created = outcome.created.first().cloned().unwrap_or_default();
         let id = self.store.db().resolve_project(&created)?;
@@ -881,8 +878,8 @@ impl Server {
         patch.due = stamp_patch(args, "due", reference)?;
         patch.defer = stamp_patch(args, "defer", reference)?;
         patch.planned = stamp_patch(args, "planned", reference)?;
-        if let Some(days) = args.get("review_interval_days").and_then(Value::as_u64) {
-            patch.review_interval_days = Some(days as u32);
+        if let Some(days) = optional_u32(args, "review_interval_days")? {
+            patch.review_interval_days = Some(days);
         }
         if let Some(next) = string_arg(args, "next_review") {
             patch.next_review = Some(flowlist_core::parse::parse_date(&next, reference)?);
@@ -904,7 +901,7 @@ impl Server {
         if bool_arg(args, "clear_attachments").unwrap_or(false) {
             patch.attachments = Some(Vec::new());
         } else if args.get("attachments").is_some() {
-            patch.attachments = Some(string_array(args, "attachments"));
+            patch.attachments = Some(string_array(args, "attachments")?);
         }
         if let Some(alerts) = string_arg(args, "alerts") {
             patch.alerts = Some(if alerts.eq_ignore_ascii_case("none") {
@@ -1859,27 +1856,49 @@ fn bool_arg(args: &Value, key: &str) -> Option<bool> {
     args.get(key).and_then(Value::as_bool)
 }
 
-fn string_array(args: &Value, key: &str) -> Vec<String> {
-    args.get(key)
-        .and_then(Value::as_array)
-        .map(|values| {
-            values
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
+fn string_array(args: &Value, key: &str) -> Result<Vec<String>> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(values)) => values
+            .iter()
+            .map(|value| {
+                value
+                    .as_str()
+                    .map(str::to_string)
+                    .ok_or_else(|| anyhow!("{key} values must be strings"))
+            })
+            .collect(),
+        _ => bail!("{key} must be an array of strings"),
+    }
+}
+
+fn optional_u32(args: &Value, key: &str) -> Result<Option<u32>> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(number)) => {
+            let value = number
+                .as_u64()
+                .ok_or_else(|| anyhow!("{key} must be a whole number"))?;
+            u32::try_from(value)
+                .map(Some)
+                .map_err(|_| anyhow!("{key} is too large"))
+        }
+        _ => bail!("{key} must be a whole number or null"),
+    }
 }
 
 fn id_list(args: &Value, key: &str) -> Result<Vec<String>> {
     match args.get(key) {
         Some(Value::String(value)) => Ok(vec![value.clone()]),
-        Some(Value::Array(values)) => Ok(values
+        Some(Value::Array(values)) => values
             .iter()
-            .filter_map(Value::as_str)
-            .map(str::to_string)
-            .collect()),
+            .map(|value| {
+                value
+                    .as_str()
+                    .map(str::to_string)
+                    .ok_or_else(|| anyhow!("{key} values must be strings"))
+            })
+            .collect(),
         _ => bail!("missing required argument: {key}"),
     }
 }
@@ -1920,6 +1939,9 @@ fn estimate_patch(args: &Value) -> Result<Option<Option<u32>>> {
                 .ok_or_else(|| anyhow!("estimate_min must be a whole number of minutes"))?;
             let value = u32::try_from(value)
                 .map_err(|_| anyhow!("estimate_min is too large"))?;
+            if value == 0 {
+                bail!("estimate_min must be greater than zero");
+            }
             Ok(Some(Some(value)))
         }
         Some(Value::String(value)) => {
@@ -2156,6 +2178,42 @@ mod tests {
         assert!(
             server
                 .tool_add_task(&json!({"title": "Bad", "repeat": "every 1000 days"}))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn project_tools_reject_bad_review_ranges() {
+        let (_dir, mut server) = server();
+        assert!(
+            server
+                .tool_create_project(&json!({
+                    "name": "P",
+                    "review_interval_days": 4_294_967_297u64,
+                }))
+                .is_err()
+        );
+        assert!(
+            server
+                .tool_create_project(&json!({
+                    "name": "P",
+                    "review_interval_days": "weekly",
+                }))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn add_task_rejects_wrong_array_element_types() {
+        let (_dir, mut server) = server();
+        assert!(
+            server
+                .tool_add_task(&json!({"title": "Bad", "tags": ["ok", 4]}))
+                .is_err()
+        );
+        assert!(
+            server
+                .tool_add_task(&json!({"title": "Bad", "attachments": "not-an-array"}))
                 .is_err()
         );
     }

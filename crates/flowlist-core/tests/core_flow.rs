@@ -651,6 +651,80 @@ fn recovery_report_names_commands_after_the_backup() {
 }
 
 #[test]
+fn folder_and_tag_parent_cycles_are_repaired() {
+    let mut db = flowlist_core::db::Db::new();
+    let f1 = FolderId::new();
+    let f2 = FolderId::new();
+    let mut a = flowlist_core::model::Folder::new("A");
+    a.id = f1.clone();
+    a.parent = Some(f2.clone());
+    let mut b = flowlist_core::model::Folder::new("B");
+    b.id = f2.clone();
+    b.parent = Some(f1.clone());
+    db.folders.insert(f1.clone(), a);
+    db.folders.insert(f2.clone(), b);
+
+    let t1 = TagId::new();
+    let t2 = TagId::new();
+    let mut x = flowlist_core::model::Tag::new("x");
+    x.id = t1.clone();
+    x.parent = Some(t2.clone());
+    let mut y = flowlist_core::model::Tag::new("y");
+    y.id = t2.clone();
+    y.parent = Some(t1.clone());
+    db.tags.insert(t1.clone(), x);
+    db.tags.insert(t2.clone(), y);
+
+    assert!(db.validate().is_err());
+    let fixes = db.repair();
+    assert!(fixes.iter().any(|fix| fix.contains("folder")));
+    assert!(fixes.iter().any(|fix| fix.contains("tag")));
+    db.validate().unwrap();
+    assert_eq!(db.folders[&f1].parent, None);
+    assert_eq!(db.folders[&f2].parent, None);
+    assert_eq!(db.tags[&t1].parent, None);
+    assert_eq!(db.tags[&t2].parent, None);
+}
+
+#[test]
+fn invalid_repeat_and_review_storage_is_repaired() {
+    let mut db = flowlist_core::db::Db::new();
+    db.settings.default_review_days = 0;
+    let project = db.add_project(flowlist_core::model::Project::new("P"));
+    db.projects.get_mut(&project).unwrap().review_interval_days = 10_000;
+    let mut task = Task::new("Repeat");
+    let mut rule = RepeatRule::new(RepeatMode::DueAgain, 1, IntervalUnit::Days);
+    rule.every = 0;
+    task.repeat = Some(rule);
+    db.add_task_to_inbox(task);
+
+    assert!(db.validate().is_err());
+    let fixes = db.repair();
+    assert!(!fixes.is_empty());
+    db.validate().unwrap();
+    assert_eq!(db.projects[&project].review_interval_days, 365);
+    assert_eq!(db.settings.default_review_days, 1);
+    assert_eq!(
+        db.tasks.values().next().unwrap().repeat.as_ref().unwrap().every,
+        1
+    );
+}
+
+#[test]
+fn wrong_shaped_json_does_not_count_as_an_empty_library() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths.clone()).unwrap();
+    add(&mut store, "KEEP");
+    drop(store);
+
+    std::fs::write(paths.data(), b"{}").unwrap();
+    let store = Store::open(paths.clone()).unwrap();
+    let warning = store.warning().expect("recovery warning");
+    assert!(warning.contains("unexpected library shape"), "{warning}");
+    assert!(warning.contains("KEEP"), "{warning}");
+}
+
+#[test]
 fn query_views_and_stats_agree() {
     use flowlist_core::model::BuiltinPerspective;
     use flowlist_core::query;

@@ -68,7 +68,7 @@ pub fn parse_duration(input: &str) -> Result<u32> {
     }
     flush(&mut total, &mut number, &mut unit, &mut matched)?;
 
-    if !matched || total <= 0.0 {
+    if !matched || total < 1.0 || total > f64::from(u32::MAX) {
         return Err(Error::invalid(format!("invalid duration “{input}”")));
     }
     Ok(total.round() as u32)
@@ -94,5 +94,7 @@ mod tests {
         assert!(parse_duration("").is_err());
         assert!(parse_duration("soon").is_err());
         assert!(parse_duration("3 bananas").is_err());
+        assert!(parse_duration("0.4m").is_err());
+        assert!(parse_duration("9999999999h").is_err());
     }
 }

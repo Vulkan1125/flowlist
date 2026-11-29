@@ -134,6 +134,7 @@ pub fn append_journal(paths: &DataPaths, entry: &JournalEntry) -> Result<()> {
         .open(&path)?;
     writeln!(file, "{}", serde_json::to_string(entry)?)?;
     file.sync_data()?;
+    drop(file);
     if fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0) > 1_000_000 {
         trim_journal(&path)?;
     }
@@ -161,7 +162,21 @@ pub fn journal_since(paths: &DataPaths, revision: u64) -> Vec<JournalEntry> {
 }
 
 pub fn load_data(paths: &DataPaths) -> Result<(DataFile, Option<String>)> {
-    let (value, warning) = atomic::read_with_backup::<serde_json::Value>(&paths.data())?;
+    let (value, warning) = atomic::read_with_backup_validated::<serde_json::Value, _>(
+        &paths.data(),
+        |value| {
+            // A bare pre-release database has `tasks`; a normal data file has
+            // `db` plus its envelope. `{}` or `{"db":{}}` must not be taken as
+            // a valid empty library when a real snapshot exists. The document
+            // must also survive migration and typed deserialization.
+            let shaped = value.get("tasks").is_some()
+                || (value.get("db").is_some()
+                    && (value.get("revision").is_some()
+                        || value.get("schema_version").is_some()
+                        || value.get("updated_at").is_some()));
+            shaped && migrate::prepare(value.clone()).is_ok()
+        },
+    )?;
     let file = migrate::prepare(value)?;
     Ok((file, warning))
 }

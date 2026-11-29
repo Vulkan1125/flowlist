@@ -2752,7 +2752,7 @@ fn cmd_export(cli: &Cli, args: ExportArgs) -> Result<()> {
     };
     match args.output {
         Some(path) => {
-            std::fs::write(&path, contents)
+            persist::atomic::atomic_write(&path, contents.as_bytes())
                 .with_context(|| format!("writing {}", path.display()))?;
             println!("Wrote {}", path.display());
         }

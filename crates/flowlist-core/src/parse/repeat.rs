@@ -20,7 +20,7 @@ pub fn parse_repeat(input: &str, reference: DateTime<Utc>) -> Result<RepeatRule>
 
     let pattern = detect_pattern(&text);
     let (every, unit) = if pattern.is_some() {
-        parse_interval_anywhere(&text).unwrap_or((1, IntervalUnit::Months))
+        parse_interval_anywhere(&text)?.unwrap_or((1, IntervalUnit::Months))
     } else {
         match single_word_rule(&text) {
             Some(pair) => pair,
@@ -109,20 +109,23 @@ fn detect_pattern(text: &str) -> Option<RepeatPattern> {
 /// Find a cadence anywhere in the phrase so pattern wording may come before or
 /// after it: "monthly on the third Thursday" and "the last weekend day of every
 /// two months" both work.
-fn parse_interval_anywhere(text: &str) -> Option<(u32, IntervalUnit)> {
+fn parse_interval_anywhere(text: &str) -> Result<Option<(u32, IntervalUnit)>> {
     let tokens: Vec<&str> = text.split_whitespace().collect();
     for (index, token) in tokens.iter().enumerate() {
         if let Some(pair) = single_word_rule(clean_token(token)) {
-            return Some(pair);
+            return Ok(Some(pair));
         }
         if clean_token(token) == "every" {
             let rest = tokens[index..].join(" ");
-            if let Ok(pair) = parse_interval(&rest) {
-                return Some(pair);
+            if let Some(next) = tokens.get(index + 1)
+                && next.chars().any(|ch| ch.is_ascii_digit())
+            {
+                return parse_interval(&rest).map(Some);
             }
+            return parse_interval(&rest).map(Some).or(Ok(None));
         }
     }
-    None
+    Ok(None)
 }
 
 fn single_word_rule(text: &str) -> Option<(u32, IntervalUnit)> {
@@ -151,6 +154,8 @@ fn parse_interval(text: &str) -> Result<(u32, IntervalUnit)> {
             return Err(Error::invalid("Repeat every must be 1–999"));
         }
         value
+    } else if tokens[0].chars().any(|ch| ch.is_ascii_digit()) {
+        return Err(Error::invalid("Repeat interval must be a whole number"));
     } else {
         1
     };
@@ -224,6 +229,12 @@ mod tests {
             rule.pattern,
             Some(RepeatPattern::NthWeekday { nth: 2, weekday: 2 })
         );
+
+        // A bad interval must not fall back to every month just because the
+        // rule also has a calendar pattern.
+        assert!(parse_repeat("every 0 months on the third thursday", now).is_err());
+        assert!(parse_repeat("every 1000 months on the third thursday", now).is_err());
+        assert!(parse_repeat("every 1.5 days", now).is_err());
 
         let rule = parse_repeat("last weekend day", now).unwrap();
         assert_eq!(rule.unit, IntervalUnit::Months);

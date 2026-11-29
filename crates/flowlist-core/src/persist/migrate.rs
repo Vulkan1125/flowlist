@@ -21,10 +21,21 @@ pub fn prepare(mut value: Value) -> Result<DataFile> {
         });
     }
 
-    let version = value
-        .get("schema_version")
-        .and_then(Value::as_u64)
-        .unwrap_or(0) as u32;
+    let version = match value.get("schema_version") {
+        None => 0,
+        Some(Value::Number(number)) => number.as_u64().ok_or_else(|| {
+            Error::Import("schema_version must be a non-negative integer".to_string())
+        })?,
+        Some(_) => {
+            return Err(Error::Import(
+                "schema_version must be a non-negative integer".to_string(),
+            ));
+        }
+    };
+    let version = u32::try_from(version).map_err(|_| Error::SchemaTooNew {
+        found: u32::MAX,
+        supported: SCHEMA_VERSION,
+    })?;
 
     if version > SCHEMA_VERSION {
         return Err(Error::SchemaTooNew {
@@ -114,6 +125,11 @@ mod tests {
             prepare(value),
             Err(Error::SchemaTooNew { found: 99, .. })
         ));
+        // A version that overflows u32 must not wrap back to v0.
+        let value = json!({"schema_version": 4_294_967_296u64, "db": {}});
+        assert!(prepare(value).is_err());
+        let value = json!({"schema_version": "one", "db": {}});
+        assert!(prepare(value).is_err());
     }
 
     #[test]

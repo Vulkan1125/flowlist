@@ -89,33 +89,57 @@ fn sync_dir(parent: &Path) {
 /// file is missing or unreadable. Returns the value plus an optional warning
 /// describing what was recovered.
 pub fn read_with_backup<T: DeserializeOwned>(path: &Path) -> Result<(T, Option<String>)> {
+    read_with_backup_validated(path, |_| true)
+}
+
+/// Like `read_with_backup`, but a parsed value that fails `valid` is treated as
+/// corrupt. This lets `data.json` reject a valid-but-wrong document such as
+/// `{}` and fall back to a real snapshot.
+pub fn read_with_backup_validated<T, F>(
+    path: &Path,
+    valid: F,
+) -> Result<(T, Option<String>)>
+where
+    T: DeserializeOwned,
+    F: Fn(&T) -> bool,
+{
+    let parsed = |bytes: &[u8]| -> Option<T> {
+        serde_json::from_slice::<T>(bytes)
+            .ok()
+            .filter(|value| valid(value))
+    };
     match fs::read(path) {
-        Ok(bytes) => match serde_json::from_slice(&bytes) {
-            Ok(value) => Ok((value, None)),
-            Err(error) => {
-                for backup in backup_candidates(path) {
-                    if let Some(value) = fs::read(&backup)
-                        .ok()
-                        .and_then(|bytes| serde_json::from_slice::<T>(&bytes).ok())
-                    {
-                        return Ok((
-                            value,
-                            Some(format!(
-                                "{} was corrupt ({}); recovered from {}. Changes made after that snapshot were not recovered.",
-                                path.display(),
-                                error,
-                                backup.display()
-                            )),
-                        ));
-                    }
-                }
-                Err(Error::Corrupt(format!("{}: {error}", path.display())))
+        Ok(bytes) => {
+            if let Some(value) = parsed(&bytes) {
+                return Ok((value, None));
             }
-        },
+            let reason = serde_json::from_slice::<T>(&bytes)
+                .err()
+                .map(|error| error.to_string())
+                .unwrap_or_else(|| "unexpected library shape".to_string());
+            for backup in backup_candidates(path) {
+                if let Some(value) = fs::read(&backup)
+                    .ok()
+                    .and_then(|bytes| parsed(&bytes))
+                {
+                    return Ok((
+                        value,
+                        Some(format!(
+                            "{} was corrupt ({}); recovered from {}. Changes made after that snapshot were not recovered.",
+                            path.display(),
+                            reason,
+                            backup.display()
+                        )),
+                    ));
+                }
+            }
+            Err(Error::Corrupt(format!("{}: {reason}", path.display())))
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             for backup in backup_candidates(path) {
-                if let Ok(bytes) = fs::read(&backup)
-                    && let Ok(value) = serde_json::from_slice::<T>(&bytes)
+                if let Some(value) = fs::read(&backup)
+                    .ok()
+                    .and_then(|bytes| parsed(&bytes))
                 {
                     return Ok((
                         value,
@@ -144,7 +168,8 @@ fn backup_candidates(path: &Path) -> Vec<PathBuf> {
     for index in 1..=3 {
         out.push(path.with_file_name(format!("{name}.bak.{index}")));
     }
-    if let Some(parent) = path.parent()
+    if name == "data.json"
+        && let Some(parent) = path.parent()
         && let Ok(entries) = fs::read_dir(parent.join("backups"))
     {
         let mut snapshots: Vec<PathBuf> = entries
@@ -175,12 +200,19 @@ fn maybe_snapshot(path: &Path, parent: &Path, file_name: &str) {
     }
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
+        .map(|duration| duration.as_millis() as u64)
         .unwrap_or_default();
-    let newest = snapshot_stamps(&dir).into_iter().max();
-    if newest.is_none_or(|stamp| now.saturating_sub(stamp) >= 10 * 60) {
-        let destination = dir.join(format!("data-{now}.json"));
-        let _ = fs::copy(path, destination);
+    let stamps = snapshot_stamps(&dir);
+    let newest = stamps.iter().copied().max();
+    // Keep the first dozen writes as snapshots, then one every ten minutes.
+    if stamps.len() < 12 || newest.is_none_or(|stamp| now.saturating_sub(stamp) >= 10 * 60 * 1000) {
+        // Never preserve a corrupt primary as a "good" snapshot.
+        if let Ok(bytes) = fs::read(path)
+            && serde_json::from_slice::<serde_json::Value>(&bytes).is_ok()
+        {
+            let destination = dir.join(format!("data-{now}.json"));
+            let _ = fs::write(destination, bytes);
+        }
     }
     prune_snapshots(&dir, now);
 }
@@ -210,13 +242,13 @@ fn prune_snapshots(dir: &Path, now: u64) {
     let mut days: std::collections::HashSet<u64> = std::collections::HashSet::new();
     for stamp in stamps {
         let age = now.saturating_sub(stamp);
-        let keep = if age <= 2 * 60 * 60 && recent < 12 {
+        let keep = if age <= 2 * 60 * 60 * 1000 && recent < 12 {
             recent += 1;
             true
-        } else if age <= 48 * 60 * 60 {
-            hours.insert(stamp / 3600)
-        } else if age <= 30 * 24 * 60 * 60 {
-            days.insert(stamp / 86_400)
+        } else if age <= 48 * 60 * 60 * 1000 {
+            hours.insert(stamp / 3_600_000)
+        } else if age <= 30 * 24 * 60 * 60 * 1000 {
+            days.insert(stamp / 86_400_000)
         } else {
             false
         };
