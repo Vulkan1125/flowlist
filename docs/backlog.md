@@ -171,9 +171,10 @@ integrations are tracked separately and are not part of this phase.
       Defer, Planned, Estimate and Checklist columns, and widths fitted to the
       window and inspector. Both modes and every checkbox persist in the Mac
       session per view.
-- [x] **Columns layout polish** — the Columns header drags to reorder, the
-      divider between cells drags to resize (per view), and Due, Defer,
-      Planned and Flag edit straight in the cell. Widths survive a relaunch
+- [x] **Columns layout polish** — the Columns header drags to reorder with a
+      highlighted target and edge marker, the divider between cells drags to
+      resize (per view), and Due, Defer, Planned and Flag edit straight in the
+      cell. The last column has no trailing divider. Widths survive a relaunch
       and narrow windows scale the set instead of clipping a column.
 - [ ] **Rich-text notes** — bold, italics, lists, links and inline images
       alongside the existing plain-text fallback.

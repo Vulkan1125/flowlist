@@ -97,8 +97,10 @@ choice, so a compact project list and a roomy Today list can sit side by side.
 - **Columns** puts each task on one line. Project, Tags, Due and Flag are on by
   default; Defer, Planned, Estimate and Checklist can be added. A header strip
   names the columns: drag a header to reorder it, or drag the divider between
-  two cells to resize a column. Widths are saved with the view and still fit
-  when the window narrows. Click a Due, Defer or Planned cell to open its
+  two cells to resize a column. While a header is dragged, the header it will
+  land on is highlighted and an edge marker shows which side of it takes the
+  column. The last column has no divider after it. Widths are saved with the
+  view and still fit when the window narrows. Click a Due, Defer or Planned cell to open its
   calendar in place, or the Flag cell to toggle the flag. Other cells still
   open the inspector.
 

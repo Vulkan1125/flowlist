@@ -103,8 +103,9 @@ working domain and GUI. This page tracks what is implemented and verified.
       Tags, Due, Flag, Defer, Planned, Estimate, Checklist). The title,
       completion circle, subtask chevron and drag targets always stay, column
       widths fit the window and inspector, and every choice is remembered per
-      view. The Columns header drags to reorder, the cell divider drags to
-      resize, and the Due, Defer, Planned and Flag cells edit in place.
+      view. The Columns header drags to reorder with a marked landing edge,
+      the cell divider drags to resize (and the last column has no trailing
+      divider), and the Due, Defer, Planned and Flag cells edit in place.
 - [x] First Available filter (only the next actionable row)
 - [x] Per-perspective sort, grouping, completed and availability memory
 - [x] Separate light and dark main-window backgrounds with a shared opacity

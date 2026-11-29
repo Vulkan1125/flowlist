@@ -109,22 +109,24 @@ pub(super) fn visible_column_ids(columns: &[String]) -> Vec<&str> {
         .collect()
 }
 
-/// Move one column to where the pointer dropped it. Removing an earlier
-/// column shifts the target left, so inserting at the original target index
-/// lands after a target on the right and before one on the left.
+/// Move one column before or after the header it was dropped on. The drop
+/// side comes from the visible marker, so the result matches what the user
+/// saw rather than the direction the pointer happened to travel.
 pub(super) fn reordered_columns(
     columns: &[String],
     dragged: &str,
     target: &str,
+    after: bool,
 ) -> Option<Vec<String>> {
     if dragged == target {
         return None;
     }
     let from = columns.iter().position(|column| column == dragged)?;
-    let target_index = columns.iter().position(|column| column == target)?;
     let mut reordered = columns.to_vec();
     let column = reordered.remove(from);
-    reordered.insert(target_index.min(reordered.len()), column);
+    let target_index = reordered.iter().position(|column| column == target)?;
+    let insert = (target_index + usize::from(after)).min(reordered.len());
+    reordered.insert(insert, column);
     Some(reordered)
 }
 
@@ -3223,7 +3225,9 @@ impl FlowlistApp {
     }
 
     /// One header strip above the Columns rows. Its cells share the row
-    /// column widths and are the drag handles for reordering.
+    /// column widths and are the drag handles for reordering. While a header
+    /// is dragged, the hovered cell shows which side of it will receive the
+    /// column.
     fn render_column_header(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let ids = visible_column_ids(&self.columns);
@@ -3231,48 +3235,109 @@ impl FlowlistApp {
             return div().into_any_element();
         }
         let widths = column_widths(self.content_pane_width(), &ids, &self.column_widths);
+        let dragging = cx.has_active_drag();
         let mut line = div().flex().items_center().child(div().flex_grow());
         for (index, id) in ids.iter().enumerate() {
-            let label = column_label(id);
-            let key = format!("header:{id}");
+            let column = *id;
+            let label = column_label(column);
+            let drop_after = dragging
+                .then_some(self.column_drop_target.as_ref())
+                .flatten()
+                .filter(|(target, _)| target == column)
+                .map(|(_, after)| *after);
+            let key = format!("header:{column}");
             let sink = self.column_boxes.clone();
-            let drag_id = id.to_string();
-            let drop_id = id.to_string();
+            let drag_id = column.to_string();
+            let drop_id = column.to_string();
+            let hover_id = column.to_string();
+            let mut cell = div()
+                .relative()
+                .on_children_prepainted(move |bounds, _, _| {
+                    if let Some(bounds) = bounds.first() {
+                        sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
+                    }
+                })
+                .id(super::sid(format!("column-header:{column}")))
+                .w(px(widths.get(index).copied().unwrap_or(COLUMN_MIN)))
+                .h(px(22.))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .rounded_sm()
+                .text_xs()
+                .text_color(theme.text_faint)
+                .cursor(CursorStyle::OpenHand)
+                .hover(|style| style.bg(theme.hover))
+                .when(drop_after.is_some(), |this| {
+                    this.bg(theme.selection).text_color(theme.accent)
+                })
+                .child(label);
+            if let Some(after) = drop_after {
+                let marker = div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .w(px(2.))
+                    .bg(theme.accent);
+                cell = cell.child(if after {
+                    marker.right_0()
+                } else {
+                    marker.left_0()
+                });
+            }
             line = line.child(
-                div()
-                    .on_children_prepainted(move |bounds, _, _| {
-                        if let Some(bounds) = bounds.first() {
-                            sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
+                cell.on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        if this.column_drop_target.take().is_some() {
+                            cx.notify();
                         }
-                    })
-                    .id(super::sid(format!("column-header:{id}")))
-                    .w(px(widths.get(index).copied().unwrap_or(COLUMN_MIN)))
-                    .h(px(22.))
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .rounded_sm()
-                    .text_xs()
-                    .text_color(theme.text_faint)
-                    .cursor(CursorStyle::OpenHand)
-                    .hover(|style| style.bg(theme.hover))
-                    .child(label)
-                    .on_drag(
-                        DragColumn {
-                            id: drag_id,
-                            label: label.to_string(),
-                        },
-                        move |payload, position, window, cx| {
-                            column_ghost(payload, position, window, cx, theme)
-                        },
-                    )
-                    .on_drop::<DragColumn>(
-                        cx.listener(move |this, payload: &DragColumn, _, cx| {
-                            this.move_column(&payload.id, &drop_id, cx);
-                        }),
-                    ),
+                    }),
+                )
+                .on_drag(
+                    DragColumn {
+                        id: drag_id,
+                        label: label.to_string(),
+                    },
+                    move |payload, position, window, cx| {
+                        column_ghost(payload, position, window, cx, theme)
+                    },
+                )
+                .on_drag_move::<DragColumn>(cx.listener(
+                    move |this, event: &DragMoveEvent<DragColumn>, _, cx| {
+                        // Every drag handler runs in the capture phase, so
+                        // only the header under the pointer may claim the
+                        // drop; otherwise the last header would always win.
+                        if !event.bounds.contains(&event.event.position) {
+                            return;
+                        }
+                        let dragged = event.drag(cx).id.clone();
+                        if dragged == hover_id {
+                            return;
+                        }
+                        let pointer = f32::from(event.event.position.x);
+                        let center = f32::from(event.bounds.origin.x)
+                            + f32::from(event.bounds.size.width) / 2.0;
+                        let target = (hover_id.clone(), pointer > center);
+                        if this.column_drop_target.as_ref() != Some(&target) {
+                            this.column_drop_target = Some(target);
+                            cx.notify();
+                        }
+                    },
+                ))
+                .on_drop::<DragColumn>(
+                    cx.listener(move |this, payload: &DragColumn, _, cx| {
+                        let after = this
+                            .column_drop_target
+                            .as_ref()
+                            .filter(|(target, _)| target == &drop_id)
+                            .map(|(_, after)| *after)
+                            .unwrap_or(false);
+                        this.move_column(&payload.id, &drop_id, after, cx);
+                    }),
+                ),
             );
         }
         div()
@@ -4049,35 +4114,41 @@ impl FlowlistApp {
                     prefix,
                     total,
                 };
-                let grip_key = format!("resize:{column}");
-                let grip_sink = self.column_boxes.clone();
-                cell = cell.child(
-                    div()
-                        .on_children_prepainted(move |bounds, _, _| {
-                            if let Some(bounds) = bounds.first() {
-                                grip_sink
-                                    .borrow_mut()
-                                    .insert(grip_key.clone(), bounds_box(bounds));
-                            }
-                        })
-                        .id(super::sid(format!("column-grip:{column}")))
-                        .absolute()
-                        .right_0()
-                        .top_0()
-                        .bottom_0()
-                        .w(px(5.))
-                        .flex()
-                        .items_center()
-                        .justify_end()
-                        .cursor(CursorStyle::ResizeLeftRight)
-                        .hover(|style| style.bg(theme.border))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|_, _, _, cx| cx.stop_propagation()),
-                        )
-                        .on_drag(drag, column_resize_ghost)
-                        .child(div().w(px(1.)).h_full().bg(theme.border_soft)),
-                );
+                // The divider sits between two columns. The last column has
+                // no trailing edge, so it cannot look like another column is
+                // waiting to the right. Its width still changes from the
+                // divider to its left.
+                if index + 1 < ids.len() {
+                    let grip_key = format!("resize:{column}");
+                    let grip_sink = self.column_boxes.clone();
+                    cell = cell.child(
+                        div()
+                            .on_children_prepainted(move |bounds, _, _| {
+                                if let Some(bounds) = bounds.first() {
+                                    grip_sink
+                                        .borrow_mut()
+                                        .insert(grip_key.clone(), bounds_box(bounds));
+                                }
+                            })
+                            .id(super::sid(format!("column-grip:{column}")))
+                            .absolute()
+                            .right_0()
+                            .top_0()
+                            .bottom_0()
+                            .w(px(5.))
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .cursor(CursorStyle::ResizeLeftRight)
+                            .hover(|style| style.bg(theme.border))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|_, _, _, cx| cx.stop_propagation()),
+                            )
+                            .on_drag(drag, column_resize_ghost)
+                            .child(div().w(px(1.)).h_full().bg(theme.border_soft)),
+                    );
+                }
                 prefix += width;
                 line = line.child(cell);
             }
@@ -4850,19 +4921,18 @@ mod tests {
     }
 
     #[test]
-    fn dropping_a_header_reorders_it_in_pointer_direction() {
+    fn dropping_a_header_moves_it_to_the_marked_side() {
         let columns: Vec<String> = ["project", "tags", "due", "flag"]
             .iter()
             .map(|id| id.to_string())
             .collect();
-        // Dragging left onto an earlier header lands before it.
-        let reordered = reordered_columns(&columns, "flag", "tags").unwrap();
+        // The drop side drives the result, whichever way the pointer moved.
+        let reordered = reordered_columns(&columns, "flag", "tags", false).unwrap();
         assert_eq!(reordered, ["project", "flag", "tags", "due"]);
-        // Dragging right onto a later header lands after it.
-        let reordered = reordered_columns(&columns, "project", "due").unwrap();
+        let reordered = reordered_columns(&columns, "project", "due", true).unwrap();
         assert_eq!(reordered, ["tags", "due", "project", "flag"]);
         // Dropping on the same header is a no-op.
-        assert!(reordered_columns(&columns, "due", "due").is_none());
+        assert!(reordered_columns(&columns, "due", "due", false).is_none());
     }
 
     #[test]

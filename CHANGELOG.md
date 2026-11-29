@@ -22,8 +22,10 @@
   subtask chevron and drag targets always stay.
 - **Columns layout.** Columns shows Project, Tags, Due and Flag by default,
   with optional Defer, Planned, Estimate and Checklist columns. A header strip
-  names the columns: drag a header to reorder, drag the divider to resize, and
-  click a Due, Defer, Planned or Flag cell to edit it in place. Widths and
+  names the columns: drag a header to reorder, with the target header and its
+  landing edge marked while dragging, or drag the divider to resize. The last
+  column has no trailing divider, so it never reads as an empty extra column.
+  Click a Due, Defer, Planned or Flag cell to edit it in place. Widths and
   order persist per view, and a narrow window scales the set instead of
   clipping a column.
 - **Keyboard and menu polish.** Every layout choice saves immediately, and the

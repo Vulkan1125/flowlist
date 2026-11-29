@@ -1043,6 +1043,10 @@ pub struct FlowlistApp {
     columns: Vec<String>,
     /// Pixel widths the user dragged a column to, keyed by column id.
     column_widths: BTreeMap<String, f32>,
+    /// Header being hovered during a column drag, and whether the column
+    /// would land after it.
+    column_drop_target: Option<(String, bool)>,
+
     /// Painted bounds of the column headers and resize grips, for probes.
     column_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
     /// Where an inline date cell opened the calendar. Cleared whenever the
@@ -1479,6 +1483,7 @@ impl FlowlistApp {
                 .map(|id| id.to_string())
                 .collect(),
             column_widths: BTreeMap::new(),
+            column_drop_target: None,
             column_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             inline_date_anchor: Rc::new(Cell::new(None)),
             scroll: ScrollHandle::new(),
@@ -2057,6 +2062,7 @@ impl FlowlistApp {
         self.hidden_fields = state.hidden_fields;
         self.columns = state.columns;
         self.column_widths = state.column_widths;
+        self.column_drop_target = None;
     }
 
     fn prune_selection(&mut self) {
@@ -5114,8 +5120,11 @@ impl FlowlistApp {
 
     /// Move a dragged header before or after the header it was dropped on.
     /// Dropping a header on itself changes nothing.
-    fn move_column(&mut self, dragged: &str, target: &str, cx: &mut Context<Self>) {
-        let Some(reordered) = content::reordered_columns(&self.columns, dragged, target) else {
+    fn move_column(&mut self, dragged: &str, target: &str, after: bool, cx: &mut Context<Self>) {
+        let reordered = content::reordered_columns(&self.columns, dragged, target, after);
+        self.column_drop_target = None;
+        let Some(reordered) = reordered else {
+            cx.notify();
             return;
         };
         self.columns = reordered;

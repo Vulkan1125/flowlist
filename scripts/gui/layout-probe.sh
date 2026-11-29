@@ -10,7 +10,7 @@
 #   5. switch to Columns and turn the Defer column on;
 #   6. resize a column, open a Due cell's calendar, and reorder a header;
 #   7. relaunch and confirm the layout, width and order survived;
-#   8. write screenshots of each mode and the inline calendar.
+#   8. write screenshots of each mode, the inline calendar and the drop marker.
 #
 # macOS, Swift and Accessibility permission are required, like the other GUI
 # probes.
@@ -207,6 +207,7 @@ drag_map_to() {
 	map=$1
 	from_key=$2
 	to_key=$3
+	shot_name=${4:-}
 	wait_map "$map" "$from_key"
 	wait_map "$map" "$to_key"
 	prev=""
@@ -227,7 +228,12 @@ PY
 		sleep 0.15
 	done
 	set -- $points
-	"$helpers/flowctl" drag $((WX + $1)) $((WY + $2)) $((WX + $3)) $((WY + $4))
+	"$helpers/flowctl" down $((WX + $1)) $((WY + $2))
+	sleep 0.2
+	"$helpers/flowctl" dragto $((WX + $3)) $((WY + $4))
+	sleep 0.4
+	if [ -n "$shot_name" ]; then shot "$shot_name"; fi
+	"$helpers/flowctl" up $((WX + $3)) $((WY + $4))
 	sleep 0.7
 }
 row_height() {
@@ -358,6 +364,22 @@ assert width > 0, d["column_widths"]
 assert width <= 240, width
 print(f"  due column dragged to {width:.0f}px")
 PY
+# The last column has no trailing divider; its width still changes from the
+# boundary on its left.
+before=$(python3 - "$state" <<'PY'
+import json, sys
+print(json.load(open(sys.argv[1]))["column_widths"].get("defer", 0))
+PY
+)
+drag_map column_boxes resize:flag 30 0
+python3 - "$state" "$before" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+before = float(sys.argv[2])
+after = d["column_widths"].get("defer", 0)
+assert before > 0 and after < before - 10, (before, after)
+print(f"  last column resized from the boundary before it: {before:.0f}px -> {after:.0f}px")
+PY
 
 echo "6b. A date cell opens the calendar in place"
 task=$(python3 - "$state" <<'PY'
@@ -375,7 +397,7 @@ wait_value date_picker ""
 echo "  clicking the Due cell opened and closed the shared calendar"
 
 echo "7. Dragging a header reorders the columns"
-drag_map_to column_boxes header:defer header:project
+drag_map_to column_boxes header:defer header:project columns-drop
 for _ in $(seq 1 60); do
 	first=$(python3 - "$state" <<'PY'
 import json, sys
@@ -455,6 +477,7 @@ if [ -n "${SHOT_DIR:-}" ]; then
 	cp "$shots/fluid.png" "$SHOT_DIR/gui-layout-fluid.png"
 	cp "$shots/columns.png" "$SHOT_DIR/gui-layout-columns.png"
 	cp "$shots/columns-date.png" "$SHOT_DIR/gui-layout-columns-date.png"
+	cp "$shots/columns-drop.png" "$SHOT_DIR/gui-layout-columns-drop.png"
 	echo "  copied screenshots to $SHOT_DIR"
 fi
 

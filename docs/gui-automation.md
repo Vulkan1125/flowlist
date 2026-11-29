@@ -52,12 +52,14 @@ checks that `Esc` closes it without moving the main view.
 `scripts/gui/layout-probe.sh` opens the View popover, switches to its Layout
 tab, changes density and checks the painted row actually shrinks, hides one
 fluid field, switches to Columns, turns on the Defer column, drags a column
-divider to resize it, opens the Due cell's calendar, drags a header to reorder
-the columns, checks the saved session and confirms a relaunch restores the
-same view's layout, widths and order. It also checks that a layout change
-leaves the View dot off, then selects High and All from the Priority dropdown.
-Set `SHOT_DIR` to copy the Fluid, Columns and inline-calendar screenshots out
-of the temporary directory.
+divider to resize it, resizes the last column from the boundary on its left,
+opens the Due cell's calendar, drags a header to reorder the columns while
+capturing the drop marker, checks the saved session and confirms a relaunch
+restores the same view's layout, widths and order. It also checks that a
+layout change leaves the View dot off, then selects High and All from the
+Priority dropdown.
+Set `SHOT_DIR` to copy the Fluid, Columns, inline-calendar and column-drag
+screenshots out of the temporary directory.
 
 ## The test-state hook
 
@@ -370,9 +372,9 @@ library:
   Notification menu, checks the full-screen reminder and collapses the section.
 - `scripts/gui/layout-probe.sh` covers the per-view View popover: Fluid
   default, Compact density, a hidden field, Columns mode, an optional column,
-  column resize, header reorder, inline calendar, the quiet layout dot, the
-  Priority multi-select and the patch in `session.json` that survives a
-  relaunch.
+  column resize (including the last column), header reorder with its drop
+  marker, inline calendar, the quiet layout dot, the Priority multi-select and
+  the patch in `session.json` that survives a relaunch.
 - `scripts/gui/inspector-sections-probe.sh` builds a repeat rule from the
   editable interval, unit dropdown, **Repeat on** dropdown, weekday strip and
   segmented controls, checks that a date-only task rejects **Hours** with the

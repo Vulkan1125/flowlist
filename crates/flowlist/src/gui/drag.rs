@@ -1,6 +1,8 @@
 //! Drag payloads and the floating ghost shown while dragging a task.
 
-use gpui::{App, Context, IntoElement, Pixels, Point, Render, Window, div, prelude::*, px};
+use gpui::{
+    App, Context, CursorStyle, IntoElement, Pixels, Point, Render, Window, div, prelude::*, px,
+};
 
 use flowlist_core::ids::{ChecklistId, FolderId, ProjectId, TaskId};
 
@@ -224,9 +226,10 @@ pub fn resize_ghost(
 pub fn column_resize_ghost(
     _payload: &DragColumnResize,
     _position: Point<Pixels>,
-    _window: &mut Window,
+    window: &mut Window,
     cx: &mut App,
 ) -> gpui::Entity<ResizeGhost> {
+    cx.set_active_drag_cursor_style(CursorStyle::ResizeLeftRight, window);
     cx.new(|_| ResizeGhost)
 }
 
@@ -234,13 +237,51 @@ pub fn column_resize_ghost(
 pub fn column_ghost(
     payload: &DragColumn,
     position: Point<Pixels>,
-    _window: &mut Window,
+    window: &mut Window,
     cx: &mut App,
     theme: Theme,
-) -> gpui::Entity<DragGhost> {
-    cx.new(|_| DragGhost::new(payload.label.clone(), Icon::ChartLine, position, theme))
+) -> gpui::Entity<ColumnGhost> {
+    cx.set_active_drag_cursor_style(CursorStyle::ClosedHand, window);
+    cx.new(|_| ColumnGhost {
+        label: payload.label.clone(),
+        position,
+        theme,
+    })
 }
 
+
+/// The compact chip shown while a Columns header is dragged. Unlike the
+/// full task ghost it hugs its label, so it reads as a column, not a task.
+pub struct ColumnGhost {
+    label: String,
+    position: Point<Pixels>,
+    theme: Theme,
+}
+
+impl Render for ColumnGhost {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .pl(self.position.x - px(18.))
+            .pt(self.position.y - px(30.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .h(px(24.))
+                    .px_2()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(self.theme.accent)
+                    .bg(self.theme.raised)
+                    .text_color(self.theme.text)
+                    .text_xs()
+                    .shadow_md()
+                    .child(icons::icon(Icon::ChartLine, 11.0, self.theme.accent))
+                    .child(self.label.clone()),
+            )
+    }
+}
 
 pub struct ResizeGhost;
 
