@@ -4929,17 +4929,6 @@ impl FlowlistApp {
 
     // ------------------------------------------------------------ mutations
 
-    /// True when the view shows its natural order, grouping and row layout.
-    /// The View chip stays quiet until something here changes.
-    fn view_is_default(&self) -> bool {
-        self.sort.is_none()
-            && self.group.is_none()
-            && self.layout == session::RowLayout::Fluid
-            && self.density == session::Density::Comfortable
-            && self.hidden_fields.is_empty()
-            && self.columns_are_default()
-    }
-
     fn columns_are_default(&self) -> bool {
         self.columns.len() == session::DEFAULT_COLUMNS.len()
             && session::DEFAULT_COLUMNS

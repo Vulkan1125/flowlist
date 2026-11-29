@@ -1562,10 +1562,10 @@ impl FlowlistApp {
                                 .child({
                                     let anchor = self.view_anchor.clone();
                                     let boxes = self.header_view_boxes.clone();
-                                    let custom = !self.view_is_default();
                                     // Only an explicit sort or grouping gets
-                                    // the dot. Layout changes stay quiet; the
-                                    // View card names them when opened.
+                                    // the glow and the dot. Layout changes
+                                    // stay quiet; the View card names them
+                                    // when opened.
                                     let order_changed =
                                         self.sort.is_some() || self.group.is_some();
                                     let summary = self.view_summary();
@@ -1585,7 +1585,7 @@ impl FlowlistApp {
                                                 .child(toolbar_chip(
                                                     theme,
                                                     "View",
-                                                    self.view_menu_open || custom,
+                                                    self.view_menu_open || order_changed,
                                                     order_changed,
                                                     64.0,
                                                 ))

@@ -43,6 +43,8 @@
   intervals and counts outside 1–999 and review cadences outside 1–365, so the
   CLI and MCP return errors instead of silently clamping. MCP also rejects
   non-numeric or oversized estimates and non-string repeat objects.
+- **View chip glow.** Only a non-default sort or grouping lights the View
+  chip now. Layout, density and field changes stay quiet.
 - **View menu without scrolling.** Sort and Group options now sit in two
   columns. The menu no longer scrolls, so row hover follows the pointer
   smoothly and no scrollbar is needed.
