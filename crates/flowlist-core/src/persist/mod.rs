@@ -25,6 +25,11 @@ pub struct DataFile {
     pub updated_at: DateTime<Utc>,
     #[serde(default)]
     pub db: Db,
+    /// Set when the primary data file could not be read and this state came
+    /// from a backup snapshot. It stays in the recovered file so a later
+    /// reader can tell that the state is a recovery, not a normal save.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovered_from: Option<String>,
 }
 
 fn current_schema() -> u32 {
@@ -38,6 +43,7 @@ impl DataFile {
             revision: 1,
             updated_at: now(),
             db,
+            recovered_from: None,
         }
     }
 }

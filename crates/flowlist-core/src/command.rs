@@ -11,8 +11,8 @@ use crate::error::{Error, Result};
 use crate::ids::{ChecklistId, ContainerId, FolderId, PerspectiveId, ProjectId, TagId, TaskId};
 use crate::model::{
     ChecklistItem, DefaultNotification, Folder, Geo, IconSpec, Perspective, Priority, Project,
-    ProjectKind, ProjectStatus, RepeatMode, RepeatRule, Tag, TagStatus, Task, TaskAlert,
-    increment_repeat_title,
+    ProjectKind, ProjectStatus, RepeatEnd, RepeatMode, RepeatRule, Tag, TagStatus, Task,
+    TaskAlert, increment_repeat_title,
 };
 use crate::time::{Stamp, local_date, now};
 
@@ -761,6 +761,9 @@ impl Command {
                 task.custom_notifications = new_task.custom_notifications;
                 task.priority = new_task.priority;
                 task.attachments = new_task.attachments;
+                if let Some(rule) = &new_task.repeat {
+                    ensure_repeat_ranges(rule)?;
+                }
                 task.repeat = new_task.repeat;
                 if task.repeat.is_some() {
                     task.repeat_series = Some(task.id.clone());
@@ -901,6 +904,9 @@ impl Command {
                             .collect();
                     }
                     if let Some(repeat) = patch.repeat {
+                        if let Some(rule) = &repeat {
+                            ensure_repeat_ranges(rule)?;
+                        }
                         task.repeat = repeat;
                     }
                     // The first occurrence owns the series id; every spawned
@@ -1562,6 +1568,9 @@ impl Command {
                 project.defer = new_project.defer;
                 project.planned = new_project.planned;
                 ensure_dates_in_order(project.due, project.defer)?;
+                if let Some(days) = new_project.review_interval_days {
+                    ensure_review_days(days)?;
+                }
                 project.review_interval_days = new_project
                     .review_interval_days
                     .unwrap_or(db.settings.default_review_days)
@@ -1651,7 +1660,8 @@ impl Command {
                         project.archived = Some(archived);
                     }
                     if let Some(interval) = patch.review_interval_days {
-                        project.review_interval_days = interval.max(1);
+                        ensure_review_days(interval)?;
+                        project.review_interval_days = interval;
                         // Changing the cadence moves the next review with it
                         // unless the caller also supplied an explicit date.
                         if patch.next_review.is_none() {
@@ -2314,6 +2324,16 @@ impl Command {
                 outcome.message = Some("Settings updated".to_string());
             }
             Command::Import { db: imported, mode } => {
+                if imported.tasks.is_empty()
+                    && imported.projects.is_empty()
+                    && imported.folders.is_empty()
+                    && imported.tags.is_empty()
+                    && imported.perspectives.is_empty()
+                {
+                    return Err(Error::Import(
+                        "not a Flowlist library: no importable items".to_string(),
+                    ));
+                }
                 imported.validate().map_err(|error| {
                     Error::Import(format!("imported library is invalid: {error}"))
                 })?;
@@ -2354,6 +2374,29 @@ fn remove_folder_tree(db: &mut Db, id: &FolderId) {
     }
     db.detach_container(&ContainerId::Folder(id.clone()));
     db.folders.remove(id);
+}
+
+/// The GUI exposes 1–999 for the repeat cadence and the optional end count.
+/// Keep the same limits in the shared command layer so CLI and MCP callers
+/// get a clear error instead of a silently clamped value.
+fn ensure_repeat_ranges(rule: &RepeatRule) -> Result<()> {
+    if !(1..=999).contains(&rule.every) {
+        return Err(Error::invalid("Repeat every must be 1–999"));
+    }
+    if let RepeatEnd::AfterCount(count) = rule.end
+        && !(1..=999).contains(&count)
+    {
+        return Err(Error::invalid("Repeat count must be 1–999"));
+    }
+    Ok(())
+}
+
+/// Review cadence is 1–365 days everywhere, including CLI and MCP.
+fn ensure_review_days(days: u32) -> Result<()> {
+    if !(1..=365).contains(&days) {
+        return Err(Error::invalid("Review days must be between 1 and 365"));
+    }
+    Ok(())
 }
 
 /// Hourly and minute repeats advance the clock, so the date they schedule from
@@ -2769,6 +2812,9 @@ fn tag_depth(tags: &BTreeMap<TagId, Tag>, id: &TagId) -> usize {
     let mut current = tags.get(id).and_then(|tag| tag.parent.as_ref());
     while let Some(parent) = current {
         depth += 1;
+        if depth > 64 {
+            break;
+        }
         current = tags.get(parent).and_then(|tag| tag.parent.as_ref());
     }
     depth
@@ -2777,7 +2823,12 @@ fn tag_depth(tags: &BTreeMap<TagId, Tag>, id: &TagId) -> usize {
 fn tag_path_slash(tags: &BTreeMap<TagId, Tag>, id: &TagId) -> String {
     let mut parts = Vec::new();
     let mut current = Some(id.clone());
+    let mut guard = 0;
     while let Some(id) = current {
+        guard += 1;
+        if guard > 64 {
+            break;
+        }
         let Some(tag) = tags.get(&id) else {
             break;
         };

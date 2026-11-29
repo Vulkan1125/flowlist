@@ -28,6 +28,21 @@
 
 ### Bug fixes
 
+- **Empty imports are refused.** Import no longer replaces the library with an
+  empty result. A file with no tasks, projects, folders, tags or perspectives
+  is rejected, and a successful import is recorded as one undoable history
+  entry.
+- **Parent cycles cannot freeze the app.** Load validation detects task,
+  folder and tag parent cycles, `doctor --fix` detaches cyclic tasks to the
+  Inbox, and every parent-chain walk now has a depth guard.
+- **Backups rotate.** Writes keep the latest four snapshots. A corrupt or
+  missing primary file recovers from the newest readable snapshot, names that
+  file in the warning, writes the recovered state immediately, and records a
+  `recovered_from` marker.
+- **Repeat and review ranges are shared.** The core now rejects repeat
+  intervals and counts outside 1–999 and review cadences outside 1–365, so the
+  CLI and MCP return errors instead of silently clamping. MCP also rejects
+  non-numeric or oversized estimates and non-string repeat objects.
 - **View menu without scrolling.** Sort and Group options now sit in two
   columns. The menu no longer scrolls, so row hover follows the pointer
   smoothly and no scrollbar is needed.

@@ -207,7 +207,12 @@ impl FocusTarget {
 
 fn folder_is_ancestor(db: &Db, folder: &FolderId, descendant: &FolderId) -> bool {
     let mut current = Some(descendant.clone());
+    let mut guard = 0;
     while let Some(id) = current {
+        guard += 1;
+        if guard > 64 {
+            break;
+        }
         if &id == folder {
             return true;
         }

@@ -57,7 +57,10 @@ pub fn parse_repeat(input: &str, reference: DateTime<Utc>) -> Result<RepeatRule>
             .next()
             .and_then(|token| token.parse().ok())
             .ok_or_else(|| Error::invalid("repeat count must be a number"))?;
-        rule.end = RepeatEnd::AfterCount(count.max(1));
+        if !(1..=999).contains(&count) {
+            return Err(Error::invalid("Repeat count must be 1–999"));
+        }
+        rule.end = RepeatEnd::AfterCount(count);
     }
 
     Ok(rule)
@@ -144,7 +147,10 @@ fn parse_interval(text: &str) -> Result<(u32, IntervalUnit)> {
     }
     let every = if let Ok(value) = tokens[0].parse::<u32>() {
         tokens.remove(0);
-        value.max(1)
+        if !(1..=999).contains(&value) {
+            return Err(Error::invalid("Repeat every must be 1–999"));
+        }
+        value
     } else {
         1
     };

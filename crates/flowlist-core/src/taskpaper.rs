@@ -123,7 +123,12 @@ fn task_line(db: &Db, task: &Task, depth: u32) -> String {
 fn folder_slash_path(db: &Db, folder: &FolderId) -> String {
     let mut parts = Vec::new();
     let mut current = Some(folder.clone());
+    let mut guard = 0;
     while let Some(id) = current {
+        guard += 1;
+        if guard > 64 {
+            break;
+        }
         let Some(folder) = db.folders.get(&id) else {
             break;
         };
@@ -147,7 +152,12 @@ fn project_slash_path(db: &Db, project: &ProjectId) -> String {
 fn tag_slash_path(db: &Db, tag: &TagId) -> Option<String> {
     let mut parts = Vec::new();
     let mut current = Some(tag.clone());
+    let mut guard = 0;
     while let Some(id) = current {
+        guard += 1;
+        if guard > 64 {
+            return None;
+        }
         let tag = db.tags.get(&id)?;
         parts.push(tag.name.clone());
         current = tag.parent.clone();
@@ -293,6 +303,11 @@ pub fn import(text: &str) -> Result<Db> {
         stack.push((indent, id));
     }
 
+    // TaskPaper carries no Flowlist settings. Mark the shipped views as
+    // handled so the next open does not append a seed command after the
+    // import, which would make Undo target that seed instead of the import.
+    db.settings.seeded_running_view = true;
+    db.settings.cleared_running_icon = true;
     db.touch();
     db.validate()
         .map_err(|error| Error::Import(format!("imported outline is invalid: {error}")))?;
@@ -456,6 +471,10 @@ mod tests {
         assert_eq!(db.projects.len(), 1);
         assert_eq!(db.tasks.len(), 2);
         assert_eq!(db.inbox_order.len(), 0);
+        // The import is the history step; the next open must not append a
+        // Seed shipped views command that would steal Undo.
+        assert!(db.settings.seeded_running_view);
+        assert!(db.settings.cleared_running_icon);
     }
 
     #[test]

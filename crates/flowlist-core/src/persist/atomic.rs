@@ -42,6 +42,7 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
 
     let backup = path.with_file_name(format!("{file_name}.bak"));
     if path.exists() {
+        rotate_backup(&backup, 3);
         // A failed copy is not fatal: the rename below still preserves the
         // new data, and the old backup may still be usable.
         let _ = fs::copy(path, &backup);
@@ -91,49 +92,74 @@ pub fn read_with_backup<T: DeserializeOwned>(path: &Path) -> Result<(T, Option<S
         Ok(bytes) => match serde_json::from_slice(&bytes) {
             Ok(value) => Ok((value, None)),
             Err(error) => {
-                let backup = path.with_file_name(format!(
-                    "{}.bak",
-                    path.file_name()
-                        .and_then(|name| name.to_str())
-                        .unwrap_or("data.json")
-                ));
-                match fs::read(&backup)
-                    .ok()
-                    .and_then(|bytes| serde_json::from_slice::<T>(&bytes).ok())
-                {
-                    Some(value) => Ok((
-                        value,
-                        Some(format!(
-                            "{} was corrupt ({error}); recovered from backup",
-                            path.display()
-                        )),
-                    )),
-                    None => Err(Error::Corrupt(format!("{}: {error}", path.display()))),
+                for backup in backup_candidates(path) {
+                    if let Some(value) = fs::read(&backup)
+                        .ok()
+                        .and_then(|bytes| serde_json::from_slice::<T>(&bytes).ok())
+                    {
+                        return Ok((
+                            value,
+                            Some(format!(
+                                "{} was corrupt ({}); recovered from {}. Changes made after that snapshot were not recovered.",
+                                path.display(),
+                                error,
+                                backup.display()
+                            )),
+                        ));
+                    }
                 }
+                Err(Error::Corrupt(format!("{}: {error}", path.display())))
             }
         },
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            let backup = path.with_file_name(format!(
-                "{}.bak",
-                path.file_name()
-                    .and_then(|name| name.to_str())
-                    .unwrap_or("data.json")
-            ));
-            match fs::read(&backup) {
-                Ok(bytes) => {
-                    let value = serde_json::from_slice(&bytes)?;
-                    Ok((
+            for backup in backup_candidates(path) {
+                if let Ok(bytes) = fs::read(&backup)
+                    && let Ok(value) = serde_json::from_slice::<T>(&bytes)
+                {
+                    return Ok((
                         value,
                         Some(format!(
-                            "{} was missing; recovered from backup",
-                            path.display()
+                            "{} was missing; recovered from {}. Changes made after that snapshot were not recovered.",
+                            path.display(),
+                            backup.display()
                         )),
-                    ))
+                    ));
                 }
-                Err(_) => Err(error.into()),
             }
+            Err(error.into())
         }
         Err(error) => Err(error.into()),
+    }
+}
+
+/// The current backup and the rotating snapshots behind it.
+fn backup_candidates(path: &Path) -> Vec<PathBuf> {
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("data.json");
+    let mut out = vec![path.with_file_name(format!("{name}.bak"))];
+    for index in 1..=3 {
+        out.push(path.with_file_name(format!("{name}.bak.{index}")));
+    }
+    out
+}
+
+/// Shift `.bak` into `.bak.1`, `.bak.1` into `.bak.2`, and so on. The write
+/// path copies the current file into `.bak` afterwards.
+fn rotate_backup(backup: &Path, keep: usize) {
+    for index in (1..keep).rev() {
+        let from = PathBuf::from(format!("{}.{index}", backup.display()));
+        let to = PathBuf::from(format!("{}.{}", backup.display(), index + 1));
+        if from.exists() {
+            let _ = fs::remove_file(&to);
+            let _ = fs::rename(&from, &to);
+        }
+    }
+    let first = PathBuf::from(format!("{}.1", backup.display()));
+    if backup.exists() {
+        let _ = fs::remove_file(&first);
+        let _ = fs::rename(backup, &first);
     }
 }
 

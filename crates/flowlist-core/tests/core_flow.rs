@@ -557,6 +557,82 @@ fn import_replace_and_merge() {
 }
 
 #[test]
+fn empty_import_is_rejected_and_success_is_undoable() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths).unwrap();
+    add(&mut store, "Existing");
+
+    let error = store
+        .execute(Command::Import {
+            db: flowlist_core::db::Db::new(),
+            mode: ImportMode::Replace,
+        })
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("no importable items"),
+        "{error}"
+    );
+    assert_eq!(store.db().tasks.len(), 1);
+
+    let mut imported = flowlist_core::db::Db::new();
+    imported.add_task_to_inbox(Task::new("Imported"));
+    store
+        .execute(Command::Import {
+            db: imported,
+            mode: ImportMode::Replace,
+        })
+        .unwrap();
+    assert_eq!(store.db().tasks.len(), 1);
+    assert_eq!(store.db().tasks.values().next().unwrap().title, "Imported");
+    store.undo().unwrap();
+    assert_eq!(store.db().tasks.len(), 1);
+    assert_eq!(store.db().tasks.values().next().unwrap().title, "Existing");
+}
+
+#[test]
+fn parent_cycles_are_rejected_and_repaired() {
+    let mut db = flowlist_core::db::Db::new();
+    let a = TaskId::new();
+    let b = TaskId::new();
+    let mut first = Task::new("A");
+    first.id = a.clone();
+    first.parent = Some(b.clone());
+    let mut second = Task::new("B");
+    second.id = b.clone();
+    second.parent = Some(a.clone());
+    db.tasks.insert(a.clone(), first);
+    db.tasks.insert(b.clone(), second);
+
+    let error = db.validate().unwrap_err();
+    assert!(error.to_string().contains("parent cycle"), "{error}");
+    let fixes = db.repair();
+    assert!(!fixes.is_empty());
+    db.validate().unwrap();
+    assert_eq!(db.tasks[&a].parent, None);
+    assert_eq!(db.tasks[&b].parent, None);
+}
+
+#[test]
+fn command_ranges_for_repeats_and_reviews_are_shared() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths).unwrap();
+
+    let mut too_long = NewTask::new("Repeat");
+    let mut rule = RepeatRule::new(RepeatMode::DueAgain, 1, IntervalUnit::Days);
+    rule.every = 1000;
+    too_long.repeat = Some(rule);
+    assert!(store.execute(Command::CreateTask(too_long)).is_err());
+
+    let mut project = NewProject::new("Project");
+    project.review_interval_days = Some(0);
+    assert!(store.execute(Command::CreateProject(project)).is_err());
+
+    let mut project = NewProject::new("Project");
+    project.review_interval_days = Some(366);
+    assert!(store.execute(Command::CreateProject(project)).is_err());
+}
+
+#[test]
 fn query_views_and_stats_agree() {
     use flowlist_core::model::BuiltinPerspective;
     use flowlist_core::query;

@@ -248,10 +248,8 @@ impl Server {
         if let Some(planned) = string_arg(args, "planned") {
             new_task.planned = Some(parse_stamp(&planned, reference)?);
         }
-        if let Some(estimate) = args.get("estimate_min").and_then(Value::as_u64) {
-            new_task.estimate_min = Some(estimate as u32);
-        } else if let Some(estimate) = string_arg(args, "estimate") {
-            new_task.estimate_min = Some(parse_duration(&estimate)?);
+        if let Some(estimate) = estimate_patch(args)? {
+            new_task.estimate_min = estimate;
         }
         if bool_arg(args, "flagged").unwrap_or(false) {
             new_task.flagged = true;
@@ -287,8 +285,8 @@ impl Server {
             }
             new_task.custom_notifications.sort_by_key(|stamp| stamp.at);
         }
-        if let Some(repeat) = string_arg(args, "repeat") {
-            new_task.repeat = Some(parse_repeat(&repeat, reference)?);
+        if let Some(repeat) = repeat_patch(args, reference)? {
+            new_task.repeat = repeat;
         }
         if bool_arg(args, "sequential").unwrap_or(false) {
             new_task.sequential = true;
@@ -1916,7 +1914,14 @@ fn repeat_patch(
 fn estimate_patch(args: &Value) -> Result<Option<Option<u32>>> {
     match args.get("estimate_min") {
         Some(Value::Null) => Ok(Some(None)),
-        Some(Value::Number(number)) => Ok(Some(Some(number.as_u64().unwrap_or(0) as u32))),
+        Some(Value::Number(number)) => {
+            let value = number
+                .as_u64()
+                .ok_or_else(|| anyhow!("estimate_min must be a whole number of minutes"))?;
+            let value = u32::try_from(value)
+                .map_err(|_| anyhow!("estimate_min is too large"))?;
+            Ok(Some(Some(value)))
+        }
         Some(Value::String(value)) => {
             if value.eq_ignore_ascii_case("none") {
                 Ok(Some(None))
@@ -2118,6 +2123,41 @@ mod tests {
                 shutting_down: false,
             },
         )
+    }
+
+    #[test]
+    fn add_task_rejects_invalid_estimate_types() {
+        let (_dir, mut server) = server();
+        assert!(
+            server
+                .tool_add_task(&json!({"title": "Bad", "estimate_min": "abc"}))
+                .is_err()
+        );
+        assert!(
+            server
+                .tool_add_task(&json!({"title": "Bad", "estimate_min": 1e30}))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn add_task_rejects_invalid_repeat_shapes_and_ranges() {
+        let (_dir, mut server) = server();
+        assert!(
+            server
+                .tool_add_task(&json!({"title": "Bad", "repeat": {"every": 0}}))
+                .is_err()
+        );
+        assert!(
+            server
+                .tool_add_task(&json!({"title": "Bad", "repeat": "every 0 days"}))
+                .is_err()
+        );
+        assert!(
+            server
+                .tool_add_task(&json!({"title": "Bad", "repeat": "every 1000 days"}))
+                .is_err()
+        );
     }
 
     #[test]

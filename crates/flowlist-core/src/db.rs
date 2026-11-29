@@ -362,6 +362,9 @@ impl Db {
     }
 
     fn collect_subtree(&self, task_id: &TaskId, out: &mut Vec<TaskId>) {
+        if out.contains(task_id) {
+            return;
+        }
         out.push(task_id.clone());
         if let Some(task) = self.tasks.get(task_id) {
             for child in &task.child_order {
@@ -396,7 +399,12 @@ impl Db {
     pub fn task_ancestors(&self, task_id: &TaskId) -> Vec<TaskId> {
         let mut out = Vec::new();
         let mut current = self.tasks.get(task_id).and_then(|task| task.parent.clone());
+        let mut guard = 0;
         while let Some(id) = current {
+            guard += 1;
+            if guard > 64 {
+                break;
+            }
             out.push(id.clone());
             current = self.tasks.get(&id).and_then(|task| task.parent.clone());
         }
@@ -414,7 +422,12 @@ impl Db {
             return true;
         }
         let mut current = self.tasks.get(task_id).and_then(|task| task.parent.clone());
+        let mut guard = 0;
         while let Some(id) = current {
+            guard += 1;
+            if guard > 64 {
+                break;
+            }
             if let Some(task) = self.tasks.get(&id) {
                 if task.fullscreen_reminder {
                     return true;
@@ -434,7 +447,12 @@ impl Db {
             return true;
         }
         let mut folder = project.folder.clone();
+        let mut guard = 0;
         while let Some(id) = folder {
+            guard += 1;
+            if guard > 64 {
+                break;
+            }
             let Some(node) = self.folders.get(&id) else {
                 break;
             };
@@ -459,7 +477,12 @@ impl Db {
 
     pub fn effective_project(&self, task_id: &TaskId) -> Option<ProjectId> {
         let mut current = self.tasks.get(task_id).and_then(|task| task.parent.clone());
+        let mut guard = 0;
         while let Some(id) = current {
+            guard += 1;
+            if guard > 64 {
+                break;
+            }
             if let Some(task) = self.tasks.get(&id) {
                 if let Some(project) = &task.project {
                     return Some(project.clone());
@@ -1032,7 +1055,9 @@ impl Db {
         let mut out = Vec::new();
         if let Some(folder) = self.folders.get(folder) {
             for child in &folder.child_order {
-                if let ContainerId::Folder(id) = child {
+                if let ContainerId::Folder(id) = child
+                    && !out.contains(id)
+                {
                     out.push(id.clone());
                     out.extend(self.folder_descendants(id));
                 }
@@ -1065,7 +1090,12 @@ impl Db {
     pub fn folder_path(&self, folder: &FolderId) -> String {
         let mut parts = Vec::new();
         let mut current = Some(folder.clone());
+        let mut guard = 0;
         while let Some(id) = current {
+            guard += 1;
+            if guard > 64 {
+                break;
+            }
             if let Some(folder) = self.folders.get(&id) {
                 parts.push(folder.name.clone());
                 current = folder.parent.clone();
@@ -1104,8 +1134,10 @@ impl Db {
         let mut out = Vec::new();
         if let Some(tag) = self.tags.get(tag) {
             for child in &tag.child_order {
-                out.push(child.clone());
-                out.extend(self.tag_descendants(child));
+                if !out.contains(child) {
+                    out.push(child.clone());
+                    out.extend(self.tag_descendants(child));
+                }
             }
         }
         out
@@ -1115,7 +1147,12 @@ impl Db {
     pub fn folder_ancestors(&self, folder: &FolderId) -> Vec<FolderId> {
         let mut out = Vec::new();
         let mut current = self.folders.get(folder).and_then(|folder| folder.parent.clone());
+        let mut guard = 0;
         while let Some(id) = current {
+            guard += 1;
+            if guard > 64 {
+                break;
+            }
             out.push(id.clone());
             current = self.folders.get(&id).and_then(|folder| folder.parent.clone());
         }
@@ -1125,7 +1162,12 @@ impl Db {
     pub fn tag_ancestors(&self, tag: &TagId) -> Vec<TagId> {
         let mut out = Vec::new();
         let mut current = self.tags.get(tag).and_then(|tag| tag.parent.clone());
+        let mut guard = 0;
         while let Some(id) = current {
+            guard += 1;
+            if guard > 64 {
+                break;
+            }
             out.push(id.clone());
             current = self.tags.get(&id).and_then(|tag| tag.parent.clone());
         }
@@ -1135,7 +1177,12 @@ impl Db {
     pub fn tag_path(&self, tag: &TagId) -> String {
         let mut parts = Vec::new();
         let mut current = Some(tag.clone());
+        let mut guard = 0;
         while let Some(id) = current {
+            guard += 1;
+            if guard > 64 {
+                break;
+            }
             if let Some(tag) = self.tags.get(&id) {
                 parts.push(tag.name.clone());
                 current = tag.parent.clone();
@@ -1510,6 +1557,18 @@ impl Db {
             if id != &task.id {
                 problems.push(format!("task map key {id} does not match id {}", task.id));
             }
+            let mut seen: HashSet<TaskId> = HashSet::new();
+            let mut current = Some(task.id.clone());
+            while let Some(cursor) = current {
+                if !seen.insert(cursor.clone()) {
+                    problems.push(format!("task {id} has a parent cycle"));
+                    break;
+                }
+                current = self
+                    .tasks
+                    .get(&cursor)
+                    .and_then(|task| task.parent.clone());
+            }
             if task.completed && task.completed_at.is_none() {
                 problems.push(format!("completed task {id} has no completion date"));
             }
@@ -1545,10 +1604,31 @@ impl Db {
                     folder.id
                 ));
             }
+            let mut seen: HashSet<FolderId> = HashSet::new();
+            let mut current = Some(folder.id.clone());
+            while let Some(cursor) = current {
+                if !seen.insert(cursor.clone()) {
+                    problems.push(format!("folder {id} has a parent cycle"));
+                    break;
+                }
+                current = self
+                    .folders
+                    .get(&cursor)
+                    .and_then(|folder| folder.parent.clone());
+            }
         }
         for (id, tag) in &self.tags {
             if id != &tag.id {
                 problems.push(format!("tag map key {id} does not match id {}", tag.id));
+            }
+            let mut seen: HashSet<TagId> = HashSet::new();
+            let mut current = Some(tag.id.clone());
+            while let Some(cursor) = current {
+                if !seen.insert(cursor.clone()) {
+                    problems.push(format!("tag {id} has a parent cycle"));
+                    break;
+                }
+                current = self.tags.get(&cursor).and_then(|tag| tag.parent.clone());
             }
         }
         for (id, perspective) in &self.perspectives {
@@ -1762,6 +1842,39 @@ impl Db {
     /// human-readable list of repairs. Used by `flowlist doctor --fix`.
     pub fn repair(&mut self) -> Vec<String> {
         let mut repaired = Vec::new();
+
+        // Break parent cycles before the order lists are rebuilt. Every task
+        // whose chain revisits a node is detached and moved to the Inbox, so
+        // the repaired library can validate and open.
+        let mut cyclic: HashSet<TaskId> = HashSet::new();
+        for id in self.tasks.keys() {
+            let mut seen: HashSet<TaskId> = HashSet::new();
+            let mut current = Some(id.clone());
+            while let Some(cursor) = current {
+                if !seen.insert(cursor.clone()) {
+                    cyclic.insert(id.clone());
+                    break;
+                }
+                current = self
+                    .tasks
+                    .get(&cursor)
+                    .and_then(|task| task.parent.clone());
+            }
+        }
+        if !cyclic.is_empty() {
+            for task in self.tasks.values_mut() {
+                task.child_order.retain(|child| !cyclic.contains(child));
+                if cyclic.contains(&task.id) {
+                    task.parent = None;
+                }
+            }
+            for id in &cyclic {
+                if !self.inbox_order.contains(id) {
+                    self.inbox_order.push(id.clone());
+                }
+                repaired.push(format!("detached task {id} from a parent cycle"));
+            }
+        }
 
         let known_tasks: HashSet<TaskId> = self.tasks.keys().cloned().collect();
         let known_projects: HashSet<ProjectId> = self.projects.keys().cloned().collect();

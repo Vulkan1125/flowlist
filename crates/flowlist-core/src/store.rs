@@ -57,6 +57,11 @@ impl Store {
             Err(error) => return Err(error),
         };
 
+        let recovered = warning.is_some();
+        if let Some(message) = &warning {
+            data.recovered_from = Some(message.clone());
+        }
+
         if let Err(problem) = data.db.validate() {
             let mut repaired = data.db.clone();
             let fixes = repaired.repair();
@@ -74,6 +79,15 @@ impl Store {
                     "library invariants failed: {problem}"
                 )));
             }
+        }
+
+        // A recovered state becomes the primary file immediately, with its
+        // recovered_from marker, so a later launch cannot silently fall back
+        // to the same stale snapshot again.
+        if recovered {
+            data.revision = data.revision.saturating_add(1);
+            data.updated_at = now();
+            persist::save_data(&paths, &data)?;
         }
 
         let history = persist::load_history(&paths, &data.db);
@@ -305,6 +319,10 @@ impl Store {
                 "library changed on disk but is invalid: {problem}"
             )));
         }
+        let mut data = data;
+        if warning.is_some() {
+            data.recovered_from = warning.clone();
+        }
         self.data = data;
         self.history = persist::load_history(&self.paths, &self.data.db);
         self.last_mtime = current;
@@ -330,6 +348,9 @@ impl Store {
     {
         let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
         let (mut data, warning) = self.load_latest_locked()?;
+        if warning.is_some() {
+            data.recovered_from = warning.clone();
+        }
         let mut history = persist::load_history(&self.paths, &data.db);
         if history.current() != Some(&data.db) {
             history = HistoryFile::new(&data.db);
@@ -356,6 +377,9 @@ impl Store {
     fn time_travel(&mut self, direction: Travel) -> Result<Outcome> {
         let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
         let (mut data, warning) = self.load_latest_locked()?;
+        if warning.is_some() {
+            data.recovered_from = warning.clone();
+        }
         let mut history = persist::load_history(&self.paths, &data.db);
         if history.current() != Some(&data.db) {
             history = HistoryFile::new(&data.db);
