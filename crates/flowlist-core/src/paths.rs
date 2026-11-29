@@ -49,6 +49,11 @@ impl DataPaths {
         self.root.join("journal.jsonl")
     }
 
+    /// A pending data+history commit, replayed if the app stops mid-save.
+    pub fn transaction(&self) -> PathBuf {
+        self.root.join("transaction.json")
+    }
+
     pub fn session(&self) -> PathBuf {
         self.root.join("session.json")
     }

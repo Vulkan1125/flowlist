@@ -711,6 +711,44 @@ fn invalid_repeat_and_review_storage_is_repaired() {
 }
 
 #[test]
+fn pending_transaction_is_completed_on_open() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths.clone()).unwrap();
+    add(&mut store, "A");
+
+    let mut transaction = flowlist_core::persist::TransactionFile {
+        schema_version: flowlist_core::persist::SCHEMA_VERSION,
+        data: store.data().clone(),
+        history: store.history().clone(),
+    };
+    transaction
+        .data
+        .db
+        .add_task_to_inbox(Task::new("B"));
+    transaction.data.db.touch();
+    transaction.data.revision = transaction.data.revision.saturating_add(1);
+    transaction.data.updated_at = chrono::Utc::now();
+    transaction.history.entries.push(flowlist_core::persist::HistoryEntry {
+        label: "Add task B".to_string(),
+        at: chrono::Utc::now(),
+        state: transaction.data.db.clone(),
+    });
+    transaction.history.cursor = transaction.history.entries.len() - 1;
+    flowlist_core::persist::save_transaction(&paths, &transaction).unwrap();
+    drop(store);
+
+    let store = Store::open(paths.clone()).unwrap();
+    assert_eq!(store.db().tasks.len(), 2);
+    assert!(store.db().tasks.values().any(|task| task.title == "B"));
+    assert!(
+        store
+            .warning()
+            .is_some_and(|warning| warning.contains("interrupted save"))
+    );
+    assert!(!paths.transaction().exists());
+}
+
+#[test]
 fn wrong_shaped_json_does_not_count_as_an_empty_library() {
     let (_dir, paths) = setup();
     let mut store = Store::open(paths.clone()).unwrap();

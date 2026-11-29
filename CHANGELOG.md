@@ -50,6 +50,10 @@
   days, and daily copies for a month. A corrupt or missing primary file
   recovers from the newest readable snapshot, names that file, writes the
   recovered state immediately, and records a `recovered_from` marker.
+- **Data and history commit together.** Every mutation writes a pending
+  transaction containing both files before replacing either one. If the app
+  stops mid-save, the next open completes the interrupted commit instead of
+  leaving the data and Undo history out of step.
 - **Recovery names the lost changes.** A small journal records each mutation.
   When recovery falls back to a snapshot, the warning lists the commands
   applied after it (for example, `Add task “B”; Add task “C”`), so the user

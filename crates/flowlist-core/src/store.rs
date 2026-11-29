@@ -46,6 +46,10 @@ impl Store {
             }
         }
 
+        let replayed = {
+            let _guard = StoreGuard::acquire(&paths.lock(), LOCK_TIMEOUT)?;
+            replay_pending_transaction(&paths)?
+        };
         let (mut data, mut warning) = match persist::load_data(&paths) {
             Ok(pair) => pair,
             Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -56,6 +60,12 @@ impl Store {
             }
             Err(error) => return Err(error),
         };
+        if let Some(message) = replayed {
+            warning = Some(match warning.take() {
+                Some(existing) => format!("{existing} {message}"),
+                None => message,
+            });
+        }
 
         let recovered = warning.is_some();
         let lost = if recovered {
@@ -349,6 +359,10 @@ impl Store {
     /// Reload from disk when another process has written. Returns whether the
     /// in-memory snapshot changed.
     pub fn reload_if_changed(&mut self) -> Result<bool> {
+        if self.paths.transaction().exists() {
+            let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+            replay_pending_transaction(&self.paths)?;
+        }
         let current = mtime(&self.paths.data());
         if current.is_some() && current == self.last_mtime {
             return Ok(false);
@@ -414,8 +428,15 @@ impl Store {
         data.updated_at = now();
         push_history(&mut history, outcome.label.clone(), data.db.clone());
 
+        let transaction = persist::TransactionFile {
+            schema_version: persist::SCHEMA_VERSION,
+            data: data.clone(),
+            history: history.clone(),
+        };
+        persist::save_transaction(&self.paths, &transaction)?;
         persist::save_data(&self.paths, &data)?;
         persist::save_history(&self.paths, &history)?;
+        let _ = persist::clear_transaction(&self.paths);
         let _ = persist::append_journal(
             &self.paths,
             &persist::JournalEntry {
@@ -470,8 +491,15 @@ impl Store {
         data.revision = data.revision.saturating_add(1);
         data.updated_at = now();
 
+        let transaction = persist::TransactionFile {
+            schema_version: persist::SCHEMA_VERSION,
+            data: data.clone(),
+            history: history.clone(),
+        };
+        persist::save_transaction(&self.paths, &transaction)?;
         persist::save_data(&self.paths, &data)?;
         persist::save_history(&self.paths, &history)?;
+        let _ = persist::clear_transaction(&self.paths);
         let _ = persist::append_journal(
             &self.paths,
             &persist::JournalEntry {
@@ -504,6 +532,7 @@ impl Store {
     }
 
     fn load_latest_locked(&self) -> Result<(DataFile, Option<String>)> {
+        replay_pending_transaction(&self.paths)?;
         match persist::load_data(&self.paths) {
             Ok(pair) => Ok(pair),
             Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -546,6 +575,28 @@ fn push_history(history: &mut HistoryFile, label: String, state: Db) {
         history.entries.drain(0..remove);
         history.cursor = history.cursor.saturating_sub(remove);
     }
+}
+
+fn replay_pending_transaction(paths: &DataPaths) -> Result<Option<String>> {
+    let Some(transaction) = persist::load_transaction(paths)? else {
+        return Ok(None);
+    };
+    transaction.data.db.validate()?;
+    if transaction.history.current() != Some(&transaction.data.db) {
+        return Err(Error::Corrupt(
+            "pending save has data and history that do not match".to_string(),
+        ));
+    }
+    persist::apply_transaction(paths, &transaction)?;
+    let _ = persist::append_journal(
+        paths,
+        &persist::JournalEntry {
+            revision: transaction.data.revision,
+            at: now(),
+            label: "Completed interrupted save".to_string(),
+        },
+    );
+    Ok(Some("Completed an interrupted save".to_string()))
 }
 
 fn mtime(path: &std::path::Path) -> Option<SystemTime> {

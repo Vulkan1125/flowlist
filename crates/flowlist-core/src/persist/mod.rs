@@ -201,6 +201,46 @@ pub fn save_history(paths: &DataPaths, history: &HistoryFile) -> Result<()> {
     atomic::write_json(&paths.history(), history)
 }
 
+/// A data+history pair that must land together. Written first, replayed on
+/// the next open if the process stops between the two file renames.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TransactionFile {
+    #[serde(default = "current_schema")]
+    pub schema_version: u32,
+    pub data: DataFile,
+    pub history: HistoryFile,
+}
+
+pub fn save_transaction(paths: &DataPaths, transaction: &TransactionFile) -> Result<()> {
+    atomic::write_json(&paths.transaction(), transaction)
+}
+
+pub fn load_transaction(paths: &DataPaths) -> Result<Option<TransactionFile>> {
+    let path = paths.transaction();
+    if !path.exists() {
+        return Ok(None);
+    }
+    let bytes = fs::read(&path)?;
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|error| Error::Corrupt(format!("{}: {error}", path.display())))
+}
+
+pub fn clear_transaction(paths: &DataPaths) -> Result<()> {
+    let path = paths.transaction();
+    if path.exists() {
+        fs::remove_file(path)?;
+    }
+    Ok(())
+}
+
+pub fn apply_transaction(paths: &DataPaths, transaction: &TransactionFile) -> Result<()> {
+    save_data(paths, &transaction.data)?;
+    save_history(paths, &transaction.history)?;
+    clear_transaction(paths)?;
+    Ok(())
+}
+
 /// Preserve the pre-migration document before rewriting it.
 pub fn save_migration_backup(
     paths: &DataPaths,
