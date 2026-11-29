@@ -118,7 +118,7 @@ pub(super) fn visible_column_ids(columns: &[String]) -> Vec<&str> {
 
 /// The width a column needs before its content starts clipping. Dates carry
 /// an icon plus a full day and time, so they need more room than a count.
-fn column_content_min(id: &str) -> f32 {
+pub(super) fn column_content_min(id: &str) -> f32 {
     match id {
         "project" => 100.0,
         "tags" => 90.0,
@@ -129,34 +129,30 @@ fn column_content_min(id: &str) -> f32 {
     }
 }
 
-/// The visible columns after dropping unpinned columns that the pane would
-/// squeeze below the width their content needs. The rightmost cramped column
-/// is dropped first, and pinned columns are never dropped. Computed without
-/// the user's widths so resizing a column cannot make another column appear
-/// or disappear mid-drag.
+/// The visible columns after dropping unpinned columns until the remaining
+/// set can give each one the width its content needs. The rightmost unpinned
+/// column is dropped first, and pinned columns are never dropped. This is
+/// based on fixed content minimums, not the current widths, so resizing one
+/// column cannot make another column appear or disappear mid-drag.
 pub(super) fn effective_column_ids<'a>(
     columns: &'a [String],
     pinned: &BTreeSet<String>,
     pane_width: f32,
 ) -> Vec<&'a str> {
+    let usable = column_usable_width(pane_width);
     let mut ids = visible_column_ids(columns);
     while ids.len() > 1 {
-        let widths = column_widths(pane_width, &ids, &BTreeMap::new(), 0.0);
-        let cramped = ids
-            .iter()
-            .enumerate()
-            .rev()
-            .find(|(index, id)| {
-                let id: &str = id;
-                !pinned.contains(id) && widths[*index] < column_content_min(id)
-            })
-            .map(|(index, _)| index);
-        match cramped {
-            Some(index) => {
-                ids.remove(index);
-            }
-            None => break,
+        let minimum: f32 = ids.iter().map(|id| column_content_min(id)).sum();
+        if minimum <= usable {
+            break;
         }
+        let Some(index) = ids
+            .iter()
+            .rposition(|id| !pinned.contains(*id))
+        else {
+            break;
+        };
+        ids.remove(index);
     }
     ids
 }
@@ -203,6 +199,11 @@ fn column_widths(
     } else {
         1.0
     };
+    let minima: Vec<f32> = ids
+        .iter()
+        .map(|id| column_content_min(id).min(COLUMN_MAX))
+        .collect();
+    let min_total: f32 = minima.iter().sum();
     let mut widths = vec![0.0f32; ids.len()];
     let mut stored_sum = 0.0;
     let mut fitted = Vec::new();
@@ -213,7 +214,7 @@ fn column_widths(
             .filter(|width| width.is_finite())
         {
             Some(width) => {
-                let width = (width * scale).clamp(COLUMN_MIN, COLUMN_MAX);
+                let width = (width * scale).clamp(minima[index], COLUMN_MAX);
                 widths[index] = width;
                 stored_sum += width;
             }
@@ -224,16 +225,33 @@ fn column_widths(
     let total_weight: f32 = fitted.iter().map(|index| column_weight(ids[*index])).sum();
     for index in fitted {
         widths[index] = if total_weight > 0.0 {
-            (remaining * column_weight(ids[index]) / total_weight).clamp(COLUMN_MIN, COLUMN_MAX)
+            (remaining * column_weight(ids[index]) / total_weight)
+                .clamp(minima[index], COLUMN_MAX)
         } else {
-            0.0
+            minima[index]
         };
     }
     let sum: f32 = widths.iter().sum();
-    if sum > usable && sum > 0.0 {
-        let scale = usable / sum;
-        for width in &mut widths {
-            *width *= scale;
+    if min_total > usable && min_total > 0.0 {
+        // More content minimums than the pane can hold. This cannot happen
+        // for the visible set, which drops columns first, but direct callers
+        // (and a one-column pane) still get a finite layout.
+        let scale = usable / min_total;
+        for (width, minimum) in widths.iter_mut().zip(&minima) {
+            *width = minimum * scale;
+        }
+    } else if sum > usable && sum > min_total {
+        // Shrink only the room above each column's content minimum, so text
+        // never clips to make the set fit.
+        let adjustable = sum - min_total;
+        let target = (usable - min_total).max(0.0);
+        let factor = if adjustable > 0.0 {
+            target / adjustable
+        } else {
+            0.0
+        };
+        for (width, minimum) in widths.iter_mut().zip(&minima) {
+            *width = minimum + (*width - minimum) * factor;
         }
     }
     widths
@@ -5248,10 +5266,10 @@ mod tests {
         let wide = effective_column_ids(&columns, &none, 1254.0);
         assert_eq!(wide.len(), 6);
         let narrow = effective_column_ids(&columns, &none, 694.0);
-        assert!(!narrow.contains(&"due"), "{narrow:?}");
-        assert!(!narrow.contains(&"defer"), "{narrow:?}");
+        assert!(narrow.contains(&"due"), "{narrow:?}");
         assert!(narrow.contains(&"flag"), "{narrow:?}");
-        assert!(narrow.contains(&"checklist"), "{narrow:?}");
+        assert!(!narrow.contains(&"defer"), "{narrow:?}");
+        assert!(!narrow.contains(&"checklist"), "{narrow:?}");
 
         let pinned = BTreeSet::from(["tags".to_string(), "due".to_string()]);
         let narrow = effective_column_ids(&columns, &pinned, 694.0);

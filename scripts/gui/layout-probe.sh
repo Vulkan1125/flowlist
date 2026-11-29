@@ -356,7 +356,9 @@ click_map header_view_boxes pin:tags
 wait_has pinned_columns tags
 click_map header_view_boxes pin:due
 wait_has pinned_columns due
-echo "  Tags and Due pinned"
+click_map header_view_boxes pin:checklist
+wait_has pinned_columns checklist
+echo "  Tags, Due and Subtasks pinned"
 
 # Close the menu so the next screenshot shows the rows, not the card.
 "$helpers/flowctl" key 53
@@ -523,8 +525,8 @@ assert "project" in options.get("hidden_fields", []), options
 assert "defer" in options.get("columns", []), options
 assert options["columns"][0] == "defer", options["columns"]
 assert options.get("column_widths", {}).get("due", 0) > 0, options
-assert {"tags", "due"} <= set(options.get("pinned_columns", [])), options
-print("  saved flagged view: columns, compact, project hidden, resized due, defer first, Tags/Due pinned")
+assert {"tags", "due", "checklist"} <= set(options.get("pinned_columns", [])), options
+print("  saved flagged view: columns, compact, project hidden, resized due, defer first, Tags/Due/Subtasks pinned")
 PY
 
 echo "9. A relaunch restores the same view's layout"
@@ -545,7 +547,7 @@ assert "project" in d["hidden_fields"], d["hidden_fields"]
 assert "defer" in d["columns"], d["columns"]
 assert d["columns"][0] == "defer", d["columns"]
 assert d["column_widths"].get("due", 0) > 0, d["column_widths"]
-assert {"tags", "due"} <= set(d["pinned_columns"]), d["pinned_columns"]
+assert {"tags", "due", "checklist"} <= set(d["pinned_columns"]), d["pinned_columns"]
 print("  relaunch kept the flagged view's columns layout, widths, order and pins")
 PY
 

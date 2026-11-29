@@ -6823,7 +6823,7 @@ impl FlowlistApp {
                     .w(px(track_width))
                     .h(px(4.))
                     .rounded_full()
-                    .bg(theme.field),
+                    .bg(theme.border),
             )
             .child(
                 div()
