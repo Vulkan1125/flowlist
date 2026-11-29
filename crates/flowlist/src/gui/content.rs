@@ -7,7 +7,7 @@ use std::rc::Rc;
 use chrono::{Datelike, Duration, NaiveDate};
 use gpui::{
     AnyElement, Context, CursorStyle, DragMoveEvent, IntoElement, MouseButton, ScrollDelta,
-    SharedString, TextRun, Window, div, font, point, prelude::*, px,
+    SharedString, TextRun, Window, div, font, prelude::*, px,
 };
 
 use flowlist_core::command::{Command, ProjectPatch};
@@ -42,8 +42,6 @@ pub(super) const FLUID_FIELDS: [(&str, &str); 7] = [
 
 /// Every column the one-line layout can show, in paint order. Project, Tags,
 /// Due and Flag are on by default; the rest are opt-in.
-const VIEW_MENU_LIST_HEIGHT: f32 = 300.0;
-
 pub(super) const COLUMN_FIELDS: [(&str, &str); 8] = [
     ("project", "Project"),
     ("tags", "Tags"),
@@ -1599,11 +1597,6 @@ impl FlowlistApp {
                                                         .retain(|key, _| key == "chip");
                                                     this.view_menu_open =
                                                         !this.view_menu_open && !suppress;
-                                                    this.view_tab_scroll
-                                                        .set_offset(point(px(0.), px(0.)));
-                                                    this.view_menu_scrolling = false;
-                                                    this.view_menu_scroll_seq =
-                                                        this.view_menu_scroll_seq.wrapping_add(1);
                                                     this.priority_menu_open = false;
                                                     this.sidebar_menu = None;
                                                     cx.notify();
@@ -1883,11 +1876,6 @@ impl FlowlistApp {
                         this.header_view_boxes
                             .borrow_mut()
                             .retain(|key, _| key == "chip");
-                        this.view_tab_scroll
-                            .set_offset(point(px(0.), px(0.)));
-                        this.view_menu_scrolling = false;
-                        this.view_menu_scroll_seq =
-                            this.view_menu_scroll_seq.wrapping_add(1);
                         cx.notify();
                     })),
             );
@@ -1973,15 +1961,6 @@ impl FlowlistApp {
 
     fn render_sort_tab(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
-        let mut list = div()
-            .id("view-sort-list")
-            .flex()
-            .flex_col()
-            .gap(px(1.))
-            .max_h(px(VIEW_MENU_LIST_HEIGHT))
-            .overflow_y_scroll()
-            .track_scroll(&self.view_tab_scroll)
-            .on_scroll_wheel(cx.listener(|this, _, _, cx| this.note_view_menu_scroll(cx)));
         let options: Vec<Option<SortBy>> = vec![
             None,
             Some(SortBy::Manual),
@@ -2000,61 +1979,65 @@ impl FlowlistApp {
             Some(SortBy::DroppedDate),
             Some(SortBy::NextReview),
         ];
-        let hover_enabled = !self.view_menu_scrolling;
-        for option in options {
-            let selected = self.sort == option;
-            let slug = option.map(sort_slug).unwrap_or("default");
-            let key = format!("sort:{slug}");
-            let sink = self.header_view_boxes.clone();
-            list = list.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .px_2()
-                    .py_1()
-                    .rounded_sm()
-                    .text_xs()
-                    .text_color(if selected {
-                        theme.accent
-                    } else {
-                        theme.text_dim
-                    })
-                    .bg(if selected {
-                        theme.selection
-                    } else {
-                        theme.clear
-                    })
-                    .cursor_pointer()
-                    .when(hover_enabled, |this| this.hover(|style| style.bg(theme.hover)))
-                    .on_children_prepainted(move |bounds, _, _| {
-                        if let Some(bounds) = bounds.first() {
-                            sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
-                        }
-                    })
-                    .id(super::sid(format!("view-sort:{slug}")))
-                    .child(sort_label(option))
-                    .when(selected, |this| {
-                        this.child(icons::icon(Icon::Check, 11.0, theme.accent))
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| this.choose_sort(option, cx))),
-            );
+        let mut grid = div().flex().flex_col().gap(px(1.));
+        for pair in options.chunks(2) {
+            let mut row = div().flex().gap_1();
+            for option in pair {
+                let option = *option;
+                let selected = self.sort == option;
+                let slug = option.map(sort_slug).unwrap_or("default");
+                let key = format!("sort:{slug}");
+                let sink = self.header_view_boxes.clone();
+                row = row.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .px_2()
+                        .py_1()
+                        .rounded_sm()
+                        .text_xs()
+                        .whitespace_nowrap()
+                        .text_color(if selected {
+                            theme.accent
+                        } else {
+                            theme.text_dim
+                        })
+                        .bg(if selected {
+                            theme.selection
+                        } else {
+                            theme.clear
+                        })
+                        .cursor_pointer()
+                        .hover(|style| style.bg(theme.hover))
+                        .on_children_prepainted(move |bounds, _, _| {
+                            if let Some(bounds) = bounds.first() {
+                                sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
+                            }
+                        })
+                        .id(super::sid(format!("view-sort:{slug}")))
+                        .child(sort_label(option))
+                        .when(selected, |this| {
+                            this.child(icons::icon(Icon::Check, 11.0, theme.accent))
+                        })
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.choose_sort(option, cx)),
+                        ),
+                );
+            }
+            if pair.len() == 1 {
+                row = row.child(div().flex_1());
+            }
+            grid = grid.child(row);
         }
-        self.view_tab_scroll_area(theme, list)
+        grid.into_any_element()
     }
 
     fn render_group_tab(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
-        let mut list = div()
-            .id("view-group-list")
-            .flex()
-            .flex_col()
-            .gap(px(1.))
-            .max_h(px(VIEW_MENU_LIST_HEIGHT))
-            .overflow_y_scroll()
-            .track_scroll(&self.view_tab_scroll)
-            .on_scroll_wheel(cx.listener(|this, _, _, cx| this.note_view_menu_scroll(cx)));
         let options: Vec<Option<GroupBy>> = vec![
             None,
             Some(GroupBy::Project),
@@ -2073,95 +2056,61 @@ impl FlowlistApp {
             Some(GroupBy::Estimate),
             Some(GroupBy::None),
         ];
-        let hover_enabled = !self.view_menu_scrolling;
-        for option in options {
-            let selected = self.group == option;
-            let slug = option.map(group_slug).unwrap_or("default");
-            let key = format!("group:{slug}");
-            let sink = self.header_view_boxes.clone();
-            list = list.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .px_2()
-                    .py_1()
-                    .rounded_sm()
-                    .text_xs()
-                    .text_color(if selected {
-                        theme.accent
-                    } else {
-                        theme.text_dim
-                    })
-                    .bg(if selected {
-                        theme.selection
-                    } else {
-                        theme.clear
-                    })
-                    .cursor_pointer()
-                    .when(hover_enabled, |this| this.hover(|style| style.bg(theme.hover)))
-                    .on_children_prepainted(move |bounds, _, _| {
-                        if let Some(bounds) = bounds.first() {
-                            sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
-                        }
-                    })
-                    .id(super::sid(format!("view-group:{slug}")))
-                    .child(group_label(option))
-                    .when(selected, |this| {
-                        this.child(icons::icon(Icon::Check, 11.0, theme.accent))
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| this.choose_group(option, cx))),
-            );
+        let mut grid = div().flex().flex_col().gap(px(1.));
+        for pair in options.chunks(2) {
+            let mut row = div().flex().gap_1();
+            for option in pair {
+                let option = *option;
+                let selected = self.group == option;
+                let slug = option.map(group_slug).unwrap_or("default");
+                let key = format!("group:{slug}");
+                let sink = self.header_view_boxes.clone();
+                row = row.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .px_2()
+                        .py_1()
+                        .rounded_sm()
+                        .text_xs()
+                        .whitespace_nowrap()
+                        .text_color(if selected {
+                            theme.accent
+                        } else {
+                            theme.text_dim
+                        })
+                        .bg(if selected {
+                            theme.selection
+                        } else {
+                            theme.clear
+                        })
+                        .cursor_pointer()
+                        .hover(|style| style.bg(theme.hover))
+                        .on_children_prepainted(move |bounds, _, _| {
+                            if let Some(bounds) = bounds.first() {
+                                sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
+                            }
+                        })
+                        .id(super::sid(format!("view-group:{slug}")))
+                        .child(group_label(option))
+                        .when(selected, |this| {
+                            this.child(icons::icon(Icon::Check, 11.0, theme.accent))
+                        })
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.choose_group(option, cx)),
+                        ),
+                );
+            }
+            if pair.len() == 1 {
+                row = row.child(div().flex_1());
+            }
+            grid = grid.child(row);
         }
-        self.view_tab_scroll_area(theme, list)
-    }
-
-    /// Put the Sort/Group list and its scrollbar side by side. Keeping the
-    /// scrollbar out of the list's hit area means pointer movement over the
-    /// rows never crosses an overlay.
-    fn view_tab_scroll_area(&self, theme: super::theme::Theme, list: impl IntoElement) -> AnyElement {
-        div()
-            .flex()
-            .gap_1()
-            .child(div().flex_1().min_w_0().child(list))
-            .child(self.view_tab_scrollbar(theme))
-            .into_any_element()
-    }
-
-    fn view_tab_scrollbar(&self, theme: super::theme::Theme) -> AnyElement {
-        const THUMB_WIDTH: f32 = 5.0;
-        const TRACK_WIDTH: f32 = 9.0;
-        const MIN_THUMB: f32 = 24.0;
-
-        let handle = &self.view_tab_scroll;
-        let viewport = VIEW_MENU_LIST_HEIGHT;
-        let max_offset = f32::from(handle.max_offset().height);
-        if max_offset <= 1.0 {
-            return div().w(px(TRACK_WIDTH)).into_any_element();
-        }
-        let scrolled = (-f32::from(handle.offset().y)).clamp(0.0, max_offset);
-        let content = viewport + max_offset;
-        let thumb_height = (viewport * viewport / content).clamp(MIN_THUMB, viewport);
-        let travel = (viewport - thumb_height).max(1.0);
-        let thumb_top = (scrolled / max_offset) * travel;
-        div()
-            .relative()
-            .flex_shrink_0()
-            .w(px(TRACK_WIDTH))
-            .h(px(viewport))
-            .child(
-                div()
-                    .id("view-menu-scroll-thumb")
-                    .absolute()
-                    .top(px(thumb_top))
-                    .left(px((TRACK_WIDTH - THUMB_WIDTH) / 2.0))
-                    .w(px(THUMB_WIDTH))
-                    .h(px(thumb_height))
-                    .rounded_full()
-                    .bg(theme.text_faint.opacity(0.55)),
-            )
-            .into_any_element()
+        grid.into_any_element()
     }
 
     /// The Layout tab: mode, density and the checkboxes that were previously

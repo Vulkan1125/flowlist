@@ -8,12 +8,11 @@
   Priorities**. Available is a quiet toggle; View and Priorities are dropdowns
   with a chevron at their right edge. View holds Sort, Group and Layout tabs,
   keeps a fixed width and describes the active view inside its card. The Sort
-  and Group lists show a passive scrollbar when they overflow, so wheel or
-  trackpad scrolling leaves pointer movement smooth. Priorities opens All /
-  High / Medium / Low and mirrors the sidebar's rows; it is left out when the
-  open view is itself a Priority view. **Completed** stays where a view can
-  show finished work, and context actions such as Hide past, Calendar and
-  Planned stay inline.
+  and Group tabs put their options in two columns, so every choice fits
+  without scrolling. Priorities opens All / High / Medium / Low and mirrors
+  the sidebar's rows; it is left out when the open view is itself a Priority
+  view. **Completed** stays where a view can show finished work, and context
+  actions such as Hide past, Calendar and Planned stay inline.
 - **Per-view row layouts.** The **View** popover gives every view its own
   choice of **Fluid** rows, the existing wrapped layout, or **Columns**, one
   line per task. The choice is remembered per perspective.
@@ -29,14 +28,9 @@
 
 ### Bug fixes
 
-- **Smooth View scrolling.** The Sort and Group scrollbar is a passive
-  position indicator now. Wheel and trackpad scrolling still move the list,
-  but moving the pointer immediately afterwards no longer fights a draggable
-  thumb or a track click target.
-- **View menu row highlight.** Sort and Group rows follow the pointer directly
-  while the list is still. Hover styling pauses while the list is scrolling,
-  so rows do not flicker under the cursor, and the highlight comes back as
-  soon as the scroll settles.
+- **View menu without scrolling.** Sort and Group options now sit in two
+  columns. The menu no longer scrolls, so row hover follows the pointer
+  smoothly and no scrollbar is needed.
 - **Header cards stay put.** The View chip keeps a fixed width, and its card
   opens against the chip's right edge with a small inset. The active sort,
   grouping and layout now live inside the card, so the toolbar never shifts
