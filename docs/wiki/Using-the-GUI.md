@@ -112,9 +112,9 @@ the view straight away. The header order is **Available**, **View**,
   grouping changes; a layout change is named inside the card but leaves the
   chip quiet. Sort and Group show their options in two columns, so the menu
   fits without scrolling.
-- **Priority** is a multi-select dropdown with a chevron. It selects any of
-  All priorities, High, Medium and Low, and matches the sidebar's High /
-  Medium / Low rows. It is hidden when the open view is itself a Priority
+- **Priority** is a multi-select dropdown with a chevron. Every row carries a
+  checkbox, and it selects any of All priorities, High, Medium and Low. It
+  matches the sidebar's High / Medium / Low rows. It is hidden when the open view is itself a Priority
   view.
 
 **Completed** appears where a view can show finished work.

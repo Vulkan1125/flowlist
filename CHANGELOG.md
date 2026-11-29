@@ -10,7 +10,7 @@
   keeps a fixed width and describes the active view inside its card. The Sort
   and Group tabs put their options in two columns, so every choice fits
   without scrolling. **Priority** opens All / High / Medium / Low as a
-  multi-select list and mirrors the sidebar's rows; it is left out when the
+  multi-select list with a checkbox on every row and mirrors the sidebar's rows; it is left out when the
   open view is itself a Priority view. **Completed** stays where a view can show finished work, and context
   actions such as Hide past, Calendar and Planned stay inline.
 - **Per-view row layouts.** The **View** popover gives every view its own

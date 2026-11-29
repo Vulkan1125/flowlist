@@ -129,8 +129,8 @@ View opens Sort, Group and Layout tabs, stays open while choices change, and
 and layout at the top, and the dot marks only a changed sort or grouping; a
 layout change stays quiet. The Sort and Group tabs show their options in two
 columns, so the menu never scrolls under the pointer. Priority opens
-All / High / Medium / Low as a multi-select list and mirrors the sidebar's
-High / Medium / Low rows; it is omitted while a Priority view is open.
+All / High / Medium / Low as a multi-select list with a checkbox on every row
+and mirrors the sidebar's High / Medium / Low rows; it is omitted while a Priority view is open.
 **Completed** appears where a view can show finished work. When a typed
 project path does not exist, a Create project sheet asks first: `Enter` creates
 the project and files the

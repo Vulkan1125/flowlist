@@ -1967,9 +1967,9 @@ impl FlowlistApp {
                     })
                     .id(super::sid(format!("priority:{}", slug)))
                     .child(label)
-                    .when(selected, |this| {
-                        this.child(icons::icon(Icon::Check, 11.0, theme.accent))
-                    })
+                    // A checkbox on every row makes the multi-select nature
+                    // visible even before anything is chosen.
+                    .child(layout_check(theme, selected))
                     .on_click(cx.listener(move |this, _, _, cx| match option {
                         Some(priority) => this.toggle_priority_filter(priority, cx),
                         None => this.clear_priority_filters(cx),

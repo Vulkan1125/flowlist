@@ -93,8 +93,8 @@ working domain and GUI. This page tracks what is implemented and verified.
       every option instead of cycling, with **Default** meaning the view's
       natural order/grouping
 - [x] Header order Available → View → Priority: Available is a toggle, View
-      and Priority are chevron dropdowns, Priority is a multi-select list
-      hidden in a Priority view, and Completed appears only where a view can
+      and Priority are chevron dropdowns, Priority is a checkbox multi-select
+      list hidden in a Priority view, and Completed appears only where a view can
       show finished work.
       The Sort and Group tabs use two columns, so no list needs scrolling.
 - [x] Per-view Layout tab: Fluid or Columns rows, Comfortable or Compact
