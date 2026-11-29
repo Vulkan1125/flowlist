@@ -4670,9 +4670,9 @@ impl FlowlistApp {
                 .border_color(theme.border_soft)
                 .child(line)
         };
-        // A selected row reads as a bar. Its leading corners match the
-        // sidebar's selected rows so both selections have the same curve.
-        let content = content.when(selected, |this| this.rounded_l_md());
+        // A highlighted row reads as a bar. Both the selected and hover
+        // fills use the sidebar's leading-corner curve.
+        let content = content.rounded_l_md();
         let base = div()
             .id(super::sid(format!("task:{}", id)))
             .group(row_group.clone())

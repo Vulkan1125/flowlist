@@ -4556,21 +4556,19 @@ impl FlowlistApp {
     /// time, with the message to show beside it.
     fn clock_error(&self) -> Option<(ClockUnit, &'static str)> {
         let hour = self.clock_hour.text().trim();
-        if hour.is_empty() {
-            return Some((ClockUnit::Hour, "Enter an hour"));
-        }
-        match hour.parse::<u32>() {
-            Ok(hour) if (1..=12).contains(&hour) => {}
-            _ => return Some((ClockUnit::Hour, "Hour must be 1–12")),
+        if !hour.is_empty() {
+            match hour.parse::<u32>() {
+                Ok(hour) if (1..=12).contains(&hour) => {}
+                _ => return Some((ClockUnit::Hour, "Hour must be 1–12")),
+            }
         }
 
         let minute = self.clock_minute.text().trim();
-        if minute.is_empty() {
-            return Some((ClockUnit::Minute, "Enter a minute"));
-        }
-        match minute.parse::<u32>() {
-            Ok(minute) if minute <= 59 => {}
-            _ => return Some((ClockUnit::Minute, "Minute must be 0–59")),
+        if !minute.is_empty() {
+            match minute.parse::<u32>() {
+                Ok(minute) if minute <= 59 => {}
+                _ => return Some((ClockUnit::Minute, "Minute must be 0–59")),
+            }
         }
         None
     }
@@ -4585,12 +4583,18 @@ impl FlowlistApp {
         let Some(base) = self.date_picker_clock_base() else {
             return;
         };
-        let Ok(hour12) = self.clock_hour.text().trim().parse::<u32>() else {
-            return;
-        };
-        let Ok(minute) = self.clock_minute.text().trim().parse::<u32>() else {
-            return;
-        };
+        let hour12 = self
+            .clock_hour
+            .text()
+            .trim()
+            .parse::<u32>()
+            .unwrap_or_else(|_| clock_hour_12(base.hour()));
+        let minute = self
+            .clock_minute
+            .text()
+            .trim()
+            .parse::<u32>()
+            .unwrap_or_else(|_| base.minute());
         let pm = base.hour() >= 12;
         if let Some(time) = base
             .with_hour(clock_hour_24(hour12, pm))

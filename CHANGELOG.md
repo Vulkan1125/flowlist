@@ -53,9 +53,9 @@
   full-screen time; moving a date clears a stale full-screen time instead of
   firing at the old clock time. Opacity sliders ignore non-finite values, and
   the date picker keeps room for its caret near the top of the window.
-- **Selected rows match the sidebar.** The selection bar's leading corners use
-  the same 6px curve as a selected sidebar row, so both selections read as the
-  same shape.
+- **Selected and hovered rows match the sidebar.** Both row fills use the same
+  6px leading-corner curve as a selected sidebar row, so the bar keeps its
+  shape under the pointer as well as once selected.
 - **Full-screen notifications are a multi-select.** Any number of
   notifications on a task can be checked for full screen; each selected time
   keeps its own reminder. Older single choices migrate to the new set.
