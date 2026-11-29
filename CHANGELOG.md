@@ -65,7 +65,12 @@
   AM/PM, then **Done** saves the date and time together. **All day** saves a
   date-only value. Date-only rule and repeat-end pickers still apply
   immediately. The popover opens below the whole row and shows a small caret
-  pointing at the cell.
+  pointing at the cell. The shortcut hint lines are gone, and the time buttons
+  sit below the boxes with clear space between them.
+- **Impossible times are refused.** An hour outside 1–12 or a minute outside
+  0–59 turns that box red with an inline message as soon as it is typed.
+  **Done** stays on the picker and shows the error instead of silently
+  turning 31 into a different hour.
 
 - **Columns measure their content.** Project paths, tags and date labels now
   set each column's minimum width. A long project like `Personal /

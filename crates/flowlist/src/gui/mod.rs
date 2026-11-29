@@ -4552,26 +4552,45 @@ impl FlowlistApp {
         cx.notify();
     }
 
-    /// Read the editable boxes back into the staged time. Empty or still
-    /// invalid text leaves that part of the time alone.
+    /// The first editable time box that cannot be read as a real 12-hour
+    /// time, with the message to show beside it.
+    fn clock_error(&self) -> Option<(ClockUnit, &'static str)> {
+        let hour = self.clock_hour.text().trim();
+        if hour.is_empty() {
+            return Some((ClockUnit::Hour, "Enter an hour"));
+        }
+        match hour.parse::<u32>() {
+            Ok(hour) if (1..=12).contains(&hour) => {}
+            _ => return Some((ClockUnit::Hour, "Hour must be 1–12")),
+        }
+
+        let minute = self.clock_minute.text().trim();
+        if minute.is_empty() {
+            return Some((ClockUnit::Minute, "Enter a minute"));
+        }
+        match minute.parse::<u32>() {
+            Ok(minute) if minute <= 59 => {}
+            _ => return Some((ClockUnit::Minute, "Minute must be 0–59")),
+        }
+        None
+    }
+
+    /// Read the editable boxes back into the staged time. Both boxes must be
+    /// a real time; an impossible hour or minute leaves the old time alone
+    /// until it is corrected.
     fn commit_clock_buffers(&mut self) {
+        if self.clock_error().is_some() {
+            return;
+        }
         let Some(base) = self.date_picker_clock_base() else {
             return;
         };
-        let hour12 = self
-            .clock_hour
-            .text()
-            .parse::<u32>()
-            .ok()
-            .filter(|hour| (1..=12).contains(hour))
-            .unwrap_or_else(|| clock_hour_12(base.hour()));
-        let minute = self
-            .clock_minute
-            .text()
-            .parse::<u32>()
-            .ok()
-            .filter(|minute| *minute <= 59)
-            .unwrap_or_else(|| base.minute());
+        let Ok(hour12) = self.clock_hour.text().trim().parse::<u32>() else {
+            return;
+        };
+        let Ok(minute) = self.clock_minute.text().trim().parse::<u32>() else {
+            return;
+        };
         let pm = base.hour() >= 12;
         if let Some(time) = base
             .with_hour(clock_hour_24(hour12, pm))
@@ -4748,6 +4767,15 @@ impl FlowlistApp {
         let Some(field) = self.date_picker else {
             return;
         };
+        // Done is the submit point for the two time boxes. Keep the picker
+        // open and say what is wrong instead of quietly coercing the value.
+        if self.date_picker_step == DatePickerStep::Clock
+            && let Some((_, message)) = self.clock_error()
+        {
+            self.toast = Some(message.to_string());
+            cx.notify();
+            return;
+        }
         let Some(id) = self.selected_one() else {
             self.date_picker = None;
             cx.notify();

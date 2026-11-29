@@ -448,6 +448,19 @@ click_map date_picker_boxes "clock-minute-input"
 wait_value date_picker_unit minute
 "$helpers/flowctl" key 20
 "$helpers/flowctl" key 29
+# An impossible hour must be refused, not wrapped to a different time.
+click_map date_picker_boxes "clock-hour-input"
+"$helpers/flowctl" key 20
+"$helpers/flowctl" key 18
+click_map date_picker_boxes "done"
+wait_value date_picker due
+wait_value toast "Hour must be 1–12"
+echo "  31 was refused with an immediate error"
+shot columns-clock-error
+# Correct the hour and finish on the same picker.
+click_map date_picker_boxes "clock-hour-input"
+"$helpers/flowctl" key 18
+"$helpers/flowctl" key 29
 click_map date_picker_boxes "done"
 wait_value date_picker ""
 "$bin" --data-dir "$lib" list --project "Client work" --json |
@@ -597,6 +610,8 @@ if [ -n "${SHOT_DIR:-}" ]; then
 	cp "$shots/fluid.png" "$SHOT_DIR/gui-layout-fluid.png"
 	cp "$shots/columns.png" "$SHOT_DIR/gui-layout-columns.png"
 	cp "$shots/columns-date.png" "$SHOT_DIR/gui-layout-columns-date.png"
+	cp "$shots/columns-clock.png" "$SHOT_DIR/gui-layout-columns-clock.png"
+	cp "$shots/columns-clock-error.png" "$SHOT_DIR/gui-layout-columns-clock-error.png"
 	cp "$shots/columns-drop.png" "$SHOT_DIR/gui-layout-columns-drop.png"
 	cp "$shots/columns-highlight.png" "$SHOT_DIR/gui-layout-columns-highlight.png"
 	cp "$shots/view-layout.png" "$SHOT_DIR/gui-layout-menu.png"

@@ -186,11 +186,14 @@ leaving the list.
   **Repeat** and **Notifications** are one click away. A date opens a calendar
   and a time step. Clicking a day stages it and opens two editable boxes for
   hour and minute; type the values and press **Done** to save the date and
-  time together, or **All day** to save the day without a time. Date-only rule and repeat-end pickers still
-  apply as soon as a day is clicked. The picker opens below the whole row and
-  shows a small caret pointing back at the cell. A defer date after the due date is refused with
-  a toast, so the picker stays open for another choice. Planned never changes
-  availability.
+  time together, or **All day** to save the day without a time. A value
+  outside hour 1–12 or minute 0–59 turns that box red and stops **Done**, so
+  an impossible time is never silently changed. The picker has no shortcut
+  hint lines; the buttons sit below the boxes. Date-only rule and repeat-end
+  pickers still apply as soon as a day is clicked. The picker opens below the
+  whole row and shows a small caret pointing back at the cell. A defer date
+  after the due date is refused with a toast, so the picker stays open for
+  another choice. Planned never changes availability.
 - **Repeat** uses compact controls: a repeat checkbox, one interval box
   with an editable number and a minutes/hours/day/week/month/year dropdown, and
   dropdowns for **Schedule the next** (**Due Date** or **Defer Until Date**),

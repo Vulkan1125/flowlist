@@ -3888,24 +3888,9 @@ impl FlowlistApp {
                                 this.clear_date_picker(cx);
                             })),
                     ),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.text_faint)
-                    .child(if matches!(field, DateField::RuleDate { .. }) {
-                        "⏎ pick"
-                    } else {
-                        "⏎ time"
-                    }),
             );
 
         let rule_date = matches!(field, DateField::RuleDate { .. });
-        let hint = if rule_date {
-            "←↑↓→ day · ⇞⇟ month · ⏎ pick"
-        } else {
-            "←↑↓→ day · ⇞⇟ month · a all-day · ⏎ time"
-        };
 
         div()
             .flex()
@@ -3917,7 +3902,6 @@ impl FlowlistApp {
             .child(widgets::divider(theme))
             .when(!rule_date, |this| this.child(mode))
             .child(footer)
-            .child(div().text_xs().text_color(theme.text_faint).child(hint))
             .into_any_element()
     }
 
@@ -4025,20 +4009,25 @@ impl FlowlistApp {
                     .child(cursor.format("%a, %b %-d").to_string()),
             )
             .child(display)
-            .child(footer)
-            .child(
-                div()
-                    .flex()
-                    .justify_center()
-                    .text_xs()
-                    .text_color(theme.text_faint)
-                    .child("Type the time · ↑↓ set · ⇥ hour/min · ⏎ done"),
-            )
+            .when_some(self.clock_error(), |this, (_, message)| {
+                this.child(
+                    div()
+                        .flex()
+                        .justify_center()
+                        .text_xs()
+                        .text_color(theme.danger)
+                        .child(message),
+                )
+            })
+            // The hint line is gone; the buttons sit in its place instead, so
+            // the two time boxes keep clear space above them.
+            .child(footer.pt_3())
             .into_any_element()
     }
 
     /// One editable hour or minute box. Clicking selects its digits so the
-    /// next typed number replaces the old one.
+    /// next typed number replaces the old one. An impossible value turns the
+    /// box red as soon as it is typed.
     fn clock_field(&self, unit: ClockUnit, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let buffer = match unit {
@@ -4046,6 +4035,9 @@ impl FlowlistApp {
             ClockUnit::Minute => &self.clock_minute,
         };
         let focused = self.date_picker_unit == unit;
+        let invalid = self
+            .clock_error()
+            .is_some_and(|(bad_unit, _)| bad_unit == unit);
         let chars: Vec<char> = buffer.text().chars().collect();
         let (start, end) = buffer.selection();
         let has_selection = start != end;
@@ -4069,11 +4061,23 @@ impl FlowlistApp {
             .justify_center()
             .rounded_md()
             .border_1()
-            .border_color(if focused { theme.accent } else { theme.border })
+            .border_color(if invalid {
+                theme.danger
+            } else if focused {
+                theme.accent
+            } else {
+                theme.border
+            })
             .bg(if focused { theme.raised } else { theme.field })
             .text_2xl()
             .font_weight(gpui::FontWeight::SEMIBOLD)
-            .text_color(if focused { theme.text } else { theme.text_dim })
+            .text_color(if invalid {
+                theme.danger
+            } else if focused {
+                theme.text
+            } else {
+                theme.text_dim
+            })
             .cursor(CursorStyle::IBeam)
             .child(
                 div()
@@ -4089,19 +4093,19 @@ impl FlowlistApp {
                             .items_center()
                             .whitespace_nowrap()
                             .child(before)
-                    .when(has_selection, |this| {
-                        this.child(div().bg(theme.selection).child(selected.clone()))
-                    })
-                    .when(!has_selection && focused, |this| {
-                        this.child(
-                            div()
-                                .w(px(1.5))
-                                .h(px(24.))
-                                .bg(theme.accent)
-                                .flex_shrink_0(),
-                        )
-                    })
-                    .child(after)
+                            .when(has_selection, |this| {
+                                this.child(div().bg(theme.selection).child(selected.clone()))
+                            })
+                            .when(!has_selection && focused, |this| {
+                                this.child(
+                                    div()
+                                        .w(px(1.5))
+                                        .h(px(24.))
+                                        .bg(theme.accent)
+                                        .flex_shrink_0(),
+                                )
+                            })
+                            .child(after)
                             .when(empty, |this| {
                                 this.child(div().text_color(theme.text_faint).child("--"))
                             }),
