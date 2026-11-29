@@ -33,9 +33,9 @@
   position indicator now. Wheel and trackpad scrolling still move the list,
   but moving the pointer immediately afterwards no longer fights a draggable
   thumb or a track click target.
-- **View menu row highlight.** Sort and Group rows still light up under the
-  pointer, but the highlight waits for a short dwell. Fast pointer movement
-  and scrolling no longer repaint every row they cross.
+- **View menu row highlight.** Sort and Group rows follow the pointer
+  directly again. The scrollbar now sits outside the list, so the highlight
+  does not chase an overlay and scrolling stays smooth.
 - **Header cards stay put.** The View chip keeps a fixed width, and its card
   opens against the chip's right edge with a small inset. The active sort,
   grouping and layout now live inside the card, so the toolbar never shifts

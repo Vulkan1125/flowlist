@@ -1601,9 +1601,6 @@ impl FlowlistApp {
                                                         !this.view_menu_open && !suppress;
                                                     this.view_tab_scroll
                                                         .set_offset(point(px(0.), px(0.)));
-                                                    this.view_menu_hover = None;
-                                                    this.view_menu_hover_seq =
-                                                        this.view_menu_hover_seq.wrapping_add(1);
                                                     this.priority_menu_open = false;
                                                     this.sidebar_menu = None;
                                                     cx.notify();
@@ -1885,9 +1882,6 @@ impl FlowlistApp {
                             .retain(|key, _| key == "chip");
                         this.view_tab_scroll
                             .set_offset(point(px(0.), px(0.)));
-                        this.view_menu_hover = None;
-                        this.view_menu_hover_seq =
-                            this.view_menu_hover_seq.wrapping_add(1);
                         cx.notify();
                     })),
             );
@@ -2003,8 +1997,6 @@ impl FlowlistApp {
             let selected = self.sort == option;
             let slug = option.map(sort_slug).unwrap_or("default");
             let key = format!("sort:{slug}");
-            let hovered = self.view_menu_hover.as_deref() == Some(key.as_str());
-            let hover_key = key.clone();
             let sink = self.header_view_boxes.clone();
             list = list.child(
                 div()
@@ -2023,12 +2015,11 @@ impl FlowlistApp {
                     })
                     .bg(if selected {
                         theme.selection
-                    } else if hovered {
-                        theme.hover
                     } else {
                         theme.clear
                     })
                     .cursor_pointer()
+                    .hover(|style| style.bg(theme.hover))
                     .on_children_prepainted(move |bounds, _, _| {
                         if let Some(bounds) = bounds.first() {
                             sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
@@ -2039,9 +2030,6 @@ impl FlowlistApp {
                     .when(selected, |this| {
                         this.child(icons::icon(Icon::Check, 11.0, theme.accent))
                     })
-                    .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
-                        this.set_view_menu_hover(hover_key.clone(), *hovered, window, cx);
-                    }))
                     .on_click(cx.listener(move |this, _, _, cx| this.choose_sort(option, cx))),
             );
         }
@@ -2080,8 +2068,6 @@ impl FlowlistApp {
             let selected = self.group == option;
             let slug = option.map(group_slug).unwrap_or("default");
             let key = format!("group:{slug}");
-            let hovered = self.view_menu_hover.as_deref() == Some(key.as_str());
-            let hover_key = key.clone();
             let sink = self.header_view_boxes.clone();
             list = list.child(
                 div()
@@ -2100,12 +2086,11 @@ impl FlowlistApp {
                     })
                     .bg(if selected {
                         theme.selection
-                    } else if hovered {
-                        theme.hover
                     } else {
                         theme.clear
                     })
                     .cursor_pointer()
+                    .hover(|style| style.bg(theme.hover))
                     .on_children_prepainted(move |bounds, _, _| {
                         if let Some(bounds) = bounds.first() {
                             sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
@@ -2116,9 +2101,6 @@ impl FlowlistApp {
                     .when(selected, |this| {
                         this.child(icons::icon(Icon::Check, 11.0, theme.accent))
                     })
-                    .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
-                        this.set_view_menu_hover(hover_key.clone(), *hovered, window, cx);
-                    }))
                     .on_click(cx.listener(move |this, _, _, cx| this.choose_group(option, cx))),
             );
         }

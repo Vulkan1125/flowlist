@@ -760,11 +760,6 @@ pub struct FlowlistApp {
     /// The Sort and Group tab lists scroll together, with their own thin
     /// scrollbar.
     view_tab_scroll: ScrollHandle,
-    /// The row highlighted in the View menu. The highlight is applied from
-    /// state after a short dwell, so fast pointer movement and scrolling do
-    /// not repaint every row they cross.
-    view_menu_hover: Option<String>,
-    view_menu_hover_seq: u64,
     /// The Priorities dropdown beside View. It mirrors the sidebar's High /
     /// Medium / Low rows as a compact select.
     priority_menu_open: bool,
@@ -1308,8 +1303,6 @@ impl FlowlistApp {
             view_menu_open: false,
             view_menu_tab: ViewMenuTab::Sort,
             view_tab_scroll: ScrollHandle::new(),
-            view_menu_hover: None,
-            view_menu_hover_seq: 0,
             priority_menu_open: false,
             view_anchor: Rc::new(Cell::new(None)),
             hide_past_anchor: Rc::new(Cell::new(None)),
@@ -4974,41 +4967,6 @@ impl FlowlistApp {
         matches!(self.view, View::Project(_) | View::Folder(_) | View::Tag(_))
     }
 
-    /// Show the View menu's row highlight only after the pointer has rested
-    /// on a row for a moment. During a scroll the rows move under the pointer,
-    /// so applying `.hover` directly repaints each row it crosses; this keeps
-    /// the highlight without the churn.
-    fn set_view_menu_hover(
-        &mut self,
-        key: String,
-        hovered: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !hovered {
-            if self.view_menu_hover.as_deref() == Some(key.as_str()) {
-                self.view_menu_hover = None;
-                cx.notify();
-            }
-            return;
-        }
-        self.view_menu_hover_seq = self.view_menu_hover_seq.wrapping_add(1);
-        let seq = self.view_menu_hover_seq;
-        cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(90))
-                .await;
-            this.update(cx, |this, cx| {
-                if this.view_menu_open && this.view_menu_hover_seq == seq {
-                    this.view_menu_hover = Some(key);
-                    cx.notify();
-                }
-            })
-            .ok();
-        })
-        .detach();
-    }
-
     fn toggle_show_completed(&mut self, cx: &mut Context<Self>) {
         self.show_completed = !self.show_completed;
         self.remember_view_options();
@@ -8642,7 +8600,6 @@ impl FlowlistApp {
             "header_priority_anchor": self.priority_anchor.get().is_some(),
             "header_view_boxes": self.header_view_boxes.borrow().clone(),
             "header_view_scroll": f32::from(-self.view_tab_scroll.offset().y),
-            "header_view_hover": self.view_menu_hover.clone(),
             "header_priority_boxes": self.header_priority_boxes.borrow().clone(),
             "show_completed": self.show_completed,
             "due_anchor": anchor(self.due_anchor.get()),
