@@ -141,6 +141,14 @@ wait_not accent "#181818"
 teal=$(value accent)
 echo "  accent=$teal"
 
+echo "2b. Appearance holds the default layout and button titles"
+wait_map theme_boxes "settings-default-layout"
+wait_map theme_boxes "toolbar-labels-toggle"
+click_map theme_boxes "settings-default-layout"
+wait_map theme_boxes "settings-layout:columns"
+click_map theme_boxes "settings-layout:columns"
+echo "  default layout choices and button titles live in Appearance"
+
 echo "3. Every section is one shortcut away"
 "$helpers/flowctl" key 20 cmd
 wait_value settings_section "workflow"
@@ -165,6 +173,7 @@ wait_not accent "$teal"
 "$helpers/flowctl" key 53
 wait_value modal ""
 wait_value accent "#181818"
+wait_value default_layout fluid
 
 echo "5. Save persists both tones in the session"
 "$helpers/flowctl" key 43 cmd
@@ -172,8 +181,14 @@ wait_value modal "Settings"
 wait_value settings_section "appearance"
 "$helpers/flowctl" key 20
 wait_not accent "#181818"
+wait_map theme_boxes "settings-default-layout"
+click_map theme_boxes "settings-default-layout"
+wait_map theme_boxes "settings-layout:columns"
+click_map theme_boxes "settings-layout:columns"
 "$helpers/flowctl" key 36
 wait_value modal ""
+wait_value default_layout columns
+wait_value layout columns
 light=$(accent_setting plain_accent_light)
 dark=$(accent_setting plain_accent_dark)
 if [ "$light" != "#0B5F5A" ] || [ "$dark" != "#86D9CC" ]; then
@@ -181,6 +196,12 @@ if [ "$light" != "#0B5F5A" ] || [ "$dark" != "#86D9CC" ]; then
   exit 1
 fi
 echo "  saved=$light/$dark"
+python3 - "$lib/session.json" <<'PY'
+import json, sys
+session = json.load(open(sys.argv[1]))
+assert session.get("default_layout") == "columns", session.get("default_layout")
+print("  saved default_layout=columns")
+PY
 
 echo "6. The accent survives a relaunch and Reset returns to ink"
 kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true

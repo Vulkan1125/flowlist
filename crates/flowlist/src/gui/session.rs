@@ -503,6 +503,9 @@ pub struct Session {
     /// Show the small button titles under the header's icon controls.
     #[serde(default)]
     pub toolbar_labels: Option<bool>,
+    /// Row layout for a view that has never chosen one.
+    #[serde(default)]
+    pub default_layout: RowLayout,
     /// Per-perspective sort, grouping and filters.
     #[serde(default)]
     pub view_options: BTreeMap<String, ViewOptions>,
@@ -730,6 +733,21 @@ mod tests {
         assert_eq!(legacy.columns, default_columns());
         assert!(legacy.column_widths.is_empty());
         assert_eq!(legacy.column_width_basis, 0.0);
+    }
+
+    #[test]
+    fn the_default_layout_round_trips_and_defaults_to_fluid() {
+        let session = Session {
+            default_layout: RowLayout::Columns,
+            ..Session::default()
+        };
+        let text = serde_json::to_string(&session).unwrap();
+        let restored: Session = serde_json::from_str(&text).unwrap();
+        assert_eq!(restored.default_layout, RowLayout::Columns);
+        assert_eq!(Session::default().default_layout, RowLayout::Fluid);
+        // A session written before the setting existed keeps fluid.
+        let legacy: Session = serde_json::from_str("{}").unwrap();
+        assert_eq!(legacy.default_layout, RowLayout::Fluid);
     }
 
     #[test]

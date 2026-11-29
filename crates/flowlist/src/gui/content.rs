@@ -280,7 +280,7 @@ impl FlowlistApp {
                 | View::Builtin(BuiltinPerspective::Archive)
         ) && groups.iter().any(|group| !group.rows.is_empty());
         if self.layout == session::RowLayout::Columns && task_rows {
-            column = column.child(div().pt_2().child(self.render_column_header(cx)));
+            column = column.child(self.render_column_header(cx));
         }
 
         let mut list = div()
@@ -3276,8 +3276,6 @@ impl FlowlistApp {
             let key = format!("header:{column}");
             let sink = self.column_boxes.clone();
             let drag_id = column.to_string();
-            let drop_id = column.to_string();
-            let hover_id = column.to_string();
             let click_id = column.to_string();
             let highlighted = self.highlighted_column.as_deref() == Some(column);
             let mut cell = div()
@@ -3341,56 +3339,76 @@ impl FlowlistApp {
                     move |payload, position, window, cx| {
                         column_ghost(payload, position, window, cx, theme)
                     },
-                )
-                .on_drag_move::<DragColumn>(cx.listener(
-                    move |this, event: &DragMoveEvent<DragColumn>, _, cx| {
-                        // Every drag handler runs in the capture phase, so
-                        // only the header under the pointer may claim the
-                        // drop; otherwise the last header would always win.
-                        if !event.bounds.contains(&event.event.position) {
-                            return;
-                        }
-                        let dragged = event.drag(cx).id.clone();
-                        if dragged == hover_id {
-                            return;
-                        }
-                        let pointer = f32::from(event.event.position.x);
-                        let center = f32::from(event.bounds.origin.x)
-                            + f32::from(event.bounds.size.width) / 2.0;
-                        let target = (hover_id.clone(), pointer > center);
-                        if this.column_drop_target.as_ref() != Some(&target) {
-                            this.column_drop_target = Some(target);
-                            cx.notify();
-                        }
-                    },
-                ))
-                .on_drop::<DragColumn>(
-                    cx.listener(move |this, payload: &DragColumn, _, cx| {
-                        let after = this
-                            .column_drop_target
-                            .as_ref()
-                            .filter(|(target, _)| target == &drop_id)
-                            .map(|(_, after)| *after)
-                            .unwrap_or(false);
-                        this.move_column(&payload.id, &drop_id, after, cx);
-                    }),
                 ),
             );
         }
-        div()
-            .id("column-header-strip")
-            .on_drag_move::<DragColumn>(cx.listener(|this, _, _, cx| {
-                if this.column_drop_target.take().is_some() {
-                    cx.notify();
-                }
-            }))
+        let strip = div()
             .w_full()
             .h(px(22.))
             .pl(px(26.))
             .pr_4()
             .border_b_1()
             .border_color(theme.border_soft)
-            .child(line)
+            .child(line);
+        let drop_ids: Vec<String> = ids.iter().map(|id| (*id).to_string()).collect();
+        let drop_widths = widths.clone();
+        let total: f32 = widths.iter().sum();
+        // The whole header, including the little gap above it, is the drop
+        // zone. The pointer's x decides the landing side, so releasing over a
+        // gap or the empty edge still reorders instead of silently rejecting.
+        div()
+            .id("column-header-strip")
+            .pt_2()
+            .on_drag_move::<DragColumn>(cx.listener(
+                move |this, event: &DragMoveEvent<DragColumn>, _, cx| {
+                    let pointer = event.event.position;
+                    let bounds = event.bounds;
+                    let inside = pointer.y >= bounds.origin.y
+                        && pointer.y <= bounds.origin.y + bounds.size.height;
+                    if !inside {
+                        if this.column_drop_target.take().is_some() {
+                            cx.notify();
+                        }
+                        return;
+                    }
+                    let dragged = event.drag(cx).id.clone();
+                    let right =
+                        f32::from(bounds.origin.x + bounds.size.width) - 16.0;
+                    let left = right - total;
+                    let x = f32::from(pointer.x);
+                    let target = if x < left {
+                        drop_ids.first().map(|id| (id.clone(), false))
+                    } else if x >= right {
+                        drop_ids.last().map(|id| (id.clone(), true))
+                    } else {
+                        let mut edge = left;
+                        let mut found = None;
+                        for (index, id) in drop_ids.iter().enumerate() {
+                            let end = edge + drop_widths[index];
+                            if x < end {
+                                let after = x >= edge + drop_widths[index] / 2.0;
+                                found = Some((id.clone(), after));
+                                break;
+                            }
+                            edge = end;
+                        }
+                        found.or_else(|| drop_ids.last().map(|id| (id.clone(), true)))
+                    };
+                    let target = target.filter(|(id, _)| id != &dragged);
+                    if this.column_drop_target != target {
+                        this.column_drop_target = target;
+                        cx.notify();
+                    }
+                },
+            ))
+            .on_drop::<DragColumn>(cx.listener(
+                |this, payload: &DragColumn, _, cx| {
+                    if let Some((target, after)) = this.column_drop_target.clone() {
+                        this.move_column(&payload.id, &target, after, cx);
+                    }
+                },
+            ))
+            .child(strip)
             .into_any_element()
     }
 

@@ -13,6 +13,9 @@
   multi-select list with a checkbox on every row and mirrors the sidebar's rows; it is left out when the
   open view is itself a Priority view. **Completed** stays where a view can show finished work, and context
   actions such as Hide past, Calendar and Planned stay inline.
+- **Default row layout.** Settings → Appearance chooses **Fluid** or
+  **Columns** for views that have never picked their own row style. Show
+  button titles moved from Workflow to Appearance beside it.
 - **Per-view row layouts.** The **View** popover gives every view its own
   choice of **Fluid** rows, the existing wrapped layout, or **Columns**, one
   line per task. The choice is remembered per perspective.

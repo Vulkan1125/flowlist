@@ -409,7 +409,7 @@ PY
 python3 - "$state" "$task" <<'PY'
 import json, sys
 boxes = json.load(open(sys.argv[1]))["column_boxes"]
-for column in ("project", "tags"):
+for column in ("project", "tags", "due"):
     header = boxes["header:" + column]
     value = boxes["value:%s:%s" % (sys.argv[2], column)]
     hc = header[0] + header[2] / 2
@@ -463,8 +463,24 @@ assert abs(after - before) <= 1.0, (before, after)
 print(f"  inspector closed: project back to {after:.0f}px")
 PY
 
-echo "7. Dragging a header reorders the columns"
-drag_map_to column_boxes header:defer header:project columns-drop
+echo "7. Dropping anywhere on the header strip reorders the columns"
+# Drop in the empty title space left of the first column, not on a header:
+# the whole strip is a drop zone, so this must still land in front.
+coords=$(python3 - "$state" <<'PY'
+import json, sys
+b = json.load(open(sys.argv[1]))["column_boxes"]["header:defer"]
+print(int(b[0] + b[2] / 2), int(b[1] + b[3] / 2))
+PY
+)
+dx=$(printf '%s' "$coords" | cut -d' ' -f1)
+dy=$(printf '%s' "$coords" | cut -d' ' -f2)
+"$helpers/flowctl" down $((WX + dx)) $((WY + dy))
+sleep 0.2
+"$helpers/flowctl" dragto $((WX + 300)) $((WY + dy))
+sleep 0.4
+shot columns-drop
+"$helpers/flowctl" up $((WX + 300)) $((WY + dy))
+sleep 0.7
 for _ in $(seq 1 60); do
 	first=$(python3 - "$state" <<'PY'
 import json, sys

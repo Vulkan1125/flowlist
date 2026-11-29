@@ -1049,6 +1049,8 @@ pub struct FlowlistApp {
     group: Option<GroupBy>,
     /// Row layout for the active view, plus the fields and columns it shows.
     layout: session::RowLayout,
+    /// Row layout a view without its own saved choice starts from.
+    default_layout: session::RowLayout,
     density: session::Density,
     hidden_fields: BTreeSet<String>,
     /// Visible column ids in paint order.
@@ -1130,6 +1132,7 @@ impl FlowlistApp {
             .collect();
         let show_focus_banner = session.focus_banner.unwrap_or(true);
         let show_toolbar_labels = session.toolbar_labels.unwrap_or(false);
+        let default_layout = session.default_layout;
         if let Some(target) = focus_targets.first()
             && matches!(view, View::Project(_) | View::Folder(_))
             && !focus_targets
@@ -1300,6 +1303,7 @@ impl FlowlistApp {
             last_focus_targets,
             show_focus_banner,
             show_toolbar_labels,
+            default_layout,
             focus_banner_until: None,
             sidebar_selection: Vec::new(),
             forecast_month,
@@ -2016,6 +2020,7 @@ impl FlowlistApp {
             focus_banner: Some(self.show_focus_banner),
             inspector_sections: self.inspector_sections.clone(),
             toolbar_labels: Some(self.show_toolbar_labels),
+            default_layout: self.default_layout,
             view_options: {
                 let mut map = self.view_options.clone();
                 map.insert(self.view.key(), self.current_view_options());
@@ -2064,11 +2069,11 @@ impl FlowlistApp {
     /// Restore layout for the view that is now active. Views without a saved
     /// record start clean rather than inheriting the previous view's filters.
     fn restore_view_options(&mut self) {
-        let options = self
-            .view_options
-            .get(&self.view.key())
-            .cloned()
-            .unwrap_or_default();
+        let saved = self.view_options.get(&self.view.key()).cloned();
+        let mut options = saved.clone().unwrap_or_default();
+        if saved.is_none() {
+            options.layout = self.default_layout;
+        }
         let state = restored_view_state(&self.view, &options);
         self.sort = state.sort;
         self.group = state.group;
@@ -6470,6 +6475,7 @@ impl FlowlistApp {
                 custom_notification_time,
                 focus_banner,
                 toolbar_labels,
+                default_layout,
                 hide_empty_views,
                 follow_system,
                 theme,
@@ -6551,6 +6557,12 @@ impl FlowlistApp {
                 }));
                 if let Err(error) = self.store.sweep_trash() {
                     self.toast = Some(format!("Could not empty expired trash: {error}"));
+                }
+                // Apply the layout default before the first session write so
+                // a view without its own choice records the new default.
+                self.default_layout = *default_layout;
+                if !self.view_options.contains_key(&self.view.key()) {
+                    self.layout = *default_layout;
                 }
                 self.vim_mode = *vim_mode;
                 self.due_notifications = *notifications;
@@ -8801,6 +8813,7 @@ impl FlowlistApp {
             "sort": self.sort.map(sort_slug),
             "group": self.group.map(group_slug),
             "layout": self.layout.slug(),
+            "default_layout": self.default_layout.slug(),
             "density": self.density.slug(),
             "hidden_fields": self.hidden_fields.iter().cloned().collect::<Vec<_>>(),
             "columns": self.columns.clone(),

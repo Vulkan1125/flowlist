@@ -94,6 +94,7 @@ Setting `FLOWLIST_TEST_STATE=/path/to/state.json` makes the window write:
   "header_priority_visible": true,
   "priority_filters": [],
   "layout": "fluid",
+  "default_layout": "fluid",
   "density": "comfortable",
   "hidden_fields": [],
   "columns": ["project", "tags", "due", "flag"],
@@ -194,7 +195,9 @@ value directly. `view_form` reports the sheet's current state
 so poll for `clear` only after a condition is set. `theme_boxes` maps a
 Settings sheet's controls to their boxes: `theme:<slug>` for each family
 swatch (`plain`, `paper`, `mist`, `catppuccin`, `nord`, `gruvbox`, `dracula`,
-`tokyo-night`, `vesper`, `graphite`, `midnight`), `appearance:<slug>` for the
+`tokyo-night`, `vesper`, `graphite`, `midnight`), `settings-default-layout`
+and `settings-layout:fluid|columns` for the default row layout,
+`toolbar-labels-toggle` for button titles, `appearance:<slug>` for the
 `light` and `dark` chips, and — while Plain is selected — `accent:<name>` for
 each preset, `accent-sv` and `accent-hue` for the picker, and `accent-pick` /
 `accent-reset` for the eyedropper and reset buttons. The `accent` state key
@@ -373,8 +376,9 @@ library:
   chips, event-only Today/Tomorrow groups and hiding a whole calendar from the
   Calendar settings section.
 - `scripts/gui/settings-probe.sh` checks the sectioned sheet, the `⌘1`–`⌘7`
-  section shortcuts, Plain's keyboard accent presets, Escape's undo pair, the
-  saved accent pair, relaunch persistence, Reset to ink and the remembered
+  section shortcuts, Plain's keyboard accent presets, the default layout
+  dropdown in Appearance, Escape's undo pair, the saved accent pair and
+  default layout, relaunch persistence, Reset to ink and the remembered
   Settings size.
 - `scripts/gui/notification-parity-probe.sh` removes and restores a default
   notification, adds relative and custom notifications through the Add

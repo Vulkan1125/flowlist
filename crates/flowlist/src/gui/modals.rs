@@ -36,6 +36,7 @@ use super::screen_picker;
 use super::text::TextBuffer;
 use super::theme::{self, Appearance, PLAIN_ACCENTS, Theme, ThemeKind};
 use super::widgets::TipExt;
+use super::session::RowLayout;
 use super::{FlowlistApp, icons, widgets};
 use crate::app_icon::{self, AppIcon};
 
@@ -282,6 +283,10 @@ pub enum Modal {
         focus_banner: bool,
         /// Show button titles under the header icons.
         toolbar_labels: bool,
+        /// Row layout for a view that has never chosen one.
+        default_layout: RowLayout,
+        /// Whether the default-layout choices are showing.
+        default_layout_open: bool,
         /// Drop saved views from the rail while their filter matches nothing.
         hide_empty_views: bool,
         follow_system: bool,
@@ -368,7 +373,7 @@ impl SettingsSection {
 
     pub fn description(self) -> &'static str {
         match self {
-            SettingsSection::Appearance => "Theme and accent.",
+            SettingsSection::Appearance => "Theme, accent, layout and toolbar.",
             SettingsSection::Sidebar => "Rail sections and counts.",
             SettingsSection::Workflow => "Keyboard, review and history.",
             SettingsSection::Reminders => "Notifications and full-screen reminders.",
@@ -751,6 +756,8 @@ impl Modal {
             ),
             focus_banner: app.show_focus_banner,
             toolbar_labels: app.show_toolbar_labels,
+            default_layout: app.default_layout,
+            default_layout_open: false,
             hide_empty_views: app.hide_empty_views,
             follow_system: app.follow_system,
             theme: app.theme.kind(),
@@ -7397,12 +7404,183 @@ impl FlowlistApp {
                     })),
             );
 
+        let default_layout = match &self.modal {
+            Some(Modal::Settings { default_layout, .. }) => *default_layout,
+            _ => RowLayout::Fluid,
+        };
+        let default_layout_open = matches!(
+            &self.modal,
+            Some(Modal::Settings {
+                default_layout_open: true,
+                ..
+            })
+        );
+        let layout_name = |layout: RowLayout| match layout {
+            RowLayout::Fluid => "Fluid",
+            RowLayout::Columns => "Columns",
+        };
+        let mut layout_options = div().flex().flex_col().gap(px(1.));
+        for layout in [RowLayout::Fluid, RowLayout::Columns] {
+            let active = default_layout == layout;
+            layout_options = layout_options.child(
+                div()
+                    .on_children_prepainted(
+                        self.theme_probe(format!("settings-layout:{}", layout.slug())),
+                    )
+                    .child(
+                        div()
+                            .id(super::sid(format!("settings-layout-{}", layout.slug())))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .text_sm()
+                            .text_color(if active { theme.accent } else { theme.text_dim })
+                            .bg(if active { theme.selection } else { theme.clear })
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.hover))
+                            .child(layout_name(layout))
+                            .when(active, |this| {
+                                this.child(icons::icon(Icon::Check, 11.0, theme.accent))
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(Modal::Settings {
+                                    default_layout,
+                                    default_layout_open,
+                                    ..
+                                }) = &mut this.modal
+                                {
+                                    *default_layout = layout;
+                                    *default_layout_open = false;
+                                }
+                                cx.notify();
+                            })),
+                    ),
+            );
+        }
+        let layout_trigger = div()
+            .on_children_prepainted(self.theme_probe("settings-default-layout".to_string()))
+            .child(
+                div()
+                    .id("settings-default-layout")
+                    .w(px(150.))
+                    .h(px(26.))
+                    .px_2()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(if default_layout_open {
+                        theme.accent
+                    } else {
+                        theme.border
+                    })
+                    .bg(if default_layout_open {
+                        theme.selection
+                    } else {
+                        theme.field
+                    })
+                    .text_sm()
+                    .text_color(if default_layout_open {
+                        theme.accent
+                    } else {
+                        theme.text
+                    })
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.hover))
+                    .child(layout_name(default_layout))
+                    .child(icons::icon(
+                        Icon::ChevronDown,
+                        11.0,
+                        if default_layout_open {
+                            theme.accent
+                        } else {
+                            theme.text_faint
+                        },
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(Modal::Settings {
+                            default_layout_open,
+                            ..
+                        }) = &mut this.modal
+                        {
+                            *default_layout_open = !*default_layout_open;
+                        }
+                        cx.notify();
+                    })),
+            );
+        let layout_card = self.settings_card(
+            "Layout",
+            Some("Views without their own layout start here."),
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .child(div().flex_1().text_sm().child("Default row layout"))
+                        .child(layout_trigger),
+                )
+                .when(default_layout_open, |this| {
+                    this.child(
+                        div()
+                            .p_1()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(theme.border_soft)
+                            .bg(theme.raised)
+                            .child(layout_options),
+                    )
+                }),
+        );
+        let toolbar_labels = matches!(
+            &self.modal,
+            Some(Modal::Settings {
+                toolbar_labels: true,
+                ..
+            })
+        );
+        let toolbar_card = self.settings_card(
+            "Toolbar",
+            Some("Small titles under header icons."),
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(div().flex_1().text_sm().child("Show button titles"))
+                .child(
+                    div()
+                        .on_children_prepainted(
+                            self.theme_probe("toolbar-labels-toggle".to_string()),
+                        )
+                        .id("toolbar-labels-toggle")
+                        .child(widgets::switch(theme, toolbar_labels))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(Modal::Settings { toolbar_labels, .. }) = &mut this.modal {
+                                *toolbar_labels = !*toolbar_labels;
+                            }
+                            cx.notify();
+                        })),
+                ),
+        );
         div()
             .flex()
             .flex_col()
             .gap_3()
             .child(theme_card)
             .child(icon_card)
+            .child(layout_card)
+            .child(toolbar_card)
             .child(accent)
             .child(app_background_card)
             .child(window_card)
@@ -9014,37 +9192,6 @@ impl FlowlistApp {
                         })),
                 ),
         );
-        let toolbar_labels = matches!(
-            &self.modal,
-            Some(Modal::Settings {
-                toolbar_labels: true,
-                ..
-            })
-        );
-        let toolbar_card = self.settings_card(
-            "Toolbar",
-            Some("Small titles under header icons."),
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .child(div().flex_1().text_sm().child("Show button titles"))
-                .child(
-                    div()
-                        .on_children_prepainted(
-                            self.theme_probe("toolbar-labels-toggle".to_string()),
-                        )
-                        .id("toolbar-labels-toggle")
-                        .child(widgets::switch(theme, toolbar_labels))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(Modal::Settings { toolbar_labels, .. }) = &mut this.modal {
-                                *toolbar_labels = !*toolbar_labels;
-                            }
-                            cx.notify();
-                        })),
-                ),
-        );
         let due_counts = matches!(
             &self.modal,
             Some(Modal::Settings {
@@ -9227,7 +9374,6 @@ impl FlowlistApp {
             .flex_col()
             .gap_3()
             .child(self.settings_card("Keyboard", None, keyboard))
-            .child(toolbar_card)
             .child(subtasks_card)
             .child(forecast_card)
             .child(archive_card)

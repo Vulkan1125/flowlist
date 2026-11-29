@@ -97,6 +97,9 @@ working domain and GUI. This page tracks what is implemented and verified.
       list hidden in a Priority view, and Completed appears only where a view can
       show finished work.
       The Sort and Group tabs use two columns, so no list needs scrolling.
+- [x] Default row layout in Settings → Appearance: choose Fluid or Columns
+      for views that have never picked their own. Button titles moved to
+      Appearance as well.
 - [x] Per-view Layout tab: Fluid or Columns rows, Comfortable or Compact
       density, hideable fluid fields (project, dates, tags, estimate,
       checklist, attachments, repeat, flag) and optional columns (Project,

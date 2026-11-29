@@ -101,10 +101,12 @@ choice, so a compact project list and a roomy Today list can sit side by side.
   land on is highlighted and an edge marker shows which side of it takes the
   column. Every row has a divider before its first column, and dragging that
   divider resizes the first column; the header itself keeps a clean left edge.
-  There is no divider after the last column. Widths are saved per view and
-  scale with the pane, so opening the inspector shrinks the columns and
-  closing it restores their proportions instead of leaving them cramped to
-  one side. Headers and every value, including dates, are centered. The
+  There is no divider after the last column. A dragged header accepts a drop
+  anywhere across the header strip — on a header, between headers or in the
+  empty space to the left — and the pointer's position chooses the landing
+  spot. Widths are saved per view and scale with the pane, so opening the
+  inspector shrinks the columns and closing it restores their proportions
+  instead of leaving them cramped to one side. Headers and every value, including dates, are centered. The
   header stays put while a long list scrolls, and clicking a header highlights
   its whole column (click again to clear it). Click a Due, Defer or Planned
   cell to open its calendar in place, the Flag cell to toggle the flag, or the
@@ -344,7 +346,7 @@ Forecast combines a month grid, a day list and Calendar events:
 ![Forecast](images/gui-forecast-v2.png)
 
 Button titles under the header icons can be turned off in **Settings →
-Workflow → Show button titles**. Search has no title.
+Appearance → Show button titles**. Search has no title.
 
 The rail is the map of the library:
 
@@ -524,15 +526,17 @@ move. The section rail stays put while the chosen section scrolls. It has
 eight sections on the left (`⌘1`…`⌘8` jump between them):
 
 - **Appearance** — theme family, light/dark, Plain's accent presets and custom
-  colour picker, screen eyedropper, six Dock icon colours, a background with a
-  shared opacity, and the window controls. **Use custom background** reveals
+  colour picker, screen eyedropper, six Dock icon colours, the default row
+  layout (Fluid or Columns), button titles, a background with a shared
+  opacity, and the window controls. The default layout is where a view that
+  has never chosen its own row style starts. **Use custom background** reveals
   the background controls; when it is off the pickers, thumbnails, opacity and
   notes stay out of the card.
   **Use separate backgrounds for light and dark modes** reveals a second
   picker; otherwise one photo covers both.
 - **Sidebar** — a collapsible matrix of every rail item with **Hide** and **Hide count** boxes, indented under their heading. Every heading starts collapsed and opening one closes the rest. A ticked box hides the row and strikes its name through; hiding a row also greys out its count box, since a count on a hidden row makes no sense. Inbox, Today and Trash always stay and have no Hide box at all. Saved perspectives show their open count only when it is non-zero; empty ones leave the slot blank. **Hide empty custom views** drops a saved view from the rail while its filter matches nothing and brings it back as soon as a task does.
-- **Workflow** — Vim mode, auto archive, the Focus banner, and the
-  review/changed/completed windows.
+- **Workflow** — Vim mode, auto archive, the Focus banner, legacy subtasks and
+  the review/changed/completed windows.
 - **Nearby** — the radius used by the Nearby view.
 - **Trash** — how many days deleted tasks stay restorable.
 - **Mobile** — the phone server, pairing code, addresses and paired devices.
