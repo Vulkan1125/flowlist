@@ -99,10 +99,11 @@ working domain and GUI. This page tracks what is implemented and verified.
       The Sort and Group tabs use two columns, so no list needs scrolling.
 - [x] Per-view Layout tab: Fluid or Columns rows, Comfortable or Compact
       density, hideable fluid fields (project, dates, tags, estimate,
-      checklist, attachments, flag) and optional columns (Project, Tags, Due,
-      Flag, Defer, Planned, Estimate, Checklist). The title, completion
-      circle, subtask chevron and drag targets always stay, column widths fit
-      the window and inspector, and every choice is remembered per view.
+      checklist, attachments, repeat, flag) and optional columns (Project,
+      Tags, Due, Flag, Defer, Planned, Estimate, Checklist). The title,
+      completion circle, subtask chevron and drag targets always stay, column
+      widths fit the window and inspector, and every choice is remembered per
+      view.
 - [x] First Available filter (only the next actionable row)
 - [x] Per-perspective sort, grouping, completed and availability memory
 - [x] Separate light and dark main-window backgrounds with a shared opacity

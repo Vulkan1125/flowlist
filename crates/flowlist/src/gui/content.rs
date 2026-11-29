@@ -30,13 +30,14 @@ use super::{
 /// The fluid metadata fields the Layout menu can hide. These are the only
 /// checks in the menu: the title, completion circle, subtask chevron and drag
 /// targets stay on every row.
-pub(super) const FLUID_FIELDS: [(&str, &str); 7] = [
+pub(super) const FLUID_FIELDS: [(&str, &str); 8] = [
     ("project", "Project"),
     ("dates", "Dates"),
     ("tags", "Tags"),
     ("estimate", "Estimate"),
     ("checklist", "Checklist"),
     ("attachments", "Attachments"),
+    ("repeat", "Repeat"),
     ("flag", "Flag"),
 ];
 
@@ -1856,6 +1857,11 @@ impl FlowlistApp {
             super::ViewMenuTab::Layout,
         ] {
             let active = self.view_menu_tab == tab;
+            let changed = match tab {
+                super::ViewMenuTab::Sort => self.sort.is_some(),
+                super::ViewMenuTab::Group => self.group.is_some(),
+                super::ViewMenuTab::Layout => false,
+            };
             let key = format!("tab:{}", tab.slug());
             let sink = self.header_view_boxes.clone();
             tabs = tabs.child(
@@ -1865,6 +1871,7 @@ impl FlowlistApp {
                     .flex()
                     .items_center()
                     .justify_center()
+                    .gap_1()
                     .rounded_sm()
                     .bg(if active { theme.raised } else { theme.clear })
                     .text_xs()
@@ -1878,6 +1885,9 @@ impl FlowlistApp {
                     })
                     .id(super::sid(format!("view-tab:{}", tab.slug())))
                     .child(tab.label())
+                    .when(changed, |this| {
+                        this.child(div().size(px(4.)).rounded_full().bg(theme.accent))
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.view_menu_tab = tab;
                         this.header_view_boxes
@@ -3411,7 +3421,8 @@ impl FlowlistApp {
             .then_some(defer)
             .flatten()
             .filter(|stamp| stamp.at > now());
-        let repeat_meta = show_dates
+        let show_repeat = self.fluid_field_visible("repeat");
+        let repeat_meta = show_repeat
             .then(|| repeat_label(db, &id))
             .flatten();
         let title_line = div()

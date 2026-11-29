@@ -18,13 +18,14 @@
   line per task. The choice is remembered per perspective.
 - **Fluid density and fields.** Fluid rows can stay **Comfortable** or switch
   to **Compact**, and each view can hide project, dates, tags, estimate,
-  checklist, attachments or the flag. The title, completion circle, subtask
-  chevron and drag targets always stay.
+  checklist, attachments, repeat or the flag. The title, completion circle,
+  subtask chevron and drag targets always stay.
 - **Columns layout.** Columns shows Project, Tags, Due and Flag by default,
   with optional Defer, Planned, Estimate and Checklist columns. Widths fit the
   window and inspector, and clicking a row still opens the inspector.
 - **Keyboard and menu polish.** Every layout choice saves immediately, and the
-  View menu stays open while several fields or columns are toggled.
+  View menu stays open while several fields or columns are toggled. The Sort
+  and Group tabs show a dot when their value is not Default.
 
 ### Bug fixes
 

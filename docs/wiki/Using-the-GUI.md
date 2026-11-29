@@ -92,8 +92,8 @@ choice, so a compact project list and a roomy Today list can sit side by side.
 - **Fluid** keeps the familiar wrapped rows. **Comfortable** is the original
   spacing; **Compact** trims the vertical air without changing the content.
   The **Fields** checkboxes hide project, dates, tags, estimate, checklist,
-  attachments or the flag from this view. The title, completion circle,
-  subtask chevron and drag targets always stay.
+  attachments, repeat or the flag from this view. The title, completion
+  circle, subtask chevron and drag targets always stay.
 - **Columns** puts each task on one line. Project, Tags, Due and Flag are on by
   default; Defer, Planned, Estimate and Checklist can be added. Column widths
   fit the window and the inspector. Clicking a row still opens the inspector;
@@ -110,8 +110,9 @@ the view straight away. The header order is **Available**, **View**,
 - **Available** is a one-click toggle.
 - **View** keeps a fixed width and shows a small dot only when the sort or
   grouping changes; a layout change is named inside the card but leaves the
-  chip quiet. Sort and Group show their options in two columns, so the menu
-  fits without scrolling.
+  chip quiet. The Sort and Group tabs carry their own dots when either value
+  is non-default. Their options sit in two columns, so the menu fits without
+  scrolling.
 - **Priority** is a multi-select dropdown with a chevron. Every row carries a
   checkbox, and it selects any of All priorities, High, Medium and Low. It
   matches the sidebar's High / Medium / Low rows. It is hidden when the open view is itself a Priority

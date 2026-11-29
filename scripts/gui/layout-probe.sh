@@ -239,10 +239,10 @@ done
 click_map header_view_boxes tab:layout
 wait_value header_view_tab layout
 for key in mode:fluid mode:columns density:comfortable density:compact \
-	field:project field:flag column:project column:defer; do
+	field:project field:repeat field:flag column:project column:defer; do
 	wait_map header_view_boxes "$key"
 done
-echo "  View menu: three tabs, mode pills, density pills, seven fields, eight columns"
+echo "  View menu: three tabs, mode pills, density pills, eight fields, eight columns"
 
 echo "3. Compact density actually shrinks the row"
 comfortable=$(row_height)
@@ -259,14 +259,16 @@ if [ "$compact" -ge "$comfortable" ]; then
 fi
 echo "  row height: comfortable ${comfortable}px -> compact ${compact}px"
 
-echo "4. One fluid field can be hidden and is remembered"
+echo "4. Fluid fields can be hidden and are remembered"
 click_map header_view_boxes field:project
 wait_has hidden_fields project
+click_map header_view_boxes field:repeat
+wait_has hidden_fields repeat
 python3 - "$state" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
-assert "project" in d["hidden_fields"], d["hidden_fields"]
-print("  project field is checked off in the menu")
+assert {"project", "repeat"} <= set(d["hidden_fields"]), d["hidden_fields"]
+print("  project and repeat fields are checked off in the menu")
 PY
 
 echo "5. Columns mode and one optional column"
