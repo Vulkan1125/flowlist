@@ -7505,10 +7505,10 @@ impl FlowlistApp {
                         }),
                 );
             if let Some(path) = &path {
-                let name = path
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "Background".to_string());
+                let name = super::background::wallpaper_display_name(
+                    &path,
+                    &format!("app-{}", mode.slug()),
+                );
                 section = section.child(
                     div()
                         .flex()
@@ -9020,10 +9020,7 @@ impl FlowlistApp {
                         }),
                 );
             if let Some(path) = &path {
-                let name = path
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "Background".to_string());
+                let name = super::background::wallpaper_display_name(&path, "reminder");
                 section = section.child(
                     div()
                         .flex()

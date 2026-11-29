@@ -1067,6 +1067,8 @@ pub struct FlowlistApp {
     columns: Vec<String>,
     /// Columns that stay when the pane narrows.
     pinned_columns: BTreeSet<String>,
+    /// Measured content width needed by each column in the active view.
+    column_requirements: BTreeMap<String, f32>,
     /// Pixel widths the user dragged a column to, keyed by column id.
     column_widths: BTreeMap<String, f32>,
     /// Content width those pixel widths were measured against.
@@ -1523,6 +1525,7 @@ impl FlowlistApp {
                 .map(|id| id.to_string())
                 .collect(),
             pinned_columns: BTreeSet::new(),
+            column_requirements: content::static_column_requirements(),
             column_widths: BTreeMap::new(),
             column_width_basis: 0.0,
             column_drop_target: None,
@@ -5296,6 +5299,7 @@ impl FlowlistApp {
             &self.columns,
             &self.pinned_columns,
             self.content_pane_width(),
+            &self.column_requirements,
         );
         if start.len() != ids.len() || index >= start.len() {
             return;
@@ -8950,6 +8954,7 @@ impl FlowlistApp {
                 &self.columns,
                 &self.pinned_columns,
                 self.content_pane_width(),
+                &self.column_requirements,
             )
             .iter()
             .map(|id| (*id).to_string())

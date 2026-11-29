@@ -48,6 +48,14 @@
 
 ### Bug fixes
 
+- **Columns measure their content.** Project paths, tags and date labels now
+  set each column's minimum width. A long project like `Personal /
+  Entertainment` widens its column or pushes an unpinned column out instead of
+  clipping; pinned columns look different from optional ones, with a tinted
+  pin and a clearer tooltip.
+- **Wallpaper names are readable.** Copied backgrounds keep the original file
+  name in their stored path, and Settings shows that name under the thumbnail.
+  Older unnamed copies read **Background** instead of a nonce.
 - **Scrollbar dragging keeps its grip.** Dragging the Settings or inspector
   scrollbar thumb no longer jumps the thumb's top to the pointer; the grabbed
   point stays under the cursor.

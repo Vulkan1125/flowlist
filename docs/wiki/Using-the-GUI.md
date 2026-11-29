@@ -530,7 +530,8 @@ eight sections on the left (`⌘1`…`⌘8` jump between them):
 - **Appearance** — theme family, light/dark, Plain's accent presets and custom
   colour picker, screen eyedropper, six Dock icon colours, the default row
   layout (Fluid or Columns), button titles, a background with a slider for its
-  opacity and the image name under its thumbnail, and the window controls. The default layout is where a view that
+  opacity and the original image name under its thumbnail, and the window
+  controls. The default layout is where a view that
   has never chosen its own row style starts. **Use one layout for every view**
   captures the current view's mode, density, fields, columns, order, widths and
   pins and applies them to every perspective, saved view, folder and project.

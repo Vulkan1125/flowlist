@@ -129,6 +129,25 @@ pub(super) fn column_content_min(id: &str) -> f32 {
     }
 }
 
+/// Content minimums for a view with no measured rows (or before the first
+/// paint), keyed by column id.
+pub(super) fn static_column_requirements() -> BTreeMap<String, f32> {
+    COLUMN_FIELDS
+        .iter()
+        .map(|(id, _)| ((*id).to_string(), column_content_min(id)))
+        .collect()
+}
+
+fn requirement_for<'a>(
+    requirements: &'a BTreeMap<String, f32>,
+    id: &'a str,
+) -> f32 {
+    requirements
+        .get(id)
+        .copied()
+        .unwrap_or_else(|| column_content_min(id))
+}
+
 /// The visible columns after dropping unpinned columns until the remaining
 /// set can give each one the width its content needs. The rightmost unpinned
 /// column is dropped first, and pinned columns are never dropped. This is
@@ -138,11 +157,15 @@ pub(super) fn effective_column_ids<'a>(
     columns: &'a [String],
     pinned: &BTreeSet<String>,
     pane_width: f32,
+    requirements: &BTreeMap<String, f32>,
 ) -> Vec<&'a str> {
     let usable = column_usable_width(pane_width);
     let mut ids = visible_column_ids(columns);
     while ids.len() > 1 {
-        let minimum: f32 = ids.iter().map(|id| column_content_min(id)).sum();
+        let minimum: f32 = ids
+            .iter()
+            .map(|id| requirement_for(requirements, id))
+            .sum();
         if minimum <= usable {
             break;
         }
@@ -186,6 +209,7 @@ fn column_widths(
     ids: &[&str],
     overrides: &BTreeMap<String, f32>,
     basis: f32,
+    requirements: &BTreeMap<String, f32>,
 ) -> Vec<f32> {
     if ids.is_empty() {
         return Vec::new();
@@ -201,7 +225,7 @@ fn column_widths(
     };
     let minima: Vec<f32> = ids
         .iter()
-        .map(|id| column_content_min(id).min(COLUMN_MAX))
+        .map(|id| requirement_for(requirements, id).min(COLUMN_MAX))
         .collect();
     let min_total: f32 = minima.iter().sum();
     let mut widths = vec![0.0f32; ids.len()];
@@ -258,6 +282,56 @@ fn column_widths(
 }
 
 impl FlowlistApp {
+    /// Measure the widest project, tag and date strings the active view will
+    /// paint. These become the columns' content floors, so a long project path
+    /// widens its column or pushes an unpinned column out instead of clipping.
+    fn column_requirements_for(&self, groups: &[Group]) -> BTreeMap<String, f32> {
+        let mut requirements = static_column_requirements();
+        let db = self.store.db();
+        let mut bump = |id: &str, width: f32| {
+            let entry = requirements.entry(id.to_string()).or_insert(0.0);
+            *entry = entry.max(width.min(COLUMN_MAX));
+        };
+        for group in groups {
+            for row in &group.rows {
+                let Some(task) = db.tasks.get(&row.id) else {
+                    continue;
+                };
+                if let Some(label) =
+                    row_project_label(db, &self.view, row.project.as_ref())
+                {
+                    bump("project", label.chars().count() as f32 * 6.5 + 10.0);
+                }
+                let tags: String = task
+                    .tags
+                    .iter()
+                    .filter_map(|tag| db.tags.get(tag).map(|tag| db.tag_path(&tag.id)))
+                    .take(3)
+                    .map(|tag| format!("#{tag}"))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if !tags.is_empty() {
+                    bump("tags", tags.chars().count() as f32 * 6.5 + 8.0);
+                }
+                for (id, stamp) in [
+                    ("due", db.effective_due(&row.id)),
+                    (
+                        "defer",
+                        db.effective_defer(&row.id)
+                            .filter(|stamp| stamp.at > now()),
+                    ),
+                    ("planned", db.effective_planned(&row.id)),
+                ] {
+                    if let Some(stamp) = stamp {
+                        let label = human_date(&stamp, now());
+                        bump(id, label.chars().count() as f32 * 6.5 + 22.0);
+                    }
+                }
+            }
+        }
+        requirements
+    }
+
     pub(super) fn render_content(
         &mut self,
         window: &mut Window,
@@ -273,6 +347,12 @@ impl FlowlistApp {
             theme.bg
         };
         let groups = self.current_groups();
+        let requirements = if self.layout == session::RowLayout::Columns {
+            self.column_requirements_for(&groups)
+        } else {
+            self.column_requirements.clone()
+        };
+        self.column_requirements = requirements.clone();
         // Rebuilt as rows paint, so the test state lists only what is on
         // screen, including the subtasks an expanded parent reveals.
         self.content_rows.borrow_mut().clear();
@@ -343,7 +423,7 @@ impl FlowlistApp {
                 | View::Builtin(BuiltinPerspective::Archive)
         ) && groups.iter().any(|group| !group.rows.is_empty());
         if self.layout == session::RowLayout::Columns && task_rows {
-            column = column.child(self.render_column_header(cx));
+            column = column.child(self.render_column_header(&requirements, cx));
         }
 
         let mut list = div()
@@ -362,7 +442,7 @@ impl FlowlistApp {
             View::Builtin(BuiltinPerspective::Archive) => {
                 self.render_archive(cx).into_any_element()
             }
-            _ => self.render_groups(&groups, cx).into_any_element(),
+            _ => self.render_groups(&groups, &requirements, cx).into_any_element(),
         };
         list = list.child(body);
         column.child(list)
@@ -2313,6 +2393,7 @@ impl FlowlistApp {
             &self.columns,
             &self.pinned_columns,
             self.content_pane_width(),
+            &self.column_requirements,
         );
         let mut menu = div().flex().flex_col().gap(px(1.));
         if self.shared_layout_enabled {
@@ -2485,20 +2566,25 @@ impl FlowlistApp {
                                         .p(px(2.))
                                         .rounded_sm()
                                         .cursor_pointer()
+                                        .when(pinned, |this| this.bg(theme.accent_soft))
                                         .hover(|style| style.bg(theme.hover))
                                         .flow_tip(
                                             self,
                                             cx,
                                             theme,
-                                            "Always show this column",
+                                            if pinned {
+                                                "Pinned — click to unpin"
+                                            } else {
+                                                "Always show this column"
+                                            },
                                         )
                                         .child(icons::icon(
                                             Icon::Pin,
-                                            11.0,
+                                            if pinned { 13.0 } else { 11.0 },
                                             if pinned {
                                                 theme.accent
                                             } else {
-                                                theme.text_dim
+                                                theme.text_faint
                                             },
                                         ))
                                         .on_mouse_down(
@@ -2651,7 +2737,12 @@ impl FlowlistApp {
             .into_any_element()
     }
 
-    fn render_groups(&self, groups: &[Group], cx: &mut Context<Self>) -> AnyElement {
+    fn render_groups(
+        &self,
+        groups: &[Group],
+        requirements: &BTreeMap<String, f32>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = self.theme;
         let mut list = div().flex().flex_col().w_full().py_1();
         let project_progress = if let View::Project(id) = &self.view {
@@ -2821,7 +2912,7 @@ impl FlowlistApp {
                             if self.row_is_hidden(&row.id) {
                                 continue;
                             }
-                            list = list.child(self.render_task_row(row, indented, cx));
+                            list = list.child(self.render_task_row(row, indented, requirements, cx));
                         }
                     }
                     for row in nested_rows.iter().filter(|row| {
@@ -2832,7 +2923,7 @@ impl FlowlistApp {
                         if self.row_is_hidden(&row.id) {
                             continue;
                         }
-                        list = list.child(self.render_task_row(row, indented, cx));
+                        list = list.child(self.render_task_row(row, indented, requirements, cx));
                     }
                 } else {
                     // Forecast puts a project's own deadline above the day's
@@ -2882,7 +2973,7 @@ impl FlowlistApp {
                                 list.child(self.render_root_drop_zone(Some(row.id.clone()), cx));
                             first_root = false;
                         }
-                        list = list.child(self.render_task_row(&row, indented, cx));
+                        list = list.child(self.render_task_row(&row, indented, requirements, cx));
                     }
                     if group.rows.is_empty()
                         && group.projects.is_empty()
@@ -3383,12 +3474,17 @@ impl FlowlistApp {
     /// column widths and are the drag handles for reordering. While a header
     /// is dragged, the hovered cell shows which side of it will receive the
     /// column.
-    fn render_column_header(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_column_header(
+        &self,
+        requirements: &BTreeMap<String, f32>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = self.theme;
         let ids = effective_column_ids(
             &self.columns,
             &self.pinned_columns,
             self.content_pane_width(),
+            requirements,
         );
         if ids.is_empty() {
             return div().into_any_element();
@@ -3398,6 +3494,7 @@ impl FlowlistApp {
             &ids,
             &self.column_widths,
             self.column_width_basis,
+            requirements,
         )
         .into_iter()
         .map(|width| width.round())
@@ -3710,12 +3807,14 @@ impl FlowlistApp {
             &self.columns,
             &self.pinned_columns,
             self.content_pane_width(),
+            &self.column_requirements,
         );
         let widths = column_widths(
             self.content_pane_width(),
             &ids,
             &self.column_widths,
             self.column_width_basis,
+            &self.column_requirements,
         );
         ids.iter()
             .zip(widths)
@@ -3733,6 +3832,7 @@ impl FlowlistApp {
         &self,
         row: &TaskRow,
         indented: bool,
+        requirements: &BTreeMap<String, f32>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.theme;
@@ -4150,12 +4250,14 @@ impl FlowlistApp {
                 &self.columns,
                 &self.pinned_columns,
                 self.content_pane_width(),
+                requirements,
             );
             let widths: Vec<f32> = column_widths(
                 self.content_pane_width(),
                 &ids,
                 &self.column_widths,
                 self.column_width_basis,
+                requirements,
             )
             .into_iter()
             .map(|width| width.round())
@@ -4979,7 +5081,7 @@ impl FlowlistApp {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(self.render_task_row(&row, false, cx)),
+                            .child(self.render_task_row(&row, false, &self.column_requirements, cx)),
                     ),
             );
         }
@@ -5213,7 +5315,13 @@ mod tests {
     #[test]
     fn columns_fit_the_pane_and_keep_the_title_room() {
         // Default four columns at the working window (no inspector).
-        let widths = column_widths(694.0, &["project", "tags", "due", "flag"], &BTreeMap::new(), 0.0);
+        let widths = column_widths(
+            694.0,
+            &["project", "tags", "due", "flag"],
+            &BTreeMap::new(),
+            0.0,
+            &static_column_requirements(),
+        );
         assert_eq!(widths.len(), 4);
         assert!(widths.iter().all(|width| *width > 0.0));
         // The title keeps its minimum before the columns share the rest.
@@ -5222,18 +5330,24 @@ mod tests {
         // Turning on every column still fits; the whole set scales rather
         // than pushing the title off screen.
         let all: Vec<&str> = COLUMN_FIELDS.iter().map(|(id, _)| *id).collect();
-        let widths = column_widths(694.0, &all, &BTreeMap::new(), 0.0);
+        let widths = column_widths(694.0, &all, &BTreeMap::new(), 0.0, &static_column_requirements());
         assert_eq!(widths.len(), all.len());
         assert!(widths.iter().all(|width| *width > 0.0));
         assert!(widths.iter().sum::<f32>() <= 694.0 - 56.0 - 190.0 + 0.01);
 
         // A narrow inspector-width pane stays finite and never negative.
-        let widths = column_widths(320.0, &["project", "tags", "due", "flag"], &BTreeMap::new(), 0.0);
+        let widths = column_widths(
+            320.0,
+            &["project", "tags", "due", "flag"],
+            &BTreeMap::new(),
+            0.0,
+            &static_column_requirements(),
+        );
         assert!(widths.iter().all(|width| *width >= 0.0));
         assert!(widths.iter().sum::<f32>() <= 74.0 + 0.01);
 
         // No columns means the title gets the whole line.
-        assert!(column_widths(694.0, &[], &BTreeMap::new(), 0.0).is_empty());
+        assert!(column_widths(694.0, &[], &BTreeMap::new(), 0.0, &static_column_requirements()).is_empty());
     }
 
     #[test]
@@ -5241,18 +5355,18 @@ mod tests {
         let ids = ["project", "tags", "due", "flag"];
         let mut overrides = BTreeMap::new();
         overrides.insert("due".to_string(), 150.0);
-        let widths = column_widths(900.0, &ids, &overrides, 0.0);
+        let widths = column_widths(900.0, &ids, &overrides, 0.0, &static_column_requirements());
         assert_eq!(widths[2], 150.0);
         assert!(widths.iter().sum::<f32>() <= 900.0 - 56.0 - 190.0 + 0.01);
 
         // A narrow pane scales the whole set instead of clipping a column.
-        let widths = column_widths(320.0, &ids, &overrides, 0.0);
+        let widths = column_widths(320.0, &ids, &overrides, 0.0, &static_column_requirements());
         assert!(widths.iter().all(|width| *width >= 0.0));
         assert!(widths.iter().sum::<f32>() <= 74.0 + 0.01);
 
         // A hand-edited NaN never reaches layout.
         overrides.insert("due".to_string(), f32::NAN);
-        let widths = column_widths(900.0, &ids, &overrides, 0.0);
+        let widths = column_widths(900.0, &ids, &overrides, 0.0, &static_column_requirements());
         assert!(widths.iter().all(|width| width.is_finite()));
     }
 
@@ -5263,21 +5377,21 @@ mod tests {
             .map(|id| id.to_string())
             .collect();
         let none = BTreeSet::new();
-        let wide = effective_column_ids(&columns, &none, 1254.0);
+        let wide = effective_column_ids(&columns, &none, 1254.0, &static_column_requirements());
         assert_eq!(wide.len(), 6);
-        let narrow = effective_column_ids(&columns, &none, 694.0);
+        let narrow = effective_column_ids(&columns, &none, 694.0, &static_column_requirements());
         assert!(narrow.contains(&"due"), "{narrow:?}");
         assert!(narrow.contains(&"flag"), "{narrow:?}");
         assert!(!narrow.contains(&"defer"), "{narrow:?}");
         assert!(!narrow.contains(&"checklist"), "{narrow:?}");
 
         let pinned = BTreeSet::from(["tags".to_string(), "due".to_string()]);
-        let narrow = effective_column_ids(&columns, &pinned, 694.0);
+        let narrow = effective_column_ids(&columns, &pinned, 694.0, &static_column_requirements());
         assert!(narrow.contains(&"tags"), "{narrow:?}");
         assert!(narrow.contains(&"due"), "{narrow:?}");
         assert!(narrow.len() < 6, "{narrow:?}");
         // Widening brings the dropped column back.
-        let wide = effective_column_ids(&columns, &pinned, 1254.0);
+        let wide = effective_column_ids(&columns, &pinned, 1254.0, &static_column_requirements());
         assert_eq!(wide.len(), 6);
     }
 
@@ -5291,14 +5405,14 @@ mod tests {
         }
         // Saved with the inspector open, drawn with it closed: the columns
         // grow proportionally instead of staying cramped at the right.
-        let narrow = column_widths(694.0, &ids, &overrides, 448.0);
-        let wide = column_widths(1014.0, &ids, &overrides, 448.0);
+        let narrow = column_widths(694.0, &ids, &overrides, 448.0, &static_column_requirements());
+        let wide = column_widths(1014.0, &ids, &overrides, 448.0, &static_column_requirements());
         for (narrow, wide) in narrow.iter().zip(&wide) {
             assert!(wide > narrow, "{narrow} {wide}");
         }
         assert!(wide.iter().sum::<f32>() <= 768.0 + 0.01);
         // The same saved widths shrink again when the inspector opens.
-        let back = column_widths(694.0, &ids, &overrides, 768.0);
+        let back = column_widths(694.0, &ids, &overrides, 768.0, &static_column_requirements());
         assert!(back.iter().sum::<f32>() <= 448.0 + 0.01);
     }
 

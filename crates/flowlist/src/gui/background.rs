@@ -187,9 +187,14 @@ pub fn install_wallpaper(
             .duration_since(std::time::UNIX_EPOCH)
             .map(|elapsed| elapsed.as_millis() as u64)
             .unwrap_or(0);
+    let stem = source
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .filter(|stem| !stem.trim().is_empty())
+        .unwrap_or_else(|| "background".to_string());
     if extension == "heic" || extension == "jxl" {
         // The renderer cannot decode HEIC or JPEG XL. macOS can convert both.
-        let destination = directory.join(format!("{name}-{nonce}.png"));
+        let destination = directory.join(format!("{name}-{nonce}-{stem}.png"));
         let status = std::process::Command::new("/usr/bin/sips")
             .args(["-s", "format", "png"])
             .arg(source)
@@ -201,9 +206,29 @@ pub fn install_wallpaper(
         }
         return Ok(destination);
     }
-    let destination = directory.join(format!("{name}-{nonce}.{extension}"));
+    let destination = directory.join(format!("{name}-{nonce}-{stem}.{extension}"));
     std::fs::copy(source, &destination)?;
     Ok(destination)
+}
+
+/// The original file name for a copied wallpaper. New copies are
+/// `prefix-nonce-original.ext`; legacy copies only had `prefix-nonce.ext`, so
+/// they fall back to a neutral label rather than showing the nonce.
+pub fn wallpaper_display_name(path: &std::path::Path, prefix: &str) -> String {
+    let Some(file) = path.file_name().and_then(|name| name.to_str()) else {
+        return "Background".to_string();
+    };
+    let Some(rest) = file.strip_prefix(&format!("{prefix}-")) else {
+        return file.to_string();
+    };
+    let Some((_, original)) = rest.split_once('-') else {
+        return "Background".to_string();
+    };
+    if original.is_empty() {
+        "Background".to_string()
+    } else {
+        original.to_string()
+    }
 }
 
 #[cfg(test)]
@@ -235,6 +260,11 @@ mod tests {
         let second = install_wallpaper(&source, &root, "reminder").unwrap();
         assert_ne!(first, second);
         assert!(first.exists() && second.exists());
+        assert_eq!(wallpaper_display_name(&first, "reminder"), "picked.png");
+        assert_eq!(
+            wallpaper_display_name(std::path::Path::new("reminder-123.png"), "reminder"),
+            "Background"
+        );
         std::fs::remove_dir_all(&root).unwrap();
     }
 }
