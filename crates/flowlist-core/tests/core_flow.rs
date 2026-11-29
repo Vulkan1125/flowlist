@@ -645,10 +645,26 @@ fn recovery_report_names_commands_after_the_backup() {
     let warning = store.warning().expect("recovery warning");
     assert!(warning.contains("LOST"), "{warning}");
     assert!(warning.contains("recovered from"), "{warning}");
-    assert!(warning.contains("Undo history starts fresh"), "{warning}");
     let value: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(paths.data()).unwrap()).unwrap();
     assert!(value.get("recovered_from").is_some(), "{value}");
+}
+
+#[test]
+fn over_deep_saved_filters_are_repaired() {
+    let mut db = flowlist_core::db::Db::new();
+    let mut filter = FilterNode::All(Vec::new());
+    for _ in 0..70 {
+        filter = FilterNode::Not(Box::new(filter));
+    }
+    let mut perspective = flowlist_core::model::Perspective::new("Deep");
+    perspective.filter = filter;
+    db.perspectives.insert(perspective.id.clone(), perspective);
+
+    assert!(db.validate().is_err());
+    let fixes = db.repair();
+    assert!(fixes.iter().any(|fix| fix.contains("over-deep")));
+    db.validate().unwrap();
 }
 
 #[test]
@@ -659,6 +675,7 @@ fn folder_and_tag_parent_cycles_are_repaired() {
     let mut a = flowlist_core::model::Folder::new("A");
     a.id = f1.clone();
     a.parent = Some(f2.clone());
+    a.child_order.push(flowlist_core::ids::ContainerId::Folder(f1.clone()));
     let mut b = flowlist_core::model::Folder::new("B");
     b.id = f2.clone();
     b.parent = Some(f1.clone());
@@ -670,6 +687,7 @@ fn folder_and_tag_parent_cycles_are_repaired() {
     let mut x = flowlist_core::model::Tag::new("x");
     x.id = t1.clone();
     x.parent = Some(t2.clone());
+    x.child_order.push(t1.clone());
     let mut y = flowlist_core::model::Tag::new("y");
     y.id = t2.clone();
     y.parent = Some(t1.clone());
@@ -751,6 +769,32 @@ fn pending_transaction_is_completed_on_open() {
             .is_some_and(|warning| warning.contains("interrupted save"))
     );
     assert!(!paths.transaction().exists());
+}
+
+#[test]
+fn time_snapshot_restores_matching_history() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths.clone()).unwrap();
+    add(&mut store, "A");
+    add(&mut store, "B");
+    drop(store);
+
+    for entry in std::fs::read_dir(&paths.root).unwrap().flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with("data.json.bak") || name.starts_with("history.json.bak") {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    std::fs::write(paths.data(), b"{}").unwrap();
+
+    let store = Store::open(paths.clone()).unwrap();
+    assert!(store.warning().is_some());
+    assert!(!store.db().tasks.is_empty());
+    assert!(
+        store.history().can_undo(),
+        "matching history snapshot should preserve Undo"
+    );
 }
 
 #[test]

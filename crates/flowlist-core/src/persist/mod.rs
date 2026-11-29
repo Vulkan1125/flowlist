@@ -154,7 +154,27 @@ fn trim_journal(path: &std::path::Path) -> Result<()> {
 
 /// Commands applied after the snapshot revision, oldest first.
 pub fn journal_since(paths: &DataPaths, revision: u64) -> Vec<JournalEntry> {
-    let text = fs::read_to_string(paths.journal()).unwrap_or_default();
+    let mut text = fs::read_to_string(paths.journal()).unwrap_or_default();
+    if text.trim().is_empty() {
+        // The journal itself is gone or empty; use the newest sidecar copied
+        // with a backup snapshot.
+        let dir = paths.backups_dir();
+        if let Ok(entries) = fs::read_dir(dir) {
+            let mut sidecars: Vec<std::path::PathBuf> = entries
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|entry| {
+                    entry.file_name().and_then(|name| name.to_str()).is_some_and(
+                        |name| name.starts_with("journal-") && name.ends_with(".jsonl"),
+                    )
+                })
+                .collect();
+            sidecars.sort_by(|a, b| b.cmp(a));
+            if let Some(path) = sidecars.first() {
+                text = fs::read_to_string(path).unwrap_or_default();
+            }
+        }
+    }
     text.lines()
         .filter_map(|line| serde_json::from_str::<JournalEntry>(line).ok())
         .filter(|entry| entry.revision > revision)
@@ -186,15 +206,24 @@ pub fn save_data(paths: &DataPaths, file: &DataFile) -> Result<()> {
 }
 
 pub fn load_history(paths: &DataPaths, current: &Db) -> HistoryFile {
-    let loaded = atomic::read_with_backup::<HistoryFile>(&paths.history())
-        .ok()
-        .map(|(history, _)| history)
-        .filter(|history| {
-            !history.entries.is_empty()
-                && history.cursor < history.entries.len()
-                && history.current() == Some(current)
-        });
-    loaded.unwrap_or_else(|| HistoryFile::new(current))
+    let history_path = paths.history();
+    let mut candidates = vec![history_path.clone()];
+    candidates.extend(atomic::backup_candidates(&history_path));
+    for path in candidates {
+        let Ok(bytes) = fs::read(&path) else {
+            continue;
+        };
+        let Ok(history) = serde_json::from_slice::<HistoryFile>(&bytes) else {
+            continue;
+        };
+        if !history.entries.is_empty()
+            && history.cursor < history.entries.len()
+            && history.current() == Some(current)
+        {
+            return history;
+        }
+    }
+    HistoryFile::new(current)
 }
 
 pub fn save_history(paths: &DataPaths, history: &HistoryFile) -> Result<()> {

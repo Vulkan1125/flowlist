@@ -53,6 +53,16 @@
   days, and daily copies for a month. A corrupt or missing primary file
   recovers from the newest readable snapshot, names that file, writes the
   recovered state immediately, and records a `recovered_from` marker.
+- **Snapshots carry history and the journal.** Time-based backups now save
+  matching `history` and `journal` sidecars. Recovery chooses the history
+  snapshot whose state matches the recovered data, so Undo survives when a
+  backup is used.
+- **Order lists are re-indexed.** Repair removes duplicate folder/tag order
+  entries, reattaches every project/folder/tag to its declared parent, and
+  drops over-deep saved filters instead of blocking startup.
+- **Journal failures are surfaced.** If the change journal cannot be written,
+  the saved mutation reports a warning instead of silently losing the
+  recovery trail.
 - **Startup recovery is locked.** Loading, backup replay, repair and history
   selection now hold the store lock, so two processes cannot race a recovery
   write.

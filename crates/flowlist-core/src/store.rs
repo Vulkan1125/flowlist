@@ -441,19 +441,21 @@ impl Store {
         persist::save_data(&self.paths, &data)?;
         persist::save_history(&self.paths, &history)?;
         let _ = persist::clear_transaction(&self.paths);
-        let _ = persist::append_journal(
+        let journal_warning = persist::append_journal(
             &self.paths,
             &persist::JournalEntry {
                 revision: data.revision,
                 at: data.updated_at,
                 label: outcome.label.clone(),
             },
-        );
+        )
+        .err()
+        .map(|error| format!("change journal could not be written: {error}"));
 
         self.data = data;
         self.history = history;
         self.last_mtime = mtime(&self.paths.data());
-        self.warning = warning;
+        self.warning = joined_warning(warning, journal_warning);
         Ok(outcome)
     }
 
@@ -504,7 +506,7 @@ impl Store {
         persist::save_data(&self.paths, &data)?;
         persist::save_history(&self.paths, &history)?;
         let _ = persist::clear_transaction(&self.paths);
-        let _ = persist::append_journal(
+        let journal_warning = persist::append_journal(
             &self.paths,
             &persist::JournalEntry {
                 revision: data.revision,
@@ -517,12 +519,14 @@ impl Store {
                     }
                 ),
             },
-        );
+        )
+        .err()
+        .map(|error| format!("change journal could not be written: {error}"));
 
         self.data = data;
         self.history = history;
         self.last_mtime = mtime(&self.paths.data());
-        self.warning = warning;
+        self.warning = joined_warning(warning, journal_warning);
         Ok(Outcome {
             label: format!(
                 "{} {label}",
@@ -578,6 +582,15 @@ fn push_history(history: &mut HistoryFile, label: String, state: Db) {
         let remove = history.entries.len() - HISTORY_LIMIT;
         history.entries.drain(0..remove);
         history.cursor = history.cursor.saturating_sub(remove);
+    }
+}
+
+fn joined_warning(first: Option<String>, second: Option<String>) -> Option<String> {
+    match (first, second) {
+        (Some(first), Some(second)) => Some(format!("{first} {second}")),
+        (Some(first), None) => Some(first),
+        (None, Some(second)) => Some(second),
+        (None, None) => None,
     }
 }
 

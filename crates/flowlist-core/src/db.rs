@@ -1666,6 +1666,9 @@ impl Db {
                     perspective.id
                 ));
             }
+            if perspective.filter.depth() > 64 {
+                problems.push(format!("perspective {id} has an over-deep filter"));
+            }
         }
 
         // Task order arrays.
@@ -2101,10 +2104,14 @@ impl Db {
         for container_list_owner in ["root"] {
             let _ = container_list_owner;
         }
+        let mut seen_containers: HashSet<ContainerId> = HashSet::new();
         let mut root = std::mem::take(&mut self.root);
-        root.retain(|container| match container {
-            ContainerId::Folder(id) => known_folders.contains(id),
-            ContainerId::Project(id) => known_projects.contains(id),
+        root.retain(|container| {
+            let known = match container {
+                ContainerId::Folder(id) => known_folders.contains(id),
+                ContainerId::Project(id) => known_projects.contains(id),
+            };
+            known && seen_containers.insert(container.clone())
         });
         self.root = root;
 
@@ -2134,10 +2141,24 @@ impl Db {
         }
         let mut root_folders: Vec<FolderId> = Vec::new();
         for folder in self.folders.values_mut() {
-            folder.child_order.retain(|container| match container {
-                ContainerId::Folder(id) => known_folders.contains(id),
-                ContainerId::Project(id) => known_projects.contains(id),
+            let folder_id = folder.id.clone();
+            let before = folder.child_order.len();
+            folder.child_order.retain(|container| {
+                let known = match container {
+                    ContainerId::Folder(id) => {
+                        known_folders.contains(id)
+                            && id != &folder_id
+                            && seen_containers.insert(container.clone())
+                    }
+                    ContainerId::Project(id) => {
+                        known_projects.contains(id) && seen_containers.insert(container.clone())
+                    }
+                };
+                known
             });
+            if folder.child_order.len() != before {
+                repaired.push(format!("deduplicated child order on folder {}", folder.id));
+            }
             if let Some(parent) = &folder.parent {
                 if !known_folders.contains(parent) {
                     folder.parent = None;
@@ -2155,6 +2176,12 @@ impl Db {
                 self.root.push(container);
             }
         }
+        for perspective in self.perspectives.values_mut() {
+            if perspective.filter.depth() > 64 {
+                perspective.filter = crate::model::FilterNode::All(Vec::new());
+                repaired.push(format!("reset over-deep filter on perspective {}", perspective.id));
+            }
+        }
         for project in self.projects.values_mut() {
             if let Some(folder) = &project.folder {
                 if !known_folders.contains(folder) {
@@ -2163,6 +2190,95 @@ impl Db {
                 }
             }
         }
+
+        // Re-index the container tree from the declared parent/folder links.
+        // This removes duplicates and puts every project/folder in exactly
+        // one correct order list.
+        let folder_parents: BTreeMap<FolderId, Option<FolderId>> = self
+            .folders
+            .iter()
+            .map(|(id, folder)| (id.clone(), folder.parent.clone()))
+            .collect();
+        let project_folders: BTreeMap<ProjectId, Option<FolderId>> = self
+            .projects
+            .iter()
+            .map(|(id, project)| (id.clone(), project.folder.clone()))
+            .collect();
+        let mut ordered_containers: HashSet<ContainerId> = HashSet::new();
+        let mut root = std::mem::take(&mut self.root);
+        root.retain(|container| {
+            let correct = match container {
+                ContainerId::Folder(id) => self
+                    .folders
+                    .get(id)
+                    .is_some_and(|folder| folder.parent.is_none()),
+                ContainerId::Project(id) => self
+                    .projects
+                    .get(id)
+                    .is_some_and(|project| project.folder.is_none()),
+            };
+            correct && ordered_containers.insert(container.clone())
+        });
+        self.root = root;
+        for folder in self.folders.values_mut() {
+            let folder_id = folder.id.clone();
+            folder.child_order.retain(|container| {
+                let correct = match container {
+                    ContainerId::Folder(id) => {
+                        folder_parents.get(id).and_then(|parent| parent.as_ref())
+                            == Some(&folder_id)
+                    }
+                    ContainerId::Project(id) => {
+                        project_folders.get(id).and_then(|folder| folder.as_ref())
+                            == Some(&folder_id)
+                    }
+                };
+                correct && ordered_containers.insert(container.clone())
+            });
+        }
+        let project_ids: Vec<ProjectId> = self.projects.keys().cloned().collect();
+        for id in project_ids {
+            let container = ContainerId::Project(id.clone());
+            if ordered_containers.contains(&container) {
+                continue;
+            }
+            if let Some(folder_id) = project_folders.get(&id).cloned().flatten()
+                && let Some(folder) = self.folders.get_mut(&folder_id)
+            {
+                folder.child_order.push(container.clone());
+                ordered_containers.insert(container);
+                repaired.push(format!("re-added project {id} to its folder"));
+                continue;
+            }
+            if let Some(project) = self.projects.get_mut(&id) {
+                project.folder = None;
+            }
+            self.root.push(container.clone());
+            ordered_containers.insert(container);
+            repaired.push(format!("re-added project {id} to root"));
+        }
+        let folder_ids: Vec<FolderId> = self.folders.keys().cloned().collect();
+        for id in folder_ids {
+            let container = ContainerId::Folder(id.clone());
+            if ordered_containers.contains(&container) {
+                continue;
+            }
+            if let Some(parent_id) = folder_parents.get(&id).cloned().flatten()
+                && let Some(parent) = self.folders.get_mut(&parent_id)
+            {
+                parent.child_order.push(container.clone());
+                ordered_containers.insert(container);
+                repaired.push(format!("re-added folder {id} under its parent"));
+                continue;
+            }
+            if let Some(folder) = self.folders.get_mut(&id) {
+                folder.parent = None;
+            }
+            self.root.push(container.clone());
+            ordered_containers.insert(container);
+            repaired.push(format!("re-added folder {id} to root"));
+        }
+
         let mut root_tags: Vec<TagId> = Vec::new();
         for tag in self.tags.values_mut() {
             if let Some(parent) = &tag.parent {
@@ -2180,6 +2296,47 @@ impl Db {
             if !self.tag_roots.contains(&id) {
                 self.tag_roots.push(id);
             }
+        }
+        let tag_parents: BTreeMap<TagId, Option<TagId>> = self
+            .tags
+            .iter()
+            .map(|(id, tag)| (id.clone(), tag.parent.clone()))
+            .collect();
+        let mut ordered_tags: HashSet<TagId> = HashSet::new();
+        let mut roots = std::mem::take(&mut self.tag_roots);
+        roots.retain(|id| {
+            self.tags
+                .get(id)
+                .is_some_and(|tag| tag.parent.is_none())
+                && ordered_tags.insert(id.clone())
+        });
+        self.tag_roots = roots;
+        for tag in self.tags.values_mut() {
+            let tag_id = tag.id.clone();
+            tag.child_order.retain(|child| {
+                tag_parents.get(child).and_then(|tag| tag.as_ref()) == Some(&tag_id)
+                    && ordered_tags.insert(child.clone())
+            });
+        }
+        let tag_ids: Vec<TagId> = self.tags.keys().cloned().collect();
+        for id in tag_ids {
+            if ordered_tags.contains(&id) {
+                continue;
+            }
+            if let Some(parent_id) = tag_parents.get(&id).cloned().flatten()
+                && let Some(parent) = self.tags.get_mut(&parent_id)
+            {
+                parent.child_order.push(id.clone());
+                ordered_tags.insert(id.clone());
+                repaired.push(format!("re-added tag {id} under its parent"));
+                continue;
+            }
+            if let Some(tag) = self.tags.get_mut(&id) {
+                tag.parent = None;
+            }
+            self.tag_roots.push(id.clone());
+            ordered_tags.insert(id.clone());
+            repaired.push(format!("re-added tag {id} to root"));
         }
 
         self.touch();

@@ -159,7 +159,7 @@ where
 
 /// The current backup, the rotating snapshots behind it, then the
 /// time-based snapshots in `backups/`.
-fn backup_candidates(path: &Path) -> Vec<PathBuf> {
+pub(crate) fn backup_candidates(path: &Path) -> Vec<PathBuf> {
     let name = path
         .file_name()
         .and_then(|name| name.to_str())
@@ -168,18 +168,21 @@ fn backup_candidates(path: &Path) -> Vec<PathBuf> {
     for index in 1..=3 {
         out.push(path.with_file_name(format!("{name}.bak.{index}")));
     }
-    if name == "data.json"
-        && let Some(parent) = path.parent()
+    let prefix = match name {
+        "data.json" => Some("data-"),
+        "history.json" => Some("history-"),
+        _ => None,
+    };
+    if let (Some(prefix), Some(parent)) = (prefix, path.parent())
         && let Ok(entries) = fs::read_dir(parent.join("backups"))
     {
         let mut snapshots: Vec<PathBuf> = entries
             .flatten()
             .map(|entry| entry.path())
             .filter(|entry| {
-                entry
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .is_some_and(|name| name.starts_with("data-") && name.ends_with(".json"))
+                entry.file_name().and_then(|name| name.to_str()).is_some_and(
+                    |name| name.starts_with(prefix) && name.ends_with(".json"),
+                )
             })
             .collect();
         snapshots.sort_by(|a, b| b.cmp(a));
@@ -212,6 +215,12 @@ fn maybe_snapshot(path: &Path, parent: &Path, file_name: &str) {
         {
             let destination = dir.join(format!("data-{now}.json"));
             let _ = fs::write(destination, bytes);
+            if let Ok(history) = fs::read(parent.join("history.json")) {
+                let _ = fs::write(dir.join(format!("history-{now}.json")), history);
+            }
+            if let Ok(journal) = fs::read(parent.join("journal.jsonl")) {
+                let _ = fs::write(dir.join(format!("journal-{now}.jsonl")), journal);
+            }
         }
     }
     prune_snapshots(&dir, now);
@@ -254,6 +263,8 @@ fn prune_snapshots(dir: &Path, now: u64) {
         };
         if !keep {
             let _ = fs::remove_file(dir.join(format!("data-{stamp}.json")));
+            let _ = fs::remove_file(dir.join(format!("history-{stamp}.json")));
+            let _ = fs::remove_file(dir.join(format!("journal-{stamp}.jsonl")));
         }
     }
 }

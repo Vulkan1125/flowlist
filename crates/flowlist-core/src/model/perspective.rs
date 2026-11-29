@@ -745,6 +745,18 @@ impl FilterNode {
         FilterNode::All(conditions.into_iter().map(FilterNode::Condition).collect())
     }
 
+    /// Deepest nesting of groups/negations. Used to keep corrupt saved
+    /// filters from exhausting the stack during load.
+    pub fn depth(&self) -> usize {
+        match self {
+            FilterNode::All(nodes) | FilterNode::Any(nodes) | FilterNode::None(nodes) => {
+                1 + nodes.iter().map(FilterNode::depth).max().unwrap_or(0)
+            }
+            FilterNode::Not(node) | FilterNode::Disabled(node) => 1 + node.depth(),
+            FilterNode::Condition(_) | FilterNode::Comment(_) => 1,
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         match self {
             FilterNode::All(nodes) | FilterNode::Any(nodes) | FilterNode::None(nodes) => {
