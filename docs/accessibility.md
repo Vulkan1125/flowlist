@@ -125,9 +125,8 @@ still a gap.
 The header reads **Available → View → Priority**. Available is a quiet
 toggle. View and Priority are dropdowns with a chevron at the right edge.
 View opens Sort, Group and Layout tabs, stays open while choices change, and
-`Esc` or an outside click closes it. Its card names the active sort, grouping
-and layout at the top, and the dot marks only a changed sort or grouping; a
-layout change stays quiet. The Sort and Group tabs show their options in two
+`Esc` or an outside click closes it. The dot marks only a changed sort or
+grouping; a layout change stays quiet. The Sort and Group tabs show their options in two
 columns, so the menu never scrolls under the pointer. Priority opens
 All / High / Medium / Low as a multi-select list with a checkbox on every row
 and mirrors the sidebar's High / Medium / Low rows; it is omitted while a Priority view is open.

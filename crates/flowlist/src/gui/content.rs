@@ -1843,15 +1843,6 @@ impl FlowlistApp {
             .border_color(theme.border)
             .bg(theme.raised)
             .shadow_lg();
-        menu = menu.child(
-            div()
-                .px_2()
-                .pt_1()
-                .pb_1()
-                .text_xs()
-                .text_color(theme.text_faint)
-                .child(self.view_summary()),
-        );
         let mut tabs = div()
             .flex()
             .gap(px(1.))

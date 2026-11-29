@@ -241,8 +241,8 @@ probe can assert the Settings toggle took effect. `layout`, `density`,
 `header_priority_visible` is false while a Priority view is showing, since the
 view itself already is that filter. `priority_filters` is the array of
 selected priority slugs.
-`header_view_tab` names the active View tab, and `header_view_summary` exposes
-the line inside the card. `header_view_label` stays fixed at `View`, and
+`header_view_tab` names the active View tab, and `header_view_summary` is the
+summary used by the View chip tooltip. `header_view_label` stays fixed at `View`, and
 `header_view_dot` is true only for a changed sort or grouping, not a layout
 change. `sidebar_menu` names
 the row a right-click menu belongs to (`builtin:inbox`, `project:<id>`,
