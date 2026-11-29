@@ -51,11 +51,13 @@ checks that `Esc` closes it without moving the main view.
 
 `scripts/gui/layout-probe.sh` opens the View popover, switches to its Layout
 tab, changes density and checks the painted row actually shrinks, hides one
-fluid field, switches to Columns, turns on the Defer column, checks the saved
-session and confirms a relaunch restores the same view's layout. It also
-checks that a layout change leaves the View dot off, then selects High and All
-from the Priority dropdown. Set `SHOT_DIR` to copy the Fluid and Columns
-screenshots out of the temporary directory.
+fluid field, switches to Columns, turns on the Defer column, drags a column
+divider to resize it, opens the Due cell's calendar, drags a header to reorder
+the columns, checks the saved session and confirms a relaunch restores the
+same view's layout, widths and order. It also checks that a layout change
+leaves the View dot off, then selects High and All from the Priority dropdown.
+Set `SHOT_DIR` to copy the Fluid, Columns and inline-calendar screenshots out
+of the temporary directory.
 
 ## The test-state hook
 
@@ -91,6 +93,8 @@ Setting `FLOWLIST_TEST_STATE=/path/to/state.json` makes the window write:
   "density": "comfortable",
   "hidden_fields": [],
   "columns": ["project", "tags", "due", "flag"],
+  "column_widths": {},
+  "column_boxes": {},
   "sidebar_menu": "project:01M79...",
   "header_view_anchor": true,
   "header_priority_anchor": true,
@@ -232,8 +236,11 @@ task created with `o`/`O` is still being titled, and `suggestions` counts the
 rows in the open project picker. `traffic_lights` reports what was last pushed to AppKit for the macOS window
 buttons — `visible`, `hidden`, or `unknown` before the titlebar exists — so a
 probe can assert the Settings toggle took effect. `layout`, `density`,
-`hidden_fields` and `columns` report the active view's row layout, and
-`header_view_boxes` maps `chip`, `tab:layout`, `mode:fluid`,
+`hidden_fields`, `columns` and `column_widths` report the active view's row
+layout, column order and dragged widths. `column_boxes` maps
+`header:<id>` and `resize:<id>` to the painted Columns header and divider,
+plus `cell:<task>:due` (and the defer/planned equivalents) for the inline
+calendar targets. `header_view_boxes` maps `chip`, `tab:layout`, `mode:fluid`,
 `density:compact`, `field:project` and `column:due` to painted boxes.
 `header_priority_boxes` maps `chip`, `priority:all`, `priority:high`,
 `priority:medium` and `priority:low` the same way. `header_view_menu` and
@@ -363,8 +370,9 @@ library:
   Notification menu, checks the full-screen reminder and collapses the section.
 - `scripts/gui/layout-probe.sh` covers the per-view View popover: Fluid
   default, Compact density, a hidden field, Columns mode, an optional column,
-  the quiet layout dot, the Priority multi-select and the patch in `session.json`
-  that survives a relaunch.
+  column resize, header reorder, inline calendar, the quiet layout dot, the
+  Priority multi-select and the patch in `session.json` that survives a
+  relaunch.
 - `scripts/gui/inspector-sections-probe.sh` builds a repeat rule from the
   editable interval, unit dropdown, **Repeat on** dropdown, weekday strip and
   segmented controls, checks that a date-only task rejects **Hours** with the

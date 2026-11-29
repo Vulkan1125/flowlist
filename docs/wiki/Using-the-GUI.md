@@ -95,9 +95,12 @@ choice, so a compact project list and a roomy Today list can sit side by side.
   attachments, repeat or the flag from this view. The title, completion
   circle, subtask chevron and drag targets always stay.
 - **Columns** puts each task on one line. Project, Tags, Due and Flag are on by
-  default; Defer, Planned, Estimate and Checklist can be added. Column widths
-  fit the window and the inspector. Clicking a row still opens the inspector;
-  cells are not edited in place yet.
+  default; Defer, Planned, Estimate and Checklist can be added. A header strip
+  names the columns: drag a header to reorder it, or drag the divider between
+  two cells to resize a column. Widths are saved with the view and still fit
+  when the window narrows. Click a Due, Defer or Planned cell to open its
+  calendar in place, or the Flag cell to toggle the flag. Other cells still
+  open the inspector.
 
 ![Fluid rows with the View and Available chips in the header](images/gui-layout-fluid.png)
 

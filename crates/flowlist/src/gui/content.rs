@@ -19,12 +19,15 @@ use flowlist_core::model::{
 use flowlist_core::query::{self, Group, TaskRow};
 use flowlist_core::time::{Stamp, format_duration, human_date, local_date, now};
 
-use super::drag::{DragForecastResize, DragTask, ghost, resize_ghost};
+use super::drag::{
+    DragColumn, DragColumnResize, DragForecastResize, DragTask, column_ghost,
+    column_resize_ghost, ghost, resize_ghost,
+};
 use super::icons::{self, Icon};
 use super::widgets::TipExt;
 use super::{
-    EditField, FlowlistApp, FocusArea, View, calendar, group_label, group_slug, session, sort_label,
-    sort_slug, widgets,
+    DateField, EditField, FlowlistApp, FocusArea, View, calendar, group_label, group_slug, session,
+    sort_label, sort_slug, widgets,
 };
 
 /// The fluid metadata fields the Layout menu can hide. These are the only
@@ -68,6 +71,14 @@ fn density_label(density: session::Density) -> &'static str {
     }
 }
 
+fn column_label(id: &str) -> &'static str {
+    COLUMN_FIELDS
+        .iter()
+        .find(|(known, _)| *known == id)
+        .map(|(_, label)| *label)
+        .unwrap_or("")
+}
+
 /// How much of a column's share each field asks for. The title keeps its own
 /// minimum, and the remaining width is divided by these weights so the one
 /// line still fits when the window or inspector changes.
@@ -83,23 +94,80 @@ fn column_weight(id: &str) -> f32 {
     }
 }
 
-/// Fit the visible columns into the content pane. Every column keeps a
-/// readable minimum when there is room; a very narrow pane scales the whole
-/// set down instead of pushing the title off screen.
-fn column_widths(pane_width: f32, ids: &[&str]) -> Vec<f32> {
+pub(super) const COLUMN_MIN: f32 = 48.0;
+pub(super) const COLUMN_MAX: f32 = 240.0;
+
+/// The visible columns in paint order. Unknown ids and duplicates from an old
+/// or hand-edited session are ignored.
+pub(super) fn visible_column_ids(columns: &[String]) -> Vec<&str> {
+    let mut seen = BTreeSet::new();
+    columns
+        .iter()
+        .map(String::as_str)
+        .filter(|id| COLUMN_FIELDS.iter().any(|(known, _)| known == id))
+        .filter(|id| seen.insert(*id))
+        .collect()
+}
+
+/// Move one column to where the pointer dropped it. Removing an earlier
+/// column shifts the target left, so inserting at the original target index
+/// lands after a target on the right and before one on the left.
+pub(super) fn reordered_columns(
+    columns: &[String],
+    dragged: &str,
+    target: &str,
+) -> Option<Vec<String>> {
+    if dragged == target {
+        return None;
+    }
+    let from = columns.iter().position(|column| column == dragged)?;
+    let target_index = columns.iter().position(|column| column == target)?;
+    let mut reordered = columns.to_vec();
+    let column = reordered.remove(from);
+    reordered.insert(target_index.min(reordered.len()), column);
+    Some(reordered)
+}
+
+/// Fit the visible columns into the content pane. Columns the user resized
+/// keep their pixel width; the rest share what is left by weight. A narrow
+/// pane scales the whole set down instead of pushing the title off screen.
+fn column_widths(
+    pane_width: f32,
+    ids: &[&str],
+    overrides: &BTreeMap<String, f32>,
+) -> Vec<f32> {
     if ids.is_empty() {
         return Vec::new();
     }
     const ROW_PADDING: f32 = 56.0;
     const TITLE_MIN: f32 = 190.0;
-    const COLUMN_MIN: f32 = 48.0;
-    const COLUMN_MAX: f32 = 180.0;
     let usable = (pane_width - ROW_PADDING - TITLE_MIN).max(0.0);
-    let total: f32 = ids.iter().map(|id| column_weight(id)).sum();
-    let mut widths: Vec<f32> = ids
-        .iter()
-        .map(|id| (usable * column_weight(id) / total).clamp(COLUMN_MIN, COLUMN_MAX))
-        .collect();
+    let mut widths = vec![0.0f32; ids.len()];
+    let mut stored_sum = 0.0;
+    let mut fitted = Vec::new();
+    for (index, id) in ids.iter().enumerate() {
+        match overrides
+            .get(*id)
+            .copied()
+            .filter(|width| width.is_finite())
+        {
+            Some(width) => {
+                let width = width.clamp(COLUMN_MIN, COLUMN_MAX);
+                widths[index] = width;
+                stored_sum += width;
+            }
+            None => fitted.push(index),
+        }
+    }
+    let remaining = (usable - stored_sum).max(0.0);
+    let total_weight: f32 = fitted.iter().map(|index| column_weight(ids[*index])).sum();
+    for index in fitted {
+        widths[index] = if total_weight > 0.0 {
+            (remaining * column_weight(ids[index]) / total_weight).clamp(COLUMN_MIN, COLUMN_MAX)
+        } else {
+            0.0
+        };
+    }
     let sum: f32 = widths.iter().sum();
     if sum > usable && sum > 0.0 {
         let scale = usable / sum;
@@ -2253,7 +2321,7 @@ impl FlowlistApp {
             let mut column = div().flex_1().flex().flex_col().gap(px(1.));
             column = column.child(section("Columns"));
             for (id, label) in COLUMN_FIELDS {
-                let visible = self.columns.contains(id);
+                let visible = self.columns.iter().any(|column| column == id);
                 let key = format!("column:{id}");
                 let sink = boxes.clone();
                 column = column.child(
@@ -2422,6 +2490,13 @@ impl FlowlistApp {
     fn render_groups(&self, groups: &[Group], cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let mut list = div().flex().flex_col().w_full().py_1();
+        // Only a list that really paints task rows gets column headers; the
+        // Projects view keeps its project cards.
+        if self.layout == session::RowLayout::Columns
+            && groups.iter().any(|group| !group.rows.is_empty())
+        {
+            list = list.child(self.render_column_header(cx));
+        }
         let project_progress = if let View::Project(id) = &self.view {
             Some(self.store.db().project_progress(id))
         } else {
@@ -3147,6 +3222,70 @@ impl FlowlistApp {
             .into_any_element()
     }
 
+    /// One header strip above the Columns rows. Its cells share the row
+    /// column widths and are the drag handles for reordering.
+    fn render_column_header(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let ids = visible_column_ids(&self.columns);
+        if ids.is_empty() {
+            return div().into_any_element();
+        }
+        let widths = column_widths(self.content_pane_width(), &ids, &self.column_widths);
+        let mut line = div().flex().items_center().child(div().flex_grow());
+        for (index, id) in ids.iter().enumerate() {
+            let label = column_label(id);
+            let key = format!("header:{id}");
+            let sink = self.column_boxes.clone();
+            let drag_id = id.to_string();
+            let drop_id = id.to_string();
+            line = line.child(
+                div()
+                    .on_children_prepainted(move |bounds, _, _| {
+                        if let Some(bounds) = bounds.first() {
+                            sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
+                        }
+                    })
+                    .id(super::sid(format!("column-header:{id}")))
+                    .w(px(widths.get(index).copied().unwrap_or(COLUMN_MIN)))
+                    .h(px(22.))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .rounded_sm()
+                    .text_xs()
+                    .text_color(theme.text_faint)
+                    .cursor(CursorStyle::OpenHand)
+                    .hover(|style| style.bg(theme.hover))
+                    .child(label)
+                    .on_drag(
+                        DragColumn {
+                            id: drag_id,
+                            label: label.to_string(),
+                        },
+                        move |payload, position, window, cx| {
+                            column_ghost(payload, position, window, cx, theme)
+                        },
+                    )
+                    .on_drop::<DragColumn>(
+                        cx.listener(move |this, payload: &DragColumn, _, cx| {
+                            this.move_column(&payload.id, &drop_id, cx);
+                        }),
+                    ),
+            );
+        }
+        div()
+            .w_full()
+            .h(px(22.))
+            .pl(px(26.))
+            .pr_4()
+            .border_b_1()
+            .border_color(theme.border_soft)
+            .child(line)
+            .into_any_element()
+    }
+
     fn render_group_header(
         &self,
         group: &Group,
@@ -3723,23 +3862,29 @@ impl FlowlistApp {
                 .child(first_line)
                 .child(meta_line)
         } else {
-            let ids: Vec<&str> = COLUMN_FIELDS
-                .iter()
-                .map(|(id, _)| *id)
-                .filter(|id| self.columns.contains(*id))
-                .collect();
-            let widths = column_widths(self.content_pane_width(), &ids);
+            let ids = visible_column_ids(&self.columns);
+            let widths = column_widths(self.content_pane_width(), &ids, &self.column_widths);
+            let total: f32 = widths.iter().sum();
             let mut line = leading.child(div().flex_grow());
             let mut flag = Some(flag);
-            for (index, id) in ids.iter().enumerate() {
+            let mut prefix = 0.0;
+            for (index, column) in ids.iter().enumerate() {
+                let width = widths.get(index).copied().unwrap_or(COLUMN_MIN);
+                let cell_id = id.clone();
+                let cell_key = format!("cell:{id}:{column}");
+                let cell_sink = self.column_boxes.clone();
                 let mut cell = div()
-                    .w(px(widths.get(index).copied().unwrap_or(80.0)))
+                    .relative()
+                    .h(px(22.))
+                    .flex()
+                    .items_center()
+                    .w(px(width))
                     .flex_shrink_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_xs()
                     .text_color(theme.text_faint);
-                cell = match *id {
+                cell = match *column {
                     "project" => cell.child(project.clone().unwrap_or_default()),
                     "tags" => {
                         let text = tags
@@ -3749,36 +3894,124 @@ impl FlowlistApp {
                             .join(" ");
                         cell.child(text)
                     }
-                    "due" => match due {
-                        Some(stamp) => {
-                            let label = human_date(&stamp, now());
-                            cell.flex()
-                                .items_center()
-                                .gap_1()
+                    "due" => {
+                        let sink = cell_sink.clone();
+                        let key = cell_key.clone();
+                        let mut content = div()
+                            .on_children_prepainted(move |bounds, _, _| {
+                                if let Some(bounds) = bounds.first() {
+                                    sink.borrow_mut()
+                                        .insert(key.clone(), bounds_box(bounds));
+                                }
+                            })
+                            .id(super::sid(format!("cell:{id}:due")))
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .w_full()
+                            .h_full()
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.hover))
+                            .on_click(cx.listener(
+                                move |this, event: &gpui::ClickEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    let gpui::ClickEvent::Mouse(mouse) = event else {
+                                        return;
+                                    };
+                                    this.open_inline_date(
+                                        cell_id.clone(),
+                                        super::DateField::Due,
+                                        mouse.up.position,
+                                        cx,
+                                    );
+                                },
+                            ));
+                        if let Some(stamp) = due {
+                            content = content
                                 .text_color(due_color)
                                 .child(icons::icon(Icon::DueDate, 11.0, due_color))
-                                .child(label)
+                                .child(human_date(&stamp, now()));
                         }
-                        None => cell,
-                    },
-                    "defer" => match defer.filter(|stamp| stamp.at > now()) {
-                        Some(stamp) => cell
+                        cell.child(content)
+                    }
+                    "defer" => {
+                        let sink = cell_sink.clone();
+                        let key = cell_key.clone();
+                        let mut content = div()
+                            .on_children_prepainted(move |bounds, _, _| {
+                                if let Some(bounds) = bounds.first() {
+                                    sink.borrow_mut()
+                                        .insert(key.clone(), bounds_box(bounds));
+                                }
+                            })
+                            .id(super::sid(format!("cell:{id}:defer")))
                             .flex()
                             .items_center()
                             .gap_1()
-                            .child(icons::icon(Icon::DeferDate, 11.0, theme.text_faint))
-                            .child(human_date(&stamp, now())),
-                        None => cell,
-                    },
-                    "planned" => match planned {
-                        Some(stamp) => cell
+                            .w_full()
+                            .h_full()
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.hover))
+                            .on_click(cx.listener(
+                                move |this, event: &gpui::ClickEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    let gpui::ClickEvent::Mouse(mouse) = event else {
+                                        return;
+                                    };
+                                    this.open_inline_date(
+                                        cell_id.clone(),
+                                        super::DateField::Defer,
+                                        mouse.up.position,
+                                        cx,
+                                    );
+                                },
+                            ));
+                        if let Some(stamp) = defer.filter(|stamp| stamp.at > now()) {
+                            content = content
+                                .child(icons::icon(Icon::DeferDate, 11.0, theme.text_faint))
+                                .child(human_date(&stamp, now()));
+                        }
+                        cell.child(content)
+                    }
+                    "planned" => {
+                        let sink = cell_sink.clone();
+                        let key = cell_key.clone();
+                        let mut content = div()
+                            .on_children_prepainted(move |bounds, _, _| {
+                                if let Some(bounds) = bounds.first() {
+                                    sink.borrow_mut()
+                                        .insert(key.clone(), bounds_box(bounds));
+                                }
+                            })
+                            .id(super::sid(format!("cell:{id}:planned")))
                             .flex()
                             .items_center()
                             .gap_1()
-                            .child(icons::icon(Icon::PlannedDate, 11.0, theme.text_faint))
-                            .child(human_date(&stamp, now())),
-                        None => cell,
-                    },
+                            .w_full()
+                            .h_full()
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.hover))
+                            .on_click(cx.listener(
+                                move |this, event: &gpui::ClickEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    let gpui::ClickEvent::Mouse(mouse) = event else {
+                                        return;
+                                    };
+                                    this.open_inline_date(
+                                        cell_id.clone(),
+                                        super::DateField::Planned,
+                                        mouse.up.position,
+                                        cx,
+                                    );
+                                },
+                            ));
+                        if let Some(stamp) = planned {
+                            content = content
+                                .child(icons::icon(Icon::PlannedDate, 11.0, theme.text_faint))
+                                .child(human_date(&stamp, now()));
+                        }
+                        cell.child(content)
+                    }
                     "estimate" => match estimate {
                         Some(minutes) => cell.child(format_duration(minutes)),
                         None => cell,
@@ -3790,11 +4023,86 @@ impl FlowlistApp {
                             cell
                         }
                     }
-                    "flag" => cell.when_some(flag.take(), |this, flag| this.child(flag)),
+                    "flag" => {
+                        let cell_id = id.clone();
+                        cell.child(
+                            div()
+                                .id(super::sid(format!("cell:{id}:flag")))
+                                .flex()
+                                .items_center()
+                                .w_full()
+                                .h_full()
+                                .cursor_pointer()
+                                .hover(|style| style.bg(theme.hover))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.toggle_flag(cell_id.clone(), cx);
+                                }))
+                                .when_some(flag.take(), |this, flag| this.child(flag)),
+                        )
+                    }
                     _ => cell,
                 };
+                let drag = DragColumnResize {
+                    index,
+                    widths: widths.clone(),
+                    prefix,
+                    total,
+                };
+                let grip_key = format!("resize:{column}");
+                let grip_sink = self.column_boxes.clone();
+                cell = cell.child(
+                    div()
+                        .on_children_prepainted(move |bounds, _, _| {
+                            if let Some(bounds) = bounds.first() {
+                                grip_sink
+                                    .borrow_mut()
+                                    .insert(grip_key.clone(), bounds_box(bounds));
+                            }
+                        })
+                        .id(super::sid(format!("column-grip:{column}")))
+                        .absolute()
+                        .right_0()
+                        .top_0()
+                        .bottom_0()
+                        .w(px(5.))
+                        .flex()
+                        .items_center()
+                        .justify_end()
+                        .cursor(CursorStyle::ResizeLeftRight)
+                        .hover(|style| style.bg(theme.border))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|_, _, _, cx| cx.stop_propagation()),
+                        )
+                        .on_drag(drag, column_resize_ghost)
+                        .child(div().w(px(1.)).h_full().bg(theme.border_soft)),
+                );
+                prefix += width;
                 line = line.child(cell);
             }
+            // The columns sit at the right edge, so the pointer's distance
+            // from that edge minus the trailing widths gives the dragged
+            // column's new width without any accumulated drift.
+            line = line
+                .on_drag_move::<DragColumnResize>(cx.listener(
+                    |this, event: &DragMoveEvent<DragColumnResize>, _, cx| {
+                        let drag = {
+                            let drag = event.drag(cx);
+                            (drag.index, drag.widths.clone(), drag.prefix, drag.total)
+                        };
+                        let (index, widths, prefix, total) = drag;
+                        let right = f32::from(event.bounds.origin.x + event.bounds.size.width);
+                        let pointer = f32::from(event.event.position.x);
+                        let desired = (pointer + 2.5 - (right - total) - prefix)
+                            .clamp(COLUMN_MIN, COLUMN_MAX);
+                        this.resize_column_drag(index, &widths, desired, cx);
+                    },
+                ))
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| this.finish_column_resize(cx)),
+                );
             div()
                 .flex_1()
                 .min_w_0()
@@ -4498,7 +4806,7 @@ mod tests {
     #[test]
     fn columns_fit_the_pane_and_keep_the_title_room() {
         // Default four columns at the working window (no inspector).
-        let widths = column_widths(694.0, &["project", "tags", "due", "flag"]);
+        let widths = column_widths(694.0, &["project", "tags", "due", "flag"], &BTreeMap::new());
         assert_eq!(widths.len(), 4);
         assert!(widths.iter().all(|width| *width > 0.0));
         // The title keeps its minimum before the columns share the rest.
@@ -4507,18 +4815,54 @@ mod tests {
         // Turning on every column still fits; the whole set scales rather
         // than pushing the title off screen.
         let all: Vec<&str> = COLUMN_FIELDS.iter().map(|(id, _)| *id).collect();
-        let widths = column_widths(694.0, &all);
+        let widths = column_widths(694.0, &all, &BTreeMap::new());
         assert_eq!(widths.len(), all.len());
         assert!(widths.iter().all(|width| *width > 0.0));
         assert!(widths.iter().sum::<f32>() <= 694.0 - 56.0 - 190.0 + 0.01);
 
         // A narrow inspector-width pane stays finite and never negative.
-        let widths = column_widths(320.0, &["project", "tags", "due", "flag"]);
+        let widths = column_widths(320.0, &["project", "tags", "due", "flag"], &BTreeMap::new());
         assert!(widths.iter().all(|width| *width >= 0.0));
         assert!(widths.iter().sum::<f32>() <= 74.0 + 0.01);
 
         // No columns means the title gets the whole line.
-        assert!(column_widths(694.0, &[]).is_empty());
+        assert!(column_widths(694.0, &[], &BTreeMap::new()).is_empty());
+    }
+
+    #[test]
+    fn resized_columns_keep_their_width_and_still_fit() {
+        let ids = ["project", "tags", "due", "flag"];
+        let mut overrides = BTreeMap::new();
+        overrides.insert("due".to_string(), 150.0);
+        let widths = column_widths(900.0, &ids, &overrides);
+        assert_eq!(widths[2], 150.0);
+        assert!(widths.iter().sum::<f32>() <= 900.0 - 56.0 - 190.0 + 0.01);
+
+        // A narrow pane scales the whole set instead of clipping a column.
+        let widths = column_widths(320.0, &ids, &overrides);
+        assert!(widths.iter().all(|width| *width >= 0.0));
+        assert!(widths.iter().sum::<f32>() <= 74.0 + 0.01);
+
+        // A hand-edited NaN never reaches layout.
+        overrides.insert("due".to_string(), f32::NAN);
+        let widths = column_widths(900.0, &ids, &overrides);
+        assert!(widths.iter().all(|width| width.is_finite()));
+    }
+
+    #[test]
+    fn dropping_a_header_reorders_it_in_pointer_direction() {
+        let columns: Vec<String> = ["project", "tags", "due", "flag"]
+            .iter()
+            .map(|id| id.to_string())
+            .collect();
+        // Dragging left onto an earlier header lands before it.
+        let reordered = reordered_columns(&columns, "flag", "tags").unwrap();
+        assert_eq!(reordered, ["project", "flag", "tags", "due"]);
+        // Dragging right onto a later header lands after it.
+        let reordered = reordered_columns(&columns, "project", "due").unwrap();
+        assert_eq!(reordered, ["tags", "due", "project", "flag"]);
+        // Dropping on the same header is a no-op.
+        assert!(reordered_columns(&columns, "due", "due").is_none());
     }
 
     #[test]

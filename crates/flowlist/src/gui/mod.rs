@@ -458,6 +458,7 @@ struct RestoredViewState {
     density: session::Density,
     hidden_fields: BTreeSet<String>,
     columns: Vec<String>,
+    column_widths: BTreeMap<String, f32>,
 }
 
 fn restored_view_state(view: &View, options: &session::ViewOptions) -> RestoredViewState {
@@ -475,6 +476,17 @@ fn restored_view_state(view: &View, options: &session::ViewOptions) -> RestoredV
         density: options.density,
         hidden_fields: options.hidden_fields.clone(),
         columns: options.columns.clone(),
+        column_widths: options
+            .column_widths
+            .iter()
+            .filter(|(_, width)| width.is_finite())
+            .map(|(id, width)| {
+                (
+                    id.clone(),
+                    width.clamp(content::COLUMN_MIN, content::COLUMN_MAX),
+                )
+            })
+            .collect(),
     }
 }
 
@@ -579,6 +591,22 @@ fn date_picker_position(
     height: f32,
 ) -> (f32, f32) {
     let x = f32::from(anchor.origin.x) + f32::from(anchor.size.width) - width;
+    let y = f32::from(anchor.origin.y) + f32::from(anchor.size.height) + 4.0;
+    (
+        x.min((viewport.0 - width).max(0.0)).max(0.0),
+        y.min((viewport.1 - height).max(0.0)).max(0.0),
+    )
+}
+
+/// An inline cell's calendar centers under the click so a right-hand column
+/// does not push the whole picker under an unrelated column.
+fn inline_date_picker_position(
+    anchor: Bounds<gpui::Pixels>,
+    viewport: (f32, f32),
+    width: f32,
+    height: f32,
+) -> (f32, f32) {
+    let x = f32::from(anchor.origin.x) + f32::from(anchor.size.width) / 2.0 - width / 2.0;
     let y = f32::from(anchor.origin.y) + f32::from(anchor.size.height) + 4.0;
     (
         x.min((viewport.0 - width).max(0.0)).max(0.0),
@@ -1011,8 +1039,15 @@ pub struct FlowlistApp {
     layout: session::RowLayout,
     density: session::Density,
     hidden_fields: BTreeSet<String>,
-    /// Visible column ids; the row paints them in `COLUMN_FIELDS` order.
-    columns: BTreeSet<String>,
+    /// Visible column ids in paint order.
+    columns: Vec<String>,
+    /// Pixel widths the user dragged a column to, keyed by column id.
+    column_widths: BTreeMap<String, f32>,
+    /// Painted bounds of the column headers and resize grips, for probes.
+    column_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
+    /// Where an inline date cell opened the calendar. Cleared whenever the
+    /// calendar is opened from somewhere else.
+    inline_date_anchor: Rc<Cell<Option<Bounds<gpui::Pixels>>>>,
     scroll: ScrollHandle,
     sidebar_scroll: ScrollHandle,
     inspector_scroll: ScrollHandle,
@@ -1443,6 +1478,9 @@ impl FlowlistApp {
                 .iter()
                 .map(|id| id.to_string())
                 .collect(),
+            column_widths: BTreeMap::new(),
+            column_boxes: Rc::new(RefCell::new(BTreeMap::new())),
+            inline_date_anchor: Rc::new(Cell::new(None)),
             scroll: ScrollHandle::new(),
             sidebar_scroll: ScrollHandle::new(),
             inspector_scroll: ScrollHandle::new(),
@@ -1988,7 +2026,8 @@ impl FlowlistApp {
             layout: self.layout,
             density: self.density,
             hidden_fields: self.hidden_fields.clone(),
-            columns: self.columns.iter().cloned().collect(),
+            columns: self.columns.clone(),
+            column_widths: self.column_widths.clone(),
         }
     }
 
@@ -2016,7 +2055,8 @@ impl FlowlistApp {
         self.layout = state.layout;
         self.density = state.density;
         self.hidden_fields = state.hidden_fields;
-        self.columns = state.columns.into_iter().collect();
+        self.columns = state.columns;
+        self.column_widths = state.column_widths;
     }
 
     fn prune_selection(&mut self) {
@@ -4184,6 +4224,7 @@ impl FlowlistApp {
         let cursor = stored
             .map(|stamp| stamp.local_date())
             .unwrap_or_else(|| local_date(now()));
+        self.inline_date_anchor.set(None);
         self.date_picker = Some(field);
         self.date_picker_cursor = cursor;
         self.date_picker_month = first_of_month(cursor);
@@ -4205,9 +4246,31 @@ impl FlowlistApp {
     }
 
     fn close_date_picker(&mut self, cx: &mut Context<Self>) {
+        self.inline_date_anchor.set(None);
         if self.date_picker.take().is_some() {
             cx.notify();
         }
+    }
+
+    /// Open a column cell's date picker under the click. The click selects
+    /// the row first because the shared picker applies to the selection.
+    fn open_inline_date(
+        &mut self,
+        id: TaskId,
+        field: DateField,
+        position: gpui::Point<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.store.db().tasks.contains_key(&id) {
+            return;
+        }
+        self.select_only(id);
+        self.open_date_picker(field, cx);
+        self.inline_date_anchor.set(Some(Bounds {
+            origin: position,
+            size: size(px(1.), px(1.)),
+        }));
+        cx.notify();
     }
 
     /// Flip the shown month, keeping the cursor on the same day where that
@@ -4933,7 +4996,7 @@ impl FlowlistApp {
         self.columns.len() == session::DEFAULT_COLUMNS.len()
             && session::DEFAULT_COLUMNS
                 .iter()
-                .all(|id| self.columns.contains(*id))
+                .all(|id| self.columns.iter().any(|column| column == id))
     }
 
     /// The line at the top of the View panel. The chip itself stays a fixed
@@ -5036,11 +5099,71 @@ impl FlowlistApp {
         cx.notify();
     }
 
-    /// Show or hide one Columns layout column.
+    /// Show or hide one Columns layout column. A new column goes to the end
+    /// so the existing paint order never jumps.
     fn toggle_column(&mut self, id: &str, cx: &mut Context<Self>) {
-        if !self.columns.remove(id) {
-            self.columns.insert(id.to_string());
+        if let Some(index) = self.columns.iter().position(|column| column == id) {
+            self.columns.remove(index);
+        } else {
+            self.columns.push(id.to_string());
         }
+        self.remember_view_options();
+        self.save_session();
+        cx.notify();
+    }
+
+    /// Move a dragged header before or after the header it was dropped on.
+    /// Dropping a header on itself changes nothing.
+    fn move_column(&mut self, dragged: &str, target: &str, cx: &mut Context<Self>) {
+        let Some(reordered) = content::reordered_columns(&self.columns, dragged, target) else {
+            return;
+        };
+        self.columns = reordered;
+        self.remember_view_options();
+        self.save_session();
+        cx.notify();
+    }
+
+    /// A live resize updates the in-memory widths only; the session is saved
+    /// when the drag ends so a fast drag does not write the file every frame.
+    fn resize_column_drag(
+        &mut self,
+        index: usize,
+        start: &[f32],
+        desired: f32,
+        cx: &mut Context<Self>,
+    ) {
+        let ids = content::visible_column_ids(&self.columns);
+        if start.len() != ids.len() || index >= start.len() {
+            return;
+        }
+        let mut widths = start.to_vec();
+        let neighbor = if index + 1 < widths.len() {
+            index + 1
+        } else if index > 0 {
+            index - 1
+        } else {
+            index
+        };
+        if neighbor == index {
+            widths[index] = desired;
+        } else {
+            // Widening one column takes room from its neighbour, so the
+            // columns keep filling the same area instead of spilling under
+            // the title.
+            let neighbor_width = (start[neighbor] - (desired - start[index]))
+                .clamp(content::COLUMN_MIN, content::COLUMN_MAX);
+            widths[neighbor] = neighbor_width;
+            widths[index] = (start[index] + (start[neighbor] - neighbor_width))
+                .clamp(content::COLUMN_MIN, content::COLUMN_MAX);
+        }
+        for (id, width) in ids.iter().zip(&widths) {
+            self.column_widths.insert((*id).to_string(), *width);
+        }
+        cx.notify();
+    }
+
+    fn finish_column_resize(&mut self, cx: &mut Context<Self>) {
         self.remember_view_options();
         self.save_session();
         cx.notify();
@@ -8625,7 +8748,9 @@ impl FlowlistApp {
             "layout": self.layout.slug(),
             "density": self.density.slug(),
             "hidden_fields": self.hidden_fields.iter().cloned().collect::<Vec<_>>(),
-            "columns": self.columns.iter().cloned().collect::<Vec<_>>(),
+            "columns": self.columns.clone(),
+            "column_widths": self.column_widths.clone(),
+            "column_boxes": self.column_boxes.borrow().clone(),
             "header_view_menu": self.view_menu_open,
             "header_view_tab": self.view_menu_tab.slug(),
             "header_view_label": "View",
@@ -10060,11 +10185,17 @@ impl Render for FlowlistApp {
                     .borrow()
                     .get(&format!("{rule}:{second}"))
                     .copied(),
-                _ => self.date_anchor(field).get(),
+                _ => self
+                    .inline_date_anchor
+                    .get()
+                    .or_else(|| self.date_anchor(field).get()),
             }
         {
-            let (x, y) =
-                date_picker_position(anchor, viewport, DATE_PICKER_WIDTH, DATE_PICKER_HEIGHT);
+            let (x, y) = if self.inline_date_anchor.get().is_some() {
+                inline_date_picker_position(anchor, viewport, DATE_PICKER_WIDTH, DATE_PICKER_HEIGHT)
+            } else {
+                date_picker_position(anchor, viewport, DATE_PICKER_WIDTH, DATE_PICKER_HEIGHT)
+            };
             root = root.child(fade_in(
                 "date-picker-fade",
                 div()
@@ -10434,7 +10565,8 @@ mod tests {
     use super::{
         DATE_PICKER_HEIGHT, DATE_PICKER_WIDTH, DateField, View, accent_for, clock_dial_position,
         clock_hour_12, clock_hour_24, date_picker_position,
-        first_of_month, menu_position_right, effective_priority_filters, picker_default_time, picker_stamp, stepped_time,
+        first_of_month, inline_date_picker_position, menu_position_right,
+        effective_priority_filters, picker_default_time, picker_stamp, stepped_time,
     };
     use chrono::{NaiveDate, NaiveTime};
     use flowlist_core::model::{BuiltinPerspective, Priority};
@@ -10685,6 +10817,25 @@ mod tests {
             stepped_time(NaiveTime::from_hms_opt(12, 0, 0).unwrap(), 60),
             NaiveTime::from_hms_opt(13, 0, 0).unwrap()
         );
+    }
+
+    #[test]
+    fn an_inline_calendar_centers_under_the_click_and_stays_on_screen() {
+        let anchor = Bounds {
+            origin: point(px(860.0), px(170.0)),
+            size: size(px(1.0), px(1.0)),
+        };
+        let (x, y) = inline_date_picker_position(anchor, (1254.0, 1000.0), 284.0, 360.0);
+        assert_eq!(x, 860.5 - 142.0);
+        assert_eq!(y, 175.0);
+
+        // A click at the far right clamps instead of hanging off the window.
+        let edge = Bounds {
+            origin: point(px(1240.0), px(180.0)),
+            size: size(px(1.0), px(1.0)),
+        };
+        let (x, _) = inline_date_picker_position(edge, (1254.0, 1000.0), 284.0, 360.0);
+        assert_eq!(x, 1254.0 - 284.0);
     }
 
     #[test]

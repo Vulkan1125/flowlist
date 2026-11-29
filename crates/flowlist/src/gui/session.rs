@@ -316,10 +316,14 @@ pub struct ViewOptions {
     /// the subtask chevron and drag targets are never hidden.
     #[serde(default)]
     pub hidden_fields: BTreeSet<String>,
-    /// Visible column ids in the Columns layout. Missing means the original
-    /// Project / Tags / Due / Flag set.
+    /// Visible column ids in the Columns layout, in paint order. Missing
+    /// means the original Project / Tags / Due / Flag set.
     #[serde(default = "default_columns")]
     pub columns: Vec<String>,
+    /// Pixel widths the user dragged a column to. Columns without an entry
+    /// keep the fitted share, so a new column and a resized window still fit.
+    #[serde(default)]
+    pub column_widths: BTreeMap<String, f32>,
 }
 
 impl Default for ViewOptions {
@@ -336,6 +340,7 @@ impl Default for ViewOptions {
             density: Density::Comfortable,
             hidden_fields: BTreeSet::new(),
             columns: default_columns(),
+            column_widths: BTreeMap::new(),
         }
     }
 }
@@ -672,6 +677,7 @@ mod tests {
                     density: Density::Compact,
                     hidden_fields: BTreeSet::from(["project".to_string()]),
                     columns: vec!["project".to_string(), "due".to_string()],
+                    column_widths: BTreeMap::from([("project".to_string(), 120.0)]),
                 },
             )]),
             ..Session::default()
@@ -703,12 +709,17 @@ mod tests {
             restored.view_options["flagged"].columns,
             vec!["project".to_string(), "due".to_string()]
         );
+        assert_eq!(
+            restored.view_options["flagged"].column_widths["project"],
+            120.0
+        );
         // A record written before the row layout existed keeps today's rows.
         let legacy: ViewOptions = serde_json::from_str("{}").unwrap();
         assert_eq!(legacy.layout, RowLayout::Fluid);
         assert_eq!(legacy.density, Density::Comfortable);
         assert!(legacy.hidden_fields.is_empty());
         assert_eq!(legacy.columns, default_columns());
+        assert!(legacy.column_widths.is_empty());
     }
 
     #[test]

@@ -7,8 +7,8 @@
 - **A leaner content toolbar.** The header now reads **Available → View →
   Priority**. Available is a quiet toggle; View and Priority are dropdowns
   with a chevron at their right edge. View holds Sort, Group and Layout tabs,
-  keeps a fixed width and describes the active view inside its card. The Sort
-  and Group tabs put their options in two columns, so every choice fits
+  keeps a fixed width and marks a changed sort or grouping with a dot. The
+  Sort and Group tabs put their options in two columns, so every choice fits
   without scrolling. **Priority** opens All / High / Medium / Low as a
   multi-select list with a checkbox on every row and mirrors the sidebar's rows; it is left out when the
   open view is itself a Priority view. **Completed** stays where a view can show finished work, and context
@@ -21,8 +21,11 @@
   checklist, attachments, repeat or the flag. The title, completion circle,
   subtask chevron and drag targets always stay.
 - **Columns layout.** Columns shows Project, Tags, Due and Flag by default,
-  with optional Defer, Planned, Estimate and Checklist columns. Widths fit the
-  window and inspector, and clicking a row still opens the inspector.
+  with optional Defer, Planned, Estimate and Checklist columns. A header strip
+  names the columns: drag a header to reorder, drag the divider to resize, and
+  click a Due, Defer, Planned or Flag cell to edit it in place. Widths and
+  order persist per view, and a narrow window scales the set instead of
+  clipping a column.
 - **Keyboard and menu polish.** Every layout choice saves immediately, and the
   View menu stays open while several fields or columns are toggled. The Sort
   and Group tabs show a dot when their value is not Default.

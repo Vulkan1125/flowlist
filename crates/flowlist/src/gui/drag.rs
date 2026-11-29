@@ -89,6 +89,28 @@ impl DragRule {
 #[derive(Clone, Copy, Debug)]
 pub struct DragForecastResize;
 
+/// Dragging the divider between two Columns cells. The widths captured at
+/// drag start keep every move absolute, so the column tracks the pointer
+/// instead of accumulating rounding drift.
+#[derive(Clone, Debug)]
+pub struct DragColumnResize {
+    pub index: usize,
+    /// Widths of every visible column when the drag began.
+    pub widths: Vec<f32>,
+    /// Distance from the start of the columns area to this column's left edge.
+    pub prefix: f32,
+    /// Total width of all visible columns when the drag began.
+    pub total: f32,
+}
+
+/// Dragging a Columns header to reorder it. A short label gives the floating
+/// ghost something to show under the pointer.
+#[derive(Clone, Debug)]
+pub struct DragColumn {
+    pub id: String,
+    pub label: String,
+}
+
 pub struct DragGhost {
     label: String,
     position: Point<Pixels>,
@@ -195,6 +217,28 @@ pub fn resize_ghost(
     cx: &mut App,
 ) -> gpui::Entity<ResizeGhost> {
     cx.new(|_| ResizeGhost)
+}
+
+/// Constructor used by a column divider. The line itself follows the pointer,
+/// so the drag paints nothing.
+pub fn column_resize_ghost(
+    _payload: &DragColumnResize,
+    _position: Point<Pixels>,
+    _window: &mut Window,
+    cx: &mut App,
+) -> gpui::Entity<ResizeGhost> {
+    cx.new(|_| ResizeGhost)
+}
+
+/// Constructor used by a Columns header.
+pub fn column_ghost(
+    payload: &DragColumn,
+    position: Point<Pixels>,
+    _window: &mut Window,
+    cx: &mut App,
+    theme: Theme,
+) -> gpui::Entity<DragGhost> {
+    cx.new(|_| DragGhost::new(payload.label.clone(), Icon::ChartLine, position, theme))
 }
 
 

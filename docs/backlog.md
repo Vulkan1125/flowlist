@@ -165,15 +165,16 @@ integrations are tracked separately and are not part of this phase.
 - [x] **Configurable row layout** — two per-perspective modes in the Mac
       **Layout** menu. **Fluid** keeps rows and lets each view choose
       Comfortable or Compact density and hide project, dates, tags, estimate,
-      checklist, attachments or the flag; the title, completion circle,
-      subtask chevron and drag targets stay. **Columns** puts each task on one
-      line with Project, Tags, Due and Flag by default, optional Defer,
-      Planned, Estimate and Checklist columns, and widths fitted to the
+      checklist, attachments, repeat or the flag; the title, completion
+      circle, subtask chevron and drag targets stay. **Columns** puts each
+      task on one line with Project, Tags, Due and Flag by default, optional
+      Defer, Planned, Estimate and Checklist columns, and widths fitted to the
       window and inspector. Both modes and every checkbox persist in the Mac
       session per view.
-- [ ] **Columns layout polish** — still open: drag a column edge to resize it,
-      drag headers to reorder columns, and edit the field inside a column cell
-      instead of opening the inspector.
+- [x] **Columns layout polish** — the Columns header drags to reorder, the
+      divider between cells drags to resize (per view), and Due, Defer,
+      Planned and Flag edit straight in the cell. Widths survive a relaunch
+      and narrow windows scale the set instead of clipping a column.
 - [ ] **Rich-text notes** — bold, italics, lists, links and inline images
       alongside the existing plain-text fallback.
 - [x] **Advanced repeat schedules** — minute/hour intervals, nth weekday of a

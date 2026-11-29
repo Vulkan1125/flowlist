@@ -8,8 +8,9 @@
 #   3. switch density to Compact and confirm the row actually shrinks;
 #   4. hide the Project field and confirm the view remembers it;
 #   5. switch to Columns and turn the Defer column on;
-#   6. relaunch and confirm the view kept its layout, density and checkboxes;
-#   7. write one screenshot of each mode when SHOT_DIR is provided.
+#   6. resize a column, open a Due cell's calendar, and reorder a header;
+#   7. relaunch and confirm the layout, width and order survived;
+#   8. write screenshots of each mode and the inline calendar.
 #
 # macOS, Swift and Accessibility permission are required, like the other GUI
 # probes.
@@ -178,6 +179,57 @@ PY
 	"$helpers/flowctl" mouse $((WX + ${point% *})) $((WY + ${point#* }))
 	sleep 0.6
 }
+drag_map() {
+	map=$1
+	key=$2
+	dx=$3
+	dy=$4
+	wait_map "$map" "$key"
+	prev=""
+	for i in $(seq 1 20); do
+		point=$(python3 - "$state" "$map" "$key" <<'PY'
+import json, sys
+b = json.load(open(sys.argv[1]))[sys.argv[2]][sys.argv[3]]
+print(int(b[0] + b[2] / 2), int(b[1] + b[3] / 2))
+PY
+)
+		if [ "$point" = "$prev" ]; then break; fi
+		prev=$point
+		if [ $((i % 2)) -eq 0 ]; then PX=600; PY=300; else PX=900; PY=500; fi
+		"$helpers/flowctl" move $((WX + PX)) $((WY + PY))
+		sleep 0.15
+	done
+	"$helpers/flowctl" drag $((WX + ${point% *})) $((WY + ${point#* })) \
+		$((WX + ${point% *} + dx)) $((WY + ${point#* } + dy))
+	sleep 0.7
+}
+drag_map_to() {
+	map=$1
+	from_key=$2
+	to_key=$3
+	wait_map "$map" "$from_key"
+	wait_map "$map" "$to_key"
+	prev=""
+	for i in $(seq 1 20); do
+		points=$(python3 - "$state" "$map" "$from_key" "$to_key" <<'PY'
+import json, sys
+boxes = json.load(open(sys.argv[1]))[sys.argv[2]]
+a = boxes[sys.argv[3]]
+b = boxes[sys.argv[4]]
+print(int(a[0] + a[2] / 2), int(a[1] + a[3] / 2),
+      int(b[0] + b[2] / 2), int(b[1] + b[3] / 2))
+PY
+)
+		if [ "$points" = "$prev" ]; then break; fi
+		prev=$points
+		if [ $((i % 2)) -eq 0 ]; then PX=600; PY=300; else PX=900; PY=500; fi
+		"$helpers/flowctl" move $((WX + PX)) $((WY + PY))
+		sleep 0.15
+	done
+	set -- $points
+	"$helpers/flowctl" drag $((WX + $1)) $((WY + $2)) $((WX + $3)) $((WY + $4))
+	sleep 0.7
+}
 row_height() {
 	python3 - "$state" <<'PY'
 import json, sys
@@ -292,7 +344,55 @@ PY
 wait_value header_view_menu False
 shot columns
 
-echo "6. The session keeps this view's layout"
+echo "6. Column headers show and the divider resizes a column"
+for key in header:project header:tags header:due header:flag header:defer \
+	resize:project resize:flag; do
+	wait_map column_boxes "$key"
+done
+drag_map column_boxes resize:due 40 0
+python3 - "$state" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+width = d["column_widths"].get("due", 0)
+assert width > 0, d["column_widths"]
+assert width <= 240, width
+print(f"  due column dragged to {width:.0f}px")
+PY
+
+echo "6b. A date cell opens the calendar in place"
+task=$(python3 - "$state" <<'PY'
+import json, sys
+rows = json.load(open(sys.argv[1])).get("content_row_boxes") or {}
+print(next(iter(rows), ""))
+PY
+)
+[ -n "$task" ] || { echo "FAIL: no row to click" >&2; exit 1; }
+click_map column_boxes "cell:$task:due"
+wait_value date_picker due
+shot columns-date
+"$helpers/flowctl" key 53
+wait_value date_picker ""
+echo "  clicking the Due cell opened and closed the shared calendar"
+
+echo "7. Dragging a header reorders the columns"
+drag_map_to column_boxes header:defer header:project
+for _ in $(seq 1 60); do
+	first=$(python3 - "$state" <<'PY'
+import json, sys
+print((json.load(open(sys.argv[1])).get("columns") or [""])[0])
+PY
+)
+	[ "$first" = "defer" ] && break
+	sleep 0.1
+done
+python3 - "$state" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["columns"][0] == "defer", d["columns"]
+print("  columns order:", " ".join(d["columns"]))
+PY
+
+echo "8. The session keeps this view's layout"
 python3 - "$lib/session.json" <<'PY'
 import json, sys
 session = json.load(open(sys.argv[1]))
@@ -301,10 +401,12 @@ assert options.get("layout") == "columns", options
 assert options.get("density") == "compact", options
 assert "project" in options.get("hidden_fields", []), options
 assert "defer" in options.get("columns", []), options
-print("  saved flagged view: columns, compact, project hidden, defer visible")
+assert options["columns"][0] == "defer", options["columns"]
+assert options.get("column_widths", {}).get("due", 0) > 0, options
+print("  saved flagged view: columns, compact, project hidden, resized due, defer first")
 PY
 
-echo "7. A relaunch restores the same view's layout"
+echo "9. A relaunch restores the same view's layout"
 kill "$pid" 2>/dev/null || true
 wait "$pid" 2>/dev/null || true
 pid=""
@@ -320,10 +422,12 @@ assert d["layout"] == "columns", d["layout"]
 assert d["density"] == "compact", d["density"]
 assert "project" in d["hidden_fields"], d["hidden_fields"]
 assert "defer" in d["columns"], d["columns"]
-print("  relaunch kept the flagged view's columns layout")
+assert d["columns"][0] == "defer", d["columns"]
+assert d["column_widths"].get("due", 0) > 0, d["column_widths"]
+print("  relaunch kept the flagged view's columns layout, widths and order")
 PY
 
-echo "8. The Priority dropdown selects several and clears them"
+echo "10. The Priority dropdown selects several and clears them"
 click_map header_priority_boxes chip
 wait_value header_priority_menu True
 for key in chip priority:all priority:high priority:medium priority:low; do
@@ -350,6 +454,7 @@ if [ -n "${SHOT_DIR:-}" ]; then
 	mkdir -p "$SHOT_DIR"
 	cp "$shots/fluid.png" "$SHOT_DIR/gui-layout-fluid.png"
 	cp "$shots/columns.png" "$SHOT_DIR/gui-layout-columns.png"
+	cp "$shots/columns-date.png" "$SHOT_DIR/gui-layout-columns-date.png"
 	echo "  copied screenshots to $SHOT_DIR"
 fi
 
