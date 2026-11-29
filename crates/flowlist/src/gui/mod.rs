@@ -459,6 +459,7 @@ struct RestoredViewState {
     hidden_fields: BTreeSet<String>,
     columns: Vec<String>,
     column_widths: BTreeMap<String, f32>,
+    column_width_basis: f32,
 }
 
 fn restored_view_state(view: &View, options: &session::ViewOptions) -> RestoredViewState {
@@ -476,17 +477,28 @@ fn restored_view_state(view: &View, options: &session::ViewOptions) -> RestoredV
         density: options.density,
         hidden_fields: options.hidden_fields.clone(),
         columns: options.columns.clone(),
-        column_widths: options
-            .column_widths
-            .iter()
-            .filter(|(_, width)| width.is_finite())
-            .map(|(id, width)| {
-                (
-                    id.clone(),
-                    width.clamp(content::COLUMN_MIN, content::COLUMN_MAX),
-                )
-            })
-            .collect(),
+        column_widths: options.column_widths.clone(),
+        column_width_basis: if options.column_width_basis.is_finite()
+            && options.column_width_basis > 1.0
+        {
+            options.column_width_basis
+        } else if options.column_widths.is_empty() {
+            0.0
+        } else {
+            // Older sessions stored only the pixel widths. Their visible
+            // total was the pane width at the time, so use it as the basis.
+            let visible: f32 = options
+                .columns
+                .iter()
+                .filter_map(|id| options.column_widths.get(id))
+                .copied()
+                .sum();
+            if visible > 1.0 {
+                visible
+            } else {
+                options.column_widths.values().copied().sum()
+            }
+        },
     }
 }
 
@@ -1043,6 +1055,8 @@ pub struct FlowlistApp {
     columns: Vec<String>,
     /// Pixel widths the user dragged a column to, keyed by column id.
     column_widths: BTreeMap<String, f32>,
+    /// Content width those pixel widths were measured against.
+    column_width_basis: f32,
     /// Header being hovered during a column drag, and whether the column
     /// would land after it.
     column_drop_target: Option<(String, bool)>,
@@ -1485,6 +1499,7 @@ impl FlowlistApp {
                 .map(|id| id.to_string())
                 .collect(),
             column_widths: BTreeMap::new(),
+            column_width_basis: 0.0,
             column_drop_target: None,
             highlighted_column: None,
             column_boxes: Rc::new(RefCell::new(BTreeMap::new())),
@@ -2036,6 +2051,7 @@ impl FlowlistApp {
             hidden_fields: self.hidden_fields.clone(),
             columns: self.columns.clone(),
             column_widths: self.column_widths.clone(),
+            column_width_basis: self.column_width_basis,
         }
     }
 
@@ -2065,6 +2081,7 @@ impl FlowlistApp {
         self.hidden_fields = state.hidden_fields;
         self.columns = state.columns;
         self.column_widths = state.column_widths;
+        self.column_width_basis = state.column_width_basis;
         self.column_drop_target = None;
         self.highlighted_column = None;
     }
@@ -5158,35 +5175,46 @@ impl FlowlistApp {
         index: usize,
         start: &[f32],
         desired: f32,
+        from_left: bool,
         cx: &mut Context<Self>,
     ) {
         let ids = content::visible_column_ids(&self.columns);
         if start.len() != ids.len() || index >= start.len() {
             return;
         }
+        let usable = content::column_usable_width(self.content_pane_width());
         let mut widths = start.to_vec();
-        let neighbor = if index + 1 < widths.len() {
-            index + 1
-        } else if index > 0 {
-            index - 1
+        if from_left {
+            // Dragging the leading divider only changes the first column;
+            // the title area takes or gives the difference.
+            let others: f32 = widths.iter().skip(1).sum();
+            let max = (usable - others).clamp(content::COLUMN_MIN, content::COLUMN_MAX);
+            widths[index] = desired.clamp(content::COLUMN_MIN, max);
         } else {
-            index
-        };
-        if neighbor == index {
-            widths[index] = desired;
-        } else {
-            // Widening one column takes room from its neighbour, so the
-            // columns keep filling the same area instead of spilling under
-            // the title.
-            let neighbor_width = (start[neighbor] - (desired - start[index]))
-                .clamp(content::COLUMN_MIN, content::COLUMN_MAX);
-            widths[neighbor] = neighbor_width;
-            widths[index] = (start[index] + (start[neighbor] - neighbor_width))
-                .clamp(content::COLUMN_MIN, content::COLUMN_MAX);
+            let neighbor = if index + 1 < widths.len() {
+                index + 1
+            } else if index > 0 {
+                index - 1
+            } else {
+                index
+            };
+            if neighbor == index {
+                widths[index] = desired;
+            } else {
+                // Widening one column takes room from its neighbour, so the
+                // columns keep filling the same area instead of spilling
+                // under the title.
+                let neighbor_width = (start[neighbor] - (desired - start[index]))
+                    .clamp(content::COLUMN_MIN, content::COLUMN_MAX);
+                widths[neighbor] = neighbor_width;
+                widths[index] = (start[index] + (start[neighbor] - neighbor_width))
+                    .clamp(content::COLUMN_MIN, content::COLUMN_MAX);
+            }
         }
         for (id, width) in ids.iter().zip(&widths) {
             self.column_widths.insert((*id).to_string(), *width);
         }
+        self.column_width_basis = usable;
         cx.notify();
     }
 
@@ -8777,6 +8805,7 @@ impl FlowlistApp {
             "hidden_fields": self.hidden_fields.iter().cloned().collect::<Vec<_>>(),
             "columns": self.columns.clone(),
             "column_widths": self.column_widths.clone(),
+            "column_rendered_widths": self.rendered_column_widths(),
             "highlighted_column": self.highlighted_column.clone(),
             "column_boxes": self.column_boxes.borrow().clone(),
             "header_view_menu": self.view_menu_open,
@@ -8791,6 +8820,7 @@ impl FlowlistApp {
             "header_view_boxes": self.header_view_boxes.borrow().clone(),
             "header_priority_boxes": self.header_priority_boxes.borrow().clone(),
             "show_completed": self.show_completed,
+            "inspector": self.show_inspector,
             "due_anchor": anchor(self.due_anchor.get()),
             "defer_anchor": anchor(self.defer_anchor.get()),
             "planned_anchor": anchor(self.planned_anchor.get()),

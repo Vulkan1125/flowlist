@@ -52,12 +52,13 @@ checks that `Esc` closes it without moving the main view.
 `scripts/gui/layout-probe.sh` opens the View popover, switches to its Layout
 tab, changes density and checks the painted row actually shrinks, hides one
 fluid field, switches to Columns, turns on the Defer column, drags a column
-divider to resize it, resizes the last column from the boundary on its left,
-opens the Due cell's calendar, drags a header to reorder the columns while
-capturing the drop marker, checks the saved session and confirms a relaunch
-restores the same view's layout, widths and order. It also checks that a
-layout change leaves the View dot off, then selects High and All from the
-Priority dropdown.
+divider to resize it, resizes the first column from its leading divider and
+the last from the boundary on its left, toggles the inspector to check the
+columns shrink and return, opens the Due cell's calendar, drags a header to
+reorder the columns while capturing the drop marker, checks the saved session
+and confirms a relaunch restores the same view's layout, widths and order. It
+also checks that a layout change leaves the View dot off, then selects High
+and All from the Priority dropdown.
 Set `SHOT_DIR` to copy the Fluid, Columns, inline-calendar and column-drag
 screenshots out of the temporary directory.
 
@@ -96,7 +97,10 @@ Setting `FLOWLIST_TEST_STATE=/path/to/state.json` makes the window write:
   "hidden_fields": [],
   "columns": ["project", "tags", "due", "flag"],
   "column_widths": {},
+  "column_width_basis": 0.0,
+  "column_rendered_widths": {},
   "highlighted_column": null,
+  "inspector": false,
   "column_boxes": {},
   "sidebar_menu": "project:01M79...",
   "header_view_anchor": true,
@@ -239,11 +243,14 @@ task created with `o`/`O` is still being titled, and `suggestions` counts the
 rows in the open project picker. `traffic_lights` reports what was last pushed to AppKit for the macOS window
 buttons — `visible`, `hidden`, or `unknown` before the titlebar exists — so a
 probe can assert the Settings toggle took effect. `layout`, `density`,
-`hidden_fields`, `columns` and `column_widths` report the active view's row
-layout, column order and dragged widths; `highlighted_column` names the header
-clicked last. `column_boxes` maps `header:<id>`, `resize:<id>`,
-`value:<task>:<id>` and `cell:<task>:<id>` to the painted header, divider,
-cell content and inline-calendar target. `header_view_boxes` maps `chip`, `tab:layout`, `mode:fluid`,
+`hidden_fields`, `columns`, `column_widths` and `column_width_basis` report
+the active view's row layout, column order, dragged widths and the pane width
+those widths were measured against; `column_rendered_widths` is what the rows paint after pane
+scaling. `highlighted_column` names the header clicked last and `inspector`
+says whether the right pane is open. `column_boxes` maps `header:<id>`,
+`resize:<id>`, `lead:<id>`, `value:<task>:<id>` and `cell:<task>:<id>` to the
+painted header, divider, leading resize handle, cell content and
+inline-calendar target. `header_view_boxes` maps `chip`, `tab:layout`, `mode:fluid`,
 `density:compact`, `field:project` and `column:due` to painted boxes.
 `header_priority_boxes` maps `chip`, `priority:all`, `priority:high`,
 `priority:medium` and `priority:low` the same way. `header_view_menu` and
@@ -373,9 +380,10 @@ library:
   Notification menu, checks the full-screen reminder and collapses the section.
 - `scripts/gui/layout-probe.sh` covers the per-view View popover: Fluid
   default, Compact density, a hidden field, Columns mode, an optional column,
-  column resize (including the last column), header reorder with its drop
-  marker, inline calendar, the quiet layout dot, the Priority multi-select and
-  the patch in `session.json` that survives a relaunch.
+  column resize (including the first and last columns), inspector-driven
+  rescaling, header reorder with its drop marker, inline calendar, the quiet
+  layout dot, the Priority multi-select and the patch in `session.json` that
+  survives a relaunch.
 - `scripts/gui/inspector-sections-probe.sh` builds a repeat rule from the
   editable interval, unit dropdown, **Repeat on** dropdown, weekday strip and
   segmented controls, checks that a date-only task rejects **Hours** with the

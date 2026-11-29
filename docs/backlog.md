@@ -174,10 +174,11 @@ integrations are tracked separately and are not part of this phase.
 - [x] **Columns layout polish** — the Columns header drags to reorder with a
       highlighted target and edge marker, the divider between cells drags to
       resize (per view), and Due, Defer, Planned and Flag edit straight in the
-      cell. Headers and values are centered, long dates stay left, the table
-      has a leading divider and none trailing, the header pins above a long
-      scroll, and clicking a header highlights its column. Widths survive a
-      relaunch and narrow windows scale the set instead of clipping a column.
+      cell. Headers and values are centered, long dates stay left, each row
+      has a draggable leading divider and none trailing, the header pins above
+      a long scroll, and clicking a header highlights its column. Widths
+      survive a relaunch and scale with the pane when the inspector opens or
+      closes; narrow windows scale the set instead of clipping a column.
 - [ ] **Rich-text notes** — bold, italics, lists, links and inline images
       alongside the existing plain-text fallback.
 - [x] **Advanced repeat schedules** — minute/hour intervals, nth weekday of a

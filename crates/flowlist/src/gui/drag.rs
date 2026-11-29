@@ -103,6 +103,9 @@ pub struct DragColumnResize {
     pub prefix: f32,
     /// Total width of all visible columns when the drag began.
     pub total: f32,
+    /// True for the leading divider, which resizes from the first column's
+    /// left edge instead of its right edge.
+    pub from_left: bool,
 }
 
 /// Dragging a Columns header to reorder it. A short label gives the floating

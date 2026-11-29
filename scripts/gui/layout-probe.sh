@@ -8,8 +8,8 @@
 #   3. switch density to Compact and confirm the row actually shrinks;
 #   4. hide the Project field and confirm the view remembers it;
 #   5. switch to Columns and turn the Defer column on;
-#   6. resize a column, check header/value alignment, highlight a column,
-#      open a Due cell's calendar, and reorder a header;
+#   6. resize from both edges, toggle the inspector, check alignment,
+#      highlight a column, open a Due cell's calendar, and reorder a header;
 #   7. relaunch and confirm the layout, width and order survived;
 #   8. write screenshots of each mode, the inline calendar and the drop marker.
 #
@@ -381,6 +381,20 @@ after = d["column_widths"].get("defer", 0)
 assert before > 0 and after < before - 10, (before, after)
 print(f"  last column resized from the boundary before it: {before:.0f}px -> {after:.0f}px")
 PY
+before=$(python3 - "$state" <<'PY'
+import json, sys
+print(json.load(open(sys.argv[1]))["column_widths"].get("project", 0))
+PY
+)
+drag_map column_boxes lead:project 30 0
+python3 - "$state" "$before" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+before = float(sys.argv[2])
+after = d["column_widths"].get("project", 0)
+assert before > 0 and after < before - 10, (before, after)
+print(f"  leading divider resized the first column: {before:.0f}px -> {after:.0f}px")
+PY
 
 echo "6b. A date cell opens the calendar in place"
 task=$(python3 - "$state" <<'PY'
@@ -415,6 +429,34 @@ shot columns-highlight
 click_map column_boxes header:tags
 wait_value highlighted_column ""
 echo "  the Tags column highlighted and cleared"
+
+echo "6d. The inspector rescales the columns both ways"
+click_map content_row_boxes "$task"
+base=$(python3 - "$state" <<'PY'
+import json, sys
+print(json.load(open(sys.argv[1]))["column_rendered_widths"]["project"])
+PY
+)
+"$helpers/flowctl" key 34
+wait_value inspector True
+python3 - "$state" "$base" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+before = float(sys.argv[2])
+inside = d["column_rendered_widths"]["project"]
+assert inside < before * 0.8, (before, inside)
+print(f"  inspector open: project {before:.0f}px -> {inside:.0f}px")
+PY
+"$helpers/flowctl" key 34
+wait_value inspector False
+python3 - "$state" "$base" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+before = float(sys.argv[2])
+after = d["column_rendered_widths"]["project"]
+assert abs(after - before) <= 1.0, (before, after)
+print(f"  inspector closed: project back to {after:.0f}px")
+PY
 
 echo "7. Dragging a header reorders the columns"
 drag_map_to column_boxes header:defer header:project columns-drop

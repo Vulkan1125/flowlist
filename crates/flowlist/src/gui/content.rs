@@ -103,6 +103,13 @@ fn column_weight(id: &str) -> f32 {
 
 pub(super) const COLUMN_MIN: f32 = 48.0;
 pub(super) const COLUMN_MAX: f32 = 240.0;
+const COLUMN_ROW_PADDING: f32 = 56.0;
+const COLUMN_TITLE_MIN: f32 = 190.0;
+
+/// Width the visible columns may use. The title keeps its minimum.
+pub(super) fn column_usable_width(pane_width: f32) -> f32 {
+    (pane_width - COLUMN_ROW_PADDING - COLUMN_TITLE_MIN).max(0.0)
+}
 
 /// The visible columns in paint order. Unknown ids and duplicates from an old
 /// or hand-edited session are ignored.
@@ -144,13 +151,20 @@ fn column_widths(
     pane_width: f32,
     ids: &[&str],
     overrides: &BTreeMap<String, f32>,
+    basis: f32,
 ) -> Vec<f32> {
     if ids.is_empty() {
         return Vec::new();
     }
-    const ROW_PADDING: f32 = 56.0;
-    const TITLE_MIN: f32 = 190.0;
-    let usable = (pane_width - ROW_PADDING - TITLE_MIN).max(0.0);
+    let usable = column_usable_width(pane_width);
+    // The pane changes when the inspector opens or closes. Scaling the saved
+    // pixels by the same ratio keeps the user's proportions instead of
+    // leaving the columns cramped at one side.
+    let scale = if basis.is_finite() && basis > 1.0 {
+        usable / basis
+    } else {
+        1.0
+    };
     let mut widths = vec![0.0f32; ids.len()];
     let mut stored_sum = 0.0;
     let mut fitted = Vec::new();
@@ -161,7 +175,7 @@ fn column_widths(
             .filter(|width| width.is_finite())
         {
             Some(width) => {
-                let width = width.clamp(COLUMN_MIN, COLUMN_MAX);
+                let width = (width * scale).clamp(COLUMN_MIN, COLUMN_MAX);
                 widths[index] = width;
                 stored_sum += width;
             }
@@ -3247,7 +3261,12 @@ impl FlowlistApp {
         if ids.is_empty() {
             return div().into_any_element();
         }
-        let widths = column_widths(self.content_pane_width(), &ids, &self.column_widths);
+        let widths = column_widths(
+            self.content_pane_width(),
+            &ids,
+            &self.column_widths,
+            self.column_width_basis,
+        );
         let dragging = cx.has_active_drag();
         let mut line = div().flex().items_center().child(div().flex_grow());
         for (index, id) in ids.iter().enumerate() {
@@ -3305,19 +3324,6 @@ impl FlowlistApp {
                 } else {
                     marker.left_0()
                 });
-            }
-            if index == 0 {
-                // The table gets a leading edge as well as the dividers
-                // between columns.
-                cell = cell.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top_0()
-                        .bottom_0()
-                        .w(px(1.))
-                        .bg(theme.border_soft),
-                );
             }
             line = line.child(
                 cell.on_mouse_down(
@@ -3539,8 +3545,23 @@ impl FlowlistApp {
         !self.hidden_fields.contains(id)
     }
 
+    /// Widths the Columns rows paint with right now, after any pane scaling.
+    pub(super) fn rendered_column_widths(&self) -> BTreeMap<String, f32> {
+        let ids = visible_column_ids(&self.columns);
+        let widths = column_widths(
+            self.content_pane_width(),
+            &ids,
+            &self.column_widths,
+            self.column_width_basis,
+        );
+        ids.iter()
+            .zip(widths)
+            .map(|(id, width)| ((*id).to_string(), width))
+            .collect()
+    }
+
     /// Width of the middle pane, used to fit the Columns layout.
-    fn content_pane_width(&self) -> f32 {
+    pub(super) fn content_pane_width(&self) -> f32 {
         let window = self.window_size.map(|(width, _)| width).unwrap_or(1254.0);
         (window - 240.0 - if self.show_inspector { 320.0 } else { 0.0 }).max(320.0)
     }
@@ -3963,7 +3984,12 @@ impl FlowlistApp {
                 .child(meta_line)
         } else {
             let ids = visible_column_ids(&self.columns);
-            let widths = column_widths(self.content_pane_width(), &ids, &self.column_widths);
+            let widths = column_widths(
+                self.content_pane_width(),
+                &ids,
+                &self.column_widths,
+                self.column_width_basis,
+            );
             let total: f32 = widths.iter().sum();
             // A separate flex line keeps the cells tight against each other:
             // reusing `leading` would put its 8px gap between every column.
@@ -4177,16 +4203,49 @@ impl FlowlistApp {
                     widths: widths.clone(),
                     prefix,
                     total,
+                    from_left: false,
                 };
                 if index == 0 {
+                    // The leading divider is a full resize handle: dragging
+                    // it changes the first column and lets the title take the
+                    // difference.
+                    let lead_key = format!("lead:{column}");
+                    let lead_sink = self.column_boxes.clone();
                     cell = cell.child(
                         div()
+                            .on_children_prepainted(move |bounds, _, _| {
+                                if let Some(bounds) = bounds.first() {
+                                    lead_sink
+                                        .borrow_mut()
+                                        .insert(lead_key.clone(), bounds_box(bounds));
+                                }
+                            })
+                            .id(super::sid(format!("column-lead:{column}")))
                             .absolute()
                             .left_0()
                             .top_0()
                             .bottom_0()
-                            .w(px(1.))
-                            .bg(theme.border_soft),
+                            .w(px(5.))
+                            .flex()
+                            .items_center()
+                            .justify_start()
+                            .cursor(CursorStyle::ResizeLeftRight)
+                            .hover(|style| style.bg(theme.border))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|_, _, _, cx| cx.stop_propagation()),
+                            )
+                            .on_drag(
+                                DragColumnResize {
+                                    index: 0,
+                                    widths: widths.clone(),
+                                    prefix: 0.0,
+                                    total,
+                                    from_left: true,
+                                },
+                                column_resize_ghost,
+                            )
+                            .child(div().w(px(1.)).h_full().bg(theme.border_soft)),
                     );
                 }
                 // The divider sits between two columns. The last column has
@@ -4235,14 +4294,28 @@ impl FlowlistApp {
                     |this, event: &DragMoveEvent<DragColumnResize>, _, cx| {
                         let drag = {
                             let drag = event.drag(cx);
-                            (drag.index, drag.widths.clone(), drag.prefix, drag.total)
+                            (
+                                drag.index,
+                                drag.widths.clone(),
+                                drag.prefix,
+                                drag.total,
+                                drag.from_left,
+                            )
                         };
-                        let (index, widths, prefix, total) = drag;
+                        let (index, widths, prefix, total, from_left) = drag;
                         let right = f32::from(event.bounds.origin.x + event.bounds.size.width);
                         let pointer = f32::from(event.event.position.x);
-                        let desired = (pointer + 2.5 - (right - total) - prefix)
-                            .clamp(COLUMN_MIN, COLUMN_MAX);
-                        this.resize_column_drag(index, &widths, desired, cx);
+                        let desired = if from_left {
+                            let usable = column_usable_width(this.content_pane_width());
+                            let first_right = (right - total) + widths[0];
+                            let max =
+                                (usable - (total - widths[0])).clamp(COLUMN_MIN, COLUMN_MAX);
+                            (first_right - pointer).clamp(COLUMN_MIN, max)
+                        } else {
+                            (pointer + 2.5 - (right - total) - prefix)
+                                .clamp(COLUMN_MIN, COLUMN_MAX)
+                        };
+                        this.resize_column_drag(index, &widths, desired, from_left, cx);
                     },
                 ))
                 .on_mouse_up(
@@ -4952,7 +5025,7 @@ mod tests {
     #[test]
     fn columns_fit_the_pane_and_keep_the_title_room() {
         // Default four columns at the working window (no inspector).
-        let widths = column_widths(694.0, &["project", "tags", "due", "flag"], &BTreeMap::new());
+        let widths = column_widths(694.0, &["project", "tags", "due", "flag"], &BTreeMap::new(), 0.0);
         assert_eq!(widths.len(), 4);
         assert!(widths.iter().all(|width| *width > 0.0));
         // The title keeps its minimum before the columns share the rest.
@@ -4961,18 +5034,18 @@ mod tests {
         // Turning on every column still fits; the whole set scales rather
         // than pushing the title off screen.
         let all: Vec<&str> = COLUMN_FIELDS.iter().map(|(id, _)| *id).collect();
-        let widths = column_widths(694.0, &all, &BTreeMap::new());
+        let widths = column_widths(694.0, &all, &BTreeMap::new(), 0.0);
         assert_eq!(widths.len(), all.len());
         assert!(widths.iter().all(|width| *width > 0.0));
         assert!(widths.iter().sum::<f32>() <= 694.0 - 56.0 - 190.0 + 0.01);
 
         // A narrow inspector-width pane stays finite and never negative.
-        let widths = column_widths(320.0, &["project", "tags", "due", "flag"], &BTreeMap::new());
+        let widths = column_widths(320.0, &["project", "tags", "due", "flag"], &BTreeMap::new(), 0.0);
         assert!(widths.iter().all(|width| *width >= 0.0));
         assert!(widths.iter().sum::<f32>() <= 74.0 + 0.01);
 
         // No columns means the title gets the whole line.
-        assert!(column_widths(694.0, &[], &BTreeMap::new()).is_empty());
+        assert!(column_widths(694.0, &[], &BTreeMap::new(), 0.0).is_empty());
     }
 
     #[test]
@@ -4980,18 +5053,18 @@ mod tests {
         let ids = ["project", "tags", "due", "flag"];
         let mut overrides = BTreeMap::new();
         overrides.insert("due".to_string(), 150.0);
-        let widths = column_widths(900.0, &ids, &overrides);
+        let widths = column_widths(900.0, &ids, &overrides, 0.0);
         assert_eq!(widths[2], 150.0);
         assert!(widths.iter().sum::<f32>() <= 900.0 - 56.0 - 190.0 + 0.01);
 
         // A narrow pane scales the whole set instead of clipping a column.
-        let widths = column_widths(320.0, &ids, &overrides);
+        let widths = column_widths(320.0, &ids, &overrides, 0.0);
         assert!(widths.iter().all(|width| *width >= 0.0));
         assert!(widths.iter().sum::<f32>() <= 74.0 + 0.01);
 
         // A hand-edited NaN never reaches layout.
         overrides.insert("due".to_string(), f32::NAN);
-        let widths = column_widths(900.0, &ids, &overrides);
+        let widths = column_widths(900.0, &ids, &overrides, 0.0);
         assert!(widths.iter().all(|width| width.is_finite()));
     }
 
@@ -5003,6 +5076,27 @@ mod tests {
         for label in ["Dec 5", "Sat Dec 5", "Saturday, 5:00 PM", "Jan 5 (3d ago)"] {
             assert!(!short_date_label(label), "{label}");
         }
+    }
+
+    #[test]
+    fn saved_widths_follow_the_pane_when_the_inspector_changes() {
+        let ids = ["project", "tags", "due", "flag", "defer"];
+        let saved = [90.0, 85.0, 75.0, 55.0, 143.0];
+        let mut overrides = BTreeMap::new();
+        for (id, width) in ids.iter().zip(saved) {
+            overrides.insert((*id).to_string(), width);
+        }
+        // Saved with the inspector open, drawn with it closed: the columns
+        // grow proportionally instead of staying cramped at the right.
+        let narrow = column_widths(694.0, &ids, &overrides, 448.0);
+        let wide = column_widths(1014.0, &ids, &overrides, 448.0);
+        for (narrow, wide) in narrow.iter().zip(&wide) {
+            assert!(wide > narrow, "{narrow} {wide}");
+        }
+        assert!(wide.iter().sum::<f32>() <= 768.0 + 0.01);
+        // The same saved widths shrink again when the inspector opens.
+        let back = column_widths(694.0, &ids, &overrides, 768.0);
+        assert!(back.iter().sum::<f32>() <= 448.0 + 0.01);
     }
 
     #[test]

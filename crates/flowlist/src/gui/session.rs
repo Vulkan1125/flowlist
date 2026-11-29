@@ -320,10 +320,13 @@ pub struct ViewOptions {
     /// means the original Project / Tags / Due / Flag set.
     #[serde(default = "default_columns")]
     pub columns: Vec<String>,
-    /// Pixel widths the user dragged a column to. Columns without an entry
-    /// keep the fitted share, so a new column and a resized window still fit.
+    /// Pixel widths the user dragged a column to, measured when the content
+    /// pane was `column_width_basis` wide. They scale with the pane so opening
+    /// or closing the inspector keeps the same proportions.
     #[serde(default)]
     pub column_widths: BTreeMap<String, f32>,
+    #[serde(default)]
+    pub column_width_basis: f32,
 }
 
 impl Default for ViewOptions {
@@ -341,6 +344,7 @@ impl Default for ViewOptions {
             hidden_fields: BTreeSet::new(),
             columns: default_columns(),
             column_widths: BTreeMap::new(),
+            column_width_basis: 0.0,
         }
     }
 }
@@ -678,6 +682,7 @@ mod tests {
                     hidden_fields: BTreeSet::from(["project".to_string()]),
                     columns: vec!["project".to_string(), "due".to_string()],
                     column_widths: BTreeMap::from([("project".to_string(), 120.0)]),
+                    column_width_basis: 720.0,
                 },
             )]),
             ..Session::default()
@@ -713,6 +718,10 @@ mod tests {
             restored.view_options["flagged"].column_widths["project"],
             120.0
         );
+        assert_eq!(
+            restored.view_options["flagged"].column_width_basis,
+            720.0
+        );
         // A record written before the row layout existed keeps today's rows.
         let legacy: ViewOptions = serde_json::from_str("{}").unwrap();
         assert_eq!(legacy.layout, RowLayout::Fluid);
@@ -720,6 +729,7 @@ mod tests {
         assert!(legacy.hidden_fields.is_empty());
         assert_eq!(legacy.columns, default_columns());
         assert!(legacy.column_widths.is_empty());
+        assert_eq!(legacy.column_width_basis, 0.0);
     }
 
     #[test]
