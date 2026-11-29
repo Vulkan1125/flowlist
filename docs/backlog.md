@@ -160,8 +160,6 @@ integrations are tracked separately and are not part of this phase.
       order. Each project keeps its header and its matching actions nest
       underneath. The shared Presentation section and `perspective add`
       expose the two controls.
-- [ ] **Perspective favourites and navigation** — favourites bar, reorder,
-      custom icons/colours, copy-as-link and a per-perspective shortcut.
 - [x] **Default and shared row layout** — Settings → Appearance picks Fluid
       or Columns for a new view, or shares one layout (mode, density, fields,
       columns, order, widths, pins) across every view. Button titles moved
@@ -790,10 +788,6 @@ product comparison, not a claim of feature parity.
 - **Phone project grouping** — the Mac and CLI group matching projects by
   folder or date with nested actions. The phone preserves the new fields but
   its editor and list still show a flat Projects block.
-- **Favorite perspectives and a perspectives bar** — the reference app lets
-  users reorder and hide perspectives, and assigns keyboard shortcuts per
-  perspective. Our sidebar order is fixed. Add favorites, drag reorder and a
-  per-view shortcut field.
 - **Quick Open** — one palette that finds perspectives, folders, projects,
   tags and plug-ins from anywhere. Flowlist search covers tasks and entities;
   a command palette would be the next step, not a second search UI.
