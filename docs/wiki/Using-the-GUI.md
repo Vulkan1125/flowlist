@@ -95,7 +95,7 @@ choice, so a compact project list and a roomy Today list can sit side by side.
   attachments, repeat or the flag from this view. The title, completion
   circle, subtask chevron and drag targets always stay.
 - **Columns** puts each task on one line. Project, Tags, Due and Flag are on by
-  default; Defer, Planned, Estimate and Checklist can be added. A header strip
+  default; Defer, Planned, Estimate and Subtasks can be added. A header strip
   names the columns: drag a header to reorder it, or drag the divider between
   two cells to resize a column. While a header is dragged, the header it will
   land on is highlighted and an edge marker shows which side of it takes the
@@ -104,12 +104,12 @@ choice, so a compact project list and a roomy Today list can sit side by side.
   There is no divider after the last column. Widths are saved per view and
   scale with the pane, so opening the inspector shrinks the columns and
   closing it restores their proportions instead of leaving them cramped to
-  one side. Headers and values are centered; a longer date label stays
-  left-aligned so its leading icon and time do not clip, while a short label
-  such as Friday centers. The header stays put while a long list scrolls, and
-  clicking a header highlights its whole column (click again to clear it).
-  Click a Due, Defer or Planned cell to open its calendar in place, or the
-  Flag cell to toggle the flag. Other cells still open the inspector.
+  one side. Headers and every value, including dates, are centered. The
+  header stays put while a long list scrolls, and clicking a header highlights
+  its whole column (click again to clear it). Click a Due, Defer or Planned
+  cell to open its calendar in place, the Flag cell to toggle the flag, or the
+  Subtasks cell to show the inspector's Subtasks tab when the inspector is
+  open. Other cells still open the inspector.
 
 ![Fluid rows with the View and Available chips in the header](images/gui-layout-fluid.png)
 

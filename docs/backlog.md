@@ -168,13 +168,13 @@ integrations are tracked separately and are not part of this phase.
       checklist, attachments, repeat or the flag; the title, completion
       circle, subtask chevron and drag targets stay. **Columns** puts each
       task on one line with Project, Tags, Due and Flag by default, optional
-      Defer, Planned, Estimate and Checklist columns, and widths fitted to the
+      Defer, Planned, Estimate and Subtasks columns, and widths fitted to the
       window and inspector. Both modes and every checkbox persist in the Mac
       session per view.
 - [x] **Columns layout polish** — the Columns header drags to reorder with a
       highlighted target and edge marker, the divider between cells drags to
       resize (per view), and Due, Defer, Planned and Flag edit straight in the
-      cell. Headers and values are centered, long dates stay left, each row
+      cell. Headers and values are centered (dates included), each row
       has a draggable leading divider and none trailing, the header pins above
       a long scroll, and clicking a header highlights its column. Widths
       survive a relaunch and scale with the pane when the inspector opens or

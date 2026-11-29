@@ -100,16 +100,17 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] Per-view Layout tab: Fluid or Columns rows, Comfortable or Compact
       density, hideable fluid fields (project, dates, tags, estimate,
       checklist, attachments, repeat, flag) and optional columns (Project,
-      Tags, Due, Flag, Defer, Planned, Estimate, Checklist). The title,
+      Tags, Due, Flag, Defer, Planned, Estimate, Subtasks). The title,
       completion circle, subtask chevron and drag targets always stay, column
       widths fit the window and inspector, and every choice is remembered per
       view. The Columns header drags to reorder with a marked landing edge,
       the cell divider drags to resize, and each row has a draggable divider
       before its first column but none after its last. Widths scale with the
-      pane as the inspector opens and closes. Headers and values are centered
-      except longer date labels, the header stays fixed while the list
-      scrolls, and clicking a header highlights its column. The Due, Defer,
-      Planned and Flag cells edit in place.
+      pane as the inspector opens and closes. Headers and values, including
+      dates, are centered, the header stays fixed while the list scrolls, and
+      clicking a header highlights its column. The Due, Defer, Planned and
+      Flag cells edit in place, and the Subtasks cell opens the inspector's
+      Subtasks tab when the inspector is open.
 - [x] First Available filter (only the next actionable row)
 - [x] Per-perspective sort, grouping, completed and availability memory
 - [x] Separate light and dark main-window backgrounds with a shared opacity

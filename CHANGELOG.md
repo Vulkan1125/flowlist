@@ -21,16 +21,16 @@
   checklist, attachments, repeat or the flag. The title, completion circle,
   subtask chevron and drag targets always stay.
 - **Columns layout.** Columns shows Project, Tags, Due and Flag by default,
-  with optional Defer, Planned, Estimate and Checklist columns. A header strip
+  with optional Defer, Planned, Estimate and Subtasks columns. A header strip
   names the columns: drag a header to reorder, with the target header and its
   landing edge marked while dragging, or drag the divider to resize. The last
   column has no trailing divider, so it never reads as an empty extra column.
   Each row keeps a leading divider, and dragging it resizes the first column;
-  the header keeps a clean left edge. Headers and values are centered, except
-  a longer date label which stays left-aligned so its icon and time stay
-  readable. The header stays fixed while a long list scrolls, and clicking a
-  header highlights its whole column. Click a Due, Defer, Planned or Flag cell
-  to edit it in place. Widths and order persist per view, and narrow windows
+  the header keeps a clean left edge. Headers and all values, including dates,
+  are centered. The header stays fixed while a long list scrolls, and clicking
+  a header highlights its whole column. Click a Due, Defer, Planned or Flag
+  cell to edit it in place, or a Subtasks cell to open the inspector's
+  Subtasks tab. Widths and order persist per view, and narrow windows
   scale the set instead of clipping a column.
 - **Keyboard and menu polish.** Every layout choice saves immediately, and the
   View menu stays open while several fields or columns are toggled. The Sort

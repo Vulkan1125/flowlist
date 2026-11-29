@@ -8821,6 +8821,7 @@ impl FlowlistApp {
             "header_priority_boxes": self.header_priority_boxes.borrow().clone(),
             "show_completed": self.show_completed,
             "inspector": self.show_inspector,
+            "inspector_tab": self.inspector_tab.slug(),
             "due_anchor": anchor(self.due_anchor.get()),
             "defer_anchor": anchor(self.defer_anchor.get()),
             "planned_anchor": anchor(self.planned_anchor.get()),

@@ -38,7 +38,7 @@ pub(super) const FLUID_FIELDS: [(&str, &str); 8] = [
     ("dates", "Dates"),
     ("tags", "Tags"),
     ("estimate", "Estimate"),
-    ("checklist", "Checklist"),
+    ("checklist", "Subtasks"),
     ("attachments", "Attachments"),
     ("repeat", "Repeat"),
     ("flag", "Flag"),
@@ -53,7 +53,7 @@ pub(super) const COLUMN_FIELDS: [(&str, &str); 8] = [
     ("defer", "Defer"),
     ("planned", "Planned"),
     ("estimate", "Estimate"),
-    ("checklist", "Checklist"),
+    ("checklist", "Subtasks"),
     ("flag", "Flag"),
 ];
 
@@ -69,13 +69,6 @@ fn density_label(density: session::Density) -> &'static str {
         session::Density::Comfortable => "Comfortable",
         session::Density::Compact => "Compact",
     }
-}
-
-/// A date cell centers only a short relative label (Today, Friday). A
-/// multi-word or timed label stays left-aligned so its icon and time keep
-/// their leading edge inside the column.
-fn short_date_label(label: &str) -> bool {
-    label.split_whitespace().count() == 1
 }
 
 fn column_label(id: &str) -> &'static str {
@@ -3261,12 +3254,15 @@ impl FlowlistApp {
         if ids.is_empty() {
             return div().into_any_element();
         }
-        let widths = column_widths(
+        let widths: Vec<f32> = column_widths(
             self.content_pane_width(),
             &ids,
             &self.column_widths,
             self.column_width_basis,
-        );
+        )
+        .into_iter()
+        .map(|width| width.round())
+        .collect();
         let dragging = cx.has_active_drag();
         let mut line = div().flex().items_center().child(div().flex_grow());
         for (index, id) in ids.iter().enumerate() {
@@ -3382,6 +3378,12 @@ impl FlowlistApp {
             );
         }
         div()
+            .id("column-header-strip")
+            .on_drag_move::<DragColumn>(cx.listener(|this, _, _, cx| {
+                if this.column_drop_target.take().is_some() {
+                    cx.notify();
+                }
+            }))
             .w_full()
             .h(px(22.))
             .pl(px(26.))
@@ -3556,7 +3558,7 @@ impl FlowlistApp {
         );
         ids.iter()
             .zip(widths)
-            .map(|(id, width)| ((*id).to_string(), width))
+            .map(|(id, width)| ((*id).to_string(), width.round()))
             .collect()
     }
 
@@ -3984,12 +3986,15 @@ impl FlowlistApp {
                 .child(meta_line)
         } else {
             let ids = visible_column_ids(&self.columns);
-            let widths = column_widths(
+            let widths: Vec<f32> = column_widths(
                 self.content_pane_width(),
                 &ids,
                 &self.column_widths,
                 self.column_width_basis,
-            );
+            )
+            .into_iter()
+            .map(|width| width.round())
+            .collect();
             let total: f32 = widths.iter().sum();
             // A separate flex line keeps the cells tight against each other:
             // reusing `leading` would put its 8px gap between every column.
@@ -4055,6 +4060,7 @@ impl FlowlistApp {
                             .id(super::sid(format!("cell:{id}:due")))
                             .flex()
                             .items_center()
+                            .justify_center()
                             .gap_1()
                             .w_full()
                             .h_full()
@@ -4077,7 +4083,6 @@ impl FlowlistApp {
                         if let Some(stamp) = due {
                             let label = human_date(&stamp, now());
                             content = content
-                                .when(short_date_label(&label), |this| this.justify_center())
                                 .text_color(due_color)
                                 .child(icons::icon(Icon::DueDate, 11.0, due_color))
                                 .child(label);
@@ -4097,6 +4102,7 @@ impl FlowlistApp {
                             .id(super::sid(format!("cell:{id}:defer")))
                             .flex()
                             .items_center()
+                            .justify_center()
                             .gap_1()
                             .w_full()
                             .h_full()
@@ -4119,7 +4125,6 @@ impl FlowlistApp {
                         if let Some(stamp) = defer.filter(|stamp| stamp.at > now()) {
                             let label = human_date(&stamp, now());
                             content = content
-                                .when(short_date_label(&label), |this| this.justify_center())
                                 .child(icons::icon(Icon::DeferDate, 11.0, theme.text_faint))
                                 .child(label);
                         }
@@ -4138,6 +4143,7 @@ impl FlowlistApp {
                             .id(super::sid(format!("cell:{id}:planned")))
                             .flex()
                             .items_center()
+                            .justify_center()
                             .gap_1()
                             .w_full()
                             .h_full()
@@ -4160,7 +4166,6 @@ impl FlowlistApp {
                         if let Some(stamp) = planned {
                             let label = human_date(&stamp, now());
                             content = content
-                                .when(short_date_label(&label), |this| this.justify_center())
                                 .child(icons::icon(Icon::PlannedDate, 11.0, theme.text_faint))
                                 .child(label);
                         }
@@ -4171,11 +4176,29 @@ impl FlowlistApp {
                         None => cell,
                     },
                     "checklist" => {
-                        if subtask_visible > 0 {
-                            cell.child(format!("[{subtask_done}/{subtask_visible}]"))
-                        } else {
-                            cell
-                        }
+                        let cell_id = id.clone();
+                        cell.child(
+                            div()
+                                .id(super::sid(format!("cell:{id}:checklist")))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .w_full()
+                                .h_full()
+                                .cursor_pointer()
+                                .hover(|style| style.bg(theme.hover))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.select_only(cell_id.clone());
+                                    if this.show_inspector {
+                                        this.inspector_tab = super::InspectorTab::Subtasks;
+                                    }
+                                    cx.notify();
+                                }))
+                                .when(subtask_visible > 0, |this| {
+                                    this.child(format!("[{subtask_done}/{subtask_visible}]"))
+                                }),
+                        )
                     }
                     "flag" => {
                         let cell_id = id.clone();
@@ -5066,16 +5089,6 @@ mod tests {
         overrides.insert("due".to_string(), f32::NAN);
         let widths = column_widths(900.0, &ids, &overrides, 0.0);
         assert!(widths.iter().all(|width| width.is_finite()));
-    }
-
-    #[test]
-    fn only_a_short_date_label_centers() {
-        for label in ["Today", "Tomorrow", "Friday", "Yesterday"] {
-            assert!(short_date_label(label), "{label}");
-        }
-        for label in ["Dec 5", "Sat Dec 5", "Saturday, 5:00 PM", "Jan 5 (3d ago)"] {
-            assert!(!short_date_label(label), "{label}");
-        }
     }
 
     #[test]

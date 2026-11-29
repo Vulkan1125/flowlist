@@ -334,7 +334,8 @@ echo "5. Columns mode and one optional column"
 click_map header_view_boxes mode:columns
 wait_value layout columns
 click_map header_view_boxes column:defer
-wait_has columns defer
+click_map header_view_boxes column:checklist
+wait_has columns checklist
 python3 - "$state" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
@@ -343,8 +344,9 @@ assert "Columns" in d["header_view_summary"], d["header_view_summary"]
 # Layout changes stay quiet; only a sort or grouping change gets the dot.
 assert d["header_view_dot"] is False, d["header_view_dot"]
 assert "defer" in d["columns"], d["columns"]
+assert "checklist" in d["columns"], d["columns"]
 assert {"project", "tags", "due", "flag"} <= set(d["columns"]), d["columns"]
-print("  columns layout with the Defer column on")
+print("  columns layout with the Defer and Subtasks columns on")
 PY
 # Close the menu so the next screenshot shows the rows, not the card.
 "$helpers/flowctl" key 53
@@ -365,19 +367,19 @@ assert width > 0, d["column_widths"]
 assert width <= 240, width
 print(f"  due column dragged to {width:.0f}px")
 PY
-# The last column has no trailing divider; its width still changes from the
-# boundary on its left.
+# The last column (Subtasks) has no trailing divider; its width still changes
+# from the boundary on its left.
 before=$(python3 - "$state" <<'PY'
 import json, sys
-print(json.load(open(sys.argv[1]))["column_widths"].get("defer", 0))
+print(json.load(open(sys.argv[1]))["column_widths"].get("checklist", 0))
 PY
 )
-drag_map column_boxes resize:flag 30 0
+drag_map column_boxes resize:defer 30 0
 python3 - "$state" "$before" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 before = float(sys.argv[2])
-after = d["column_widths"].get("defer", 0)
+after = d["column_widths"].get("checklist", 0)
 assert before > 0 and after < before - 10, (before, after)
 print(f"  last column resized from the boundary before it: {before:.0f}px -> {after:.0f}px")
 PY
@@ -447,6 +449,9 @@ inside = d["column_rendered_widths"]["project"]
 assert inside < before * 0.8, (before, inside)
 print(f"  inspector open: project {before:.0f}px -> {inside:.0f}px")
 PY
+click_map column_boxes "value:$task:checklist"
+wait_value inspector_tab subtasks
+echo "  clicking the Subtasks cell opened its inspector tab"
 "$helpers/flowctl" key 34
 wait_value inspector False
 python3 - "$state" "$base" <<'PY'

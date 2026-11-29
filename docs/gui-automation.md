@@ -58,7 +58,8 @@ columns shrink and return, opens the Due cell's calendar, drags a header to
 reorder the columns while capturing the drop marker, checks the saved session
 and confirms a relaunch restores the same view's layout, widths and order. It
 also checks that a layout change leaves the View dot off, then selects High
-and All from the Priority dropdown.
+and All from the Priority dropdown. With the inspector open it also clicks
+the Subtasks cell and checks the inspector switches to its Subtasks tab.
 Set `SHOT_DIR` to copy the Fluid, Columns, inline-calendar and column-drag
 screenshots out of the temporary directory.
 
@@ -246,8 +247,8 @@ probe can assert the Settings toggle took effect. `layout`, `density`,
 `hidden_fields`, `columns`, `column_widths` and `column_width_basis` report
 the active view's row layout, column order, dragged widths and the pane width
 those widths were measured against; `column_rendered_widths` is what the rows paint after pane
-scaling. `highlighted_column` names the header clicked last and `inspector`
-says whether the right pane is open. `column_boxes` maps `header:<id>`,
+scaling. `highlighted_column` names the header clicked last, `inspector` says whether
+the right pane is open and `inspector_tab` names its page. `column_boxes` maps `header:<id>`,
 `resize:<id>`, `lead:<id>`, `value:<task>:<id>` and `cell:<task>:<id>` to the
 painted header, divider, leading resize handle, cell content and
 inline-calendar target. `header_view_boxes` maps `chip`, `tab:layout`, `mode:fluid`,
