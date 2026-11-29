@@ -612,6 +612,46 @@ fn date_picker_position(
     )
 }
 
+/// A small upward caret on top of the date picker, pointing back at the
+/// field or cell that opened it.
+fn date_picker_caret(theme: theme::Theme, x: f32) -> AnyElement {
+    gpui::canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let base_left = gpui::point(bounds.origin.x, bounds.origin.y + bounds.size.height);
+            let apex = gpui::point(
+                bounds.origin.x + bounds.size.width / 2.0,
+                bounds.origin.y,
+            );
+            let base_right = gpui::point(
+                bounds.origin.x + bounds.size.width,
+                bounds.origin.y + bounds.size.height,
+            );
+            let mut fill = gpui::PathBuilder::fill();
+            fill.move_to(base_left);
+            fill.line_to(apex);
+            fill.line_to(base_right);
+            fill.close();
+            if let Ok(path) = fill.build() {
+                window.paint_path(path, theme.raised);
+            }
+            let mut stroke = gpui::PathBuilder::stroke(px(1.));
+            stroke.move_to(base_left);
+            stroke.line_to(apex);
+            stroke.line_to(base_right);
+            if let Ok(path) = stroke.build() {
+                window.paint_path(path, theme.border);
+            }
+        },
+    )
+    .absolute()
+    .left(px(x - 7.0))
+    .top(px(-7.0))
+    .w(px(14.))
+    .h(px(8.))
+    .into_any_element()
+}
+
 /// An inline cell's calendar centers under the click so a right-hand column
 /// does not push the whole picker under an unrelated column.
 fn inline_date_picker_position(
@@ -4424,18 +4464,42 @@ impl FlowlistApp {
         self.date_picker_month = first_of_month(date);
     }
 
-    /// Pick a day from the calendar. All-day dates are written at once; a
-    /// timed date opens the clock step, so the time is confirmed as part of
-    /// the same choice instead of sitting cramped under the month.
+    /// Pick a day from the calendar. Date-only fields are written at once;
+    /// a time-capable field stages the day and opens the clock, so Done
+    /// saves the date and time as one choice. All day on the clock still
+    /// saves a date-only value.
     fn choose_date_picker_date(&mut self, date: chrono::NaiveDate, cx: &mut Context<Self>) {
+        let Some(field) = self.date_picker else {
+            return;
+        };
         self.set_date_picker_cursor(date);
-        if self.date_picker_time.is_some() {
-            self.date_picker_step = DatePickerStep::Clock;
-            self.date_picker_unit = ClockUnit::Hour;
-            cx.notify();
-        } else {
+        if !Self::date_field_uses_time(field) {
             self.apply_date_picker(date, cx);
+            return;
         }
+        if field == DateField::Reminder && self.date_picker_time.is_none() {
+            let settings = &self.store.db().settings;
+            self.date_picker_time = Some(picker_default_time(
+                field,
+                settings.default_due_time,
+                settings.default_defer_time,
+            ));
+        }
+        self.date_picker_step = DatePickerStep::Clock;
+        self.date_picker_unit = ClockUnit::Hour;
+        cx.notify();
+    }
+
+    /// Keep the staged day but drop its time. Used on the clock so All day
+    /// remains part of the same Done step.
+    fn clear_date_picker_time(&mut self, cx: &mut Context<Self>) {
+        if self.date_picker_time.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    fn date_field_uses_time(field: DateField) -> bool {
+        !matches!(field, DateField::RepeatEnd | DateField::RuleDate { .. })
     }
 
     /// The time the clock step shows: the staged time, or the library default
@@ -10419,6 +10483,9 @@ impl Render for FlowlistApp {
             } else {
                 date_picker_position(anchor, viewport, DATE_PICKER_WIDTH, DATE_PICKER_HEIGHT)
             };
+            let caret_x = (f32::from(anchor.origin.x) + f32::from(anchor.size.width) / 2.0
+                - x)
+                .clamp(12.0, DATE_PICKER_WIDTH - 12.0);
             root = root.child(fade_in(
                 "date-picker-fade",
                 div()
@@ -10427,6 +10494,7 @@ impl Render for FlowlistApp {
                     .occlude()
                     .left(px(x))
                     .top(px(y))
+                    .child(date_picker_caret(self.theme, caret_x))
                     .child(self.render_date_picker(cx)),
             ));
         }

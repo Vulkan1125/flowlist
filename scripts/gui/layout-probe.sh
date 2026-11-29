@@ -432,9 +432,15 @@ PY
 click_map column_boxes "cell:$task:due"
 wait_value date_picker due
 shot columns-date
-"$helpers/flowctl" key 53
+# Picking a day stages it and opens the clock; Done writes both.
+click_map date_picker_boxes "day:2026-12-10"
+wait_value date_picker_step clock
+click_map date_picker_boxes "hour:10"
+wait_value date_picker_unit minute
+click_map date_picker_boxes "minute:30"
+click_map date_picker_boxes "done"
 wait_value date_picker ""
-echo "  clicking the Due cell opened and closed the shared calendar"
+echo "  Due cell staged the day, opened the clock and saved date + time"
 
 echo "6c. Clicking a header highlights its whole column"
 click_map column_boxes header:tags

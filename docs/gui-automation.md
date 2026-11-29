@@ -55,7 +55,8 @@ fluid field, switches to Columns, turns on the Defer and Subtasks columns,
 pins Tags and Due, drags a column divider to resize it, resizes the first
 column from its leading divider and the last from the boundary on its left,
 toggles the inspector to check pinned columns stay and unpinned Flag auto-hides
-then returns, opens the Due cell's calendar, drags a header to reorder the
+then returns, opens the Due cell's calendar, stages a day, picks a clock time
+and presses Done, drags a header to reorder the
 columns while capturing the drop marker, checks the saved session and confirms
 a relaunch restores the same view's layout, widths, order and pins. It
 also checks that a layout change leaves the View dot off, then selects High

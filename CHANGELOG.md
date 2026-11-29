@@ -48,6 +48,14 @@
 
 ### Bug fixes
 
+- **The date picker stages the day first.** Clicking a day on a Due, Defer,
+  Planned or Reminder field now opens the clock instead of saving at once.
+  **Done** saves the date and time together; **All day** on the clock saves a
+  date-only value. Date-only rule and repeat-end pickers still apply
+  immediately. The popover also shows a small caret pointing at the field.
+- **The full-screen notification is one choice.** Only one notification can
+  be full screen. Rows that share the selected time no longer all look
+  checked; the hint says so explicitly.
 - **Columns measure their content.** Project paths, tags and date labels now
   set each column's minimum width. A long project like `Personal /
   Entertainment` widens its column or pushes an unpinned column out instead of

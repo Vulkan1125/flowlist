@@ -1416,6 +1416,7 @@ impl FlowlistApp {
             _ => None,
         };
 
+        let mut fullscreen_check_shown = false;
         let mut rows: Vec<(chrono::DateTime<chrono::Utc>, AnyElement)> = Vec::new();
         for kind in DefaultNotification::ALL {
             let global = match kind {
@@ -1468,23 +1469,33 @@ impl FlowlistApp {
                 .into_any_element();
             let check = is_task.then(|| {
                 let checked = fsr_at == Some(at);
+                let duplicate = checked && fullscreen_check_shown;
+                if checked {
+                    fullscreen_check_shown = true;
+                }
                 let fsr_target = target.clone();
-                notification_checkbox(
-                    theme,
-                    checked,
-                    format!("notification-fsr:default.{}", kind.slug()),
-                    self.notification_probe(format!("notification-fsr:default.{}", kind.slug())),
-                    cx.listener(move |this, _, _, cx| {
-                        this.set_fullscreen_notification(
-                            &fsr_target,
-                            !checked,
-                            at,
-                            kind == DefaultNotification::Due,
-                            cx,
-                        );
-                    }),
-                )
-            });
+                (!duplicate).then(|| {
+                    notification_checkbox(
+                        theme,
+                        checked,
+                        format!("notification-fsr:default.{}", kind.slug()),
+                        self.notification_probe(format!(
+                            "notification-fsr:default.{}",
+                            kind.slug()
+                        )),
+                        cx.listener(move |this, _, _, cx| {
+                            this.set_fullscreen_notification(
+                                &fsr_target,
+                                !checked,
+                                at,
+                                kind == DefaultNotification::Due,
+                                cx,
+                            );
+                        }),
+                    )
+                })
+            })
+            .flatten();
             let row = notification_row(
                 theme,
                 check,
@@ -1533,18 +1544,31 @@ impl FlowlistApp {
                 .into_any_element();
             let check = is_task.then(|| {
                 let checked = fsr_at == Some(at);
+                let duplicate = checked && fullscreen_check_shown;
+                if checked {
+                    fullscreen_check_shown = true;
+                }
                 let fsr_target = target.clone();
                 let key = format!("notification-fsr:alert.{index}");
-                notification_checkbox(
-                    theme,
-                    checked,
-                    key.clone(),
-                    self.notification_probe(key),
-                    cx.listener(move |this, _, _, cx| {
-                        this.set_fullscreen_notification(&fsr_target, !checked, at, false, cx);
-                    }),
-                )
-            });
+                (!duplicate).then(|| {
+                    notification_checkbox(
+                        theme,
+                        checked,
+                        key.clone(),
+                        self.notification_probe(key),
+                        cx.listener(move |this, _, _, cx| {
+                            this.set_fullscreen_notification(
+                                &fsr_target,
+                                !checked,
+                                at,
+                                false,
+                                cx,
+                            );
+                        }),
+                    )
+                })
+            })
+            .flatten();
             let row = notification_row(
                 theme,
                 check,
@@ -1583,18 +1607,31 @@ impl FlowlistApp {
                 .into_any_element();
             let check = is_task.then(|| {
                 let checked = fsr_at == Some(at);
+                let duplicate = checked && fullscreen_check_shown;
+                if checked {
+                    fullscreen_check_shown = true;
+                }
                 let fsr_target = target.clone();
                 let key = format!("notification-fsr:custom.{index}");
-                notification_checkbox(
-                    theme,
-                    checked,
-                    key.clone(),
-                    self.notification_probe(key),
-                    cx.listener(move |this, _, _, cx| {
-                        this.set_fullscreen_notification(&fsr_target, !checked, at, false, cx);
-                    }),
-                )
-            });
+                (!duplicate).then(|| {
+                    notification_checkbox(
+                        theme,
+                        checked,
+                        key.clone(),
+                        self.notification_probe(key),
+                        cx.listener(move |this, _, _, cx| {
+                            this.set_fullscreen_notification(
+                                &fsr_target,
+                                !checked,
+                                at,
+                                false,
+                                cx,
+                            );
+                        }),
+                    )
+                })
+            })
+            .flatten();
             let row = notification_row(
                 theme,
                 check,
@@ -1629,7 +1666,16 @@ impl FlowlistApp {
                     .text_xs()
                     .whitespace_normal()
                     .text_color(theme.text_faint)
-                    .child("Check to show full screen."),
+                    .child(
+                        "Check a notification to show it full screen instead of as a banner.",
+                    ),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .whitespace_normal()
+                    .text_color(theme.text_faint)
+                    .child("Only one notification can be full screen."),
             );
         }
         let add_target = target.clone();
@@ -3856,15 +3902,22 @@ impl FlowlistApp {
                             })),
                     ),
             )
-            .child(div().text_xs().text_color(theme.text_faint).child("⏎ pick"));
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.text_faint)
+                    .child(if matches!(field, DateField::RuleDate { .. }) {
+                        "⏎ pick"
+                    } else {
+                        "⏎ time"
+                    }),
+            );
 
         let rule_date = matches!(field, DateField::RuleDate { .. });
         let hint = if rule_date {
             "←↑↓→ day · ⇞⇟ month · ⏎ pick"
-        } else if timed {
-            "←↑↓→ day · ⇞⇟ month · a all-day · ⏎ clock"
         } else {
-            "←↑↓→ day · ⇞⇟ month · a time · ⏎ pick"
+            "←↑↓→ day · ⇞⇟ month · a all-day · ⏎ time"
         };
 
         div()
@@ -4089,10 +4142,14 @@ impl FlowlistApp {
                                 .flow_tip(self, cx, theme, "Clear the time (a)")
                                 .child(self.probed(
                                     "clock-all-day",
-                                    widgets::toggle_chip(theme, "All day", false),
+                                    widgets::toggle_chip(
+                                        theme,
+                                        "All day",
+                                        self.date_picker_time.is_none(),
+                                    ),
                                 ))
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.set_date_picker_all_day(true, cx)
+                                    this.clear_date_picker_time(cx)
                                 })),
                         ),
                 )

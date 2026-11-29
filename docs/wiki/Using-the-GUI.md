@@ -184,7 +184,11 @@ leaving the list.
   per device.
 - **Tags**, **Project**, **Defer**, **Planned**, **Due**, **Estimate**,
   **Repeat** and **Notifications** are one click away. A date opens a calendar
-  and a clock-face time picker. A defer date after the due date is refused with
+  and a clock-face time picker. Clicking a day stages it and opens the clock;
+  **Done** saves the date and time together, while **All day** on the clock
+  saves the day without a time. Date-only rule and repeat-end pickers still
+  apply as soon as a day is clicked. The picker shows a small caret pointing
+  back at the field. A defer date after the due date is refused with
   a toast, so the picker stays open for another choice. Planned never changes
   availability.
 - **Repeat** uses compact controls: a repeat checkbox, one interval box
