@@ -2869,7 +2869,10 @@ impl FlowlistApp {
                 list = list.child(div().h(px(12.)));
             }
             first_group = false;
-            let open = self.is_open(&group.key, super::group_default_open(&group.key));
+            let open = self.is_open(
+                &super::group_state_key(&group.key),
+                super::group_default_open(&group.key),
+            );
             let completed_group = group.key.starts_with("project-completed:");
             let heading_shown = completed_group
                 || (show_headers && !(groups.len() == 1 && group.key == "all"));
@@ -3126,7 +3129,7 @@ impl FlowlistApp {
         }
         let mut list = div().flex().flex_col().w_full().py_1();
         for (key, title, projects) in self.archive_sections() {
-            let open = self.is_open(&key, true);
+            let open = self.is_open(&super::group_state_key(&key), true);
             let toggle_key = key.clone();
             let header = div()
                 .id(super::sid(format!("archive-group:{key}")))

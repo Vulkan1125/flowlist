@@ -16,6 +16,7 @@ scripts/gui/quick-capture-probe.sh
 scripts/gui/repeat-ends-probe.sh
 scripts/gui/settings-probe.sh
 scripts/gui/layout-probe.sh
+scripts/gui/group-fold-probe.sh
 ```
 
 The script skips on non-macOS hosts and when `swiftc` is missing. It needs
@@ -48,6 +49,11 @@ files a plain thought into the Inbox, files a dated thought into Forecast,
 checks that the dated task left the Inbox, closes with `Enter`, returns focus
 to Finder, confirms the panel keeps layer 3 while Finder is in front, and
 checks that `Esc` closes it without moving the main view.
+
+`scripts/gui/group-fold-probe.sh` groups Forecast by folder, opens the folder
+in the sidebar and folds the matching Forecast group. It checks that the
+sidebar folder stays open, so content groups and sidebar rows no longer share
+fold state.
 
 `scripts/gui/layout-probe.sh` opens the View popover, switches to its Layout
 tab, changes density and checks the painted row actually shrinks, hides one

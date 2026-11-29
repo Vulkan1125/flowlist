@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Bug fixes
+
+- **Folder and tag groups keep their own fold state.** Folding a group in
+  Forecast or another grouped view no longer opens or closes the matching
+  folder or tag in the sidebar. Content groups now use their own keys instead
+  of sharing the sidebar rows' keys.
+
 ## 0.11.0 — 2026-11-29
 
 ### What's new

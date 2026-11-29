@@ -5609,7 +5609,7 @@ impl FlowlistApp {
 
     fn toggle_group_collapsed(&mut self, key: String, cx: &mut Context<Self>) {
         let default = group_default_open(&key);
-        self.toggle_open(key, default);
+        self.toggle_open(group_state_key(&key), default);
         cx.notify();
     }
 
@@ -8782,6 +8782,13 @@ fn group_default_open(key: &str) -> bool {
     key != "forecast:next-month"
 }
 
+/// Content groups keep their fold state in the same maps as sidebar branches,
+/// so namespace them. Folder and tag group keys would otherwise open or close
+/// the matching sidebar row too.
+fn group_state_key(key: &str) -> String {
+    format!("group:{key}")
+}
+
 fn group_slug(group: GroupBy) -> &'static str {
     match group {
         GroupBy::None => "none",
@@ -10984,7 +10991,7 @@ mod tests {
     use super::{
         DATE_PICKER_HEIGHT, DATE_PICKER_WIDTH, DateField, View, accent_for, clock_hour_12,
         clock_hour_24, date_picker_position,
-        first_of_month, inline_date_picker_position, menu_position_right,
+        first_of_month, group_state_key, inline_date_picker_position, menu_position_right,
         effective_priority_filters, picker_default_time, picker_stamp, stepped_time,
     };
     use chrono::{NaiveDate, NaiveTime};
@@ -11187,6 +11194,14 @@ mod tests {
             let pm = hour >= 12;
             assert_eq!(clock_hour_24(clock_hour_12(hour), pm), hour);
         }
+    }
+
+    #[test]
+    fn content_group_folds_do_not_touch_sidebar_rows() {
+        assert_eq!(group_state_key("folder:abc"), "group:folder:abc");
+        assert_eq!(group_state_key("tag:abc"), "group:tag:abc");
+        assert_ne!(group_state_key("folder:abc"), "folder:abc");
+        assert_ne!(group_state_key("tag:abc"), "tag:abc");
     }
 
     #[test]
