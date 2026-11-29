@@ -715,15 +715,16 @@ impl FlowlistApp {
                     cx,
                     move |this, cx| this.sidebar_activate(open_target.clone(), cx),
                 ));
-                if self.priority_filter == Some(priority) {
+                if self.priority_filters.contains(&priority) {
                     items.push(self.sidebar_menu_item(
                         "menu-clear-priority".to_string(),
                         "Clear priority filter",
                         false,
                         false,
                         cx,
-                        |this, cx| {
-                            this.priority_filter = None;
+                        move |this, cx| {
+                            this.priority_filters.remove(&priority);
+                            this.remember_view_options();
                             this.save_session();
                             cx.notify();
                         },

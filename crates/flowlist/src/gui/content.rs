@@ -1616,18 +1616,34 @@ impl FlowlistApp {
                                     this.child({
                                     let anchor = self.priority_anchor.clone();
                                     let boxes = self.header_priority_boxes.clone();
-                                    let active = self.priority_menu_open
-                                        || self.priority_filter.is_some();
-                                    let label = self
-                                        .priority_filter
-                                        .map(|priority| {
-                                            format!("Priorities · {}", priority.label())
-                                        })
-                                        .unwrap_or_else(|| "Priorities".to_string());
-                                    let summary = self
-                                        .priority_filter
-                                        .map(|priority| priority.label().to_string())
-                                        .unwrap_or_else(|| "All priorities".to_string());
+                                    let count = self.priority_filters.len();
+                                    let active = self.priority_menu_open || count > 0;
+                                    let label = if count == 0 {
+                                        "Priority".to_string()
+                                    } else if count == 1 {
+                                        format!(
+                                            "Priority · {}",
+                                            self.priority_filters
+                                                .iter()
+                                                .next()
+                                                .map(|priority| priority.label())
+                                                .unwrap_or("")
+                                        )
+                                    } else {
+                                        format!("Priority · {count}")
+                                    };
+                                    let summary = if count == 0 {
+                                        "All priorities".to_string()
+                                    } else {
+                                        Priority::ALL
+                                            .iter()
+                                            .filter(|priority| {
+                                                self.priority_filters.contains(priority)
+                                            })
+                                            .map(|priority| priority.label())
+                                            .collect::<Vec<_>>()
+                                            .join(" · ")
+                                    };
                                     div()
                                         .flex_shrink_0()
                                         .child(
@@ -1889,8 +1905,8 @@ impl FlowlistApp {
         menu.child(body)
     }
 
-    /// The Priorities dropdown mirrors the sidebar's High / Medium / Low rows
-    /// as one compact select.
+    /// The Priority dropdown mirrors the sidebar's High / Medium / Low rows
+    /// as a multi-select list.
     pub(super) fn render_priority_menu(&self, cx: &mut Context<Self>) -> gpui::Div {
         let theme = self.theme;
         let boxes = self.header_priority_boxes.clone();
@@ -1912,7 +1928,10 @@ impl FlowlistApp {
             Some(Priority::Low),
         ];
         for option in options {
-            let selected = self.priority_filter == option;
+            let selected = match option {
+                None => self.priority_filters.is_empty(),
+                Some(priority) => self.priority_filters.contains(&priority),
+            };
             let (slug, label) = match option {
                 None => ("all", "All priorities".to_string()),
                 Some(priority) => (priority.slug(), priority.label().to_string()),
@@ -1951,9 +1970,10 @@ impl FlowlistApp {
                     .when(selected, |this| {
                         this.child(icons::icon(Icon::Check, 11.0, theme.accent))
                     })
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.choose_priority_filter(option, cx)),
-                    ),
+                    .on_click(cx.listener(move |this, _, _, cx| match option {
+                        Some(priority) => this.toggle_priority_filter(priority, cx),
+                        None => this.clear_priority_filters(cx),
+                    })),
             );
         }
         menu

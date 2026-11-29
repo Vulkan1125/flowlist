@@ -321,7 +321,7 @@ assert "defer" in d["columns"], d["columns"]
 print("  relaunch kept the flagged view's columns layout")
 PY
 
-echo "8. The Priorities dropdown selects and clears a priority"
+echo "8. The Priority dropdown selects several and clears them"
 click_map header_priority_boxes chip
 wait_value header_priority_menu True
 for key in chip priority:all priority:high priority:medium priority:low; do
@@ -329,11 +329,20 @@ for key in chip priority:all priority:high priority:medium priority:low; do
 done
 click_map header_priority_boxes priority:high
 wait_value priority_filter high
+click_map header_priority_boxes priority:medium
+wait_has priority_filters high
+wait_has priority_filters medium
 click_map header_priority_boxes priority:all
 wait_value priority_filter ""
+python3 - "$state" <<'PY'
+import json, sys
+assert json.load(open(sys.argv[1])).get("priority_filters") == [], json.load(
+    open(sys.argv[1])
+).get("priority_filters")
+PY
 "$helpers/flowctl" key 53
 wait_value header_priority_menu False
-echo "  Priorities menu: High selected, All priorities restored"
+echo "  Priority menu: High + Medium selected together, All cleared them"
 
 if [ -n "${SHOT_DIR:-}" ]; then
 	mkdir -p "$SHOT_DIR"

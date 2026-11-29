@@ -92,9 +92,10 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] One **View** popover with Sort, Group and Layout tabs, each listing
       every option instead of cycling, with **Default** meaning the view's
       natural order/grouping
-- [x] Header order Available → View → Priorities: Available is a toggle, View
-      and Priorities are chevron dropdowns, Priorities is hidden in a Priority
-      view, and Completed appears only where a view can show finished work.
+- [x] Header order Available → View → Priority: Available is a toggle, View
+      and Priority are chevron dropdowns, Priority is a multi-select list
+      hidden in a Priority view, and Completed appears only where a view can
+      show finished work.
       The Sort and Group tabs use two columns, so no list needs scrolling.
 - [x] Per-view Layout tab: Fluid or Columns rows, Comfortable or Compact
       density, hideable fluid fields (project, dates, tags, estimate,

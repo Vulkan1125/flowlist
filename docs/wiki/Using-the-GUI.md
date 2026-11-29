@@ -105,16 +105,17 @@ choice, so a compact project list and a roomy Today list can sit side by side.
 
 The View menu stays open while choices change, and every change is saved to
 the view straight away. The header order is **Available**, **View**,
-**Priorities**:
+**Priority**:
 
 - **Available** is a one-click toggle.
 - **View** keeps a fixed width and shows a small dot only when the sort or
   grouping changes; a layout change is named inside the card but leaves the
   chip quiet. Sort and Group show their options in two columns, so the menu
   fits without scrolling.
-- **Priorities** is a dropdown with a chevron. It selects All priorities,
-  High, Medium or Low and matches the sidebar's High / Medium / Low rows. It
-  is hidden when the open view is itself a Priority view.
+- **Priority** is a multi-select dropdown with a chevron. It selects any of
+  All priorities, High, Medium and Low, and matches the sidebar's High /
+  Medium / Low rows. It is hidden when the open view is itself a Priority
+  view.
 
 **Completed** appears where a view can show finished work.
 
@@ -460,9 +461,10 @@ titles itself **Search** and ranks the closest matches first.
   means your drag-and-drop order; **None** means one flat list with no
   headings. **Layout** chooses Fluid or Columns rows, their density and the
   fields or columns the view shows.
-- **Available** keeps only tasks you can start now. **Priorities** opens All /
-  High / Medium / Low, and is hidden while a Priority view is open.
-  **Completed** shows or hides finished work in project, folder and tag views.
+- **Available** keeps only tasks you can start now. **Priority** opens All /
+  High / Medium / Low as a multi-select list, and is hidden while a Priority
+  view is open. **Completed** shows or hides finished work in project, folder
+  and tag views.
 - The choices are remembered per view.
 - **Settings → Workflow → Forecast tag** names a tag whose undated actions
   appear in Forecast without needing a date. **Show flagged undated tasks** does

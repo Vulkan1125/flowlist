@@ -54,7 +54,7 @@ tab, changes density and checks the painted row actually shrinks, hides one
 fluid field, switches to Columns, turns on the Defer column, checks the saved
 session and confirms a relaunch restores the same view's layout. It also
 checks that a layout change leaves the View dot off, then selects High and All
-from the Priorities dropdown. Set `SHOT_DIR` to copy the Fluid and Columns
+from the Priority dropdown. Set `SHOT_DIR` to copy the Fluid and Columns
 screenshots out of the temporary directory.
 
 ## The test-state hook
@@ -86,6 +86,7 @@ Setting `FLOWLIST_TEST_STATE=/path/to/state.json` makes the window write:
   "header_view_dot": false,
   "header_priority_menu": false,
   "header_priority_visible": true,
+  "priority_filters": [],
   "layout": "fluid",
   "density": "comfortable",
   "hidden_fields": [],
@@ -236,9 +237,10 @@ probe can assert the Settings toggle took effect. `layout`, `density`,
 `density:compact`, `field:project` and `column:due` to painted boxes.
 `header_priority_boxes` maps `chip`, `priority:all`, `priority:high`,
 `priority:medium` and `priority:low` the same way. `header_view_menu` and
-`header_priority_menu` say whether the View and Priorities dropdowns are open;
+`header_priority_menu` say whether the View and Priority dropdowns are open;
 `header_priority_visible` is false while a Priority view is showing, since the
-view itself already is that filter.
+view itself already is that filter. `priority_filters` is the array of
+selected priority slugs.
 `header_view_tab` names the active View tab, and `header_view_summary` exposes
 the line inside the card. `header_view_label` stays fixed at `View`, and
 `header_view_dot` is true only for a changed sort or grouping, not a layout
@@ -361,7 +363,7 @@ library:
   Notification menu, checks the full-screen reminder and collapses the section.
 - `scripts/gui/layout-probe.sh` covers the per-view View popover: Fluid
   default, Compact density, a hidden field, Columns mode, an optional column,
-  the quiet layout dot, the Priorities dropdown and the patch in `session.json`
+  the quiet layout dot, the Priority multi-select and the patch in `session.json`
   that survives a relaunch.
 - `scripts/gui/inspector-sections-probe.sh` builds a repeat rule from the
   editable interval, unit dropdown, **Repeat on** dropdown, weekday strip and

@@ -5,13 +5,13 @@
 ### What's new
 
 - **A leaner content toolbar.** The header now reads **Available → View →
-  Priorities**. Available is a quiet toggle; View and Priorities are dropdowns
+  Priority**. Available is a quiet toggle; View and Priority are dropdowns
   with a chevron at their right edge. View holds Sort, Group and Layout tabs,
   keeps a fixed width and describes the active view inside its card. The Sort
   and Group tabs put their options in two columns, so every choice fits
-  without scrolling. Priorities opens All / High / Medium / Low and mirrors
-  the sidebar's rows; it is left out when the open view is itself a Priority
-  view. **Completed** stays where a view can show finished work, and context
+  without scrolling. **Priority** opens All / High / Medium / Low as a
+  multi-select list and mirrors the sidebar's rows; it is left out when the
+  open view is itself a Priority view. **Completed** stays where a view can show finished work, and context
   actions such as Hide past, Calendar and Planned stay inline.
 - **Per-view row layouts.** The **View** popover gives every view its own
   choice of **Fluid** rows, the existing wrapped layout, or **Columns**, one

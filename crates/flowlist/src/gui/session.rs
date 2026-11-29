@@ -290,10 +290,14 @@ pub struct ViewOptions {
     pub show_completed: Option<bool>,
     #[serde(default)]
     pub only_available: Option<bool>,
-    /// The header priority filter, kept per view so a Priority row in the
-    /// sidebar does not leave its filter on the next perspective.
+    /// The legacy single header priority filter, still read for older
+    /// sessions. New writes use `priorities`.
     #[serde(default)]
     pub priority: Option<String>,
+    /// The header priority filters, kept per view so a Priority row in the
+    /// sidebar does not leave its filters on the next perspective.
+    #[serde(default)]
+    pub priorities: Vec<String>,
     /// Today's header toggle: leave past plans and overdue work out of the
     /// list.
     #[serde(default, alias = "hide_overdue")]
@@ -321,6 +325,7 @@ impl Default for ViewOptions {
             show_completed: None,
             only_available: None,
             priority: None,
+            priorities: Vec::new(),
             hide_past: None,
             layout: RowLayout::Fluid,
             density: Density::Comfortable,
@@ -434,9 +439,13 @@ pub struct Session {
     /// Minutes the full-screen reminder snoozes for.
     #[serde(default)]
     pub fullscreen_snooze_minutes: Option<u32>,
-    /// Global priority filter, `high`, `medium`, `low`, or absent for all.
+    /// Legacy global priority filter, `high`, `medium`, `low`, or absent for
+    /// all. New writes use `priorities`.
     #[serde(default)]
     pub priority_filter: Option<String>,
+    /// Global priority filters, any of `high`, `medium` and `low`.
+    #[serde(default)]
+    pub priorities: Vec<String>,
     /// Show only the next available task instead of everything that is blocked.
     #[serde(default)]
     pub only_available: Option<bool>,
@@ -535,6 +544,22 @@ impl Session {
             .and_then(Priority::from_slug)
     }
 
+    /// The selected priorities. A session written before multi-select stores
+    /// one in `priority_filter`, which still seeds the set.
+    pub fn priority_filters(&self) -> BTreeSet<Priority> {
+        let mut set: BTreeSet<Priority> = self
+            .priorities
+            .iter()
+            .filter_map(|slug| Priority::from_slug(slug))
+            .collect();
+        if set.is_empty()
+            && let Some(priority) = self.priority_filter()
+        {
+            set.insert(priority);
+        }
+        set
+    }
+
     pub fn selected_tasks(&self, db: &Db) -> Vec<TaskId> {
         self.selected
             .iter()
@@ -597,6 +622,28 @@ mod tests {
     }
 
     #[test]
+    fn priority_filters_are_a_set_and_legacy_single_filter_still_reads() {
+        let session = Session {
+            priorities: vec!["high".to_string(), "low".to_string()],
+            ..Session::default()
+        };
+        assert_eq!(
+            session.priority_filters(),
+            BTreeSet::from([Priority::High, Priority::Low])
+        );
+
+        // A session written before multi-select keeps its one filter.
+        let legacy = Session {
+            priority_filter: Some("medium".to_string()),
+            ..Session::default()
+        };
+        assert_eq!(
+            legacy.priority_filters(),
+            BTreeSet::from([Priority::Medium])
+        );
+    }
+
+    #[test]
     fn changed_view_and_per_view_options_round_trip() {
         let db = flowlist_core::db::Db::default();
         let view = View::Builtin(BuiltinPerspective::Changed);
@@ -614,6 +661,7 @@ mod tests {
                     show_completed: Some(false),
                     only_available: Some(true),
                     priority: Some("high".to_string()),
+                    priorities: Vec::new(),
                     hide_past: Some(true),
                     layout: RowLayout::Columns,
                     density: Density::Compact,

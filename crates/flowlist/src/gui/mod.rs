@@ -453,7 +453,7 @@ struct RestoredViewState {
     show_completed: bool,
     only_available: bool,
     hide_past: bool,
-    priority: Option<Priority>,
+    priority_filters: BTreeSet<Priority>,
     layout: session::RowLayout,
     density: session::Density,
     hidden_fields: BTreeSet<String>,
@@ -467,9 +467,9 @@ fn restored_view_state(view: &View, options: &session::ViewOptions) -> RestoredV
         show_completed: options.show_completed.unwrap_or(false),
         only_available: options.only_available.unwrap_or(false),
         hide_past: options.hide_past.unwrap_or(false),
-        priority: effective_priority_filter(
+        priority_filters: effective_priority_filters(
             view,
-            options.priority.as_deref().and_then(Priority::from_slug),
+            options_priority_filters(options),
         ),
         layout: options.layout,
         density: options.density,
@@ -742,7 +742,7 @@ pub struct FlowlistApp {
     /// Inspector subtask rows, measured so a probe can drag one onto another.
     inspector_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
     /// Applies to every list, and is what the sidebar priority rows set.
-    priority_filter: Option<Priority>,
+    priority_filters: BTreeSet<Priority>,
     /// Hide everything blocked behind another task (First Available).
     only_available: bool,
     /// Today's header toggle: leave past plans and overdue work out.
@@ -759,8 +759,8 @@ pub struct FlowlistApp {
     view_menu_tab: ViewMenuTab,
     /// The Sort and Group tab lists scroll together, with their own thin
     /// scrollbar.
-    /// The Priorities dropdown beside View. It mirrors the sidebar's High /
-    /// Medium / Low rows as a compact select.
+    /// The Priority dropdown beside View. It mirrors the sidebar's High /
+    /// Medium / Low rows as a multi-select list.
     priority_menu_open: bool,
     /// Where the View chip painted on the last frame. The menu is a root
     /// overlay positioned from these bounds, so its hitboxes line up with what
@@ -773,7 +773,7 @@ pub struct FlowlistApp {
     /// View menu rows measured for the GUI probe, keyed `chip`, `tab:layout`,
     /// `mode:fluid`, `field:project`, …
     header_view_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
-    /// Priorities menu rows, keyed `chip`, `priority:all`, `priority:high`, …
+    /// Priority menu rows, keyed `chip`, `priority:all`, `priority:high`, …
     header_priority_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
     /// The first text field in the open sheet, measured so a GUI probe can
     /// click and drag inside it.
@@ -1185,7 +1185,7 @@ impl FlowlistApp {
             .as_deref()
             .and_then(AppIcon::from_slug)
             .unwrap_or_default();
-        let priority_filter = session.priority_filter();
+        let priority_filters = session.priority_filters();
         let only_available = session.only_available.unwrap_or(false);
         let follow_system = session.follow_system.unwrap_or(false);
         let traffic_lights_visible = session.traffic_lights.unwrap_or(true);
@@ -1293,7 +1293,7 @@ impl FlowlistApp {
             favicon_misses: Rc::new(RefCell::new(BTreeSet::new())),
             task_disclosures: Rc::new(RefCell::new(BTreeMap::new())),
             inspector_boxes: Rc::new(RefCell::new(BTreeMap::new())),
-            priority_filter,
+            priority_filters,
             only_available,
             hide_past: false,
             empty_note: Rc::new(RefCell::new(None)),
@@ -1925,7 +1925,19 @@ impl FlowlistApp {
             use_wallpaper: Some(self.use_wallpaper),
             wallpaper_opacity: Some(self.wallpaper_opacity),
             app_icon: Some(self.app_icon.slug().to_string()),
-            priority_filter: self.priority_filter.map(|p| p.slug().to_string()),
+            priority_filter: if self.priority_filters.len() == 1 {
+                self.priority_filters
+                    .iter()
+                    .next()
+                    .map(|priority| priority.slug().to_string())
+            } else {
+                None
+            },
+            priorities: self
+                .priority_filters
+                .iter()
+                .map(|priority| priority.slug().to_string())
+                .collect(),
             only_available: Some(self.only_available),
             follow_system: Some(self.follow_system),
             traffic_lights: Some(self.traffic_lights_visible),
@@ -1956,18 +1968,22 @@ impl FlowlistApp {
     /// view always takes its filter from the view itself, so it stores nothing
     /// here and cannot leak its priority into the next perspective.
     fn current_view_options(&self) -> session::ViewOptions {
-        let priority = match self.view {
-            View::Priority(_) => None,
+        let priorities: Vec<String> = match self.view {
+            View::Priority(_) => Vec::new(),
             _ => self
-                .priority_filter
-                .map(|priority| priority.slug().to_string()),
+                .priority_filters
+                .iter()
+                .map(|priority| priority.slug().to_string())
+                .collect(),
         };
+        let priority = (priorities.len() == 1).then(|| priorities[0].clone());
         session::ViewOptions {
             sort: self.sort.map(|sort| sort_slug(sort).to_string()),
             group: self.group.map(|group| group_slug(group).to_string()),
             show_completed: Some(self.show_completed),
             only_available: Some(self.only_available),
             priority,
+            priorities,
             hide_past: Some(self.hide_past),
             layout: self.layout,
             density: self.density,
@@ -1996,7 +2012,7 @@ impl FlowlistApp {
         self.show_completed = state.show_completed;
         self.only_available = state.only_available;
         self.hide_past = state.hide_past;
-        self.priority_filter = state.priority;
+        self.priority_filters = state.priority_filters;
         self.layout = state.layout;
         self.density = state.density;
         self.hidden_fields = state.hidden_fields;
@@ -2411,14 +2427,15 @@ impl FlowlistApp {
             };
         }
 
-        if let Some(priority) = self.priority_filter {
+        if !self.priority_filters.is_empty() {
             groups = groups
                 .into_iter()
                 .filter_map(|mut group| {
                     group.rows.retain(|row| {
-                        db.tasks
-                            .get(&row.id)
-                            .is_some_and(|task| task.priority == Some(priority))
+                        db.tasks.get(&row.id).is_some_and(|task| {
+                            task.priority
+                                .is_some_and(|priority| self.priority_filters.contains(&priority))
+                        })
                     });
                     (!group.rows.is_empty()).then_some(group)
                 })
@@ -4986,16 +5003,21 @@ impl FlowlistApp {
         cx.notify();
     }
 
-    /// Set the priority filter from the Priorities dropdown. A priority view
-    /// only makes sense while its filter is active, so it follows the choice.
-    fn choose_priority_filter(&mut self, priority: Option<Priority>, cx: &mut Context<Self>) {
-        self.priority_filter = priority;
-        if let View::Priority(_) = self.view {
-            match priority {
-                Some(priority) => self.set_view(View::Priority(priority)),
-                None => self.set_view(View::Builtin(BuiltinPerspective::Inbox)),
-            }
+    /// Toggle one priority in the header's multi-select dropdown.
+    fn toggle_priority_filter(&mut self, priority: Priority, cx: &mut Context<Self>) {
+        if !self.priority_filters.remove(&priority) {
+            self.priority_filters.insert(priority);
         }
+        self.save_session();
+        cx.notify();
+    }
+
+    /// Clear every selected priority from the header dropdown.
+    fn clear_priority_filters(&mut self, cx: &mut Context<Self>) {
+        if self.priority_filters.is_empty() {
+            return;
+        }
+        self.priority_filters.clear();
         self.save_session();
         cx.notify();
     }
@@ -8320,11 +8342,30 @@ fn group_label(group: Option<GroupBy>) -> &'static str {
     }
 }
 
+/// Read the priority set saved with a view. Older records hold one slug in
+/// `priority`; new ones use `priorities`.
+fn options_priority_filters(options: &session::ViewOptions) -> BTreeSet<Priority> {
+    let mut set: BTreeSet<Priority> = options
+        .priorities
+        .iter()
+        .filter_map(|slug| Priority::from_slug(slug))
+        .collect();
+    if set.is_empty()
+        && let Some(priority) = options
+            .priority
+            .as_deref()
+            .and_then(Priority::from_slug)
+    {
+        set.insert(priority);
+    }
+    set
+}
+
 /// A Priority view always filters to its own priority, whatever the last
-/// header filter was. Other views use the filter saved with that view.
-fn effective_priority_filter(view: &View, saved: Option<Priority>) -> Option<Priority> {
+/// header filters were. Other views use the filters saved with that view.
+fn effective_priority_filters(view: &View, saved: BTreeSet<Priority>) -> BTreeSet<Priority> {
     match view {
-        View::Priority(priority) => Some(*priority),
+        View::Priority(priority) => BTreeSet::from([*priority]),
         _ => saved,
     }
 }
@@ -8575,7 +8616,19 @@ impl FlowlistApp {
             "theme": self.theme.kind().slug(),
             "appearance": self.theme.appearance().slug(),
             "blur": self.blur_mode.map(|appearance| appearance.slug()),
-            "priority_filter": self.priority_filter.map(|priority| priority.slug()),
+            "priority_filter": if self.priority_filters.len() == 1 {
+                self.priority_filters
+                    .iter()
+                    .next()
+                    .map(|priority| priority.slug())
+            } else {
+                None
+            },
+            "priority_filters": self
+                .priority_filters
+                .iter()
+                .map(|priority| priority.slug())
+                .collect::<Vec<_>>(),
             "date_picker": self.date_picker.map(DateField::slug),
             "date_picker_cursor": self.date_picker_cursor.to_string(),
             "date_picker_month": self.date_picker_month.format("%Y-%m").to_string(),
@@ -10394,8 +10447,8 @@ mod tests {
     use super::theme::Appearance;
     use super::{
         DATE_PICKER_HEIGHT, DATE_PICKER_WIDTH, DateField, View, accent_for, clock_dial_position,
-        clock_hour_12, clock_hour_24, date_picker_position, effective_priority_filter,
-        first_of_month, menu_position_right, picker_default_time, picker_stamp, stepped_time,
+        clock_hour_12, clock_hour_24, date_picker_position,
+        first_of_month, menu_position_right, effective_priority_filters, picker_default_time, picker_stamp, stepped_time,
     };
     use chrono::{NaiveDate, NaiveTime};
     use flowlist_core::model::{BuiltinPerspective, Priority};
@@ -10534,27 +10587,30 @@ mod tests {
 
     #[test]
     fn a_priority_view_owns_its_filter() {
+        use std::collections::BTreeSet;
+
+        let medium = BTreeSet::from([Priority::Medium]);
         // A Priority view always shows its own priority, even though the
-        // header filter is remembered per view.
+        // header filters are remembered per view.
         assert_eq!(
-            effective_priority_filter(&View::Priority(Priority::High), None),
-            Some(Priority::High)
+            effective_priority_filters(&View::Priority(Priority::High), BTreeSet::new()),
+            BTreeSet::from([Priority::High])
         );
         assert_eq!(
-            effective_priority_filter(&View::Priority(Priority::Low), Some(Priority::Medium)),
-            Some(Priority::Low)
+            effective_priority_filters(&View::Priority(Priority::Low), medium.clone()),
+            BTreeSet::from([Priority::Low])
         );
-        // Other views get the filter saved with them, which is usually none.
+        // Other views get the filters saved with them, which is usually none.
         assert_eq!(
-            effective_priority_filter(&View::Builtin(BuiltinPerspective::Inbox), None),
-            None
+            effective_priority_filters(&View::Builtin(BuiltinPerspective::Inbox), BTreeSet::new()),
+            BTreeSet::new()
         );
         assert_eq!(
-            effective_priority_filter(
+            effective_priority_filters(
                 &View::Builtin(BuiltinPerspective::Inbox),
-                Some(Priority::Medium)
+                BTreeSet::from([Priority::Medium, Priority::High])
             ),
-            Some(Priority::Medium)
+            BTreeSet::from([Priority::Medium, Priority::High])
         );
     }
 

@@ -699,12 +699,12 @@ integrations are tracked separately and are not part of this phase.
       project picker stays closed until the user types.
 - [x] New projects use the project icon by default; Folder remains one of the
       ten choices. Tasks converted to projects take the same default.
-- [x] The header order is Available, View, Priorities. Available is a plain
-      toggle; View and Priorities open anchored dropdowns, and the same chip,
+- [x] The header order is Available, View, Priority. Available is a plain
+      toggle; View and Priority open anchored dropdowns, and the same chip,
       an outside click or Escape closes them. View holds Sort, Group and
       Layout tabs; Sort and Group use two columns instead of scrolling.
-      Priorities mirrors All / High / Medium / Low but is hidden in a
-      Priority view. Completed
+      Priority is a multi-select list of All / High / Medium / Low, hidden in
+      a Priority view. Completed
       appears only where a view can show finished work.
 - [x] Project creation sheets omit the corner close control because the footer
       already offers Cancel.
