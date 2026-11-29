@@ -53,6 +53,9 @@
   days, and daily copies for a month. A corrupt or missing primary file
   recovers from the newest readable snapshot, names that file, writes the
   recovered state immediately, and records a `recovered_from` marker.
+- **Startup recovery is locked.** Loading, backup replay, repair and history
+  selection now hold the store lock, so two processes cannot race a recovery
+  write.
 - **Data and history commit together.** Every mutation writes a pending
   transaction containing both files before replacing either one. If the app
   stops mid-save, the next open completes the interrupted commit instead of

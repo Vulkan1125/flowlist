@@ -34,6 +34,7 @@ pub struct Store {
 impl Store {
     pub fn open(paths: DataPaths) -> Result<Self> {
         paths.ensure()?;
+        let guard = StoreGuard::acquire(&paths.lock(), LOCK_TIMEOUT)?;
 
         // Preserve the pre-migration document before loading.
         if let Ok(raw) = persist::atomic::read_json_value(&paths.data()) {
@@ -46,10 +47,7 @@ impl Store {
             }
         }
 
-        let replayed = {
-            let _guard = StoreGuard::acquire(&paths.lock(), LOCK_TIMEOUT)?;
-            replay_pending_transaction(&paths)?
-        };
+        let replayed = replay_pending_transaction(&paths)?;
         let (mut data, mut warning) = match persist::load_data(&paths) {
             Ok(pair) => pair,
             Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -147,6 +145,7 @@ impl Store {
         // A fresh history is written by the first mutation. Rewriting the whole
         // undo log on every launch was a needless write (and it can be large).
         let last_mtime = mtime(&paths.data());
+        drop(guard);
         let mut store = Self {
             paths,
             data,
