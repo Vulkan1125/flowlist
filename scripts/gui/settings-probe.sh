@@ -112,6 +112,38 @@ PY
   "$helpers/flowctl" mouse $((WX + ${point% *})) $((WY + ${point#* }))
   sleep 0.6
 }
+scroll_to_box() {
+  map=$1
+  key=$2
+  for _ in $(seq 1 40); do
+    point=$(python3 - "$state" "$map" "$key" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+b = d[sys.argv[2]][sys.argv[3]]
+width, height = d.get("window") or [1254, 1404]
+sheet = d.get("settings_size") or [700, 500]
+top = (height - sheet[1]) / 2
+print(int(b[0] + b[2] / 2), int(b[1] + b[3] / 2),
+      int(top + 70), int(top + sheet[1] - 50))
+PY
+)
+    x=$(printf '%s' "$point" | cut -d' ' -f1)
+    y=$(printf '%s' "$point" | cut -d' ' -f2)
+    lo=$(printf '%s' "$point" | cut -d' ' -f3)
+    hi=$(printf '%s' "$point" | cut -d' ' -f4)
+    if [ "$y" -ge "$lo" ] && [ "$y" -le "$hi" ]; then
+      echo "$x $y"
+      return 0
+    fi
+    if [ "$y" -gt "$hi" ]; then
+      "$helpers/flowctl" scroll $((WX + 600)) $((WY + 600)) 1
+    else
+      "$helpers/flowctl" scroll $((WX + 600)) $((WY + 600)) -1
+    fi
+    sleep 0.15
+  done
+  return 1
+}
 open_settings() {
   "$helpers/flowctl" key 43 cmd
   wait_value modal "Settings"
@@ -222,7 +254,7 @@ echo "  reset clears both tones"
 echo "7. Window controls hide the buttons; Escape restores, Save persists"
 open_settings
 # The window controls sit at the bottom of Appearance; scroll them into view.
-"$helpers/flowctl" scroll $((WX + 600)) $((WY + 600)) 5
+"$helpers/flowctl" scroll $((WX + 600)) $((WY + 600)) 15
 sleep 0.4
 wait_map settings_toggle_rows "settings-window-controls"
 wait_value traffic_lights "visible"
@@ -232,7 +264,7 @@ wait_value traffic_lights "hidden"
 wait_value modal ""
 wait_value traffic_lights "visible"
 open_settings
-"$helpers/flowctl" scroll $((WX + 600)) $((WY + 600)) 5
+"$helpers/flowctl" scroll $((WX + 600)) $((WY + 600)) 15
 sleep 0.4
 click_map settings_toggle_rows "settings-window-controls"
 wait_value traffic_lights "hidden"
@@ -389,6 +421,74 @@ after = ast.literal_eval(sys.argv[2])
 if abs(before[0] - after[0]) > 2 or abs(before[1] - after[1]) > 2:
     raise SystemExit(f"FAIL: settings size {before} became {after}")
 print(f"  reopened at {after}")
+PY
+
+echo "12. One shared layout applies to every view and can be turned off"
+open_settings
+wait_map theme_boxes "shared-layout-toggle"
+scroll_to_box theme_boxes "shared-layout-toggle" >/dev/null || { echo "FAIL: switch offscreen" >&2; exit 1; }
+sleep 0.7
+point=$(python3 - "$state" <<'PY'
+import json, sys
+b = json.load(open(sys.argv[1]))["theme_boxes"]["shared-layout-toggle"]
+print(int(b[0] + b[2] / 2), int(b[1] + b[3] / 2))
+PY
+)
+set -- $point
+"$helpers/flowctl" mouse $((WX + $1)) $((WY + $2))
+sleep 0.5
+"$helpers/flowctl" key 36
+wait_value modal ""
+wait_value shared_layout True
+python3 - "$lib/session.json" <<'PY'
+import json, sys
+session = json.load(open(sys.argv[1]))
+assert session.get("shared_layout_enabled") is True, session.get("shared_layout_enabled")
+shared = session.get("shared_layout") or {}
+assert shared.get("layout") == "columns", shared
+print("  shared layout captured and saved")
+PY
+# Switch to Today; the shared layout follows.
+click_map sidebar_rows "builtin:today"
+wait_value view today
+wait_value layout columns
+wait_value shared_layout True
+# Change Today to Fluid; the shared layout follows elsewhere too.
+click_map header_view_boxes chip
+wait_value header_view_menu True
+click_map header_view_boxes tab:layout
+wait_value header_view_tab layout
+click_map header_view_boxes mode:fluid
+wait_value layout fluid
+"$helpers/flowctl" key 53
+wait_value header_view_menu False
+click_map sidebar_rows "builtin:inbox"
+wait_value view inbox
+wait_value layout fluid
+echo "  a layout change in Today reached Inbox"
+# Turning the switch off restores Inbox's own Columns layout.
+open_settings
+wait_map theme_boxes "shared-layout-toggle"
+scroll_to_box theme_boxes "shared-layout-toggle" >/dev/null || { echo "FAIL: switch offscreen" >&2; exit 1; }
+sleep 0.7
+point=$(python3 - "$state" <<'PY'
+import json, sys
+b = json.load(open(sys.argv[1]))["theme_boxes"]["shared-layout-toggle"]
+print(int(b[0] + b[2] / 2), int(b[1] + b[3] / 2))
+PY
+)
+set -- $point
+"$helpers/flowctl" mouse $((WX + $1)) $((WY + $2))
+sleep 0.5
+"$helpers/flowctl" key 36
+wait_value modal ""
+wait_value shared_layout False
+wait_value layout columns
+python3 - "$lib/session.json" <<'PY'
+import json, sys
+session = json.load(open(sys.argv[1]))
+assert session.get("shared_layout_enabled") is False, session.get("shared_layout_enabled")
+print("  shared layout off; per-view layout restored")
 PY
 
 echo "ALL SETTINGS CHECKS PASSED"

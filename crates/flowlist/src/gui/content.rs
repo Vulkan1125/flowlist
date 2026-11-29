@@ -116,6 +116,38 @@ pub(super) fn visible_column_ids(columns: &[String]) -> Vec<&str> {
         .collect()
 }
 
+/// The visible columns after dropping unpinned columns that the pane would
+/// squeeze below the readable minimum. The rightmost cramped column is
+/// dropped first, and pinned columns are never dropped. Computed without the
+/// user's widths so resizing a column cannot make another column appear or
+/// disappear mid-drag.
+pub(super) fn effective_column_ids<'a>(
+    columns: &'a [String],
+    pinned: &BTreeSet<String>,
+    pane_width: f32,
+) -> Vec<&'a str> {
+    let mut ids = visible_column_ids(columns);
+    while ids.len() > 1 {
+        let widths = column_widths(pane_width, &ids, &BTreeMap::new(), 0.0);
+        let cramped = ids
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(index, id)| {
+                let id: &str = id;
+                !pinned.iter().any(|pin| pin == id) && widths[*index] < COLUMN_MIN
+            })
+            .map(|(index, _)| index);
+        match cramped {
+            Some(index) => {
+                ids.remove(index);
+            }
+            None => break,
+        }
+    }
+    ids
+}
+
 /// Move one column before or after the header it was dropped on. The drop
 /// side comes from the visible marker, so the result matches what the user
 /// saw rather than the direction the pointer happened to travel.
@@ -2246,7 +2278,22 @@ impl FlowlistApp {
                 .text_color(theme.text_faint)
                 .child(label)
         };
+        let effective_columns = effective_column_ids(
+            &self.columns,
+            &self.pinned_columns,
+            self.content_pane_width(),
+        );
         let mut menu = div().flex().flex_col().gap(px(1.));
+        if self.shared_layout_enabled {
+            menu = menu.child(
+                div()
+                    .px_2()
+                    .pt_2()
+                    .text_xs()
+                    .text_color(theme.accent)
+                    .child("Layout applies to every view"),
+            );
+        }
         menu = menu
             .child(section("Layout"))
             .child(
@@ -2351,8 +2398,14 @@ impl FlowlistApp {
             column = column.child(section("Columns"));
             for (id, label) in COLUMN_FIELDS {
                 let visible = self.columns.iter().any(|column| column == id);
+                let pinned = self.pinned_columns.contains(id);
+                let auto_hidden =
+                    visible && !effective_columns.iter().any(|column| *column == id);
                 let key = format!("column:{id}");
                 let sink = boxes.clone();
+                let pin_key = format!("pin:{id}");
+                let pin_sink = boxes.clone();
+                let pin_id = id.to_string();
                 column = column.child(
                     div()
                         .flex()
@@ -2378,6 +2431,57 @@ impl FlowlistApp {
                         .id(super::sid(format!("layout-column:{id}")))
                         .child(layout_check(theme, visible))
                         .child(label)
+                        .when(auto_hidden, |this| {
+                            this.child(
+                                div()
+                                    .text_color(theme.text_faint)
+                                    .child("auto"),
+                            )
+                        })
+                        .child(div().flex_grow())
+                        .child(
+                            div()
+                                .on_children_prepainted(move |bounds, _, _| {
+                                    if let Some(bounds) = bounds.first() {
+                                        pin_sink
+                                            .borrow_mut()
+                                            .insert(pin_key.clone(), bounds_box(bounds));
+                                    }
+                                })
+                                .child(
+                                    div()
+                                        .id(super::sid(format!("layout-pin:{id}")))
+                                        .p(px(2.))
+                                        .rounded_sm()
+                                        .cursor_pointer()
+                                        .hover(|style| style.bg(theme.hover))
+                                        .flow_tip(
+                                            self,
+                                            cx,
+                                            theme,
+                                            "Always show this column",
+                                        )
+                                        .child(icons::icon(
+                                            Icon::Pin,
+                                            11.0,
+                                            if pinned {
+                                                theme.accent
+                                            } else {
+                                                theme.text_dim
+                                            },
+                                        ))
+                                        .on_mouse_down(
+                                            MouseButton::Left,
+                                            cx.listener(|_, _, _, cx| cx.stop_propagation()),
+                                        )
+                                        .on_click(cx.listener(
+                                            move |this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.toggle_pinned_column(&pin_id, cx);
+                                            },
+                                        )),
+                                ),
+                        )
                         .on_click(cx.listener(move |this, _, _, cx| this.toggle_column(id, cx))),
                 );
             }
@@ -3250,7 +3354,11 @@ impl FlowlistApp {
     /// column.
     fn render_column_header(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
-        let ids = visible_column_ids(&self.columns);
+        let ids = effective_column_ids(
+            &self.columns,
+            &self.pinned_columns,
+            self.content_pane_width(),
+        );
         if ids.is_empty() {
             return div().into_any_element();
         }
@@ -3567,7 +3675,11 @@ impl FlowlistApp {
 
     /// Widths the Columns rows paint with right now, after any pane scaling.
     pub(super) fn rendered_column_widths(&self) -> BTreeMap<String, f32> {
-        let ids = visible_column_ids(&self.columns);
+        let ids = effective_column_ids(
+            &self.columns,
+            &self.pinned_columns,
+            self.content_pane_width(),
+        );
         let widths = column_widths(
             self.content_pane_width(),
             &ids,
@@ -4003,7 +4115,11 @@ impl FlowlistApp {
                 .child(first_line)
                 .child(meta_line)
         } else {
-            let ids = visible_column_ids(&self.columns);
+            let ids = effective_column_ids(
+                &self.columns,
+                &self.pinned_columns,
+                self.content_pane_width(),
+            );
             let widths: Vec<f32> = column_widths(
                 self.content_pane_width(),
                 &ids,
@@ -5107,6 +5223,29 @@ mod tests {
         overrides.insert("due".to_string(), f32::NAN);
         let widths = column_widths(900.0, &ids, &overrides, 0.0);
         assert!(widths.iter().all(|width| width.is_finite()));
+    }
+
+    #[test]
+    fn unpinned_columns_drop_first_and_pins_survive_a_narrow_pane() {
+        let columns: Vec<String> = ["project", "tags", "due", "flag", "defer", "checklist"]
+            .iter()
+            .map(|id| id.to_string())
+            .collect();
+        let none = BTreeSet::new();
+        let wide = effective_column_ids(&columns, &none, 1254.0);
+        assert_eq!(wide.len(), 6);
+        let narrow = effective_column_ids(&columns, &none, 694.0);
+        assert!(!narrow.contains(&"flag"), "{narrow:?}");
+        assert!(narrow.contains(&"checklist"), "{narrow:?}");
+
+        let pinned = BTreeSet::from(["tags".to_string(), "due".to_string()]);
+        let narrow = effective_column_ids(&columns, &pinned, 694.0);
+        assert!(narrow.contains(&"tags"), "{narrow:?}");
+        assert!(narrow.contains(&"due"), "{narrow:?}");
+        assert!(!narrow.contains(&"flag"), "{narrow:?}");
+        // Widening brings the dropped column back.
+        let wide = effective_column_ids(&columns, &pinned, 1254.0);
+        assert_eq!(wide.len(), 6);
     }
 
     #[test]

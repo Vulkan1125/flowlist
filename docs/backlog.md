@@ -162,8 +162,11 @@ integrations are tracked separately and are not part of this phase.
       expose the two controls.
 - [ ] **Perspective favourites and navigation** — favourites bar, reorder,
       custom icons/colours, copy-as-link and a per-perspective shortcut.
-- [x] **Default row layout** — Settings → Appearance picks Fluid or Columns
-      for a view that has never chosen its own. Button titles moved beside it.
+- [x] **Default and shared row layout** — Settings → Appearance picks Fluid
+      or Columns for a new view, or shares one layout (mode, density, fields,
+      columns, order, widths, pins) across every view. Button titles moved
+      beside it. Column pins keep chosen columns when the pane narrows; other
+      columns auto-hide from the right and return when there is room.
 - [x] **Configurable row layout** — two per-perspective modes in the Mac
       **Layout** menu. **Fluid** keeps rows and lets each view choose
       Comfortable or Compact density and hide project, dates, tags, estimate,

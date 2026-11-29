@@ -98,8 +98,12 @@ working domain and GUI. This page tracks what is implemented and verified.
       show finished work.
       The Sort and Group tabs use two columns, so no list needs scrolling.
 - [x] Default row layout in Settings → Appearance: choose Fluid or Columns
-      for views that have never picked their own. Button titles moved to
-      Appearance as well.
+      for views that have never picked their own, or turn on **Use one layout
+      for every view** to share mode, density, fields, columns, order, widths
+      and pins everywhere. Button titles moved to Appearance as well.
+- [x] Always-show column pins with auto-hide: unpinned columns that would be
+      squeezed below their readable width drop from the right and return when
+      the pane widens; user-hidden columns stay hidden.
 - [x] Per-view Layout tab: Fluid or Columns rows, Comfortable or Compact
       density, hideable fluid fields (project, dates, tags, estimate,
       checklist, attachments, repeat, flag) and optional columns (Project,

@@ -327,6 +327,10 @@ pub struct ViewOptions {
     pub column_widths: BTreeMap<String, f32>,
     #[serde(default)]
     pub column_width_basis: f32,
+    /// Columns that stay visible when the pane narrows and unpinned columns
+    /// hide. Pinning a hidden column also makes it visible.
+    #[serde(default)]
+    pub pinned_columns: BTreeSet<String>,
 }
 
 impl Default for ViewOptions {
@@ -345,7 +349,66 @@ impl Default for ViewOptions {
             columns: default_columns(),
             column_widths: BTreeMap::new(),
             column_width_basis: 0.0,
+            pinned_columns: BTreeSet::new(),
         }
+    }
+}
+
+/// The layout fields a view owns, or the shared layout when one layout is
+/// used everywhere. Kept separate from filters and sorting.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LayoutOptions {
+    #[serde(default)]
+    pub layout: RowLayout,
+    #[serde(default)]
+    pub density: Density,
+    #[serde(default)]
+    pub hidden_fields: BTreeSet<String>,
+    #[serde(default = "default_columns")]
+    pub columns: Vec<String>,
+    #[serde(default)]
+    pub column_widths: BTreeMap<String, f32>,
+    #[serde(default)]
+    pub column_width_basis: f32,
+    #[serde(default)]
+    pub pinned_columns: BTreeSet<String>,
+}
+
+impl Default for LayoutOptions {
+    fn default() -> Self {
+        Self {
+            layout: RowLayout::Fluid,
+            density: Density::Comfortable,
+            hidden_fields: BTreeSet::new(),
+            columns: default_columns(),
+            column_widths: BTreeMap::new(),
+            column_width_basis: 0.0,
+            pinned_columns: BTreeSet::new(),
+        }
+    }
+}
+
+impl LayoutOptions {
+    pub fn from_view(options: &ViewOptions) -> Self {
+        Self {
+            layout: options.layout,
+            density: options.density,
+            hidden_fields: options.hidden_fields.clone(),
+            columns: options.columns.clone(),
+            column_widths: options.column_widths.clone(),
+            column_width_basis: options.column_width_basis,
+            pinned_columns: options.pinned_columns.clone(),
+        }
+    }
+
+    pub fn apply_to(&self, options: &mut ViewOptions) {
+        options.layout = self.layout;
+        options.density = self.density;
+        options.hidden_fields = self.hidden_fields.clone();
+        options.columns = self.columns.clone();
+        options.column_widths = self.column_widths.clone();
+        options.column_width_basis = self.column_width_basis;
+        options.pinned_columns = self.pinned_columns.clone();
     }
 }
 
@@ -506,6 +569,12 @@ pub struct Session {
     /// Row layout for a view that has never chosen one.
     #[serde(default)]
     pub default_layout: RowLayout,
+    /// When true, every view uses `shared_layout` for its layout fields.
+    #[serde(default)]
+    pub shared_layout_enabled: bool,
+    /// The layout captured for all views when `shared_layout_enabled` is on.
+    #[serde(default)]
+    pub shared_layout: LayoutOptions,
     /// Per-perspective sort, grouping and filters.
     #[serde(default)]
     pub view_options: BTreeMap<String, ViewOptions>,
@@ -686,6 +755,7 @@ mod tests {
                     columns: vec!["project".to_string(), "due".to_string()],
                     column_widths: BTreeMap::from([("project".to_string(), 120.0)]),
                     column_width_basis: 720.0,
+                    pinned_columns: BTreeSet::from(["project".to_string()]),
                 },
             )]),
             ..Session::default()
@@ -725,6 +795,10 @@ mod tests {
             restored.view_options["flagged"].column_width_basis,
             720.0
         );
+        assert_eq!(
+            restored.view_options["flagged"].pinned_columns,
+            BTreeSet::from(["project".to_string()])
+        );
         // A record written before the row layout existed keeps today's rows.
         let legacy: ViewOptions = serde_json::from_str("{}").unwrap();
         assert_eq!(legacy.layout, RowLayout::Fluid);
@@ -733,6 +807,47 @@ mod tests {
         assert_eq!(legacy.columns, default_columns());
         assert!(legacy.column_widths.is_empty());
         assert_eq!(legacy.column_width_basis, 0.0);
+    }
+
+    #[test]
+    fn a_shared_layout_round_trips_with_pins_and_widths() {
+        let options = ViewOptions {
+            layout: RowLayout::Columns,
+            density: Density::Compact,
+            hidden_fields: BTreeSet::from(["dates".to_string()]),
+            columns: vec!["tags".to_string(), "project".to_string()],
+            column_widths: BTreeMap::from([("tags".to_string(), 140.0)]),
+            column_width_basis: 720.0,
+            pinned_columns: BTreeSet::from(["tags".to_string()]),
+            ..ViewOptions::default()
+        };
+        let shared = LayoutOptions::from_view(&options);
+        assert_eq!(shared.layout, RowLayout::Columns);
+        assert_eq!(shared.columns, ["tags", "project"]);
+        assert_eq!(shared.pinned_columns, BTreeSet::from(["tags".to_string()]));
+
+        let session = Session {
+            shared_layout_enabled: true,
+            shared_layout: shared.clone(),
+            ..Session::default()
+        };
+        let text = serde_json::to_string(&session).unwrap();
+        let restored: Session = serde_json::from_str(&text).unwrap();
+        assert!(restored.shared_layout_enabled);
+        assert_eq!(restored.shared_layout, shared);
+
+        let mut back = ViewOptions::default();
+        restored.shared_layout.apply_to(&mut back);
+        assert_eq!(back.layout, RowLayout::Columns);
+        assert_eq!(back.density, Density::Compact);
+        assert_eq!(back.columns, ["tags", "project"]);
+        assert_eq!(back.column_widths["tags"], 140.0);
+        assert_eq!(back.column_width_basis, 720.0);
+        assert_eq!(back.pinned_columns, BTreeSet::from(["tags".to_string()]));
+        // A session written before shared layouts keeps per-view layouts.
+        let legacy: Session = serde_json::from_str("{}").unwrap();
+        assert!(!legacy.shared_layout_enabled);
+        assert_eq!(legacy.shared_layout.layout, RowLayout::Fluid);
     }
 
     #[test]

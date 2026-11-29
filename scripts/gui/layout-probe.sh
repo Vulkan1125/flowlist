@@ -8,6 +8,7 @@
 #   3. switch density to Compact and confirm the row actually shrinks;
 #   4. hide the Project field and confirm the view remembers it;
 #   5. switch to Columns and turn the Defer column on;
+#   5b. pin two columns and check the inspector auto-hides only unpinned ones;
 #   6. resize from both edges, toggle the inspector, check alignment,
 #      highlight a column, open a Due cell's calendar, and reorder a header;
 #   7. relaunch and confirm the layout, width and order survived;
@@ -298,9 +299,11 @@ done
 click_map header_view_boxes tab:layout
 wait_value header_view_tab layout
 for key in mode:fluid mode:columns density:comfortable density:compact \
-	field:project field:repeat field:flag column:project column:defer; do
+	field:project field:repeat field:flag column:project column:defer \
+	pin:project pin:defer; do
 	wait_map header_view_boxes "$key"
 done
+shot view-layout
 echo "  View menu: three tabs, mode pills, density pills, eight fields, eight columns"
 
 echo "3. Compact density actually shrinks the row"
@@ -348,6 +351,13 @@ assert "checklist" in d["columns"], d["columns"]
 assert {"project", "tags", "due", "flag"} <= set(d["columns"]), d["columns"]
 print("  columns layout with the Defer and Subtasks columns on")
 PY
+echo "5b. Pinning keeps chosen columns when the pane narrows"
+click_map header_view_boxes pin:tags
+wait_has pinned_columns tags
+click_map header_view_boxes pin:due
+wait_has pinned_columns due
+echo "  Tags and Due pinned"
+
 # Close the menu so the next screenshot shows the rows, not the card.
 "$helpers/flowctl" key 53
 wait_value header_view_menu False
@@ -447,7 +457,10 @@ d = json.load(open(sys.argv[1]))
 before = float(sys.argv[2])
 inside = d["column_rendered_widths"]["project"]
 assert inside < before * 0.8, (before, inside)
-print(f"  inspector open: project {before:.0f}px -> {inside:.0f}px")
+effective = set(d["effective_columns"])
+assert {"tags", "due"} <= effective, effective
+assert "flag" not in effective, effective
+print(f"  inspector open: project {before:.0f}px -> {inside:.0f}px, Flag auto-hidden")
 PY
 click_map column_boxes "value:$task:checklist"
 wait_value inspector_tab subtasks
@@ -460,7 +473,8 @@ d = json.load(open(sys.argv[1]))
 before = float(sys.argv[2])
 after = d["column_rendered_widths"]["project"]
 assert abs(after - before) <= 1.0, (before, after)
-print(f"  inspector closed: project back to {after:.0f}px")
+assert "flag" in d["effective_columns"], d["effective_columns"]
+print(f"  inspector closed: project back to {after:.0f}px, Flag returned")
 PY
 
 echo "7. Dropping anywhere on the header strip reorders the columns"
@@ -509,7 +523,8 @@ assert "project" in options.get("hidden_fields", []), options
 assert "defer" in options.get("columns", []), options
 assert options["columns"][0] == "defer", options["columns"]
 assert options.get("column_widths", {}).get("due", 0) > 0, options
-print("  saved flagged view: columns, compact, project hidden, resized due, defer first")
+assert {"tags", "due"} <= set(options.get("pinned_columns", [])), options
+print("  saved flagged view: columns, compact, project hidden, resized due, defer first, Tags/Due pinned")
 PY
 
 echo "9. A relaunch restores the same view's layout"
@@ -530,7 +545,8 @@ assert "project" in d["hidden_fields"], d["hidden_fields"]
 assert "defer" in d["columns"], d["columns"]
 assert d["columns"][0] == "defer", d["columns"]
 assert d["column_widths"].get("due", 0) > 0, d["column_widths"]
-print("  relaunch kept the flagged view's columns layout, widths and order")
+assert {"tags", "due"} <= set(d["pinned_columns"]), d["pinned_columns"]
+print("  relaunch kept the flagged view's columns layout, widths, order and pins")
 PY
 
 echo "10. The Priority dropdown selects several and clears them"
@@ -563,6 +579,7 @@ if [ -n "${SHOT_DIR:-}" ]; then
 	cp "$shots/columns-date.png" "$SHOT_DIR/gui-layout-columns-date.png"
 	cp "$shots/columns-drop.png" "$SHOT_DIR/gui-layout-columns-drop.png"
 	cp "$shots/columns-highlight.png" "$SHOT_DIR/gui-layout-columns-highlight.png"
+	cp "$shots/view-layout.png" "$SHOT_DIR/gui-layout-menu.png"
 	echo "  copied screenshots to $SHOT_DIR"
 fi
 

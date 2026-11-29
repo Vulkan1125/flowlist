@@ -51,12 +51,13 @@ checks that `Esc` closes it without moving the main view.
 
 `scripts/gui/layout-probe.sh` opens the View popover, switches to its Layout
 tab, changes density and checks the painted row actually shrinks, hides one
-fluid field, switches to Columns, turns on the Defer column, drags a column
-divider to resize it, resizes the first column from its leading divider and
-the last from the boundary on its left, toggles the inspector to check the
-columns shrink and return, opens the Due cell's calendar, drags a header to
-reorder the columns while capturing the drop marker, checks the saved session
-and confirms a relaunch restores the same view's layout, widths and order. It
+fluid field, switches to Columns, turns on the Defer and Subtasks columns,
+pins Tags and Due, drags a column divider to resize it, resizes the first
+column from its leading divider and the last from the boundary on its left,
+toggles the inspector to check pinned columns stay and unpinned Flag auto-hides
+then returns, opens the Due cell's calendar, drags a header to reorder the
+columns while capturing the drop marker, checks the saved session and confirms
+a relaunch restores the same view's layout, widths, order and pins. It
 also checks that a layout change leaves the View dot off, then selects High
 and All from the Priority dropdown. With the inspector open it also clicks
 the Subtasks cell and checks the inspector switches to its Subtasks tab.
@@ -98,6 +99,9 @@ Setting `FLOWLIST_TEST_STATE=/path/to/state.json` makes the window write:
   "density": "comfortable",
   "hidden_fields": [],
   "columns": ["project", "tags", "due", "flag"],
+  "effective_columns": ["project", "tags", "due", "flag"],
+  "pinned_columns": [],
+  "shared_layout": false,
   "column_widths": {},
   "column_width_basis": 0.0,
   "column_rendered_widths": {},
@@ -197,7 +201,9 @@ Settings sheet's controls to their boxes: `theme:<slug>` for each family
 swatch (`plain`, `paper`, `mist`, `catppuccin`, `nord`, `gruvbox`, `dracula`,
 `tokyo-night`, `vesper`, `graphite`, `midnight`), `settings-default-layout`
 and `settings-layout:fluid|columns` for the default row layout,
-`toolbar-labels-toggle` for button titles, `appearance:<slug>` for the
+`shared-layout-toggle` for the all-view layout, `toolbar-labels-toggle` for
+button titles, `settings-layout:<slug>` for the floating default-layout menu
+and `appearance:<slug>` for the
 `light` and `dark` chips, and — while Plain is selected — `accent:<name>` for
 each preset, `accent-sv` and `accent-hue` for the picker, and `accent-pick` /
 `accent-reset` for the eyedropper and reset buttons. The `accent` state key
@@ -249,13 +255,16 @@ buttons — `visible`, `hidden`, or `unknown` before the titlebar exists — so 
 probe can assert the Settings toggle took effect. `layout`, `density`,
 `hidden_fields`, `columns`, `column_widths` and `column_width_basis` report
 the active view's row layout, column order, dragged widths and the pane width
-those widths were measured against; `column_rendered_widths` is what the rows paint after pane
+those widths were measured against. `effective_columns` is what actually
+paints after auto-hide, `pinned_columns` is the always-show set and
+`shared_layout` says whether every view follows one layout; `column_rendered_widths` is what the rows paint after pane
 scaling. `highlighted_column` names the header clicked last, `inspector` says whether
 the right pane is open and `inspector_tab` names its page. `column_boxes` maps `header:<id>`,
 `resize:<id>`, `lead:<id>`, `value:<task>:<id>` and `cell:<task>:<id>` to the
 painted header, divider, leading resize handle, cell content and
 inline-calendar target. `header_view_boxes` maps `chip`, `tab:layout`, `mode:fluid`,
-`density:compact`, `field:project` and `column:due` to painted boxes.
+`density:compact`, `field:project`, `column:due` and `pin:due` to painted
+boxes.
 `header_priority_boxes` maps `chip`, `priority:all`, `priority:high`,
 `priority:medium` and `priority:low` the same way. `header_view_menu` and
 `header_priority_menu` say whether the View and Priority dropdowns are open;
@@ -377,18 +386,21 @@ library:
   Calendar settings section.
 - `scripts/gui/settings-probe.sh` checks the sectioned sheet, the `⌘1`–`⌘7`
   section shortcuts, Plain's keyboard accent presets, the default layout
-  dropdown in Appearance, Escape's undo pair, the saved accent pair and
-  default layout, the full-screen test staying open twice in a row, relaunch
-  persistence, Reset to ink and the remembered Settings size.
+  dropdown in Appearance, the shared layout switch (including live propagation
+  from Today to Inbox and restoring per-view layouts when switched off),
+  Escape's undo pair, the saved accent pair and default layout, the full-screen
+  test staying open twice in a row, relaunch persistence, Reset to ink and the
+  remembered Settings size.
 - `scripts/gui/notification-parity-probe.sh` removes and restores a default
   notification, adds relative and custom notifications through the Add
   Notification menu, checks the full-screen reminder and collapses the section.
 - `scripts/gui/layout-probe.sh` covers the per-view View popover: Fluid
   default, Compact density, a hidden field, Columns mode, an optional column,
   column resize (including the first and last columns), inspector-driven
-  rescaling, header reorder with its drop marker, inline calendar, the quiet
-  layout dot, the Priority multi-select and the patch in `session.json` that
-  survives a relaunch.
+  rescaling with pinned columns staying and unpinned ones auto-hiding, header
+  reorder with its drop marker, inline calendar, the quiet layout dot, the
+  Priority multi-select and the patch in `session.json` that survives a
+  relaunch.
 - `scripts/gui/inspector-sections-probe.sh` builds a repeat rule from the
   editable interval, unit dropdown, **Repeat on** dropdown, weekday strip and
   segmented controls, checks that a date-only task rejects **Hours** with the

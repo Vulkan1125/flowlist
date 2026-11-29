@@ -529,7 +529,12 @@ eight sections on the left (`⌘1`…`⌘8` jump between them):
   colour picker, screen eyedropper, six Dock icon colours, the default row
   layout (Fluid or Columns), button titles, a background with a shared
   opacity, and the window controls. The default layout is where a view that
-  has never chosen its own row style starts. **Use custom background** reveals
+  has never chosen its own row style starts. **Use one layout for every view**
+  captures the current view's mode, density, fields, columns, order, widths and
+  pins and applies them to every perspective, saved view, folder and project.
+  Edit it from **View → Layout** after enabling; a small note in that tab says
+  the change applies everywhere. Turning the switch off restores each view's
+  own layout. **Use custom background** reveals
   the background controls; when it is off the pickers, thumbnails, opacity and
   notes stay out of the card.
   **Use separate backgrounds for light and dark modes** reveals a second

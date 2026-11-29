@@ -13,9 +13,13 @@
   multi-select list with a checkbox on every row and mirrors the sidebar's rows; it is left out when the
   open view is itself a Priority view. **Completed** stays where a view can show finished work, and context
   actions such as Hide past, Calendar and Planned stay inline.
-- **Default row layout.** Settings → Appearance chooses **Fluid** or
-  **Columns** for views that have never picked their own row style. Show
-  button titles moved from Workflow to Appearance beside it.
+- **Default and shared row layout.** Settings → Appearance chooses **Fluid**
+  or **Columns** for views that have never picked their own row style, or
+  turns on **Use one layout for every view**. That captures the current
+  view's mode, density, fluid fields, columns, order, widths and pins and
+  applies them everywhere; editing **View → Layout** afterwards updates every
+  view. Turning it off restores each view's own layout. Show button titles
+  moved from Workflow to Appearance beside it.
 - **Per-view row layouts.** The **View** popover gives every view its own
   choice of **Fluid** rows, the existing wrapped layout, or **Columns**, one
   line per task. The choice is remembered per perspective.
@@ -23,9 +27,9 @@
   to **Compact**, and each view can hide project, dates, tags, estimate,
   checklist, attachments, repeat or the flag. The title, completion circle,
   subtask chevron and drag targets always stay.
-- **Columns layout.** Columns shows Project, Tags, Due and Flag by default,
-  with optional Defer, Planned, Estimate and Subtasks columns. A header strip
-  names the columns: drag a header to reorder, with the target header and its
+- **Columns layout with pins.** Columns shows Project, Tags, Due and Flag by
+  default, with optional Defer, Planned, Estimate and Subtasks columns. A
+  header strip names the columns: drag a header to reorder, with the target header and its
   landing edge marked while dragging, or drag the divider to resize. The last
   column has no trailing divider, so it never reads as an empty extra column.
   Each row keeps a leading divider, and dragging it resizes the first column;
@@ -33,8 +37,11 @@
   are centered. The header stays fixed while a long list scrolls, and clicking
   a header highlights its whole column. Click a Due, Defer, Planned or Flag
   cell to edit it in place, or a Subtasks cell to open the inspector's
-  Subtasks tab. Widths and order persist per view, and narrow windows
-  scale the set instead of clipping a column.
+  Subtasks tab. Widths and order persist per view, and narrow windows scale
+  the set instead of clipping a column. A pin beside a column in
+  **View → Layout → Columns** keeps it when the pane narrows; unpinned
+  columns that would drop below their readable width hide from the right and
+  return when there is room.
 - **Keyboard and menu polish.** Every layout choice saves immediately, and the
   View menu stays open while several fields or columns are toggled. The Sort
   and Group tabs show a dot when their value is not Default.

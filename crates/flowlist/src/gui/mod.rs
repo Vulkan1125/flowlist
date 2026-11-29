@@ -460,6 +460,7 @@ struct RestoredViewState {
     columns: Vec<String>,
     column_widths: BTreeMap<String, f32>,
     column_width_basis: f32,
+    pinned_columns: BTreeSet<String>,
 }
 
 fn restored_view_state(view: &View, options: &session::ViewOptions) -> RestoredViewState {
@@ -499,6 +500,7 @@ fn restored_view_state(view: &View, options: &session::ViewOptions) -> RestoredV
                 options.column_widths.values().copied().sum()
             }
         },
+        pinned_columns: options.pinned_columns.clone(),
     }
 }
 
@@ -1056,10 +1058,15 @@ pub struct FlowlistApp {
     layout: session::RowLayout,
     /// Row layout a view without its own saved choice starts from.
     default_layout: session::RowLayout,
+    /// When true, every view uses `shared_layout` for layout fields.
+    shared_layout_enabled: bool,
+    shared_layout: session::LayoutOptions,
     density: session::Density,
     hidden_fields: BTreeSet<String>,
     /// Visible column ids in paint order.
     columns: Vec<String>,
+    /// Columns that stay when the pane narrows.
+    pinned_columns: BTreeSet<String>,
     /// Pixel widths the user dragged a column to, keyed by column id.
     column_widths: BTreeMap<String, f32>,
     /// Content width those pixel widths were measured against.
@@ -1138,6 +1145,8 @@ impl FlowlistApp {
         let show_focus_banner = session.focus_banner.unwrap_or(true);
         let show_toolbar_labels = session.toolbar_labels.unwrap_or(false);
         let default_layout = session.default_layout;
+        let shared_layout_enabled = session.shared_layout_enabled;
+        let shared_layout = session.shared_layout.clone();
         if let Some(target) = focus_targets.first()
             && matches!(view, View::Project(_) | View::Folder(_))
             && !focus_targets
@@ -1309,6 +1318,8 @@ impl FlowlistApp {
             show_focus_banner,
             show_toolbar_labels,
             default_layout,
+            shared_layout_enabled,
+            shared_layout,
             focus_banner_until: None,
             sidebar_selection: Vec::new(),
             forecast_month,
@@ -1509,6 +1520,7 @@ impl FlowlistApp {
                 .iter()
                 .map(|id| id.to_string())
                 .collect(),
+            pinned_columns: BTreeSet::new(),
             column_widths: BTreeMap::new(),
             column_width_basis: 0.0,
             column_drop_target: None,
@@ -2040,9 +2052,11 @@ impl FlowlistApp {
             inspector_sections: self.inspector_sections.clone(),
             toolbar_labels: Some(self.show_toolbar_labels),
             default_layout: self.default_layout,
+            shared_layout_enabled: self.shared_layout_enabled,
+            shared_layout: self.shared_layout.clone(),
             view_options: {
                 let mut map = self.view_options.clone();
-                map.insert(self.view.key(), self.current_view_options());
+                map.insert(self.view.key(), self.stored_view_options());
                 map
             },
         };
@@ -2076,13 +2090,70 @@ impl FlowlistApp {
             columns: self.columns.clone(),
             column_widths: self.column_widths.clone(),
             column_width_basis: self.column_width_basis,
+            pinned_columns: self.pinned_columns.clone(),
         }
     }
 
-    /// Remember the current view's layout before switching away.
+    /// The per-view options that should be written to disk. While one layout
+    /// is shared, the view's own layout fields stay untouched so turning the
+    /// shared layout off restores them.
+    fn stored_view_options(&self) -> session::ViewOptions {
+        let mut options = self.current_view_options();
+        if !self.shared_layout_enabled {
+            return options;
+        }
+        match self.view_options.get(&self.view.key()) {
+            Some(existing) => {
+                options.layout = existing.layout;
+                options.density = existing.density;
+                options.hidden_fields = existing.hidden_fields.clone();
+                options.columns = existing.columns.clone();
+                options.column_widths = existing.column_widths.clone();
+                options.column_width_basis = existing.column_width_basis;
+                options.pinned_columns = existing.pinned_columns.clone();
+            }
+            None => {
+                options.layout = self.default_layout;
+                options.density = session::Density::default();
+                options.hidden_fields.clear();
+                options.columns = session::default_columns();
+                options.column_widths.clear();
+                options.column_width_basis = 0.0;
+                options.pinned_columns.clear();
+            }
+        }
+        options
+    }
+
+    /// Remember the current view's layout before switching away. In shared
+    /// mode this writes the layout into the shared record and leaves the
+    /// view's own layout untouched.
     fn remember_view_options(&mut self) {
-        self.view_options
-            .insert(self.view.key(), self.current_view_options());
+        if self.shared_layout_enabled {
+            self.shared_layout =
+                session::LayoutOptions::from_view(&self.current_view_options());
+        }
+        let options = self.stored_view_options();
+        self.view_options.insert(self.view.key(), options);
+    }
+
+    fn enable_shared_layout(&mut self) {
+        if self.shared_layout_enabled {
+            return;
+        }
+        let current = self.current_view_options();
+        // Keep exactly what is on screen as this view's dormant layout.
+        self.view_options.insert(self.view.key(), current.clone());
+        self.shared_layout = session::LayoutOptions::from_view(&current);
+        self.shared_layout_enabled = true;
+    }
+
+    fn disable_shared_layout(&mut self) {
+        if !self.shared_layout_enabled {
+            return;
+        }
+        self.shared_layout_enabled = false;
+        self.restore_view_options();
     }
 
     /// Restore layout for the view that is now active. Views without a saved
@@ -2090,7 +2161,9 @@ impl FlowlistApp {
     fn restore_view_options(&mut self) {
         let saved = self.view_options.get(&self.view.key()).cloned();
         let mut options = saved.clone().unwrap_or_default();
-        if saved.is_none() {
+        if self.shared_layout_enabled {
+            self.shared_layout.apply_to(&mut options);
+        } else if saved.is_none() {
             options.layout = self.default_layout;
         }
         let state = restored_view_state(&self.view, &options);
@@ -2106,6 +2179,7 @@ impl FlowlistApp {
         self.columns = state.columns;
         self.column_widths = state.column_widths;
         self.column_width_basis = state.column_width_basis;
+        self.pinned_columns = state.pinned_columns;
         self.column_drop_target = None;
         self.highlighted_column = None;
     }
@@ -5166,6 +5240,20 @@ impl FlowlistApp {
         cx.notify();
     }
 
+    /// Pin a column so auto-hide keeps it when the pane narrows. Pinning a
+    /// hidden column makes it visible; unpinning leaves visibility alone.
+    fn toggle_pinned_column(&mut self, id: &str, cx: &mut Context<Self>) {
+        if !self.pinned_columns.remove(id) {
+            self.pinned_columns.insert(id.to_string());
+            if !self.columns.iter().any(|column| column == id) {
+                self.columns.push(id.to_string());
+            }
+        }
+        self.remember_view_options();
+        self.save_session();
+        cx.notify();
+    }
+
     /// Move a dragged header before or after the header it was dropped on.
     /// Dropping a header on itself changes nothing.
     fn move_column(&mut self, dragged: &str, target: &str, after: bool, cx: &mut Context<Self>) {
@@ -5202,7 +5290,11 @@ impl FlowlistApp {
         from_left: bool,
         cx: &mut Context<Self>,
     ) {
-        let ids = content::visible_column_ids(&self.columns);
+        let ids = content::effective_column_ids(
+            &self.columns,
+            &self.pinned_columns,
+            self.content_pane_width(),
+        );
         if start.len() != ids.len() || index >= start.len() {
             return;
         }
@@ -6496,6 +6588,7 @@ impl FlowlistApp {
                 focus_banner,
                 toolbar_labels,
                 default_layout,
+                shared_layout,
                 hide_empty_views,
                 follow_system,
                 theme,
@@ -6581,8 +6674,17 @@ impl FlowlistApp {
                 // Apply the layout default before the first session write so
                 // a view without its own choice records the new default.
                 self.default_layout = *default_layout;
-                if !self.view_options.contains_key(&self.view.key()) {
+                if !self.shared_layout_enabled
+                    && !self.view_options.contains_key(&self.view.key())
+                {
                     self.layout = *default_layout;
+                }
+                if *shared_layout != self.shared_layout_enabled {
+                    if *shared_layout {
+                        self.enable_shared_layout();
+                    } else {
+                        self.disable_shared_layout();
+                    }
                 }
                 self.vim_mode = *vim_mode;
                 self.due_notifications = *notifications;
@@ -8842,6 +8944,16 @@ impl FlowlistApp {
             "density": self.density.slug(),
             "hidden_fields": self.hidden_fields.iter().cloned().collect::<Vec<_>>(),
             "columns": self.columns.clone(),
+            "effective_columns": content::effective_column_ids(
+                &self.columns,
+                &self.pinned_columns,
+                self.content_pane_width(),
+            )
+            .iter()
+            .map(|id| (*id).to_string())
+            .collect::<Vec<_>>(),
+            "pinned_columns": self.pinned_columns.iter().cloned().collect::<Vec<_>>(),
+            "shared_layout": self.shared_layout_enabled,
             "column_widths": self.column_widths.clone(),
             "column_rendered_widths": self.rendered_column_widths(),
             "highlighted_column": self.highlighted_column.clone(),
@@ -9002,6 +9114,10 @@ impl FlowlistApp {
         });
         state["date_picker_boxes"] = serde_json::json!(self.date_picker_boxes.borrow().clone());
         state["accent"] = serde_json::json!(accent);
+        state["settings_shared_layout"] = serde_json::json!(match &self.modal {
+            Some(modals::Modal::Settings { shared_layout, .. }) => Some(*shared_layout),
+            _ => None,
+        });
         state["settings_section"] = serde_json::json!(match &self.modal {
             Some(modals::Modal::Settings { section, .. }) => Some(section.slug()),
             _ => None,

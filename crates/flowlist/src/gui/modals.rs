@@ -285,6 +285,8 @@ pub enum Modal {
         toolbar_labels: bool,
         /// Row layout for a view that has never chosen one.
         default_layout: RowLayout,
+        /// Use one layout for every view.
+        shared_layout: bool,
         /// Drop saved views from the rail while their filter matches nothing.
         hide_empty_views: bool,
         follow_system: bool,
@@ -755,6 +757,7 @@ impl Modal {
             focus_banner: app.show_focus_banner,
             toolbar_labels: app.show_toolbar_labels,
             default_layout: app.default_layout,
+            shared_layout: app.shared_layout_enabled,
             hide_empty_views: app.hide_empty_views,
             follow_system: app.follow_system,
             theme: app.theme.kind(),
@@ -7571,17 +7574,79 @@ impl FlowlistApp {
                         cx.notify();
                     })),
             );
-        let layout_card = self.settings_card(
-            "Layout",
-            Some("Views without their own layout start here."),
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .child(div().flex_1().text_sm().child("Default row layout"))
-                .child(layout_trigger),
+        let shared_layout = matches!(
+            &self.modal,
+            Some(Modal::Settings {
+                shared_layout: true,
+                ..
+            })
         );
+        let shared_row = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .child(div().flex_1().text_sm().child("Use one layout for every view"))
+            .child(
+                div()
+                    .on_children_prepainted(
+                        self.theme_probe("shared-layout-toggle".to_string()),
+                    )
+                    .id("shared-layout-toggle")
+                    .child(widgets::switch(theme, shared_layout))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(Modal::Settings { shared_layout, .. }) = &mut this.modal {
+                            *shared_layout = !*shared_layout;
+                        }
+                        cx.notify();
+                    })),
+            );
+        let mut layout_body = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(shared_row)
+            .child(
+                div()
+                    .text_xs()
+                    .whitespace_normal()
+                    .text_color(theme.text_faint)
+                    .child(if shared_layout {
+                        "Every view uses this view's layout. Edit mode, density, fields, columns, order, widths and pins from View → Layout."
+                    } else {
+                        "Views without their own layout start here. Turn the switch on to use one layout everywhere."
+                    }),
+            );
+        if shared_layout {
+            let density = match self.density {
+                super::session::Density::Comfortable => "Comfortable",
+                super::session::Density::Compact => "Compact",
+            };
+            layout_body = layout_body.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .text_xs()
+                    .text_color(theme.text_faint)
+                    .child(format!(
+                        "Current: {} · {density} · {} pinned",
+                        layout_name(self.layout),
+                        self.pinned_columns.len()
+                    )),
+            );
+        } else {
+            layout_body = layout_body.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(div().flex_1().text_sm().child("Default row layout"))
+                    .child(layout_trigger),
+            );
+        }
+        let layout_card = self.settings_card("Layout", None, layout_body);
         let toolbar_labels = matches!(
             &self.modal,
             Some(Modal::Settings {
