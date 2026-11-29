@@ -55,7 +55,7 @@ fluid field, switches to Columns, turns on the Defer and Subtasks columns,
 pins Tags and Due, drags a column divider to resize it, resizes the first
 column from its leading divider and the last from the boundary on its left,
 toggles the inspector to check pinned columns stay and unpinned Flag auto-hides
-then returns, opens the Due cell's calendar, stages a day, picks a clock time
+then returns, opens the Due cell's calendar, stages a day, types an hour and minute
 and presses Done, drags a header to reorder the
 columns while capturing the drop marker, checks the saved session and confirms
 a relaunch restores the same view's layout, widths, order and pins. It
@@ -186,9 +186,10 @@ open date field (`due` or `defer`, or
 null) with `date_picker_step` (`calendar` or `clock`), `date_picker_unit`
 (`hour` or `minute`), `date_picker_time` as `HH:MM`, `date_picker_cursor` and
 `date_picker_month`. `date_picker_boxes` maps the picker's controls to their
-boxes: `day:<YYYY-MM-DD>` for each calendar cell, `hour:<1-12>` or
-`minute:<0-55>` for the clock numbers, and `all-day`, `at-time`, `clock-all-day`,
-`today`, `clear`, `back` and `done` for the buttons. `view_menu` names the open menu in the View sheet (`project`, `tag`, `status`,
+boxes: `day:<YYYY-MM-DD>` for each calendar cell, `clock-hour-input` and
+`clock-minute-input` for the editable time boxes, `clock-am` and `clock-pm` for
+the half of day, and `all-day`, `at-time`, `clock-all-day`, `today`, `clear`,
+`back` and `done` for the buttons. `view_menu` names the open menu in the View sheet (`project`, `tag`, `status`,
 `due`, `defer`, `group` or `sort`, or null). `view_boxes` maps every View sheet
 control to its box: the seven select rows by name, `option:<field>:<slug>` for
 each open menu choice, and `clear` for Clear filters, so a probe can pick a

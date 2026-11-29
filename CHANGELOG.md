@@ -53,14 +53,16 @@
   full-screen time; moving a date clears a stale full-screen time instead of
   firing at the old clock time. Opacity sliders ignore non-finite values, and
   the date picker keeps room for its caret near the top of the window.
-- **Selected rows have soft leading corners.** The selection bar rounds only
-  its left corners a little, so it no longer meets the rail as a hard block.
+- **Selected rows match the sidebar.** The selection bar's leading corners use
+  the same 6px curve as a selected sidebar row, so both selections read as the
+  same shape.
 - **Full-screen notifications are a multi-select.** Any number of
   notifications on a task can be checked for full screen; each selected time
   keeps its own reminder. Older single choices migrate to the new set.
 - **The date picker stages the day first.** Clicking a day on a Due, Defer,
-  Planned or Reminder field now opens the clock instead of saving at once.
-  **Done** saves the date and time together; **All day** on the clock saves a
+  Planned or Reminder field now opens the time step instead of saving at once.
+  The time is two editable hour and minute boxes: type the numbers, switch
+  AM/PM, then **Done** saves the date and time together. **All day** saves a
   date-only value. Date-only rule and repeat-end pickers still apply
   immediately. The popover opens below the whole row and shows a small caret
   pointing at the cell.

@@ -184,9 +184,9 @@ leaving the list.
   per device.
 - **Tags**, **Project**, **Defer**, **Planned**, **Due**, **Estimate**,
   **Repeat** and **Notifications** are one click away. A date opens a calendar
-  and a clock-face time picker. Clicking a day stages it and opens the clock;
-  **Done** saves the date and time together, while **All day** on the clock
-  saves the day without a time. Date-only rule and repeat-end pickers still
+  and a time step. Clicking a day stages it and opens two editable boxes for
+  hour and minute; type the values and press **Done** to save the date and
+  time together, or **All day** to save the day without a time. Date-only rule and repeat-end pickers still
   apply as soon as a day is clicked. The picker opens below the whole row and
   shows a small caret pointing back at the cell. A defer date after the due date is refused with
   a toast, so the picker stays open for another choice. Planned never changes

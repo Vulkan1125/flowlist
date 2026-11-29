@@ -435,11 +435,23 @@ shot columns-date
 # Picking a day stages it and opens the clock; Done writes both.
 click_map date_picker_boxes "day:2026-12-10"
 wait_value date_picker_step clock
-click_map date_picker_boxes "hour:10"
+shot columns-clock
+# The clock boxes are measured while painting; nudge the time once so the
+# next frame publishes their hit boxes before the probe clicks them.
+"$helpers/flowctl" key 126
+"$helpers/flowctl" key 125
+click_map date_picker_boxes "clock-hour-input"
+"$helpers/flowctl" key 18
+"$helpers/flowctl" key 29
+click_map date_picker_boxes "clock-am"
+click_map date_picker_boxes "clock-minute-input"
 wait_value date_picker_unit minute
-click_map date_picker_boxes "minute:30"
+"$helpers/flowctl" key 20
+"$helpers/flowctl" key 29
 click_map date_picker_boxes "done"
 wait_value date_picker ""
+"$bin" --data-dir "$lib" list --project "Client work" --json |
+	python3 -c 'import json,sys; d=json.load(sys.stdin); t=[x for g in d["groups"] for x in g["tasks"] if x["title"]=="Draft the proposal"][0]; assert t["due"]=="2026-12-10 10:30", t["due"]; print("  typed an hour and minute into the boxes")'
 echo "  Due cell staged the day, opened the clock and saved date + time"
 
 echo "6c. Clicking a header highlights its whole column"

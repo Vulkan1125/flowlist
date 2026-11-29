@@ -3921,187 +3921,48 @@ impl FlowlistApp {
             .into_any_element()
     }
 
-    /// Step two: an Android-style clock face. The hour comes first; choosing
-    /// one advances to minutes. The dial is a square with the numbers placed
-    /// on a circle and a hand drawn from the centre to the active number.
+    /// Step two: the date, two editable time boxes and the AM/PM choice.
     fn render_time_clock(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let Some(base) = self.date_picker_clock_base() else {
             return div().into_any_element();
         };
-        let hour12 = super::clock_hour_12(base.hour());
-        let minute = base.minute();
         let pm = base.hour() >= 12;
-        let unit = self.date_picker_unit;
         let cursor = self.date_picker_cursor;
 
-        let hour_color = if unit == ClockUnit::Hour {
-            theme.accent
-        } else {
-            theme.text_dim
-        };
-        let minute_color = if unit == ClockUnit::Minute {
-            theme.accent
-        } else {
-            theme.text_dim
-        };
-        let display =
-            div()
-                .flex()
-                .items_center()
-                .justify_center()
-                .gap_1()
-                .child(
-                    div()
-                        .id("clock-hour")
-                        .px_2()
-                        .rounded_md()
-                        .cursor_pointer()
-                        .text_3xl()
-                        .text_color(hour_color)
-                        .hover(|style| style.bg(theme.hover))
-                        .child(format!("{hour12:02}"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.set_date_picker_unit(ClockUnit::Hour, cx)
-                        })),
-                )
-                .child(div().text_3xl().text_color(theme.text_faint).child(":"))
-                .child(
-                    div()
-                        .id("clock-minute")
-                        .px_2()
-                        .rounded_md()
-                        .cursor_pointer()
-                        .text_3xl()
-                        .text_color(minute_color)
-                        .hover(|style| style.bg(theme.hover))
-                        .child(format!("{minute:02}"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.set_date_picker_unit(ClockUnit::Minute, cx)
-                        })),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.))
-                        .ml_2()
-                        .child(
-                            div()
-                                .id("clock-am")
-                                .flow_tip(self, cx, theme, "Morning")
-                                .child(widgets::toggle_chip(theme, "AM", !pm))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.set_date_picker_half(false, cx)
-                                })),
-                        )
-                        .child(
-                            div()
-                                .id("clock-pm")
-                                .flow_tip(self, cx, theme, "Afternoon and evening")
-                                .child(widgets::toggle_chip(theme, "PM", pm))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.set_date_picker_half(true, cx)
-                                })),
-                        ),
-                );
-
-        let dial_size = 236.0;
-        let center = dial_size / 2.0;
-        let radius = 92.0;
-        let cell = 36.0;
-        let active = match unit {
-            ClockUnit::Hour => (hour12 % 12) as usize,
-            ClockUnit::Minute => ((minute as f32 / 5.0).round() as usize) % 12,
-        };
-        let (tx, ty) = super::clock_dial_position(active, center, radius);
-        let hand_color = theme.accent;
-        let hand = gpui::canvas(
-            |_, _, _| (),
-            move |bounds, _, window, _| {
-                let origin = bounds.center();
-                let end = gpui::point(bounds.origin.x + px(tx), bounds.origin.y + px(ty));
-                // A short tail on the far side, the way the Android dial reads.
-                let tail = gpui::point(
-                    bounds.origin.x + px(center - (tx - center) * 0.16),
-                    bounds.origin.y + px(center - (ty - center) * 0.16),
-                );
-                let mut path = gpui::PathBuilder::stroke(px(2.));
-                path.move_to(origin);
-                path.line_to(end);
-                path.move_to(origin);
-                path.line_to(tail);
-                if let Ok(path) = path.build() {
-                    window.paint_path(path, hand_color);
-                }
-            },
-        )
-        .absolute()
-        .top_0()
-        .left_0()
-        .size(px(dial_size));
-
-        let mut dial = div()
-            .relative()
-            .w(px(dial_size))
-            .h(px(dial_size))
-            .child(hand)
+        let display = div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap_2()
+            .child(self.clock_field(ClockUnit::Hour, cx))
+            .child(div().text_2xl().text_color(theme.text_faint).child(":"))
+            .child(self.clock_field(ClockUnit::Minute, cx))
             .child(
                 div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size(px(dial_size))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(theme.border_soft),
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .ml_2()
+                    .child(
+                        div()
+                            .id("clock-am")
+                            .flow_tip(self, cx, theme, "Morning")
+                            .child(self.probed("clock-am", widgets::toggle_chip(theme, "AM", !pm)))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.set_date_picker_half(false, cx)
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id("clock-pm")
+                            .flow_tip(self, cx, theme, "Afternoon and evening")
+                            .child(self.probed("clock-pm", widgets::toggle_chip(theme, "PM", pm)))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.set_date_picker_half(true, cx)
+                            })),
+                    ),
             );
-        for index in 0..12usize {
-            let (x, y) = super::clock_dial_position(index, center, radius);
-            let (label, key) = match unit {
-                ClockUnit::Hour => {
-                    let hour = if index == 0 { 12 } else { index };
-                    (format!("{hour}"), format!("hour:{hour}"))
-                }
-                ClockUnit::Minute => {
-                    let minute = index * 5;
-                    (format!("{minute:02}"), format!("minute:{minute}"))
-                }
-            };
-            let hour_value = if index == 0 { 12 } else { index as u32 };
-            let minute_value = (index * 5) as u32;
-            let mut number = div()
-                .id(super::sid(format!("date-picker-{key}")))
-                .absolute()
-                .left(px(x - cell / 2.0))
-                .top(px(y - cell / 2.0))
-                .size(px(cell))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .text_sm()
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.hover))
-                .child(
-                    div()
-                        .on_children_prepainted(self.probe_box(key))
-                        .child(label),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| match unit {
-                    ClockUnit::Hour => this.set_date_picker_hour(hour_value, cx),
-                    ClockUnit::Minute => this.set_date_picker_minute(minute_value, cx),
-                }));
-            if index == active {
-                number = number
-                    .bg(theme.accent)
-                    .text_color(theme.bg)
-                    .font_weight(gpui::FontWeight::SEMIBOLD);
-            } else {
-                number = number.text_color(theme.text);
-            }
-            dial = dial.child(number);
-        }
 
         let footer =
             div()
@@ -4164,7 +4025,6 @@ impl FlowlistApp {
                     .child(cursor.format("%a, %b %-d").to_string()),
             )
             .child(display)
-            .child(div().flex().justify_center().child(dial))
             .child(footer)
             .child(
                 div()
@@ -4172,7 +4032,84 @@ impl FlowlistApp {
                     .justify_center()
                     .text_xs()
                     .text_color(theme.text_faint)
-                    .child("←↑↓→ set · ⇥ hour/min · ⏎ done"),
+                    .child("Type the time · ↑↓ set · ⇥ hour/min · ⏎ done"),
+            )
+            .into_any_element()
+    }
+
+    /// One editable hour or minute box. Clicking selects its digits so the
+    /// next typed number replaces the old one.
+    fn clock_field(&self, unit: ClockUnit, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let buffer = match unit {
+            ClockUnit::Hour => &self.clock_hour,
+            ClockUnit::Minute => &self.clock_minute,
+        };
+        let focused = self.date_picker_unit == unit;
+        let chars: Vec<char> = buffer.text().chars().collect();
+        let (start, end) = buffer.selection();
+        let has_selection = start != end;
+        let before: String = chars[..start.min(chars.len())].iter().collect();
+        let selected: String = chars[start.min(chars.len())..end.min(chars.len())]
+            .iter()
+            .collect();
+        let after: String = chars[end.min(chars.len())..].iter().collect();
+        let empty = chars.is_empty();
+        let slug = match unit {
+            ClockUnit::Hour => "clock-hour-input",
+            ClockUnit::Minute => "clock-minute-input",
+        };
+
+        div()
+            .id(super::sid(slug))
+            .w(px(64.))
+            .h(px(56.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_md()
+            .border_1()
+            .border_color(if focused { theme.accent } else { theme.border })
+            .bg(if focused { theme.raised } else { theme.field })
+            .text_2xl()
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .text_color(if focused { theme.text } else { theme.text_dim })
+            .cursor(CursorStyle::IBeam)
+            .child(
+                div()
+                    .on_children_prepainted(self.probe_box(slug.to_string()))
+                    .w_full()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .whitespace_nowrap()
+                            .child(before)
+                    .when(has_selection, |this| {
+                        this.child(div().bg(theme.selection).child(selected.clone()))
+                    })
+                    .when(!has_selection && focused, |this| {
+                        this.child(
+                            div()
+                                .w(px(1.5))
+                                .h(px(24.))
+                                .bg(theme.accent)
+                                .flex_shrink_0(),
+                        )
+                    })
+                    .child(after)
+                            .when(empty, |this| {
+                                this.child(div().text_color(theme.text_faint).child("--"))
+                            }),
+                    ),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| this.focus_clock_unit(unit, cx)),
             )
             .into_any_element()
     }

@@ -590,13 +590,6 @@ fn clock_hour_24(hour12: u32, pm: bool) -> u32 {
     }
 }
 
-/// Where a clock-face number sits inside a square dial. Index 0 is 12 at the
-/// top; the rest run clockwise.
-fn clock_dial_position(index: usize, center: f32, radius: f32) -> (f32, f32) {
-    let angle = (index as f32 * 30.0 - 90.0).to_radians();
-    (center + radius * angle.cos(), center + radius * angle.sin())
-}
-
 /// A calendar popover hangs below its icon and right-aligns to it, so it
 /// stays inside the inspector instead of half off the window edge.
 fn date_picker_position(
@@ -882,10 +875,13 @@ pub struct FlowlistApp {
     date_picker_month: chrono::NaiveDate,
     date_picker_cursor: chrono::NaiveDate,
     date_picker_time: Option<chrono::NaiveTime>,
-    /// Which half of the two-step popover is showing, and which hand the clock
-    /// is editing.
+    /// Which half of the two-step popover is showing, and which time box is
+    /// being edited.
     date_picker_step: DatePickerStep,
     date_picker_unit: ClockUnit,
+    /// The editable hour and minute boxes on the clock step.
+    clock_hour: text::TextBuffer,
+    clock_minute: text::TextBuffer,
     /// Controls in the date popover, measured so the GUI probe can click them.
     date_picker_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
     /// Theme swatches and appearance chips in Settings, so a probe can click
@@ -1443,6 +1439,8 @@ impl FlowlistApp {
             date_picker_time: None,
             date_picker_step: DatePickerStep::Calendar,
             date_picker_unit: ClockUnit::Hour,
+            clock_hour: text::TextBuffer::empty(),
+            clock_minute: text::TextBuffer::empty(),
             date_picker_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             theme_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             view_menu: None,
@@ -4489,6 +4487,7 @@ impl FlowlistApp {
         }
         self.date_picker_step = DatePickerStep::Clock;
         self.date_picker_unit = ClockUnit::Hour;
+        self.load_clock_buffers();
         cx.notify();
     }
 
@@ -4518,28 +4517,123 @@ impl FlowlistApp {
         }))
     }
 
-    /// Set the hour from the clock face. Choosing an hour moves the face on to
-    /// minutes, like the Android time picker.
-    fn set_date_picker_hour(&mut self, hour12: u32, cx: &mut Context<Self>) {
+    /// Fill both editable time boxes from the staged time.
+    fn fill_clock_buffers(&mut self) {
         let Some(base) = self.date_picker_clock_base() else {
             return;
         };
-        let pm = base.hour() >= 12;
-        if let Some(time) = base.with_hour(clock_hour_24(hour12, pm)) {
-            self.date_picker_time = Some(time);
+        let hour = clock_hour_12(base.hour());
+        self.clock_hour.set(format!("{hour:02}"));
+        self.clock_minute.set(format!("{:02}", base.minute()));
+    }
+
+    /// Fill the boxes and select the active one, so typing replaces it.
+    fn load_clock_buffers(&mut self) {
+        self.fill_clock_buffers();
+        self.select_clock_unit(self.date_picker_unit);
+    }
+
+    fn clock_buffer_mut(&mut self, unit: ClockUnit) -> &mut text::TextBuffer {
+        match unit {
+            ClockUnit::Hour => &mut self.clock_hour,
+            ClockUnit::Minute => &mut self.clock_minute,
         }
-        self.date_picker_unit = ClockUnit::Minute;
+    }
+
+    fn select_clock_unit(&mut self, unit: ClockUnit) {
+        self.clock_buffer_mut(unit).select_all();
+    }
+
+    /// Focus one of the time boxes. Clicking a box selects its contents so the
+    /// first typed digit replaces the old value.
+    fn focus_clock_unit(&mut self, unit: ClockUnit, cx: &mut Context<Self>) {
+        self.date_picker_unit = unit;
+        self.select_clock_unit(unit);
         cx.notify();
     }
 
-    fn set_date_picker_minute(&mut self, minute: u32, cx: &mut Context<Self>) {
+    /// Read the editable boxes back into the staged time. Empty or still
+    /// invalid text leaves that part of the time alone.
+    fn commit_clock_buffers(&mut self) {
         let Some(base) = self.date_picker_clock_base() else {
             return;
         };
-        if let Some(time) = base.with_minute(minute) {
+        let hour12 = self
+            .clock_hour
+            .text()
+            .parse::<u32>()
+            .ok()
+            .filter(|hour| (1..=12).contains(hour))
+            .unwrap_or_else(|| clock_hour_12(base.hour()));
+        let minute = self
+            .clock_minute
+            .text()
+            .parse::<u32>()
+            .ok()
+            .filter(|minute| *minute <= 59)
+            .unwrap_or_else(|| base.minute());
+        let pm = base.hour() >= 12;
+        if let Some(time) = base
+            .with_hour(clock_hour_24(hour12, pm))
+            .and_then(|time| time.with_minute(minute))
+        {
             self.date_picker_time = Some(time);
         }
+    }
+
+    /// A key typed while a time box is focused. Digits edit the box; arrows
+    /// step by one hour or minute; the rest of the popover keys are handled
+    /// by the caller.
+    fn edit_clock_input(&mut self, stroke: &Keystroke, cx: &mut Context<Self>) -> bool {
+        match stroke.key.as_str() {
+            "up" => {
+                self.step_date_picker_clock(1, cx);
+                return true;
+            }
+            "down" => {
+                self.step_date_picker_clock(-1, cx);
+                return true;
+            }
+            _ => {}
+        }
+        let unit = self.date_picker_unit;
+        {
+            let buffer = self.clock_buffer_mut(unit);
+            match stroke.key.as_str() {
+                "left" => buffer.move_left(stroke.modifiers.shift),
+                "right" => buffer.move_right(stroke.modifiers.shift),
+                "home" => buffer.home(stroke.modifiers.shift),
+                "end" => buffer.end(stroke.modifiers.shift),
+                "backspace" => {
+                    buffer.backspace();
+                }
+                "delete" => {
+                    buffer.delete_forward();
+                }
+                _ => {
+                    let chars = stroke.key_char.as_deref().unwrap_or(stroke.key.as_str());
+                    let digits: String = chars.chars().filter(char::is_ascii_digit).collect();
+                    if digits.is_empty() {
+                        return false;
+                    }
+                    // A full two-digit box starts over, the way a numeric
+                    // field does, instead of ignoring the third digit.
+                    if buffer.cursor_chars() >= 2 && !buffer.has_selection() {
+                        buffer.clear();
+                    }
+                    for ch in digits.chars().take(2) {
+                        buffer.insert(ch);
+                    }
+                    if buffer.cursor_chars() > 2 {
+                        let text: String = buffer.text().chars().take(2).collect();
+                        buffer.set(text);
+                    }
+                }
+            }
+        }
+        self.commit_clock_buffers();
         cx.notify();
+        true
     }
 
     /// Switch AM/PM without changing the 12-hour reading.
@@ -4550,11 +4644,13 @@ impl FlowlistApp {
         if let Some(time) = base.with_hour(clock_hour_24(clock_hour_12(base.hour()), pm)) {
             self.date_picker_time = Some(time);
         }
+        self.fill_clock_buffers();
         cx.notify();
     }
 
     fn set_date_picker_unit(&mut self, unit: ClockUnit, cx: &mut Context<Self>) {
         self.date_picker_unit = unit;
+        self.select_clock_unit(unit);
         cx.notify();
     }
 
@@ -4569,13 +4665,14 @@ impl FlowlistApp {
             ClockUnit::Minute => delta,
         };
         self.date_picker_time = Some(stepped_time(base, minutes));
+        self.fill_clock_buffers();
         cx.notify();
     }
 
     fn date_picker_back_to_calendar(&mut self, cx: &mut Context<Self>) {
         if self.date_picker_step == DatePickerStep::Clock {
             self.date_picker_step = DatePickerStep::Calendar;
-            cx.notify();
+                cx.notify();
         }
     }
 
@@ -4588,7 +4685,7 @@ impl FlowlistApp {
         if all_day {
             self.date_picker_time = None;
             self.date_picker_step = DatePickerStep::Calendar;
-        } else {
+            } else {
             if self.date_picker_time.is_none() {
                 let settings = &self.store.db().settings;
                 self.date_picker_time = Some(picker_default_time(
@@ -4599,7 +4696,7 @@ impl FlowlistApp {
             }
             self.date_picker_step = DatePickerStep::Clock;
             self.date_picker_unit = ClockUnit::Hour;
-        }
+            }
         cx.notify();
     }
 
@@ -4620,6 +4717,9 @@ impl FlowlistApp {
                 ))
             }
         };
+        if self.date_picker_time.is_some() {
+            self.fill_clock_buffers();
+        }
         cx.notify();
     }
 
@@ -4638,6 +4738,7 @@ impl FlowlistApp {
             )
         });
         self.date_picker_time = Some(stepped_time(base, minutes));
+        self.fill_clock_buffers();
         cx.notify();
     }
 
@@ -7279,10 +7380,6 @@ impl FlowlistApp {
                 },
                 DatePickerStep::Clock => match stroke.key.as_str() {
                     "escape" => self.date_picker_back_to_calendar(cx),
-                    "left" | "down" => self.step_date_picker_clock(-1, cx),
-                    "right" | "up" => self.step_date_picker_clock(1, cx),
-                    "pageup" => self.step_date_picker_clock(5, cx),
-                    "pagedown" => self.step_date_picker_clock(-5, cx),
                     "tab" => {
                         let unit = match self.date_picker_unit {
                             ClockUnit::Hour => ClockUnit::Minute,
@@ -7290,19 +7387,17 @@ impl FlowlistApp {
                         };
                         self.set_date_picker_unit(unit, cx);
                     }
-                    "h" => self.set_date_picker_unit(ClockUnit::Hour, cx),
-                    "m" => self.set_date_picker_unit(ClockUnit::Minute, cx),
-                    "a" => self.set_date_picker_all_day(true, cx),
                     "[" => self.step_date_picker_time(-15, cx),
                     "]" => self.step_date_picker_time(15, cx),
                     "{" => self.step_date_picker_time(-60, cx),
                     "}" => self.step_date_picker_time(60, cx),
-                    "backspace" | "delete" => self.clear_date_picker(cx),
                     "enter" | "return" => {
                         let date = self.date_picker_cursor;
                         self.apply_date_picker(date, cx);
                     }
-                    _ => {}
+                    _ => {
+                        self.edit_clock_input(&stroke, cx);
+                    }
                 },
             }
             cx.notify();
@@ -10855,8 +10950,8 @@ mod tests {
     use super::rank_suggestions;
     use super::theme::Appearance;
     use super::{
-        DATE_PICKER_HEIGHT, DATE_PICKER_WIDTH, DateField, View, accent_for, clock_dial_position,
-        clock_hour_12, clock_hour_24, date_picker_position,
+        DATE_PICKER_HEIGHT, DATE_PICKER_WIDTH, DateField, View, accent_for, clock_hour_12,
+        clock_hour_24, date_picker_position,
         first_of_month, inline_date_picker_position, menu_position_right,
         effective_priority_filters, picker_default_time, picker_stamp, stepped_time,
     };
@@ -11060,21 +11155,6 @@ mod tests {
             let pm = hour >= 12;
             assert_eq!(clock_hour_24(clock_hour_12(hour), pm), hour);
         }
-    }
-
-    #[test]
-    fn the_clock_face_starts_at_12_and_runs_clockwise() {
-        let (x, y) = clock_dial_position(0, 100.0, 50.0);
-        assert!((x - 100.0).abs() < 0.01 && (y - 50.0).abs() < 0.01);
-        // 3 o'clock sits a quarter turn to the right.
-        let (x, y) = clock_dial_position(3, 100.0, 50.0);
-        assert!((x - 150.0).abs() < 0.01 && (y - 100.0).abs() < 0.01);
-        // 6 o'clock sits at the bottom.
-        let (x, y) = clock_dial_position(6, 100.0, 50.0);
-        assert!((x - 100.0).abs() < 0.01 && (y - 150.0).abs() < 0.01);
-        // 9 o'clock sits a quarter turn to the left.
-        let (x, y) = clock_dial_position(9, 100.0, 50.0);
-        assert!((x - 50.0).abs() < 0.01 && (y - 100.0).abs() < 0.01);
     }
 
     #[test]
