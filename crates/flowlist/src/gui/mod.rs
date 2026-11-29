@@ -4949,20 +4949,21 @@ impl FlowlistApp {
 
     /// The line at the top of the View panel. The chip itself stays a fixed
     /// `View`, so this is where the active order, grouping and layout live.
+    /// Sort and Group are always named, including `Default`, so one default
+    /// value cannot be mistaken for the other's setting.
     fn view_summary(&self) -> String {
-        let mut parts = Vec::new();
-        if let Some(sort) = self.sort {
-            parts.push(sort_label(Some(sort)).to_string());
-        }
-        if let Some(group) = self.group {
-            parts.push(group_label(Some(group)).to_string());
-        }
-        if self.layout == session::RowLayout::Columns {
-            parts.push("Columns".to_string());
-        }
-        if self.density == session::Density::Compact {
-            parts.push("Compact".to_string());
-        }
+        let mut parts = vec![
+            format!("Sort {}", sort_label(self.sort)),
+            format!("Group {}", group_label(self.group)),
+            match self.layout {
+                session::RowLayout::Fluid => "Fluid".to_string(),
+                session::RowLayout::Columns => "Columns".to_string(),
+            },
+            match self.density {
+                session::Density::Comfortable => "Comfortable".to_string(),
+                session::Density::Compact => "Compact".to_string(),
+            },
+        ];
         if self.layout == session::RowLayout::Columns {
             if !self.columns_are_default() {
                 parts.push(format!("{} cols", self.columns.len()));
@@ -4970,11 +4971,7 @@ impl FlowlistApp {
         } else if !self.hidden_fields.is_empty() {
             parts.push(format!("{} hidden", self.hidden_fields.len()));
         }
-        if parts.is_empty() {
-            "Default order and grouping".to_string()
-        } else {
-            parts.join(" · ")
-        }
+        parts.join(" · ")
     }
 
     /// Completed only filters the views that show finished work.

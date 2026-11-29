@@ -28,6 +28,9 @@
 
 ### Bug fixes
 
+- **Unambiguous View summary.** The line at the top of the View card always
+  names Sort and Group, including `Default`, and always names the layout and
+  density. A default value can no longer be mistaken for the other setting.
 - **View menu without scrolling.** Sort and Group options now sit in two
   columns. The menu no longer scrolls, so row hover follows the pointer
   smoothly and no scrollbar is needed.
