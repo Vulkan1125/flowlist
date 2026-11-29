@@ -1046,6 +1046,8 @@ pub struct FlowlistApp {
     /// Header being hovered during a column drag, and whether the column
     /// would land after it.
     column_drop_target: Option<(String, bool)>,
+    /// Column the user clicked in the header, highlighted down the whole list.
+    highlighted_column: Option<String>,
 
     /// Painted bounds of the column headers and resize grips, for probes.
     column_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
@@ -1484,6 +1486,7 @@ impl FlowlistApp {
                 .collect(),
             column_widths: BTreeMap::new(),
             column_drop_target: None,
+            highlighted_column: None,
             column_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             inline_date_anchor: Rc::new(Cell::new(None)),
             scroll: ScrollHandle::new(),
@@ -2063,6 +2066,7 @@ impl FlowlistApp {
         self.columns = state.columns;
         self.column_widths = state.column_widths;
         self.column_drop_target = None;
+        self.highlighted_column = None;
     }
 
     fn prune_selection(&mut self) {
@@ -5110,6 +5114,9 @@ impl FlowlistApp {
     fn toggle_column(&mut self, id: &str, cx: &mut Context<Self>) {
         if let Some(index) = self.columns.iter().position(|column| column == id) {
             self.columns.remove(index);
+            if self.highlighted_column.as_deref() == Some(id) {
+                self.highlighted_column = None;
+            }
         } else {
             self.columns.push(id.to_string());
         }
@@ -5130,6 +5137,17 @@ impl FlowlistApp {
         self.columns = reordered;
         self.remember_view_options();
         self.save_session();
+        cx.notify();
+    }
+
+    /// Clicking a header lights its whole column; clicking it again clears
+    /// the highlight. It is view state, not a saved library change.
+    fn toggle_column_highlight(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.highlighted_column.as_deref() == Some(id) {
+            self.highlighted_column = None;
+        } else {
+            self.highlighted_column = Some(id.to_string());
+        }
         cx.notify();
     }
 
@@ -8759,6 +8777,7 @@ impl FlowlistApp {
             "hidden_fields": self.hidden_fields.iter().cloned().collect::<Vec<_>>(),
             "columns": self.columns.clone(),
             "column_widths": self.column_widths.clone(),
+            "highlighted_column": self.highlighted_column.clone(),
             "column_boxes": self.column_boxes.borrow().clone(),
             "header_view_menu": self.view_menu_open,
             "header_view_tab": self.view_menu_tab.slug(),

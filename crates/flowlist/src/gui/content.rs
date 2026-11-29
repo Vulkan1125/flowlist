@@ -71,6 +71,13 @@ fn density_label(density: session::Density) -> &'static str {
     }
 }
 
+/// A date cell centers only a short relative label (Today, Friday). A
+/// multi-word or timed label stays left-aligned so its icon and time keep
+/// their leading edge inside the column.
+fn short_date_label(label: &str) -> bool {
+    label.split_whitespace().count() == 1
+}
+
 fn column_label(id: &str) -> &'static str {
     COLUMN_FIELDS
         .iter()
@@ -254,6 +261,19 @@ impl FlowlistApp {
 
         if let View::Project(id) = self.view.clone() {
             column = column.child(self.render_project_banner(&id, cx));
+        }
+
+        // The Columns header lives outside the scroll area so it stays put
+        // while a long list moves underneath it. It only appears when the
+        // body really paints task rows.
+        let task_rows = !matches!(
+            self.view,
+            View::Builtin(BuiltinPerspective::Review)
+                | View::Builtin(BuiltinPerspective::Nearby)
+                | View::Builtin(BuiltinPerspective::Archive)
+        ) && groups.iter().any(|group| !group.rows.is_empty());
+        if self.layout == session::RowLayout::Columns && task_rows {
+            column = column.child(div().pt_2().child(self.render_column_header(cx)));
         }
 
         let mut list = div()
@@ -2492,13 +2512,6 @@ impl FlowlistApp {
     fn render_groups(&self, groups: &[Group], cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let mut list = div().flex().flex_col().w_full().py_1();
-        // Only a list that really paints task rows gets column headers; the
-        // Projects view keeps its project cards.
-        if self.layout == session::RowLayout::Columns
-            && groups.iter().any(|group| !group.rows.is_empty())
-        {
-            list = list.child(self.render_column_header(cx));
-        }
         let project_progress = if let View::Project(id) = &self.view {
             Some(self.store.db().project_progress(id))
         } else {
@@ -3250,6 +3263,8 @@ impl FlowlistApp {
             let drag_id = column.to_string();
             let drop_id = column.to_string();
             let hover_id = column.to_string();
+            let click_id = column.to_string();
+            let highlighted = self.highlighted_column.as_deref() == Some(column);
             let mut cell = div()
                 .relative()
                 .on_children_prepainted(move |bounds, _, _| {
@@ -3263,6 +3278,7 @@ impl FlowlistApp {
                 .flex_shrink_0()
                 .flex()
                 .items_center()
+                .justify_center()
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .rounded_sm()
@@ -3270,6 +3286,9 @@ impl FlowlistApp {
                 .text_color(theme.text_faint)
                 .cursor(CursorStyle::OpenHand)
                 .hover(|style| style.bg(theme.hover))
+                .when(highlighted, |this| {
+                    this.bg(theme.accent_soft).text_color(theme.accent)
+                })
                 .when(drop_after.is_some(), |this| {
                     this.bg(theme.selection).text_color(theme.accent)
                 })
@@ -3287,6 +3306,19 @@ impl FlowlistApp {
                     marker.left_0()
                 });
             }
+            if index == 0 {
+                // The table gets a leading edge as well as the dividers
+                // between columns.
+                cell = cell.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .bottom_0()
+                        .w(px(1.))
+                        .bg(theme.border_soft),
+                );
+            }
             line = line.child(
                 cell.on_mouse_down(
                     MouseButton::Left,
@@ -3296,6 +3328,9 @@ impl FlowlistApp {
                         }
                     }),
                 )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.toggle_column_highlight(&click_id, cx);
+                }))
                 .on_drag(
                     DragColumn {
                         id: drag_id,
@@ -3930,7 +3965,15 @@ impl FlowlistApp {
             let ids = visible_column_ids(&self.columns);
             let widths = column_widths(self.content_pane_width(), &ids, &self.column_widths);
             let total: f32 = widths.iter().sum();
-            let mut line = leading.child(div().flex_grow());
+            // A separate flex line keeps the cells tight against each other:
+            // reusing `leading` would put its 8px gap between every column.
+            let mut line = div()
+                .flex()
+                .items_center()
+                .flex_1()
+                .min_w_0()
+                .child(leading)
+                .child(div().flex_grow());
             let mut flag = Some(flag);
             let mut prefix = 0.0;
             for (index, column) in ids.iter().enumerate() {
@@ -3938,17 +3981,31 @@ impl FlowlistApp {
                 let cell_id = id.clone();
                 let cell_key = format!("cell:{id}:{column}");
                 let cell_sink = self.column_boxes.clone();
+                let highlighted = self.highlighted_column.as_deref() == Some(*column);
+                let value_key = format!("value:{id}:{column}");
+                let value_sink = self.column_boxes.clone();
                 let mut cell = div()
+                    .on_children_prepainted(move |bounds, _, _| {
+                        if let Some(bounds) = bounds.first() {
+                            value_sink
+                                .borrow_mut()
+                                .insert(value_key.clone(), bounds_box(bounds));
+                        }
+                    })
                     .relative()
                     .h(px(22.))
                     .flex()
                     .items_center()
+                    .justify_center()
                     .w(px(width))
                     .flex_shrink_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_xs()
-                    .text_color(theme.text_faint);
+                    .text_color(theme.text_faint)
+                    .when(highlighted, |this| {
+                        this.bg(theme.accent_soft).text_color(theme.text)
+                    });
                 cell = match *column {
                     "project" => cell.child(project.clone().unwrap_or_default()),
                     "tags" => {
@@ -3992,10 +4049,12 @@ impl FlowlistApp {
                                 },
                             ));
                         if let Some(stamp) = due {
+                            let label = human_date(&stamp, now());
                             content = content
+                                .when(short_date_label(&label), |this| this.justify_center())
                                 .text_color(due_color)
                                 .child(icons::icon(Icon::DueDate, 11.0, due_color))
-                                .child(human_date(&stamp, now()));
+                                .child(label);
                         }
                         cell.child(content)
                     }
@@ -4032,9 +4091,11 @@ impl FlowlistApp {
                                 },
                             ));
                         if let Some(stamp) = defer.filter(|stamp| stamp.at > now()) {
+                            let label = human_date(&stamp, now());
                             content = content
+                                .when(short_date_label(&label), |this| this.justify_center())
                                 .child(icons::icon(Icon::DeferDate, 11.0, theme.text_faint))
-                                .child(human_date(&stamp, now()));
+                                .child(label);
                         }
                         cell.child(content)
                     }
@@ -4071,9 +4132,11 @@ impl FlowlistApp {
                                 },
                             ));
                         if let Some(stamp) = planned {
+                            let label = human_date(&stamp, now());
                             content = content
+                                .when(short_date_label(&label), |this| this.justify_center())
                                 .child(icons::icon(Icon::PlannedDate, 11.0, theme.text_faint))
-                                .child(human_date(&stamp, now()));
+                                .child(label);
                         }
                         cell.child(content)
                     }
@@ -4095,6 +4158,7 @@ impl FlowlistApp {
                                 .id(super::sid(format!("cell:{id}:flag")))
                                 .flex()
                                 .items_center()
+                                .justify_center()
                                 .w_full()
                                 .h_full()
                                 .cursor_pointer()
@@ -4114,6 +4178,17 @@ impl FlowlistApp {
                     prefix,
                     total,
                 };
+                if index == 0 {
+                    cell = cell.child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .top_0()
+                            .bottom_0()
+                            .w(px(1.))
+                            .bg(theme.border_soft),
+                    );
+                }
                 // The divider sits between two columns. The last column has
                 // no trailing edge, so it cannot look like another column is
                 // waiting to the right. Its width still changes from the
@@ -4918,6 +4993,16 @@ mod tests {
         overrides.insert("due".to_string(), f32::NAN);
         let widths = column_widths(900.0, &ids, &overrides);
         assert!(widths.iter().all(|width| width.is_finite()));
+    }
+
+    #[test]
+    fn only_a_short_date_label_centers() {
+        for label in ["Today", "Tomorrow", "Friday", "Yesterday"] {
+            assert!(short_date_label(label), "{label}");
+        }
+        for label in ["Dec 5", "Sat Dec 5", "Saturday, 5:00 PM", "Jan 5 (3d ago)"] {
+            assert!(!short_date_label(label), "{label}");
+        }
     }
 
     #[test]

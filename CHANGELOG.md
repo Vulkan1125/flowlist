@@ -24,10 +24,13 @@
   with optional Defer, Planned, Estimate and Checklist columns. A header strip
   names the columns: drag a header to reorder, with the target header and its
   landing edge marked while dragging, or drag the divider to resize. The last
-  column has no trailing divider, so it never reads as an empty extra column.
-  Click a Due, Defer, Planned or Flag cell to edit it in place. Widths and
-  order persist per view, and a narrow window scales the set instead of
-  clipping a column.
+  column has no trailing divider, so it never reads as an empty extra column,
+  and a leading divider closes the table at the left. Headers and values are
+  centered, except a longer date label which stays left-aligned so its icon
+  and time stay readable. The header stays fixed while a long list scrolls,
+  and clicking a header highlights its whole column. Click a Due, Defer,
+  Planned or Flag cell to edit it in place. Widths and order persist per view,
+  and a narrow window scales the set instead of clipping a column.
 - **Keyboard and menu polish.** Every layout choice saves immediately, and the
   View menu stays open while several fields or columns are toggled. The Sort
   and Group tabs show a dot when their value is not Default.

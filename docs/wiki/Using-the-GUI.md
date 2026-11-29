@@ -99,10 +99,14 @@ choice, so a compact project list and a roomy Today list can sit side by side.
   names the columns: drag a header to reorder it, or drag the divider between
   two cells to resize a column. While a header is dragged, the header it will
   land on is highlighted and an edge marker shows which side of it takes the
-  column. The last column has no divider after it. Widths are saved with the
-  view and still fit when the window narrows. Click a Due, Defer or Planned cell to open its
-  calendar in place, or the Flag cell to toggle the flag. Other cells still
-  open the inspector.
+  column. The table has a divider before its first column and none after its
+  last. Widths are saved with the view and still fit when the window narrows.
+  Headers and values are centered; a longer date label stays left-aligned so
+  its leading icon and time do not clip, while a short label such as Friday
+  centers. The header stays put while a long list scrolls, and clicking a
+  header highlights its whole column (click again to clear it). Click a Due,
+  Defer or Planned cell to open its calendar in place, or the Flag cell to
+  toggle the flag. Other cells still open the inspector.
 
 ![Fluid rows with the View and Available chips in the header](images/gui-layout-fluid.png)
 

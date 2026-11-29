@@ -8,7 +8,8 @@
 #   3. switch density to Compact and confirm the row actually shrinks;
 #   4. hide the Project field and confirm the view remembers it;
 #   5. switch to Columns and turn the Defer column on;
-#   6. resize a column, open a Due cell's calendar, and reorder a header;
+#   6. resize a column, check header/value alignment, highlight a column,
+#      open a Due cell's calendar, and reorder a header;
 #   7. relaunch and confirm the layout, width and order survived;
 #   8. write screenshots of each mode, the inline calendar and the drop marker.
 #
@@ -389,12 +390,31 @@ print(next(iter(rows), ""))
 PY
 )
 [ -n "$task" ] || { echo "FAIL: no row to click" >&2; exit 1; }
+python3 - "$state" "$task" <<'PY'
+import json, sys
+boxes = json.load(open(sys.argv[1]))["column_boxes"]
+for column in ("project", "tags"):
+    header = boxes["header:" + column]
+    value = boxes["value:%s:%s" % (sys.argv[2], column)]
+    hc = header[0] + header[2] / 2
+    vc = value[0] + value[2] / 2
+    assert abs(hc - vc) <= 2, (column, header, value)
+print("  header labels and text values share a center")
+PY
 click_map column_boxes "cell:$task:due"
 wait_value date_picker due
 shot columns-date
 "$helpers/flowctl" key 53
 wait_value date_picker ""
 echo "  clicking the Due cell opened and closed the shared calendar"
+
+echo "6c. Clicking a header highlights its whole column"
+click_map column_boxes header:tags
+wait_value highlighted_column tags
+shot columns-highlight
+click_map column_boxes header:tags
+wait_value highlighted_column ""
+echo "  the Tags column highlighted and cleared"
 
 echo "7. Dragging a header reorders the columns"
 drag_map_to column_boxes header:defer header:project columns-drop
@@ -411,6 +431,7 @@ python3 - "$state" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 assert d["columns"][0] == "defer", d["columns"]
+assert d.get("highlighted_column") is None, d.get("highlighted_column")
 print("  columns order:", " ".join(d["columns"]))
 PY
 
@@ -478,6 +499,7 @@ if [ -n "${SHOT_DIR:-}" ]; then
 	cp "$shots/columns.png" "$SHOT_DIR/gui-layout-columns.png"
 	cp "$shots/columns-date.png" "$SHOT_DIR/gui-layout-columns-date.png"
 	cp "$shots/columns-drop.png" "$SHOT_DIR/gui-layout-columns-drop.png"
+	cp "$shots/columns-highlight.png" "$SHOT_DIR/gui-layout-columns-highlight.png"
 	echo "  copied screenshots to $SHOT_DIR"
 fi
 

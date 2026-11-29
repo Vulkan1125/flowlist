@@ -104,8 +104,11 @@ working domain and GUI. This page tracks what is implemented and verified.
       completion circle, subtask chevron and drag targets always stay, column
       widths fit the window and inspector, and every choice is remembered per
       view. The Columns header drags to reorder with a marked landing edge,
-      the cell divider drags to resize (and the last column has no trailing
-      divider), and the Due, Defer, Planned and Flag cells edit in place.
+      the cell divider drags to resize, and the table has a leading divider
+      but none after its last column. Headers and values are centered except
+      longer date labels, the header stays fixed while the list scrolls, and
+      clicking a header highlights its column. The Due, Defer, Planned and
+      Flag cells edit in place.
 - [x] First Available filter (only the next actionable row)
 - [x] Per-perspective sort, grouping, completed and availability memory
 - [x] Separate light and dark main-window backgrounds with a shared opacity

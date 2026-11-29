@@ -96,6 +96,7 @@ Setting `FLOWLIST_TEST_STATE=/path/to/state.json` makes the window write:
   "hidden_fields": [],
   "columns": ["project", "tags", "due", "flag"],
   "column_widths": {},
+  "highlighted_column": null,
   "column_boxes": {},
   "sidebar_menu": "project:01M79...",
   "header_view_anchor": true,
@@ -239,10 +240,10 @@ rows in the open project picker. `traffic_lights` reports what was last pushed t
 buttons — `visible`, `hidden`, or `unknown` before the titlebar exists — so a
 probe can assert the Settings toggle took effect. `layout`, `density`,
 `hidden_fields`, `columns` and `column_widths` report the active view's row
-layout, column order and dragged widths. `column_boxes` maps
-`header:<id>` and `resize:<id>` to the painted Columns header and divider,
-plus `cell:<task>:due` (and the defer/planned equivalents) for the inline
-calendar targets. `header_view_boxes` maps `chip`, `tab:layout`, `mode:fluid`,
+layout, column order and dragged widths; `highlighted_column` names the header
+clicked last. `column_boxes` maps `header:<id>`, `resize:<id>`,
+`value:<task>:<id>` and `cell:<task>:<id>` to the painted header, divider,
+cell content and inline-calendar target. `header_view_boxes` maps `chip`, `tab:layout`, `mode:fluid`,
 `density:compact`, `field:project` and `column:due` to painted boxes.
 `header_priority_boxes` maps `chip`, `priority:all`, `priority:high`,
 `priority:medium` and `priority:low` the same way. `header_view_menu` and
