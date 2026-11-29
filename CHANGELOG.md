@@ -33,9 +33,10 @@
   position indicator now. Wheel and trackpad scrolling still move the list,
   but moving the pointer immediately afterwards no longer fights a draggable
   thumb or a track click target.
-- **View menu row highlight.** Sort and Group rows follow the pointer
-  directly again. The scrollbar now sits outside the list, so the highlight
-  does not chase an overlay and scrolling stays smooth.
+- **View menu row highlight.** Sort and Group rows follow the pointer directly
+  while the list is still. Hover styling pauses while the list is scrolling,
+  so rows do not flicker under the cursor, and the highlight comes back as
+  soon as the scroll settles.
 - **Header cards stay put.** The View chip keeps a fixed width, and its card
   opens against the chip's right edge with a small inset. The active sort,
   grouping and layout now live inside the card, so the toolbar never shifts

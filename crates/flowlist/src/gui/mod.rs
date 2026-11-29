@@ -760,6 +760,11 @@ pub struct FlowlistApp {
     /// The Sort and Group tab lists scroll together, with their own thin
     /// scrollbar.
     view_tab_scroll: ScrollHandle,
+    /// True for a moment after each wheel/trackpad scroll. Row hover styling
+    /// is suppressed while the list is moving so the rows do not flicker
+    /// under the pointer.
+    view_menu_scrolling: bool,
+    view_menu_scroll_seq: u64,
     /// The Priorities dropdown beside View. It mirrors the sidebar's High /
     /// Medium / Low rows as a compact select.
     priority_menu_open: bool,
@@ -1303,6 +1308,8 @@ impl FlowlistApp {
             view_menu_open: false,
             view_menu_tab: ViewMenuTab::Sort,
             view_tab_scroll: ScrollHandle::new(),
+            view_menu_scrolling: false,
+            view_menu_scroll_seq: 0,
             priority_menu_open: false,
             view_anchor: Rc::new(Cell::new(None)),
             hide_past_anchor: Rc::new(Cell::new(None)),
@@ -4967,6 +4974,28 @@ impl FlowlistApp {
         matches!(self.view, View::Project(_) | View::Folder(_) | View::Tag(_))
     }
 
+    /// Suppress row hover for a moment after a scroll. The rows move under
+    /// the pointer while the list scrolls, so repainting hover for each row
+    /// they cross is what made pointer movement feel jittery.
+    fn note_view_menu_scroll(&mut self, cx: &mut Context<Self>) {
+        self.view_menu_scrolling = true;
+        self.view_menu_scroll_seq = self.view_menu_scroll_seq.wrapping_add(1);
+        let seq = self.view_menu_scroll_seq;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(140))
+                .await;
+            this.update(cx, |this, cx| {
+                if this.view_menu_scroll_seq == seq {
+                    this.view_menu_scrolling = false;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn toggle_show_completed(&mut self, cx: &mut Context<Self>) {
         self.show_completed = !self.show_completed;
         self.remember_view_options();
@@ -8600,6 +8629,7 @@ impl FlowlistApp {
             "header_priority_anchor": self.priority_anchor.get().is_some(),
             "header_view_boxes": self.header_view_boxes.borrow().clone(),
             "header_view_scroll": f32::from(-self.view_tab_scroll.offset().y),
+            "header_view_scrolling": self.view_menu_scrolling,
             "header_priority_boxes": self.header_priority_boxes.borrow().clone(),
             "show_completed": self.show_completed,
             "due_anchor": anchor(self.due_anchor.get()),

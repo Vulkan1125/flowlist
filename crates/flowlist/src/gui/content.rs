@@ -1601,6 +1601,9 @@ impl FlowlistApp {
                                                         !this.view_menu_open && !suppress;
                                                     this.view_tab_scroll
                                                         .set_offset(point(px(0.), px(0.)));
+                                                    this.view_menu_scrolling = false;
+                                                    this.view_menu_scroll_seq =
+                                                        this.view_menu_scroll_seq.wrapping_add(1);
                                                     this.priority_menu_open = false;
                                                     this.sidebar_menu = None;
                                                     cx.notify();
@@ -1882,6 +1885,9 @@ impl FlowlistApp {
                             .retain(|key, _| key == "chip");
                         this.view_tab_scroll
                             .set_offset(point(px(0.), px(0.)));
+                        this.view_menu_scrolling = false;
+                        this.view_menu_scroll_seq =
+                            this.view_menu_scroll_seq.wrapping_add(1);
                         cx.notify();
                     })),
             );
@@ -1974,7 +1980,8 @@ impl FlowlistApp {
             .gap(px(1.))
             .max_h(px(VIEW_MENU_LIST_HEIGHT))
             .overflow_y_scroll()
-            .track_scroll(&self.view_tab_scroll);
+            .track_scroll(&self.view_tab_scroll)
+            .on_scroll_wheel(cx.listener(|this, _, _, cx| this.note_view_menu_scroll(cx)));
         let options: Vec<Option<SortBy>> = vec![
             None,
             Some(SortBy::Manual),
@@ -1993,6 +2000,7 @@ impl FlowlistApp {
             Some(SortBy::DroppedDate),
             Some(SortBy::NextReview),
         ];
+        let hover_enabled = !self.view_menu_scrolling;
         for option in options {
             let selected = self.sort == option;
             let slug = option.map(sort_slug).unwrap_or("default");
@@ -2019,7 +2027,7 @@ impl FlowlistApp {
                         theme.clear
                     })
                     .cursor_pointer()
-                    .hover(|style| style.bg(theme.hover))
+                    .when(hover_enabled, |this| this.hover(|style| style.bg(theme.hover)))
                     .on_children_prepainted(move |bounds, _, _| {
                         if let Some(bounds) = bounds.first() {
                             sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
@@ -2045,7 +2053,8 @@ impl FlowlistApp {
             .gap(px(1.))
             .max_h(px(VIEW_MENU_LIST_HEIGHT))
             .overflow_y_scroll()
-            .track_scroll(&self.view_tab_scroll);
+            .track_scroll(&self.view_tab_scroll)
+            .on_scroll_wheel(cx.listener(|this, _, _, cx| this.note_view_menu_scroll(cx)));
         let options: Vec<Option<GroupBy>> = vec![
             None,
             Some(GroupBy::Project),
@@ -2064,6 +2073,7 @@ impl FlowlistApp {
             Some(GroupBy::Estimate),
             Some(GroupBy::None),
         ];
+        let hover_enabled = !self.view_menu_scrolling;
         for option in options {
             let selected = self.group == option;
             let slug = option.map(group_slug).unwrap_or("default");
@@ -2090,7 +2100,7 @@ impl FlowlistApp {
                         theme.clear
                     })
                     .cursor_pointer()
-                    .hover(|style| style.bg(theme.hover))
+                    .when(hover_enabled, |this| this.hover(|style| style.bg(theme.hover)))
                     .on_children_prepainted(move |bounds, _, _| {
                         if let Some(bounds) = bounds.first() {
                             sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
