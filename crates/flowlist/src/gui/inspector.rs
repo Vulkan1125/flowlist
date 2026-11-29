@@ -1479,6 +1479,7 @@ impl FlowlistApp {
                         Some(next.clone()),
                         None,
                         None,
+                        Some(at.timestamp()),
                         cx,
                     );
                 }))
@@ -1544,6 +1545,7 @@ impl FlowlistApp {
                         None,
                         None,
                         Some(next.clone()),
+                        Some(at.timestamp()),
                         cx,
                     );
                 }))
@@ -1594,6 +1596,7 @@ impl FlowlistApp {
                         None,
                         Some(next.clone()),
                         None,
+                        Some(at.timestamp()),
                         cx,
                     );
                 }))
@@ -1770,6 +1773,7 @@ impl FlowlistApp {
                         Some(next.clone()),
                         None,
                         None,
+                        None,
                         cx,
                     );
                     this.notification_menu = None;
@@ -1831,6 +1835,7 @@ impl FlowlistApp {
         removed: Option<BTreeSet<DefaultNotification>>,
         custom: Option<Vec<Stamp>>,
         alerts: Option<Vec<flowlist_core::model::TaskAlert>>,
+        pruned_fullscreen: Option<i64>,
         cx: &mut Context<Self>,
     ) {
         let section = match target {
@@ -1839,15 +1844,24 @@ impl FlowlistApp {
         };
         match target {
             NotificationTarget::Task(id) => {
-                let patch = TaskPatch {
+                let mut patch = TaskPatch {
                     removed_notifications: removed,
                     custom_notifications: custom,
                     alerts,
                     ..Default::default()
                 };
+                if let Some(time) = pruned_fullscreen
+                    && let Some(task) = self.store.db().tasks.get(&id)
+                {
+                    let mut times = task.fullscreen_notifications.clone();
+                    times.remove(&time);
+                    patch.fullscreen_notifications = Some(times.clone());
+                    patch.fullscreen_reminder = Some(!times.is_empty());
+                }
                 self.execute(Command::UpdateTask { id, patch });
             }
             NotificationTarget::Project(id) => {
+                let _ = pruned_fullscreen;
                 let patch = flowlist_core::command::ProjectPatch {
                     removed_notifications: removed,
                     custom_notifications: custom,

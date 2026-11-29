@@ -420,7 +420,8 @@ fn menu_position(
     let y = f32::from(anchor.origin.y) + f32::from(anchor.size.height) + 4.0;
     (
         x.min((viewport.0 - width).max(0.0)).max(0.0),
-        y.min((viewport.1 - height).max(0.0)).max(0.0),
+        // Leave room for the little caret above the card.
+        y.min((viewport.1 - height).max(8.0)).max(8.0),
     )
 }
 
@@ -608,7 +609,7 @@ fn date_picker_position(
     let y = f32::from(anchor.origin.y) + f32::from(anchor.size.height) + 4.0;
     (
         x.min((viewport.0 - width).max(0.0)).max(0.0),
-        y.min((viewport.1 - height).max(0.0)).max(0.0),
+        y.min((viewport.1 - height).max(8.0)).max(8.0),
     )
 }
 
@@ -664,7 +665,8 @@ fn inline_date_picker_position(
     let y = f32::from(anchor.origin.y) + f32::from(anchor.size.height) + 4.0;
     (
         x.min((viewport.0 - width).max(0.0)).max(0.0),
-        y.min((viewport.1 - height).max(0.0)).max(0.0),
+        // Leave room for the little caret above the card.
+        y.min((viewport.1 - height).max(8.0)).max(8.0),
     )
 }
 

@@ -4670,6 +4670,14 @@ impl FlowlistApp {
                 .border_color(theme.border_soft)
                 .child(line)
         };
+        // A selected row reads as a bar. Round only its leading corners a
+        // touch so it does not look like a hard block against the rail.
+        let content = content.when(selected, |mut this| {
+            let style = this.style();
+            style.corner_radii.top_left = Some(px(3.).into());
+            style.corner_radii.bottom_left = Some(px(3.).into());
+            this
+        });
         let base = div()
             .id(super::sid(format!("task:{}", id)))
             .group(row_group.clone())

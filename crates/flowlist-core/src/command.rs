@@ -854,6 +854,10 @@ impl Command {
                     None => None,
                 };
                 let mut moved: Option<(Option<ProjectId>, Option<TaskId>)> = None;
+                let dates_changed =
+                    patch.due.is_some() || patch.defer.is_some() || patch.planned.is_some();
+                let fullscreen_touched = patch.fullscreen_notifications.is_some()
+                    || patch.fullscreen_reminder.is_some();
                 {
                     let task = db.task_mut(&id)?;
                     if let Some(title) = patch.title {
@@ -892,6 +896,13 @@ impl Command {
                     }
                     if let Some(times) = patch.fullscreen_notifications {
                         task.fullscreen_notifications = times;
+                    }
+                    if dates_changed && !fullscreen_touched {
+                        // Moving a date moves the notifications derived from
+                        // it. Drop selected times instead of firing at the
+                        // old clock time; the user can re-check the new row.
+                        task.fullscreen_notifications.clear();
+                        task.fullscreen_reminder = false;
                     }
                     if let Some(priority) = patch.priority {
                         task.priority = priority;

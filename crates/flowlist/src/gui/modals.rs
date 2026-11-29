@@ -6763,7 +6763,11 @@ impl FlowlistApp {
     }
 
     fn set_opacity(&mut self, target: OpacityTarget, value: f32, cx: &mut Context<Self>) {
-        let value = value.clamp(0.05, 1.0);
+        let value = if value.is_finite() {
+            value.clamp(0.05, 1.0)
+        } else {
+            0.35
+        };
         if let Some(Modal::Settings {
             wallpaper_opacity,
             reminder_wallpaper_opacity,
@@ -6790,7 +6794,11 @@ impl FlowlistApp {
         const WIDTH: f32 = 180.0;
         const THUMB: f32 = 10.0;
         let theme = self.theme;
-        let value = value.clamp(0.0, 1.0);
+        let value = if value.is_finite() {
+            value.clamp(0.0, 1.0)
+        } else {
+            0.35
+        };
         let track_width = WIDTH - THUMB;
         let bounds: Rc<Cell<Option<Bounds<gpui::Pixels>>>> = Rc::new(Cell::new(None));
         let capture = bounds.clone();

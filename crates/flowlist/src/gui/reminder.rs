@@ -120,8 +120,17 @@ impl Reminder {
         }
     }
 
-    fn advance(&mut self, window: &mut Window, cx: &mut Context<Self>, restore_previous: bool) {
-        self.index += 1;
+    /// Remove every card for the task that was just completed or snoozed.
+    /// A multi-select can put two cards for one task in the same batch; a
+    /// second card must not ask again after the first action.
+    fn advance(
+        &mut self,
+        task: &TaskId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        restore_previous: bool,
+    ) {
+        self.tasks.retain(|card| &card.id != task);
         if self.index >= self.tasks.len() {
             self.close(window, cx, restore_previous);
         } else {
@@ -140,7 +149,7 @@ impl Reminder {
                 app.dismiss_reminder_task(&task.id);
             });
         }
-        self.advance(window, cx, true);
+        self.advance(&task.id, window, cx, true);
     }
 
     fn snooze(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -156,7 +165,7 @@ impl Reminder {
                 app.dismiss_reminder_task(&task.id);
             });
         }
-        self.advance(window, cx, true);
+        self.advance(&task.id, window, cx, true);
     }
 
     /// `s` walks the three lengths the reminder offers, so the choice is made

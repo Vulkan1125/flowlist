@@ -48,6 +48,13 @@
 
 ### Bug fixes
 
+- **Full-screen edge cases.** Completing or snoozing one card clears the
+  other cards for the same task; removing a notification drops its selected
+  full-screen time; moving a date clears a stale full-screen time instead of
+  firing at the old clock time. Opacity sliders ignore non-finite values, and
+  the date picker keeps room for its caret near the top of the window.
+- **Selected rows have soft leading corners.** The selection bar rounds only
+  its left corners a little, so it no longer meets the rail as a hard block.
 - **Full-screen notifications are a multi-select.** Any number of
   notifications on a task can be checked for full screen; each selected time
   keeps its own reminder. Older single choices migrate to the new set.
