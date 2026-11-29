@@ -1266,18 +1266,30 @@ impl FlowlistApp {
         let NotificationTarget::Task(id) = target else {
             return;
         };
-        let mut patch = TaskPatch {
-            fullscreen_reminder: Some(checked),
+        let Some(task) = self.store.db().tasks.get(id) else {
+            return;
+        };
+        let mut times = task.fullscreen_notifications.clone();
+        let timestamp = at.timestamp();
+        if checked {
+            // A task marked before multi-select keeps its old time when a
+            // second notification is added.
+            if times.is_empty()
+                && task.fullscreen_reminder
+                && let Some(stamp) = self.store.db().reminder_stamp(id)
+            {
+                times.insert(stamp.at.timestamp());
+            }
+            times.insert(timestamp);
+        } else {
+            times.remove(&timestamp);
+        }
+        let patch = TaskPatch {
+            fullscreen_notifications: Some(times.clone()),
+            fullscreen_reminder: Some(!times.is_empty()),
             ..Default::default()
         };
-        if checked {
-            patch.reminder_match_due = Some(match_due);
-            patch.reminder_at = if match_due {
-                Some(None)
-            } else {
-                Some(Some(Stamp { at, has_time: true }))
-            };
-        }
+        let _ = match_due;
         self.execute(Command::UpdateTask {
             id: id.clone(),
             patch,
@@ -1401,22 +1413,26 @@ impl FlowlistApp {
             }
         };
         let is_task = matches!(target, NotificationTarget::Task(_));
-        let fullscreen = match &target {
+        let fsr_times: BTreeSet<i64> = match &target {
             NotificationTarget::Task(id) => db
                 .tasks
                 .get(id)
-                .map(|task| task.fullscreen_reminder)
-                .unwrap_or(false),
-            NotificationTarget::Project(_) => false,
-        };
-        let fsr_at = match &target {
-            NotificationTarget::Task(id) if fullscreen => {
-                db.reminder_stamp(id).map(super::notifications::reminder_at)
-            }
-            _ => None,
+                .map(|task| {
+                    let mut times = task.fullscreen_notifications.clone();
+                    // A task marked before the multi-select existed still
+                    // shows its old single reminder selected.
+                    if times.is_empty()
+                        && task.fullscreen_reminder
+                        && let Some(stamp) = db.reminder_stamp(id)
+                    {
+                        times.insert(stamp.at.timestamp());
+                    }
+                    times
+                })
+                .unwrap_or_default(),
+            NotificationTarget::Project(_) => BTreeSet::new(),
         };
 
-        let mut fullscreen_check_shown = false;
         let mut rows: Vec<(chrono::DateTime<chrono::Utc>, AnyElement)> = Vec::new();
         for kind in DefaultNotification::ALL {
             let global = match kind {
@@ -1467,35 +1483,25 @@ impl FlowlistApp {
                     );
                 }))
                 .into_any_element();
-            let check = is_task.then(|| {
-                let checked = fsr_at == Some(at);
-                let duplicate = checked && fullscreen_check_shown;
-                if checked {
-                    fullscreen_check_shown = true;
-                }
+                        let check = is_task.then(|| {
+                let checked = fsr_times.contains(&at.timestamp());
                 let fsr_target = target.clone();
-                (!duplicate).then(|| {
-                    notification_checkbox(
-                        theme,
-                        checked,
-                        format!("notification-fsr:default.{}", kind.slug()),
-                        self.notification_probe(format!(
-                            "notification-fsr:default.{}",
-                            kind.slug()
-                        )),
-                        cx.listener(move |this, _, _, cx| {
-                            this.set_fullscreen_notification(
-                                &fsr_target,
-                                !checked,
-                                at,
-                                kind == DefaultNotification::Due,
-                                cx,
-                            );
-                        }),
-                    )
-                })
-            })
-            .flatten();
+                notification_checkbox(
+                    theme,
+                    checked,
+                    format!("notification-fsr:default.{}", kind.slug()),
+                    self.notification_probe(format!("notification-fsr:default.{}", kind.slug())),
+                    cx.listener(move |this, _, _, cx| {
+                        this.set_fullscreen_notification(
+                            &fsr_target,
+                            !checked,
+                            at,
+                            kind == DefaultNotification::Due,
+                            cx,
+                        );
+                    }),
+                )
+            });
             let row = notification_row(
                 theme,
                 check,
@@ -1542,33 +1548,20 @@ impl FlowlistApp {
                     );
                 }))
                 .into_any_element();
-            let check = is_task.then(|| {
-                let checked = fsr_at == Some(at);
-                let duplicate = checked && fullscreen_check_shown;
-                if checked {
-                    fullscreen_check_shown = true;
-                }
+                        let check = is_task.then(|| {
+                let checked = fsr_times.contains(&at.timestamp());
                 let fsr_target = target.clone();
                 let key = format!("notification-fsr:alert.{index}");
-                (!duplicate).then(|| {
-                    notification_checkbox(
-                        theme,
-                        checked,
-                        key.clone(),
-                        self.notification_probe(key),
-                        cx.listener(move |this, _, _, cx| {
-                            this.set_fullscreen_notification(
-                                &fsr_target,
-                                !checked,
-                                at,
-                                false,
-                                cx,
-                            );
-                        }),
-                    )
-                })
-            })
-            .flatten();
+                notification_checkbox(
+                    theme,
+                    checked,
+                    key.clone(),
+                    self.notification_probe(key),
+                    cx.listener(move |this, _, _, cx| {
+                        this.set_fullscreen_notification(&fsr_target, !checked, at, false, cx);
+                    }),
+                )
+            });
             let row = notification_row(
                 theme,
                 check,
@@ -1605,33 +1598,20 @@ impl FlowlistApp {
                     );
                 }))
                 .into_any_element();
-            let check = is_task.then(|| {
-                let checked = fsr_at == Some(at);
-                let duplicate = checked && fullscreen_check_shown;
-                if checked {
-                    fullscreen_check_shown = true;
-                }
+                        let check = is_task.then(|| {
+                let checked = fsr_times.contains(&at.timestamp());
                 let fsr_target = target.clone();
                 let key = format!("notification-fsr:custom.{index}");
-                (!duplicate).then(|| {
-                    notification_checkbox(
-                        theme,
-                        checked,
-                        key.clone(),
-                        self.notification_probe(key),
-                        cx.listener(move |this, _, _, cx| {
-                            this.set_fullscreen_notification(
-                                &fsr_target,
-                                !checked,
-                                at,
-                                false,
-                                cx,
-                            );
-                        }),
-                    )
-                })
-            })
-            .flatten();
+                notification_checkbox(
+                    theme,
+                    checked,
+                    key.clone(),
+                    self.notification_probe(key),
+                    cx.listener(move |this, _, _, cx| {
+                        this.set_fullscreen_notification(&fsr_target, !checked, at, false, cx);
+                    }),
+                )
+            });
             let row = notification_row(
                 theme,
                 check,
@@ -1667,15 +1647,8 @@ impl FlowlistApp {
                     .whitespace_normal()
                     .text_color(theme.text_faint)
                     .child(
-                        "Check a notification to show it full screen instead of as a banner.",
+                        "Check any notification to show it full screen instead of as a banner.",
                     ),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .whitespace_normal()
-                    .text_color(theme.text_faint)
-                    .child("Only one notification can be full screen."),
             );
         }
         let add_target = target.clone();

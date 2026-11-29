@@ -310,7 +310,7 @@ pub fn condition_matches(db: &Db, task: &Task, condition: &Condition, at: DateTi
             // A mark without a due or explicit reminder has nothing to fire,
             // so it is not an effective full-screen reminder.
             let effective = db.wants_fullscreen_reminder(&task.id)
-                && db.reminder_stamp(&task.id).is_some();
+                && !db.fullscreen_reminder_stamps(&task.id).is_empty();
             effective == *value
         }
         Condition::Estimate {

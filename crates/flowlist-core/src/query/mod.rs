@@ -404,7 +404,9 @@ pub fn view(db: &Db, which: BuiltinPerspective, at: DateTime<Utc>) -> Vec<Group>
             let filter = FilterNode::condition(Condition::FullscreenReminder { value: true });
             let mut groups = run(db, &filter, SortBy::Due, GroupBy::None, false, at);
             for group in &mut groups {
-                group.rows.retain(|row| db.reminder_stamp(&row.id).is_some());
+                group
+                .rows
+                .retain(|row| !db.fullscreen_reminder_stamps(&row.id).is_empty());
             }
             groups.retain(|group| !group.rows.is_empty());
             groups

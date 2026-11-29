@@ -148,6 +148,16 @@ task_json | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["fulls
 click_box notification_boxes notification-fsr:default.due
 task_json | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["fullscreen_reminder"] is False, d; print("   full-screen reminder unchecked")'
 
+echo "4b. Several notifications can stay full screen"
+click_box notification_boxes notification-fsr:default.due
+click_box notification_boxes notification-fsr:alert.0
+click_box notification_boxes notification-fsr:custom.0
+sleep 0.6
+task_json | python3 -c 'import json,sys; d=json.load(sys.stdin); assert len(d["fullscreen_notifications"])==3, d; print("   three full-screen times selected")'
+click_box notification_boxes notification-fsr:default.due
+sleep 0.5
+task_json | python3 -c 'import json,sys; d=json.load(sys.stdin); assert len(d["fullscreen_notifications"])==2 and d["fullscreen_reminder"] is True, d; print("   unchecking one kept the other two")'
+
 echo "5. The Notifications header collapses and expands"
 wait_collapsed() {
   wanted=$1

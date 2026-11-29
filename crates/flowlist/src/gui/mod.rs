@@ -1834,51 +1834,51 @@ impl FlowlistApp {
                 if task.completed || task.is_trashed() {
                     continue;
                 }
-                let Some(stamp) = db.reminder_stamp(&task.id) else {
-                    continue;
-                };
-                let due_at = notifications::reminder_at(stamp);
-                if due_at > at {
-                    continue;
-                }
-                let key = format!("{}:{}", task.id, due_at.timestamp());
-                if self.reminder_seen.contains(&key) {
+                let stamps = db.fullscreen_reminder_stamps(&task.id);
+                if stamps.is_empty() {
                     continue;
                 }
                 let snoozed_until = self.reminder_snoozed.get(&task.id).copied();
                 if snoozed_until.is_some_and(|until| until > at) {
                     continue;
                 }
-                // A snoozed task is deliberately late; only unsnoozed tasks
-                // use the short grace window.
-                if snoozed_until.is_none() && at - due_at > grace {
-                    continue;
-                }
                 if !db.task_project_is_open(&task.id) {
-                    continue;
-                }
-                if !db.wants_fullscreen_reminder(&task.id) {
                     continue;
                 }
                 let project = db
                     .effective_project(&task.id)
                     .map(|project| db.project_path(&project));
-                let time = if stamp.has_time {
-                    due_at
-                        .with_timezone(&chrono::Local)
-                        .format("%H:%M")
-                        .to_string()
-                } else {
-                    "09:00".to_string()
-                };
-                due.push(reminder::ReminderTask {
-                    id: task.id.clone(),
-                    title: task.title.clone(),
-                    project,
-                    time,
-                    due_at,
-                });
-                shown.push(key);
+                for stamp in stamps {
+                    let due_at = notifications::reminder_at(stamp);
+                    if due_at > at {
+                        continue;
+                    }
+                    let key = format!("{}:{}", task.id, due_at.timestamp());
+                    if self.reminder_seen.contains(&key) {
+                        continue;
+                    }
+                    // A snoozed task is deliberately late; only unsnoozed
+                    // tasks use the short grace window.
+                    if snoozed_until.is_none() && at - due_at > grace {
+                        continue;
+                    }
+                    let time = if stamp.has_time {
+                        due_at
+                            .with_timezone(&chrono::Local)
+                            .format("%H:%M")
+                            .to_string()
+                    } else {
+                        "09:00".to_string()
+                    };
+                    due.push(reminder::ReminderTask {
+                        id: task.id.clone(),
+                        title: task.title.clone(),
+                        project: project.clone(),
+                        time,
+                        due_at,
+                    });
+                    shown.push(key);
+                }
             }
         }
         if due.is_empty() {
@@ -8874,8 +8874,7 @@ impl FlowlistApp {
                     !task.completed
                         && !task.is_trashed()
                         && !db.task_project_is_archived(&task.id)
-                        && db.wants_fullscreen_reminder(&task.id)
-                        && db.reminder_stamp(&task.id).is_some()
+                        && !db.fullscreen_reminder_stamps(&task.id).is_empty()
                         && self.focus_allows_task(&task.id)
                 })
                 .count(),

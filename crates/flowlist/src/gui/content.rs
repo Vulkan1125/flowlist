@@ -4281,6 +4281,7 @@ impl FlowlistApp {
                 let cell_sink = self.column_boxes.clone();
                 let highlighted = self.highlighted_column.as_deref() == Some(*column);
                 let value_key = format!("value:{id}:{column}");
+                let anchor_key_base = value_key.clone();
                 let value_sink = self.column_boxes.clone();
                 let mut cell = div()
                     .on_children_prepainted(move |bounds, _, _| {
@@ -4317,6 +4318,8 @@ impl FlowlistApp {
                     "due" => {
                         let sink = cell_sink.clone();
                         let key = cell_key.clone();
+                        let anchor_key = anchor_key_base.clone();
+                        let anchor_boxes = self.column_boxes.clone();
                         let mut content = div()
                             .on_children_prepainted(move |bounds, _, _| {
                                 if let Some(bounds) = bounds.first() {
@@ -4339,10 +4342,20 @@ impl FlowlistApp {
                                     let gpui::ClickEvent::Mouse(mouse) = event else {
                                         return;
                                     };
+                                    let position = anchor_boxes
+                                        .borrow()
+                                        .get(&anchor_key)
+                                        .map(|[x, y, width, height]| {
+                                            gpui::point(
+                                                px(x + width / 2.0),
+                                                px(y + height),
+                                            )
+                                        })
+                                        .unwrap_or(mouse.up.position);
                                     this.open_inline_date(
                                         cell_id.clone(),
                                         super::DateField::Due,
-                                        mouse.up.position,
+                                        position,
                                         cx,
                                     );
                                 },
@@ -4359,6 +4372,8 @@ impl FlowlistApp {
                     "defer" => {
                         let sink = cell_sink.clone();
                         let key = cell_key.clone();
+                        let anchor_key = anchor_key_base.clone();
+                        let anchor_boxes = self.column_boxes.clone();
                         let mut content = div()
                             .on_children_prepainted(move |bounds, _, _| {
                                 if let Some(bounds) = bounds.first() {
@@ -4381,10 +4396,20 @@ impl FlowlistApp {
                                     let gpui::ClickEvent::Mouse(mouse) = event else {
                                         return;
                                     };
+                                    let position = anchor_boxes
+                                        .borrow()
+                                        .get(&anchor_key)
+                                        .map(|[x, y, width, height]| {
+                                            gpui::point(
+                                                px(x + width / 2.0),
+                                                px(y + height),
+                                            )
+                                        })
+                                        .unwrap_or(mouse.up.position);
                                     this.open_inline_date(
                                         cell_id.clone(),
                                         super::DateField::Defer,
-                                        mouse.up.position,
+                                        position,
                                         cx,
                                     );
                                 },
@@ -4400,6 +4425,8 @@ impl FlowlistApp {
                     "planned" => {
                         let sink = cell_sink.clone();
                         let key = cell_key.clone();
+                        let anchor_key = anchor_key_base.clone();
+                        let anchor_boxes = self.column_boxes.clone();
                         let mut content = div()
                             .on_children_prepainted(move |bounds, _, _| {
                                 if let Some(bounds) = bounds.first() {
@@ -4422,10 +4449,20 @@ impl FlowlistApp {
                                     let gpui::ClickEvent::Mouse(mouse) = event else {
                                         return;
                                     };
+                                    let position = anchor_boxes
+                                        .borrow()
+                                        .get(&anchor_key)
+                                        .map(|[x, y, width, height]| {
+                                            gpui::point(
+                                                px(x + width / 2.0),
+                                                px(y + height),
+                                            )
+                                        })
+                                        .unwrap_or(mouse.up.position);
                                     this.open_inline_date(
                                         cell_id.clone(),
                                         super::DateField::Planned,
-                                        mouse.up.position,
+                                        position,
                                         cx,
                                     );
                                 },

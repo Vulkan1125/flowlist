@@ -187,8 +187,8 @@ leaving the list.
   and a clock-face time picker. Clicking a day stages it and opens the clock;
   **Done** saves the date and time together, while **All day** on the clock
   saves the day without a time. Date-only rule and repeat-end pickers still
-  apply as soon as a day is clicked. The picker shows a small caret pointing
-  back at the field. A defer date after the due date is refused with
+  apply as soon as a day is clicked. The picker opens below the whole row and
+  shows a small caret pointing back at the cell. A defer date after the due date is refused with
   a toast, so the picker stays open for another choice. Planned never changes
   availability.
 - **Repeat** uses compact controls: a repeat checkbox, one interval box
@@ -218,8 +218,9 @@ leaving the list.
 - **Notifications** is the only place for alerts now. Add a default back, a
   relative alert or an absolute custom time from **Add Notification**; no
   separate Alerts field is needed. Every task notification has a checkbox on
-  its right; the section says “Check a notification to show it full screen
-  instead of as a banner”. Only one can be checked at a time.
+  its right; the section says “Check any notification to show it full screen
+  instead of as a banner”. Any number can be checked, and each selected time
+  opens its own full-screen reminder.
 - **Empty sections start folded.** For example, a task with no notes does not
   spend space on Notes & Attachments, and a task with no notifications folds
   that section until one is added.

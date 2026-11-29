@@ -475,6 +475,36 @@ impl Db {
         }
     }
 
+    /// Every notification time that should take over the screen for a task.
+    /// A multi-select set on the task comes first; a legacy task-level mark
+    /// (or an inherited mark from a parent/project/folder) falls back to the
+    /// old single reminder stamp.
+    pub fn fullscreen_reminder_stamps(&self, task_id: &TaskId) -> Vec<Stamp> {
+        let Some(task) = self.tasks.get(task_id) else {
+            return Vec::new();
+        };
+        let mut stamps: Vec<Stamp> = if task.fullscreen_notifications.is_empty() {
+            if self.wants_fullscreen_reminder(task_id) {
+                self.reminder_stamp(task_id).into_iter().collect()
+            } else {
+                Vec::new()
+            }
+        } else {
+            task.fullscreen_notifications
+                .iter()
+                .filter_map(|seconds| {
+                    chrono::DateTime::<chrono::Utc>::from_timestamp(*seconds, 0).map(|at| Stamp {
+                        at,
+                        has_time: true,
+                    })
+                })
+                .collect()
+        };
+        stamps.sort_by_key(|stamp| stamp.at);
+        stamps.dedup_by_key(|stamp| stamp.at);
+        stamps
+    }
+
     pub fn effective_project(&self, task_id: &TaskId) -> Option<ProjectId> {
         let mut current = self.tasks.get(task_id).and_then(|task| task.parent.clone());
         let mut guard = 0;
@@ -1998,6 +2028,27 @@ impl Db {
             if task.completed && task.completed_at.is_none() {
                 task.completed_at = Some(task.modified_at);
                 repaired.push(format!("restored completion date on task {}", task.id));
+            }
+            if task.fullscreen_notifications.is_empty() && task.fullscreen_reminder {
+                let stamp = if task.reminder_match_due {
+                    task.due
+                } else {
+                    task.reminder_at
+                };
+                if let Some(stamp) = stamp {
+                    task.fullscreen_notifications.insert(stamp.at.timestamp());
+                    repaired.push(format!(
+                        "migrated the full-screen reminder on task {}",
+                        task.id
+                    ));
+                }
+            }
+            if !task.fullscreen_notifications.is_empty() && !task.fullscreen_reminder {
+                task.fullscreen_reminder = true;
+                repaired.push(format!(
+                    "restored the full-screen mark on task {}",
+                    task.id
+                ));
             }
             let mut checklist_ids: HashSet<ChecklistId> = HashSet::new();
             let before_checklist = task.checklist.len();

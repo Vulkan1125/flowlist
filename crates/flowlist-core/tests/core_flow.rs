@@ -3837,6 +3837,52 @@ fn fullscreen_reminder_can_follow_due_or_use_its_own_time() {
 }
 
 #[test]
+fn fullscreen_notifications_can_hold_several_times() {
+    use chrono::{NaiveDate, NaiveTime};
+
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths).unwrap();
+    let task = add_task(&mut store, "Two full-screen alerts");
+    let day = NaiveDate::from_ymd_opt(2026, 12, 2).unwrap();
+    let first = Stamp::on(day, NaiveTime::from_hms_opt(9, 0, 0).unwrap());
+    let second = Stamp::on(day, NaiveTime::from_hms_opt(18, 0, 0).unwrap());
+    store
+        .execute(Command::UpdateTask {
+            id: task.clone(),
+            patch: TaskPatch {
+                fullscreen_reminder: Some(true),
+                fullscreen_notifications: Some(std::collections::BTreeSet::from([
+                    first.at.timestamp(),
+                    second.at.timestamp(),
+                ])),
+                ..Default::default()
+            },
+        })
+        .unwrap();
+    let stamps = store.db().fullscreen_reminder_stamps(&task);
+    assert_eq!(stamps.len(), 2, "{stamps:?}");
+    assert_eq!(stamps[0].at, first.at);
+    assert_eq!(stamps[1].at, second.at);
+
+    // A legacy single reminder still maps to one stamp until its task is
+    // migrated, so old data keeps firing.
+    let legacy = add_task(&mut store, "Legacy full-screen alert");
+    store
+        .execute(Command::UpdateTask {
+            id: legacy.clone(),
+            patch: TaskPatch {
+                due: Some(Some(first)),
+                fullscreen_reminder: Some(true),
+                ..Default::default()
+            },
+        })
+        .unwrap();
+    let stamps = store.db().fullscreen_reminder_stamps(&legacy);
+    assert_eq!(stamps.len(), 1, "{stamps:?}");
+    assert_eq!(stamps[0].at, first.at);
+}
+
+#[test]
 fn planned_dates_are_independent_of_availability() {
     let (_dir, paths) = setup();
     let mut store = Store::open(paths).unwrap();

@@ -63,6 +63,9 @@ pub struct NewTask {
     /// Follow the due date and time instead of `reminder_at`.
     #[serde(default = "default_true")]
     pub reminder_match_due: bool,
+    /// Notification times shown full screen, as UTC unix seconds.
+    #[serde(default)]
+    pub fullscreen_notifications: std::collections::BTreeSet<i64>,
     #[serde(default)]
     pub alerts: Vec<TaskAlert>,
     #[serde(default)]
@@ -95,6 +98,7 @@ impl NewTask {
             fullscreen_reminder: false,
             reminder_at: None,
             reminder_match_due: true,
+            fullscreen_notifications: std::collections::BTreeSet::new(),
             alerts: Vec::new(),
             removed_notifications: BTreeSet::new(),
             custom_notifications: Vec::new(),
@@ -154,6 +158,7 @@ pub struct TaskPatch {
     #[serde(deserialize_with = "deserialize_double_option")]
     pub reminder_at: Option<Option<Stamp>>,
     pub reminder_match_due: Option<bool>,
+    pub fullscreen_notifications: Option<std::collections::BTreeSet<i64>>,
     #[serde(deserialize_with = "deserialize_double_option")]
     pub priority: Option<Option<Priority>>,
     /// Replace the task's extra relative notification schedules.
@@ -756,6 +761,7 @@ impl Command {
                 task.fullscreen_reminder = new_task.fullscreen_reminder;
                 task.reminder_at = new_task.reminder_at;
                 task.reminder_match_due = new_task.reminder_match_due;
+                task.fullscreen_notifications = new_task.fullscreen_notifications;
                 task.alerts = new_task.alerts;
                 task.removed_notifications = new_task.removed_notifications;
                 task.custom_notifications = new_task.custom_notifications;
@@ -883,6 +889,9 @@ impl Command {
                     }
                     if let Some(match_due) = patch.reminder_match_due {
                         task.reminder_match_due = match_due;
+                    }
+                    if let Some(times) = patch.fullscreen_notifications {
+                        task.fullscreen_notifications = times;
                     }
                     if let Some(priority) = patch.priority {
                         task.priority = priority;

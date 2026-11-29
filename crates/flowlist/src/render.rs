@@ -53,6 +53,11 @@ pub fn task_value(db: &Db, id: &TaskId) -> Value {
         })).collect::<Vec<_>>(),
         "alerts_text": TaskAlert::format_list(&task.alerts),
         "fullscreen_reminder": task.fullscreen_reminder,
+        "fullscreen_notifications": task
+            .fullscreen_notifications
+            .iter()
+            .copied()
+            .collect::<Vec<_>>(),
         "removed_notifications": task.removed_notifications.iter().map(|kind| kind.slug()).collect::<Vec<_>>(),
         "custom_notifications": task.custom_notifications.iter().map(|stamp| stamp.to_input_string()).collect::<Vec<_>>(),
         "estimate_min": task.estimate_min,

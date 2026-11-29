@@ -272,6 +272,11 @@ pub struct Task {
     /// Use the due date and time instead of `reminder_at`.
     #[serde(default = "default_true")]
     pub reminder_match_due: bool,
+    /// Notification times that should appear full screen instead of as a
+    /// banner. Stored as UTC unix seconds so the set survives serialization
+    /// and can hold any number of independently selected notifications.
+    #[serde(default)]
+    pub fullscreen_notifications: BTreeSet<i64>,
     /// Extra relative notification schedules.
     #[serde(default)]
     pub alerts: Vec<TaskAlert>,
@@ -337,6 +342,7 @@ impl Task {
             fullscreen_reminder: false,
             reminder_at: None,
             reminder_match_due: true,
+            fullscreen_notifications: BTreeSet::new(),
             alerts: Vec::new(),
             removed_notifications: BTreeSet::new(),
             custom_notifications: Vec::new(),
