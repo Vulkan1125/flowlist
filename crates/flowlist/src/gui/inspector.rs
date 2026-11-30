@@ -3666,6 +3666,26 @@ impl FlowlistApp {
             .child(child)
     }
 
+    fn notes_probe(&self, key: &'static str, child: impl IntoElement) -> impl IntoElement {
+        let boxes = self.notes_boxes.clone();
+        let key = key.to_string();
+        div()
+            .on_children_prepainted(move |bounds, _, _| {
+                if let Some(bounds) = bounds.first() {
+                    boxes.borrow_mut().insert(
+                        key.clone(),
+                        [
+                            f32::from(bounds.origin.x),
+                            f32::from(bounds.origin.y),
+                            f32::from(bounds.size.width),
+                            f32::from(bounds.size.height),
+                        ],
+                    );
+                }
+            })
+            .child(child)
+    }
+
     /// The date popover. It is one card with two steps: a month calendar, then
     /// a clock face when the chosen day carries a time.
     pub(super) fn render_date_picker(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -4120,52 +4140,777 @@ impl FlowlistApp {
 
     fn inspector_notes(&self, notes: &str, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let editing =
-            self.editing == Some(EditField::Notes) && self.focus == super::FocusArea::Field;
-        let mut row = div()
+        let header = div()
             .flex()
-            .flex_col()
-            .gap_1()
-            .child(div().text_xs().text_color(theme.text_faint).child("Notes"));
-        if editing {
-            row = row.child(widgets::text_area_with_cursor(
-                theme,
-                &self.field,
-                "Add notes",
-                true,
-                140.0,
-                cx.listener(|this, hit: &widgets::TextHit, _, cx| this.field_text_hit(hit, cx)),
-            ));
-        } else {
+            .items_center()
+            .justify_between()
+            .child(div().text_xs().text_color(theme.text_faint).child("Notes"))
+            .when(!self.notes_expanded, |this| {
+                this.child(
+                    div()
+                        .id("notes-expand")
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .w(px(20.))
+                        .h(px(20.))
+                        .rounded_sm()
+                        .text_color(theme.text_faint)
+                        .cursor_pointer()
+                        .hover(|style| style.bg(theme.hover).text_color(theme.text))
+                        .flow_tip(self, cx, theme, "Open full view")
+                        .child(self.notes_probe("expand", "⤢"))
+                        .on_click(cx.listener(|this, _, _, cx| this.expand_notes(cx))),
+                )
+            });
+        let mut row = div().flex().flex_col().gap_1().child(header);
+        if self.notes_expanded {
             row = row.child(
                 div()
-                    .id("field:notes")
                     .w_full()
-                    .min_w_0()
-                    .whitespace_normal()
-                    .min_h(px(52.))
-                    .p_2()
+                    .p_3()
                     .rounded_lg()
                     .border_1()
                     .border_color(theme.border)
-                    .bg(theme.field)
+                    .bg(theme.bg)
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(icons::icon(Icon::FileText, 14.0, theme.text_faint))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(theme.text_dim)
+                                    .child("Notes opened in full view"),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.text_faint)
+                                    .child("Finish or cancel in the expanded editor."),
+                            ),
+                    ),
+            );
+            return row;
+        }
+
+        let (preview, truncated) = super::richtext::compact_preview(notes, 6, 220);
+        let image_count = notes
+            .lines()
+            .filter(|line| line.trim_start().starts_with("!["))
+            .count();
+        let shown = if truncated { preview.as_str() } else { notes };
+        let body = if truncated && shown.trim().is_empty() && image_count > 0 {
+            div()
+                .text_color(theme.text_faint)
+                .child(format!(
+                    "{image_count} image{} — open full view",
+                    if image_count == 1 { "" } else { "s" }
+                ))
+                .into_any_element()
+        } else if super::richtext::is_rich(shown) {
+            super::richtext::render(theme, shown, 14.0)
+        } else if shown.is_empty() {
+            div()
+                .text_color(theme.text_faint)
+                .child("Add notes")
+                .into_any_element()
+        } else {
+            div().child(shown.to_string()).into_any_element()
+        };
+        let mut notes_box = div()
+            .id("field:notes")
+            .w_full()
+            .min_w_0()
+            .whitespace_normal()
+            .min_h(px(52.))
+            .p_2()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.bg)
+            .cursor_pointer()
+            .hover(|style| style.bg(theme.hover))
+            .text_size(px(14.))
+            .line_height(px(21.))
+            .text_color(theme.text)
+            .on_drop::<gpui::ExternalPaths>(cx.listener(
+                |this, paths: &gpui::ExternalPaths, _, cx| {
+                    let paths: Vec<String> = paths
+                        .paths()
+                        .iter()
+                        .map(|path| path.to_string_lossy().to_string())
+                        .collect();
+                    this.attach_note_files(paths, cx);
+                },
+            ))
+            .child(body)
+            .on_click(cx.listener(|this, _, _, cx| this.expand_notes(cx)));
+        if truncated {
+            notes_box = notes_box.max_h(px(170.)).overflow_hidden();
+        }
+        row = row.child(notes_box);
+        if truncated {
+            row = row.child(
+                div()
+                    .id("notes-open-full")
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .text_xs()
+                    .text_color(theme.accent)
                     .cursor_pointer()
-                    .hover(|style| style.bg(theme.hover))
-                    .text_sm()
-                    .text_color(if notes.is_empty() {
-                        theme.text_faint
+                    .hover(|style| style.text_color(theme.text))
+                    .child(if image_count > 0 {
+                        format!(
+                            "⤢ {image_count} image{} · Open full view",
+                            if image_count == 1 { "" } else { "s" }
+                        )
                     } else {
-                        theme.text
+                        "⤢ Open full view".to_string()
                     })
-                    .child(if notes.is_empty() {
-                        "Add notes".to_string()
-                    } else {
-                        notes.to_string()
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| this.begin_edit(EditField::Notes, cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.expand_notes(cx))),
             );
         }
         row
+    }
+
+    fn notes_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let titled = |id: &'static str, icon: gpui::Div, title: &'static str| {
+            div()
+                .id(id)
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap_0p5()
+                .min_w(px(44.))
+                .h(px(44.))
+                .px(px(4.))
+                .rounded_sm()
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.hover))
+                .child(self.notes_probe(
+                    id,
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap_0p5()
+                        .child(
+                            div()
+                                .h(px(20.))
+                                .flex()
+                                .items_center()
+                                .child(icon.text_sm().text_color(theme.text)),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.text_faint)
+                                .child(title),
+                        ),
+                ))
+        };
+        let divider = || div().w(px(1.)).h(px(26.)).bg(theme.border_soft);
+
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(4.))
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .border_1()
+            .border_color(theme.border_soft)
+            .bg(theme.bg)
+            .child(
+                titled(
+                    "notes-h1",
+                    div().child("H1").font_weight(gpui::FontWeight::BOLD),
+                    "Heading 1",
+                )
+                .flow_tip(self, cx, theme, "Heading 1")
+                .on_click(cx.listener(|this, _, _, cx| this.set_note_heading(1, cx))),
+            )
+            .child(
+                titled(
+                    "notes-h2",
+                    div().child("H2").font_weight(gpui::FontWeight::SEMIBOLD),
+                    "Heading 2",
+                )
+                .flow_tip(self, cx, theme, "Heading 2")
+                .on_click(cx.listener(|this, _, _, cx| this.set_note_heading(2, cx))),
+            )
+            .child(
+                titled("notes-h3", div().child("H3"), "Heading 3")
+                    .flow_tip(self, cx, theme, "Heading 3")
+                    .on_click(cx.listener(|this, _, _, cx| this.set_note_heading(3, cx))),
+            )
+            .child(divider())
+            .child(
+                titled(
+                    "notes-bold",
+                    div().child("B").font_weight(gpui::FontWeight::BOLD),
+                    "Bold",
+                )
+                .flow_tip(self, cx, theme, "Bold (⌘B)")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.wrap_note_selection("**", "**", cx)
+                })),
+            )
+            .child(
+                titled("notes-italic", div().child("I").italic(), "Italic")
+                    .flow_tip(self, cx, theme, "Italic (⌘I)")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.wrap_note_selection("*", "*", cx)
+                    })),
+            )
+            .child(
+                titled(
+                    "notes-strike",
+                    div().child("S").line_through(),
+                    "Strike",
+                )
+                .flow_tip(self, cx, theme, "Strikethrough")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.wrap_note_selection("~~", "~~", cx)
+                })),
+            )
+            .child(
+                titled(
+                    "notes-underline",
+                    div().child("U").underline(),
+                    "Underline",
+                )
+                .flow_tip(self, cx, theme, "Underline (⌘U)")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.wrap_note_selection("++", "++", cx)
+                })),
+            )
+            .child(
+                titled(
+                    "notes-code",
+                    div().child("`").font_family("Menlo"),
+                    "Code",
+                )
+                .flow_tip(self, cx, theme, "Inline code (⌘`)")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.wrap_note_selection("`", "`", cx)
+                })),
+            )
+            .child(divider())
+            .child(
+                titled("notes-bullet", div().child("•"), "Bullet")
+                    .flow_tip(self, cx, theme, "Bullet list (⌘⇧8)")
+                    .on_click(cx.listener(|this, _, _, cx| this.set_note_block("- ", cx))),
+            )
+            .child(
+                titled("notes-numbered", div().child("1."), "Number")
+                    .flow_tip(self, cx, theme, "Numbered list (⌘⇧7)")
+                    .on_click(cx.listener(|this, _, _, cx| this.set_note_block("1. ", cx))),
+            )
+            .child(
+                titled("notes-quote", div().child("❝"), "Quote")
+                    .flow_tip(self, cx, theme, "Quote (⌘⇧9)")
+                    .on_click(cx.listener(|this, _, _, cx| this.set_note_block("> ", cx))),
+            )
+            .child(divider())
+            .child(self.notes_attach_tool(cx))
+            .child(divider())
+            .child(
+                titled("notes-font-minus", div().child("A−"), "Smaller")
+                    .flow_tip(self, cx, theme, "Smaller text (⌘-)")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.adjust_note_font(-1.0, cx)
+                    })),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap_0p5()
+                    .min_w(px(32.))
+                    .h(px(44.))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(theme.text)
+                            .child(format!("{}", self.notes_font_size as i32)),
+                    )
+                    .child(div().text_xs().text_color(theme.text_faint).child("Size")),
+            )
+            .child(
+                titled("notes-font-plus", div().child("A+"), "Larger")
+                    .flow_tip(self, cx, theme, "Larger text (⌘=)")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.adjust_note_font(1.0, cx)
+                    })),
+            )
+            .into_any_element()
+    }
+
+    fn notes_attach_tool(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        div()
+            .id("notes-attach")
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_0p5()
+            .min_w(px(44.))
+            .h(px(44.))
+            .px(px(4.))
+            .rounded_sm()
+            .cursor_pointer()
+            .hover(|style| style.bg(theme.hover))
+            .flow_tip(self, cx, theme, "Attach a file or image")
+            .child(self.notes_probe(
+                "notes-attach",
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_0p5()
+                    .child(
+                        div()
+                            .h(px(20.))
+                            .flex()
+                            .items_center()
+                            .child(icons::icon(Icon::Paperclip, 13.0, theme.text)),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.text_faint)
+                            .child("Attach"),
+                    ),
+            ))
+            .on_click(cx.listener(|this, _, _, cx| this.pick_note_files(cx)))
+            .into_any_element()
+    }
+
+    fn notes_preview_toggle(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let width = self.window_size.map(|(width, _)| width).unwrap_or(1254.0);
+        if self.notes_read_mode || width < 760.0 {
+            return div().into_any_element();
+        }
+        div()
+            .id("notes-preview-toggle")
+            .flex()
+            .items_center()
+            .gap_1()
+            .px_2()
+            .h(px(24.))
+            .rounded_md()
+            .text_xs()
+            .bg(if self.notes_edit_preview {
+                theme.selection
+            } else {
+                theme.clear
+            })
+            .text_color(if self.notes_edit_preview {
+                theme.accent
+            } else {
+                theme.text_dim
+            })
+            .cursor_pointer()
+            .hover(|style| style.bg(theme.hover))
+            .flow_tip(self, cx, theme, "Show or hide the live preview")
+            .child(self.notes_probe(
+                "preview-toggle",
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(icons::icon(
+                        Icon::PanelRight,
+                        11.0,
+                        if self.notes_edit_preview {
+                            theme.accent
+                        } else {
+                            theme.text_dim
+                        },
+                    ))
+                    .child("Preview"),
+            ))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.notes_edit_preview = !this.notes_edit_preview;
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    /// The expanded Notes editor: one centered card with the same buffer and
+    /// toolbar as the compact field, a live preview and Cancel and Done.
+    pub(super) fn render_notes_expanded(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let (viewport_width, viewport_height) = self.window_size.unwrap_or((1254.0, 1000.0));
+        let width = (viewport_width - 80.0).clamp(560.0, 980.0);
+        let height = (viewport_height * 0.86).clamp(440.0, 860.0);
+        let body_height = (height - 230.0).max(220.0);
+        let read_mode = self.notes_read_mode;
+        let split = !read_mode && self.notes_edit_preview && width >= 760.0;
+        let show_editor = !read_mode;
+        let show_preview = read_mode || split;
+        let task_title = self
+            .selected_one()
+            .and_then(|id| self.store.db().tasks.get(&id))
+            .map(|task| task.title.clone())
+            .unwrap_or_default();
+
+        let header = div()
+            .flex()
+            .items_start()
+            .justify_between()
+            .gap_4()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .text_lg()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child("Notes"),
+                    )
+                    .when(!task_title.is_empty(), |this| {
+                        this.child(
+                            div()
+                                .max_w(px(520.))
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_xs()
+                                .text_color(theme.text_faint)
+                                .child(task_title),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .flex_shrink_0()
+                    .child(self.notes_preview_toggle(cx))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(2.))
+                            .p_0p5()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(theme.border_soft)
+                            .bg(theme.field)
+                            .child(
+                                div()
+                                    .id("notes-mode-edit")
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .px_2()
+                                    .h(px(22.))
+                                    .rounded_sm()
+                                    .text_xs()
+                                    .bg(if !read_mode {
+                                        theme.selection
+                                    } else {
+                                        theme.clear
+                                    })
+                                    .text_color(if !read_mode {
+                                        theme.accent
+                                    } else {
+                                        theme.text_dim
+                                    })
+                                    .cursor_pointer()
+                                    .hover(|style| style.bg(theme.hover))
+                                    .flow_tip(self, cx, theme, "Edit the Markdown")
+                                    .child(self.notes_probe(
+                                        "mode-edit",
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_1()
+                                            .child(icons::icon(
+                                                Icon::Pencil,
+                                                11.0,
+                                                if !read_mode {
+                                                    theme.accent
+                                                } else {
+                                                    theme.text_dim
+                                                },
+                                            ))
+                                            .child("Edit"),
+                                    ))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.notes_read_mode = false;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id("notes-mode-read")
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .px_2()
+                                    .h(px(22.))
+                                    .rounded_sm()
+                                    .text_xs()
+                                    .bg(if read_mode {
+                                        theme.selection
+                                    } else {
+                                        theme.clear
+                                    })
+                                    .text_color(if read_mode {
+                                        theme.accent
+                                    } else {
+                                        theme.text_dim
+                                    })
+                                    .cursor_pointer()
+                                    .hover(|style| style.bg(theme.hover))
+                                    .flow_tip(self, cx, theme, "Read the rendered note")
+                                    .child(self.notes_probe(
+                                        "mode-read",
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_1()
+                                            .child(icons::icon(
+                                                Icon::Eye,
+                                                11.0,
+                                                if read_mode {
+                                                    theme.accent
+                                                } else {
+                                                    theme.text_dim
+                                                },
+                                            ))
+                                            .child("Read"),
+                                    ))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.notes_read_mode = true;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("notes-expanded-close")
+                            .cursor_pointer()
+                            .text_color(theme.text_faint)
+                            .hover(|style| style.text_color(theme.text))
+                            .flow_tip(self, cx, theme, "Close (Esc)")
+                            .child(icons::icon(Icon::Close, 14.0, theme.text_faint))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.close_notes_expanded(false, cx)
+                            })),
+                    ),
+            );
+
+        let editor = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .id("notes-expanded-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.notes_expanded_scroll)
+                    .on_drop::<gpui::ExternalPaths>(cx.listener(
+                        |this, paths: &gpui::ExternalPaths, _, cx| {
+                            let paths: Vec<String> = paths
+                                .paths()
+                                .iter()
+                                .map(|path| path.to_string_lossy().to_string())
+                                .collect();
+                            this.attach_note_files(paths, cx);
+                        },
+                    ))
+                    .child(self.notes_probe(
+                        "expanded-editor",
+                        widgets::text_area_with_size_and_cursor_plain(
+                            theme,
+                            &self.field,
+                            "Write in Markdown — # heading, **bold**, *italic*, - list",
+                            true,
+                            body_height,
+                            self.notes_font_size,
+                            (self.notes_font_size * 1.55).max(20.0),
+                            cx.listener(|this, hit: &widgets::TextHit, _, cx| {
+                                this.field_text_hit(hit, cx)
+                            }),
+                        ),
+                    )),
+            );
+
+        let preview_text = self.field.text();
+        let preview_body = if preview_text.trim().is_empty() {
+            div()
+                .text_color(theme.text_faint)
+                .child("Nothing written yet.")
+                .into_any_element()
+        } else if super::richtext::is_rich(preview_text) {
+            super::richtext::render(theme, preview_text, self.notes_font_size)
+        } else {
+            div()
+                .w_full()
+                .whitespace_normal()
+                .text_size(px(self.notes_font_size))
+                .line_height(px((self.notes_font_size * 1.55).max(20.0)))
+                .child(preview_text.to_string())
+                .into_any_element()
+        };
+        let preview = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .pl_4()
+            .when(!read_mode, |this| {
+                this.border_l_1().border_color(theme.border_soft)
+            })
+            .when(!read_mode, |this| {
+                this.child(
+                    div()
+                        .text_xs()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(theme.text_faint)
+                        .child("Preview"),
+                )
+            })
+            .child(
+                div()
+                    .id("notes-expanded-preview")
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.notes_preview_scroll)
+                    .child(div().p_1().w_full().child(preview_body)),
+            );
+
+        let mut body = div().flex().flex_1().min_h_0().w_full().gap_4();
+        if show_editor {
+            body = body.child(editor);
+        }
+        if show_preview {
+            body = body.child(preview);
+        }
+
+        let words = self.field.text().split_whitespace().count();
+        let chars = self.field.text().chars().count();
+        let minutes = if words == 0 {
+            0
+        } else {
+            words.div_ceil(220)
+        };
+        let footer = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_4()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.text_faint)
+                    .child(format!(
+                        "{words} words · {chars} characters · {minutes} min read · Markdown"
+                    )),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .id("notes-expanded-cancel")
+                            .child(self.notes_probe(
+                                "cancel",
+                                widgets::button(theme, "Cancel", false),
+                            ))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.close_notes_expanded(false, cx)
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id("notes-expanded-done")
+                            .child(self.notes_probe(
+                                "done",
+                                widgets::button(theme, "Done", true),
+                            ))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.close_notes_expanded(true, cx)
+                            })),
+                    ),
+            );
+
+        let mut card = div()
+            .id("notes-expanded-card")
+            .w(px(width))
+            .h(px(height))
+            .flex()
+            .flex_col()
+            .gap_3()
+            .p_4()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.bg)
+            .shadow_lg()
+            .occlude()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|_, _, _, cx| cx.stop_propagation()),
+            )
+            .child(header)
+            .when(read_mode, |this| {
+                this.child(div().w_full().h(px(1.)).bg(theme.border_soft))
+            });
+        if show_editor {
+            card = card.child(self.notes_toolbar(cx));
+        }
+        card = card.child(body).child(footer);
+
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .occlude()
+            .bg(gpui::rgba(0x00000055))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| this.close_notes_expanded(false, cx)),
+            )
+            .child(super::fade_in("notes-expanded-fade", card))
+            .into_any_element()
     }
 
     fn inspector_suggestions(

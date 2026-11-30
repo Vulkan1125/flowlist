@@ -19,6 +19,7 @@ mod modals;
 mod notifications;
 mod perspective;
 mod preview;
+mod richtext;
 mod quick_capture;
 mod reminder;
 mod screen_picker;
@@ -928,6 +929,8 @@ pub struct FlowlistApp {
     batch_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
     /// Notification inspector controls, measured for GUI probes.
     notification_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
+    /// Notes toolbar and expanded-editor boxes, so a probe can click them.
+    notes_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
     /// Calendar event agenda rows and month-grid chips, measured for probes.
     calendar_event_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
     calendar_chip_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
@@ -1054,6 +1057,17 @@ pub struct FlowlistApp {
     checklist_buffer: text::TextBuffer,
     checklist_editing: Option<ChecklistId>,
     editing: Option<EditField>,
+    /// The Notes field opened as a centered editor over the window.
+    notes_expanded: bool,
+    notes_expanded_original: Option<String>,
+    notes_expanded_scroll: ScrollHandle,
+    /// Show the live Markdown preview beside the expanded editor.
+    notes_read_mode: bool,
+    notes_preview_scroll: ScrollHandle,
+    /// Show the live preview while editing in the expanded notes editor.
+    notes_edit_preview: bool,
+    /// Font size for the note editor and preview.
+    notes_font_size: f32,
     field_error: Option<String>,
     /// The task created by `o`/`O` while its title is still being typed.
     /// Inspector actions stay out of the way until the title is committed.
@@ -1518,6 +1532,16 @@ impl FlowlistApp {
             checklist_buffer: text::TextBuffer::empty(),
             checklist_editing: None,
             editing: None,
+            notes_expanded: false,
+            notes_expanded_original: None,
+            notes_expanded_scroll: ScrollHandle::new(),
+            notes_read_mode: false,
+            notes_preview_scroll: ScrollHandle::new(),
+            notes_edit_preview: false,
+            notes_font_size: session
+                .notes_font_size
+                .unwrap_or(14.0)
+                .clamp(12.0, 22.0),
             field_error: None,
             draft_task: None,
             modal: None,
@@ -1530,6 +1554,7 @@ impl FlowlistApp {
             batch_selection: Vec::new(),
             batch_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             notification_boxes: Rc::new(RefCell::new(BTreeMap::new())),
+            notes_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             calendar_event_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             calendar_chip_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             inspector_section_boxes: Rc::new(RefCell::new(BTreeMap::new())),
@@ -2095,6 +2120,7 @@ impl FlowlistApp {
                 .collect(),
             focus_banner: Some(self.show_focus_banner),
             inspector_sections: self.inspector_sections.clone(),
+            notes_font_size: Some(self.notes_font_size),
             toolbar_labels: Some(self.show_toolbar_labels),
             default_layout: self.default_layout,
             shared_layout_enabled: self.shared_layout_enabled,
@@ -3694,6 +3720,231 @@ impl FlowlistApp {
         self.open_modal(modals::Modal::attach_link(target), cx);
     }
 
+    /// The task or project whose inspector is open, used when a note paste or
+    /// drop turns into an attachment.
+    fn notes_attachment_target(&self) -> Option<(Option<TaskId>, Option<ProjectId>)> {
+        if let Some(task) = self.selected_one() {
+            Some((Some(task), None))
+        } else {
+            match &self.view {
+                View::Project(id) => Some((None, Some(id.clone()))),
+                _ => None,
+            }
+        }
+    }
+
+    fn note_attachment_urls(&self) -> Vec<String> {
+        let Some((task, project)) = self.notes_attachment_target() else {
+            return Vec::new();
+        };
+        let attachments = if let Some(task) = task {
+            self.store
+                .db()
+                .tasks
+                .get(&task)
+                .map(|task| task.attachments.clone())
+                .unwrap_or_default()
+        } else if let Some(project) = project {
+            self.store
+                .db()
+                .projects
+                .get(&project)
+                .map(|project| project.attachments.clone())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        attachments
+            .iter()
+            .map(|path| {
+                flowlist_core::model::attachment::attachment_url(path).to_string()
+            })
+            .collect()
+    }
+
+    /// Attach paths or named links from the notes box. This is deliberately
+    /// separate from the file picker so paste and drop can say what happened.
+    fn attach_note_paths(&mut self, items: Vec<String>, cx: &mut Context<Self>) -> bool {
+        let Some((task, project)) = self.notes_attachment_target() else {
+            self.toast = Some("Select a task or project first".to_string());
+            cx.notify();
+            return false;
+        };
+        let existing = self.note_attachment_urls();
+        let mut fresh = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut skipped = 0;
+        for item in items {
+            let item = item.trim().to_string();
+            if item.is_empty() {
+                continue;
+            }
+            let url = flowlist_core::model::attachment::attachment_url(&item).to_string();
+            if existing.contains(&url) || !seen.insert(url) {
+                skipped += 1;
+            } else {
+                fresh.push(item);
+            }
+        }
+        if fresh.is_empty() {
+            if skipped > 0 {
+                self.toast = Some("Already attached".to_string());
+                cx.notify();
+                return true;
+            }
+            return false;
+        }
+        let count = fresh.len();
+        let first = fresh[0].clone();
+        self.add_attachments(task, project, fresh, cx);
+        self.toast = Some(if count == 1 {
+            format!(
+                "Attached {}",
+                flowlist_core::model::attachment::attachment_name(&first)
+            )
+        } else {
+            format!("Attached {count} items")
+        });
+        cx.notify();
+        true
+    }
+
+    /// Insert an image reference at the caret, on its own line.
+    fn insert_note_image_markup(&mut self, path: &str, cx: &mut Context<Self>) {
+        let name = flowlist_core::model::attachment::attachment_name(path);
+        let before: String = self.field.text().chars().take(self.field.cursor()).collect();
+        let after: String = self
+            .field
+            .text()
+            .chars()
+            .skip(self.field.cursor())
+            .collect();
+        let mut markup = String::new();
+        if !before.is_empty() && !before.ends_with('\n') {
+            markup.push('\n');
+        }
+        markup.push_str(&format!("![{name}]({path})"));
+        if !after.is_empty() && !after.starts_with('\n') {
+            markup.push('\n');
+        }
+        self.field.insert_str(&markup);
+        cx.notify();
+    }
+
+    /// Attach paths and, for images, also put a Markdown reference in the
+    /// note so the image can be viewed inline.
+    fn attach_note_files(&mut self, paths: Vec<String>, cx: &mut Context<Self>) -> bool {
+        let images: Vec<String> = paths
+            .iter()
+            .filter(|path| is_image_path(path))
+            .cloned()
+            .collect();
+        let handled = self.attach_note_paths(paths, cx);
+        if handled {
+            for image in images {
+                self.insert_note_image_markup(&image, cx);
+            }
+        }
+        handled
+    }
+
+    /// Ask for files from the toolbar. Images also insert an inline reference.
+    fn pick_note_files(&mut self, cx: &mut Context<Self>) {
+        if self.notes_attachment_target().is_none() {
+            self.toast = Some("Select a task or project first".to_string());
+            cx.notify();
+            return;
+        }
+        let picked = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Attach".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else {
+                return;
+            };
+            let paths: Vec<String> = paths
+                .into_iter()
+                .map(|path| path.to_string_lossy().to_string())
+                .collect();
+            if paths.is_empty() {
+                return;
+            }
+            this.update(cx, |this, cx| {
+                this.attach_note_files(paths, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Save an image copied to the clipboard under the library and attach it
+    /// like any other file. The note itself is left alone.
+    fn attach_clipboard_image(&mut self, image: &gpui::Image, cx: &mut Context<Self>) -> bool {
+        if self.notes_attachment_target().is_none() {
+            self.toast = Some("Select a task or project first".to_string());
+            cx.notify();
+            return false;
+        }
+        if image.bytes.is_empty() {
+            return false;
+        }
+        let ext = match image.format {
+            gpui::ImageFormat::Png => "png",
+            gpui::ImageFormat::Jpeg => "jpg",
+            gpui::ImageFormat::Webp => "webp",
+            gpui::ImageFormat::Gif => "gif",
+            gpui::ImageFormat::Svg => "svg",
+            gpui::ImageFormat::Bmp => "bmp",
+            gpui::ImageFormat::Tiff => "tiff",
+        };
+        let dir = self.store.paths().root.join("attachments");
+        if let Err(error) = std::fs::create_dir_all(&dir) {
+            self.toast = Some(format!("Could not save the image: {error}"));
+            cx.notify();
+            return true;
+        }
+        let path = dir.join(format!(
+            "note-image-{}.{}",
+            flowlist_core::time::now().timestamp_millis(),
+            ext
+        ));
+        if let Err(error) = std::fs::write(&path, &image.bytes) {
+            self.toast = Some(format!("Could not save the image: {error}"));
+            cx.notify();
+            return true;
+        }
+        self.attach_note_files(vec![path.to_string_lossy().to_string()], cx)
+    }
+
+    /// A single pasted URL or existing file path becomes an attachment. Mixed
+    /// prose, code blocks and ordinary text fall through to the normal paste.
+    fn try_attach_pasted_note(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+        let trimmed = text.trim();
+        if trimmed.is_empty() || trimmed.chars().any(char::is_whitespace) {
+            return false;
+        }
+        let before: String = self.field.text().chars().take(self.field.cursor()).collect();
+        if before.match_indices("```").count() % 2 == 1 {
+            return false;
+        }
+        match note_paste_item(trimmed) {
+            Some(NotePasteItem::Link(url)) => {
+                let name = if self.field.has_selection() {
+                    self.field.selected_text()
+                } else {
+                    String::new()
+                };
+                let stored = flowlist_core::model::attachment::link_with_name(&url, &name);
+                self.attach_note_paths(vec![stored], cx)
+            }
+            Some(NotePasteItem::Path(path)) => self.attach_note_files(vec![path], cx),
+            None => false,
+        }
+    }
+
     fn add_attachments(
         &mut self,
         task: Option<TaskId>,
@@ -4309,7 +4560,11 @@ impl FlowlistApp {
     }
 
     fn project_suggestions(&self) -> Vec<String> {
-        if self.editing != Some(EditField::Project) || self.focus != FocusArea::Field {
+        if self.notes_expanded
+            || self.editing == Some(EditField::Notes)
+            || self.editing != Some(EditField::Project)
+            || self.focus != FocusArea::Field
+        {
             return Vec::new();
         }
         let query = self.field.text().trim().to_string();
@@ -4330,6 +4585,9 @@ impl FlowlistApp {
     }
 
     fn choose_project_suggestion(&mut self, path: String, cx: &mut Context<Self>) {
+        if self.notes_expanded || self.editing == Some(EditField::Notes) {
+            return;
+        }
         self.field.set(path);
         self.suggestion_index = 0;
         self.suggestion_engaged = false;
@@ -7011,6 +7269,38 @@ impl FlowlistApp {
             return;
         }
 
+        // The expanded note editor owns every key while it is open. Reading
+        // mode swallows everything except Escape and ⌘⏎ so global vim and app
+        // shortcuts cannot edit or move the list behind it.
+        if self.notes_expanded {
+            if self.notes_read_mode {
+                match stroke.key.as_str() {
+                    "escape" => self.close_notes_expanded(false, cx),
+                    "enter" | "return" if mods.platform => self.close_notes_expanded(true, cx),
+                    _ => {}
+                }
+                return;
+            }
+            self.focus = FocusArea::Field;
+            self.editing = Some(EditField::Notes);
+            self.suggestion_engaged = false;
+            self.suggestion_index = 0;
+            // Enter belongs to the note before any generic field or app
+            // shortcut gets a chance to commit it. ⌘⏎ is the only save chord.
+            if mods.platform && (stroke.key == "enter" || stroke.key == "return") {
+                self.close_notes_expanded(true, cx);
+                return;
+            }
+            if !mods.platform && !mods.shift && (stroke.key == "enter" || stroke.key == "return") {
+                self.notes_newline(cx);
+                return;
+            }
+            if !mods.platform && stroke.key == "tab" {
+                self.indent_note_lines(mods.shift, cx);
+                return;
+            }
+        }
+
         if self.quick_open.is_some() {
             self.handle_quick_open_key(event, cx);
             return;
@@ -7053,6 +7343,17 @@ impl FlowlistApp {
             window.focus(&self.focus_handle);
             cx.notify();
             return;
+        }
+
+        if self.notes_expanded {
+            if !mods.platform && stroke.key == "escape" {
+                self.close_notes_expanded(false, cx);
+                return;
+            }
+            if mods.platform && (stroke.key == "enter" || stroke.key == "return") {
+                self.close_notes_expanded(true, cx);
+                return;
+            }
         }
 
         if self.focus == FocusArea::Modal {
@@ -7207,6 +7508,65 @@ impl FlowlistApp {
             } else {
                 None
             };
+            if self.focus == FocusArea::Field && self.editing == Some(EditField::Notes) {
+                if mods.platform
+                    && (stroke.key == "enter" || stroke.key == "return")
+                    && !self.notes_expanded
+                {
+                    self.commit_field(cx);
+                    return;
+                }
+                if mods.platform && matches!(stroke.key.as_str(), "-" | "=" | "+") {
+                    self.adjust_note_font(if stroke.key == "-" { -1.0 } else { 1.0 }, cx);
+                    return;
+                }
+                if mods.platform && mods.shift {
+                    match stroke.key.as_str() {
+                        "7" | "&" => {
+                            self.set_note_block("1. ", cx);
+                            return;
+                        }
+                        "8" | "*" => {
+                            self.set_note_block("- ", cx);
+                            return;
+                        }
+                        "9" | "(" => {
+                            self.set_note_block("> ", cx);
+                            return;
+                        }
+                        _ => {}
+                    }
+                }
+                if mods.platform && !mods.shift {
+                    match stroke.key.as_str() {
+                        "b" => {
+                            self.wrap_note_selection("**", "**", cx);
+                            return;
+                        }
+                        "i" => {
+                            self.wrap_note_selection("*", "*", cx);
+                            return;
+                        }
+                        "u" => {
+                            self.wrap_note_selection("++", "++", cx);
+                            return;
+                        }
+                        "`" => {
+                            self.wrap_note_selection("`", "`", cx);
+                            return;
+                        }
+                        _ => {}
+                    }
+                }
+                if !mods.platform && (stroke.key == "enter" || stroke.key == "return") && !mods.shift {
+                    self.notes_newline(cx);
+                    return;
+                }
+                if !mods.platform && stroke.key == "tab" {
+                    self.indent_note_lines(mods.shift, cx);
+                    return;
+                }
+            }
             if mods.platform && stroke.key == "a" {
                 if let Some(buffer) = self.active_buffer_mut() {
                     buffer.select_all();
@@ -7444,6 +7804,27 @@ impl FlowlistApp {
                 | FocusArea::TagInput
                 | FocusArea::Checklist
         ) {
+            if self.focus == FocusArea::Field
+                && self.editing == Some(EditField::Notes)
+                && mods.platform
+                && stroke.key == "v"
+                && let Some(item) = cx.read_from_clipboard()
+            {
+                if let Some(text) = item.text()
+                    && self.try_attach_pasted_note(&text, cx)
+                {
+                    return;
+                }
+                let image = item.entries().iter().find_map(|entry| match entry {
+                    gpui::ClipboardEntry::Image(image) => Some(image.clone()),
+                    gpui::ClipboardEntry::String(_) => None,
+                });
+                if let Some(image) = image
+                    && self.attach_clipboard_image(&image, cx)
+                {
+                    return;
+                }
+            }
             let paste = if mods.platform && stroke.key == "v" {
                 cx.read_from_clipboard().and_then(|item| item.text())
             } else {
@@ -8434,6 +8815,265 @@ impl FlowlistApp {
         cx.notify();
     }
 
+    /// Open the Notes field as a larger editor over the window. The compact
+    /// editor and the expanded one share the same buffer and one commit.
+    fn expand_notes(&mut self, cx: &mut Context<Self>) {
+        if self.editing != Some(EditField::Notes) {
+            self.begin_edit(EditField::Notes, cx);
+        }
+        if self.editing != Some(EditField::Notes) {
+            return;
+        }
+        self.notes_expanded_original = Some(self.field.text().to_string());
+        self.notes_expanded = true;
+        self.suggestion_engaged = false;
+        self.suggestion_index = 0;
+        cx.notify();
+    }
+
+    fn adjust_note_font(&mut self, delta: f32, cx: &mut Context<Self>) {
+        self.notes_font_size = (self.notes_font_size + delta).clamp(12.0, 22.0);
+        self.save_session();
+        cx.notify();
+    }
+
+    fn close_notes_expanded(&mut self, save: bool, cx: &mut Context<Self>) {
+        if !self.notes_expanded {
+            return;
+        }
+        self.notes_expanded = false;
+        let original = self.notes_expanded_original.take();
+        if save {
+            self.commit_field(cx);
+        } else {
+            if let Some(original) = original {
+                self.field.set(original);
+            }
+            self.editing = None;
+            self.field_error = None;
+            self.focus = FocusArea::Content;
+            cx.notify();
+        }
+    }
+
+    /// Wrap the notes selection (or insert an empty pair at the caret) with
+    /// Markdown markers.
+    fn wrap_note_selection(&mut self, before: &str, after: &str, cx: &mut Context<Self>) {
+        if self.field.has_selection() {
+            let selected = self.field.selected_text();
+            self.field.delete_selection();
+            self.field.insert_str(before);
+            self.field.insert_str(&selected);
+            self.field.insert_str(after);
+        } else {
+            self.field.insert_str(before);
+            self.field.insert_str(after);
+            let caret = self
+                .field
+                .cursor_chars()
+                .saturating_sub(after.chars().count());
+            self.field.set_cursor(caret, false);
+        }
+        cx.notify();
+    }
+
+    /// Replace the line under the caret and place the caret at the same
+    /// relative offset inside its content.
+    fn replace_note_line(
+        &mut self,
+        new_line: String,
+        content_offset: usize,
+        prefix_chars: usize,
+        cx: &mut Context<Self>,
+    ) {
+        let caret = self.field.cursor();
+        let text = self.field.text().to_string();
+        let chars: Vec<char> = text.chars().collect();
+        let line_start = chars[..caret]
+            .iter()
+            .rposition(|ch| *ch == '\n')
+            .map(|index| index + 1)
+            .unwrap_or(0);
+        let line_end = chars[caret..]
+            .iter()
+            .position(|ch| *ch == '\n')
+            .map(|offset| caret + offset)
+            .unwrap_or(chars.len());
+        let mut rebuilt = String::new();
+        rebuilt.extend(&chars[..line_start]);
+        rebuilt.push_str(&new_line);
+        rebuilt.extend(&chars[line_end..]);
+        self.field.set(rebuilt);
+        self.field
+            .set_cursor(line_start + prefix_chars + content_offset, false);
+        cx.notify();
+    }
+
+    /// Apply or replace a heading marker on the current line.
+    fn set_note_heading(&mut self, level: usize, cx: &mut Context<Self>) {
+        let caret = self.field.cursor();
+        let text = self.field.text().to_string();
+        let chars: Vec<char> = text.chars().collect();
+        let line_start = chars[..caret]
+            .iter()
+            .rposition(|ch| *ch == '\n')
+            .map(|index| index + 1)
+            .unwrap_or(0);
+        let line_end = chars[caret..]
+            .iter()
+            .position(|ch| *ch == '\n')
+            .map(|offset| caret + offset)
+            .unwrap_or(chars.len());
+        let line: String = chars[line_start..line_end].iter().collect();
+        let indent: String = line.chars().take_while(|ch| *ch == ' ').collect();
+        let content = line[indent.len()..].trim_start_matches('#').trim_start();
+        let marker = format!("{} ", "#".repeat(level));
+        let new_line = format!("{indent}{marker}{content}");
+        let content_offset = caret
+            .saturating_sub(line_start)
+            .saturating_sub(indent.chars().count())
+            .min(content.chars().count());
+        self.replace_note_line(
+            new_line,
+            content_offset,
+            indent.chars().count() + marker.chars().count(),
+            cx,
+        );
+    }
+
+    /// Apply a bullet, numbered or quote marker, replacing any existing one.
+    fn set_note_block(&mut self, prefix: &str, cx: &mut Context<Self>) {
+        let caret = self.field.cursor();
+        let text = self.field.text().to_string();
+        let chars: Vec<char> = text.chars().collect();
+        let line_start = chars[..caret]
+            .iter()
+            .rposition(|ch| *ch == '\n')
+            .map(|index| index + 1)
+            .unwrap_or(0);
+        let line_end = chars[caret..]
+            .iter()
+            .position(|ch| *ch == '\n')
+            .map(|offset| caret + offset)
+            .unwrap_or(chars.len());
+        let line: String = chars[line_start..line_end].iter().collect();
+        let indent: String = line.chars().take_while(|ch| *ch == ' ').collect();
+        let trimmed = line[indent.len()..].trim_start();
+        let content = trimmed
+            .strip_prefix("- ")
+            .or_else(|| trimmed.strip_prefix("* "))
+            .or_else(|| trimmed.strip_prefix("+ "))
+            .or_else(|| trimmed.strip_prefix("> "))
+            .or_else(|| {
+                let digits = trimmed.chars().take_while(|ch| ch.is_ascii_digit()).count();
+                if digits > 0 {
+                    trimmed[digits..]
+                        .strip_prefix(". ")
+                        .map(|rest| rest)
+                } else {
+                    None
+                }
+            })
+            .unwrap_or(trimmed);
+        let new_line = format!("{indent}{prefix}{content}");
+        let content_offset = caret
+            .saturating_sub(line_start)
+            .saturating_sub(indent.chars().count())
+            .min(content.chars().count());
+        self.replace_note_line(
+            new_line,
+            content_offset,
+            indent.chars().count() + prefix.chars().count(),
+            cx,
+        );
+    }
+
+    /// Enter in a note continues a list or quote; an empty item ends it.
+    fn notes_newline(&mut self, cx: &mut Context<Self>) {
+        let caret = self.field.cursor();
+        let text = self.field.text().to_string();
+        let chars: Vec<char> = text.chars().collect();
+        let line_start = chars[..caret]
+            .iter()
+            .rposition(|ch| *ch == '\n')
+            .map(|index| index + 1)
+            .unwrap_or(0);
+        let line_end = chars[caret..]
+            .iter()
+            .position(|ch| *ch == '\n')
+            .map(|offset| caret + offset)
+            .unwrap_or(chars.len());
+        let line: String = chars[line_start..line_end].iter().collect();
+        let indent: String = line.chars().take_while(|ch| *ch == ' ').collect();
+        let trimmed = line[indent.len()..].trim_start();
+        let (marker, empty) = list_continuation(trimmed);
+        if empty {
+            self.field.set_cursor(line_start, false);
+            self.field.set_cursor(caret, true);
+            self.field.delete_selection();
+            self.field.insert_str(&indent);
+            self.field.insert_str("\n");
+        } else {
+            self.field.insert_str("\n");
+            self.field.insert_str(&indent);
+            if let Some(marker) = marker {
+                self.field.insert_str(&marker);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Tab indents the current line (or each selected line); Shift+Tab removes
+    /// up to two leading spaces.
+    fn indent_note_lines(&mut self, outdent: bool, cx: &mut Context<Self>) {
+        let caret = self.field.cursor();
+        let (sel_start, sel_end) = self.field.selection();
+        let text = self.field.text().to_string();
+        let chars: Vec<char> = text.chars().collect();
+        let (from, to) = if sel_start != sel_end {
+            (sel_start.min(sel_end), sel_start.max(sel_end))
+        } else {
+            (caret, caret)
+        };
+        let start = chars[..from]
+            .iter()
+            .rposition(|ch| *ch == '\n')
+            .map(|index| index + 1)
+            .unwrap_or(0);
+        let end = chars[to..]
+            .iter()
+            .position(|ch| *ch == '\n')
+            .map(|offset| to + offset)
+            .unwrap_or(chars.len());
+        let mut rebuilt = String::new();
+        rebuilt.extend(&chars[..start]);
+        let segment: String = chars[start..end].iter().collect();
+        let mut new_caret = caret;
+        for (index, line) in segment.split('\n').enumerate() {
+            if index > 0 {
+                rebuilt.push('\n');
+            }
+            if outdent {
+                let remove = line.chars().take(2).take_while(|ch| *ch == ' ').count();
+                if start + index <= caret && caret <= start + index + remove {
+                    new_caret = new_caret.saturating_sub(remove);
+                }
+                rebuilt.push_str(&line[remove..]);
+            } else {
+                if start <= caret {
+                    new_caret += 2;
+                }
+                rebuilt.push_str("  ");
+                rebuilt.push_str(line);
+            }
+        }
+        rebuilt.extend(&chars[end..]);
+        self.field.set(rebuilt);
+        self.field.set_cursor(new_caret.min(self.field.cursor_chars()), false);
+        cx.notify();
+    }
+
+
     fn active_buffer_mut(&mut self) -> Option<&mut text::TextBuffer> {
         match self.focus {
             FocusArea::Capture => Some(&mut self.capture),
@@ -8787,6 +9427,72 @@ fn group_default_open(key: &str) -> bool {
 /// the matching sidebar row too.
 fn group_state_key(key: &str) -> String {
     format!("group:{key}")
+}
+
+/// What a single pasted token in the Notes field should become. Only a
+/// deliberate URL with a scheme (or `www.`) or an existing file path counts;
+/// ordinary words, bare domains and mixed prose stay text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum NotePasteItem {
+    Link(String),
+    Path(String),
+}
+
+/// Image extensions that the note preview can draw inline.
+fn is_image_path(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".svg"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
+}
+
+/// What Enter should put on the next line of a list or quote. The boolean is
+/// true when the current item is empty and Enter should end the list instead.
+fn list_continuation(line: &str) -> (Option<String>, bool) {
+    let trimmed = line.trim_start();
+    if trimmed == "- " || trimmed == "* " || trimmed == "+ " || trimmed == "> " {
+        return (None, true);
+    }
+    if trimmed.starts_with("- ") {
+        return (Some("- ".to_string()), false);
+    }
+    if trimmed.starts_with("* ") {
+        return (Some("* ".to_string()), false);
+    }
+    if trimmed.starts_with("+ ") {
+        return (Some("+ ".to_string()), false);
+    }
+    if trimmed.starts_with("> ") {
+        return (Some("> ".to_string()), false);
+    }
+    let digits = trimmed.chars().take_while(|ch| ch.is_ascii_digit()).count();
+    if digits > 0 && trimmed[digits..].starts_with(". ") {
+        if trimmed[digits + 2..].is_empty() {
+            return (None, true);
+        }
+        let number = trimmed[..digits].parse::<u32>().unwrap_or(1) + 1;
+        return (Some(format!("{number}. ")), false);
+    }
+    (None, false)
+}
+
+fn note_paste_item(text: &str) -> Option<NotePasteItem> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || trimmed.chars().any(char::is_whitespace) {
+        return None;
+    }
+    if std::path::Path::new(trimmed).is_file() {
+        return Some(NotePasteItem::Path(trimmed.to_string()));
+    }
+    let looks_like_url = flowlist_core::model::attachment::is_web_link(trimmed)
+        || trimmed
+            .to_ascii_lowercase()
+            .strip_prefix("www.")
+            .is_some_and(|rest| !rest.is_empty());
+    if !looks_like_url {
+        return None;
+    }
+    flowlist_core::model::attachment::normalize_web_link(trimmed).map(NotePasteItem::Link)
 }
 
 fn group_slug(group: GroupBy) -> &'static str {
@@ -9598,6 +10304,11 @@ impl FlowlistApp {
         state["content_projects"] = serde_json::json!(self.content_project_boxes.borrow().clone());
         state["batch_boxes"] = serde_json::json!(self.batch_boxes.borrow().clone());
         state["notification_boxes"] = serde_json::json!(self.notification_boxes.borrow().clone());
+        state["notes_boxes"] = serde_json::json!(self.notes_boxes.borrow().clone());
+        state["notes_expanded"] = serde_json::json!(self.notes_expanded);
+        state["notes_read_mode"] = serde_json::json!(self.notes_read_mode);
+        state["notes_font_size"] = serde_json::json!(self.notes_font_size);
+        state["notes_edit_preview"] = serde_json::json!(self.notes_edit_preview);
         state["calendar_event_boxes"] =
             serde_json::json!(self.calendar_event_boxes.borrow().clone());
         state["calendar_chip_boxes"] = serde_json::json!(self.calendar_chip_boxes.borrow().clone());
@@ -10582,6 +11293,9 @@ impl Render for FlowlistApp {
                     .child(contents),
             ));
         }
+        if self.notes_expanded {
+            root = root.child(self.render_notes_expanded(cx));
+        }
         if self.toast.is_some() {
             root = root.child(self.render_toast(cx));
         }
@@ -10992,7 +11706,8 @@ mod tests {
         DATE_PICKER_HEIGHT, DATE_PICKER_WIDTH, DateField, View, accent_for, clock_hour_12,
         clock_hour_24, date_picker_position,
         first_of_month, group_state_key, inline_date_picker_position, menu_position_right,
-        effective_priority_filters, picker_default_time, picker_stamp, stepped_time,
+        effective_priority_filters, list_continuation, note_paste_item, picker_default_time,
+        picker_stamp, stepped_time, NotePasteItem,
     };
     use chrono::{NaiveDate, NaiveTime};
     use flowlist_core::model::{BuiltinPerspective, Priority};
@@ -11194,6 +11909,47 @@ mod tests {
             let pm = hour >= 12;
             assert_eq!(clock_hour_24(clock_hour_12(hour), pm), hour);
         }
+    }
+
+    #[test]
+    fn list_enter_continues_or_ends_the_marker() {
+        assert_eq!(list_continuation("- item"), (Some("- ".to_string()), false));
+        assert_eq!(list_continuation("> quote"), (Some("> ".to_string()), false));
+        assert_eq!(list_continuation("2. item"), (Some("3. ".to_string()), false));
+        assert_eq!(list_continuation("- "), (None, true));
+        assert_eq!(list_continuation("1. "), (None, true));
+        assert_eq!(list_continuation("plain line"), (None, false));
+    }
+
+    #[test]
+    fn note_paste_only_captures_clear_links_and_files() {
+        assert_eq!(
+            note_paste_item("https://example.com/design"),
+            Some(NotePasteItem::Link(
+                "https://example.com/design".to_string()
+            ))
+        );
+        assert_eq!(
+            note_paste_item("www.example.com"),
+            Some(NotePasteItem::Link("https://www.example.com".to_string()))
+        );
+        assert_eq!(note_paste_item("example.com"), None);
+        assert_eq!(
+            note_paste_item("read https://example.com first"),
+            None
+        );
+        assert_eq!(note_paste_item("just words"), None);
+        assert_eq!(note_paste_item("screenshot.png"), None);
+
+        let path = std::env::temp_dir().join("flowlist-note-paste.txt");
+        std::fs::write(&path, b"x").unwrap();
+        assert_eq!(
+            note_paste_item(&path.to_string_lossy()),
+            Some(NotePasteItem::Path(
+                path.to_string_lossy().to_string()
+            ))
+        );
+        std::fs::remove_file(&path).ok();
     }
 
     #[test]

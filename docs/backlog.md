@@ -182,8 +182,17 @@ integrations are tracked separately and are not part of this phase.
       a long scroll, and clicking a header highlights its column. Widths
       survive a relaunch and scale with the pane when the inspector opens or
       closes; narrow windows scale the set instead of clipping a column.
-- [ ] **Rich-text notes** — bold, italics, lists, links and inline images
-      alongside the existing plain-text fallback.
+- [~] **Rich notes** — headings, bold, italics, strikethrough, underline,
+      inline code, lists, quotes and inline images in the inspector, with an auto-growing
+      capped read-only inspector preview and a centered, opaque, borderless
+      editor with **Edit/Read** modes, a **Preview** chip left of them (off by
+      default), adjustable persisted text size, word/character counts and
+      reading time. Toolbar icons carry titles underneath. Long notes and
+      images are capped in the inspector with **Open full view**. Enter continues lists and quotes, Tab indents, and
+      Markdown shortcuts format. Images and links stay in Attachments; a pasted link, existing
+      file path or copied image attaches, and images also insert an inline
+      reference. The Mac pass is on `feat/rich-text-notes`; Android rendering
+      is still open.
 - [x] **Advanced repeat schedules** — minute/hour intervals, nth weekday of a
       month and the last weekend day are in the shared model, the CLI/MCP parser
       and both repeat editors. A sub-day rule needs a clock time on its due or

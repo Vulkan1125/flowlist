@@ -1,0 +1,515 @@
+//! Markdown-backed rich notes.
+//!
+//! Notes stay a plain string in the shared model, so the CLI, MCP server and
+//! older libraries keep round-tripping them unchanged. The inspector renders a
+//! small Markdown subset as styled text and leaves notes without markup in the
+//! original plain-text view. Files and links belong in Attachments, not here.
+
+use gpui::{
+    AnyElement, FontStyle, FontWeight, HighlightStyle, StrikethroughStyle, StyledText, TextStyle,
+    div, img, prelude::*, px,
+};
+use std::path::PathBuf;
+
+use super::theme::Theme;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct SpanStyle {
+    bold: bool,
+    italic: bool,
+    strike: bool,
+    underline: bool,
+    code: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Inline {
+    Text { text: String, style: SpanStyle },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Block {
+    Paragraph(Vec<Inline>),
+    Heading(u8, Vec<Inline>),
+    Bullet(Vec<Inline>),
+    Numbered(u32, Vec<Inline>),
+    Quote(Vec<Inline>),
+    Image { alt: String, path: String },
+    Rule,
+    Blank,
+}
+
+/// True when the note contains anything the rich view would style. Plain notes
+/// keep the original selectable text rendering instead of being rebuilt from
+/// words.
+pub(super) fn is_rich(notes: &str) -> bool {
+    parse(notes).iter().any(|block| match block {
+        Block::Paragraph(inlines) => inlines
+            .iter()
+            .any(|inline| matches!(inline, Inline::Text { style, .. } if *style != SpanStyle::default())),
+        _ => true,
+    })
+}
+
+/// A short inspector preview: image lines are omitted and long notes are cut
+/// to a few lines/characters. The expanded editor is the only place with the
+/// full note and its images.
+pub(super) fn compact_preview(
+    notes: &str,
+    max_lines: usize,
+    max_chars: usize,
+) -> (String, bool) {
+    let has_image = notes
+        .lines()
+        .any(|line| line.trim_start().starts_with("!["));
+    let text = notes
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("!["))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let text = text.trim();
+    let lines: Vec<&str> = text.lines().collect();
+    let limited = lines
+        .iter()
+        .take(max_lines)
+        .copied()
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut preview: String = limited.chars().take(max_chars).collect();
+    let truncated = has_image || lines.len() > max_lines || text.chars().count() > max_chars;
+    if truncated && !preview.trim().is_empty() {
+        preview = preview.trim_end().to_string();
+        preview.push('…');
+    }
+    (preview, truncated)
+}
+
+pub(super) fn render(theme: Theme, notes: &str, base_size: f32) -> AnyElement {
+    let mut column = div().flex().flex_col().gap_1().w_full();
+    for block in parse(notes) {
+        column = column.child(render_block(theme, block, base_size));
+    }
+    column.into_any_element()
+}
+
+fn render_block(theme: Theme, block: Block, base_size: f32) -> AnyElement {
+    let line_height = (base_size * 1.5).max(18.0);
+    match block {
+        Block::Blank => div().h(px(6.)).into_any_element(),
+        Block::Rule => div()
+            .w_full()
+            .h(px(1.))
+            .bg(theme.border_soft)
+            .into_any_element(),
+        Block::Paragraph(inlines) => {
+            inline_text(theme, inlines, base_size, line_height, FontWeight::NORMAL)
+        }
+        Block::Heading(level, inlines) => {
+            let (size, line_height) = match level {
+                1 => (base_size + 5.0, line_height + 6.0),
+                2 => (base_size + 3.0, line_height + 3.0),
+                _ => (base_size + 1.0, line_height + 1.0),
+            };
+            div()
+                .w_full()
+                .pt_1()
+                .child(inline_text(
+                    theme,
+                    inlines,
+                    size,
+                    line_height,
+                    FontWeight::BOLD,
+                ))
+                .into_any_element()
+        }
+        Block::Bullet(inlines) => div()
+            .flex()
+            .items_start()
+            .gap_2()
+            .w_full()
+            .child(div().text_color(theme.text_faint).child("•"))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(inline_text(
+                        theme,
+                        inlines,
+                        base_size,
+                        line_height,
+                        FontWeight::NORMAL,
+                    )),
+            )
+            .into_any_element(),
+        Block::Numbered(number, inlines) => div()
+            .flex()
+            .items_start()
+            .gap_2()
+            .w_full()
+            .child(div().text_color(theme.text_faint).child(format!("{number}.")))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(inline_text(
+                        theme,
+                        inlines,
+                        base_size,
+                        line_height,
+                        FontWeight::NORMAL,
+                    )),
+            )
+            .into_any_element(),
+        Block::Quote(inlines) => div()
+            .w_full()
+            .border_l_2()
+            .border_color(theme.accent)
+            .pl_3()
+            .text_color(theme.text_dim)
+            .child(inline_text(
+                theme,
+                inlines,
+                base_size,
+                line_height,
+                FontWeight::NORMAL,
+            ))
+            .into_any_element(),
+        Block::Image { alt, path } => image(theme, alt, path),
+    }
+}
+
+fn image(theme: Theme, alt: String, path: String) -> AnyElement {
+    let file = PathBuf::from(&path);
+    if path.starts_with("http://") || path.starts_with("https://") {
+        return div()
+            .text_color(theme.text_faint)
+            .child(if alt.is_empty() {
+                path
+            } else {
+                alt
+            })
+            .into_any_element();
+    }
+    if file.is_file() {
+        div()
+            .w_full()
+            .py_1()
+            .child(
+                img(file)
+                    .max_w_full()
+                    .max_h(px(320.))
+                    .object_fit(gpui::ObjectFit::Contain)
+                    .rounded_md(),
+            )
+            .into_any_element()
+    } else {
+        div()
+            .text_color(theme.text_faint)
+            .child(format!(
+                "Image: {}",
+                if alt.is_empty() { path } else { alt }
+            ))
+            .into_any_element()
+    }
+}
+
+fn inline_text(
+    theme: Theme,
+    inlines: Vec<Inline>,
+    size: f32,
+    line_height: f32,
+    weight: FontWeight,
+) -> AnyElement {
+    let mut plain = String::new();
+    let mut highlights = Vec::new();
+    for Inline::Text { text, style } in inlines {
+        let start = plain.len();
+        plain.push_str(&text);
+        if style.bold || style.italic || style.strike || style.underline || style.code {
+            highlights.push((
+                start..start + text.len(),
+                HighlightStyle {
+                    font_weight: style.bold.then_some(FontWeight::BOLD),
+                    font_style: style.italic.then_some(FontStyle::Italic),
+                    strikethrough: style.strike.then(StrikethroughStyle::default),
+                    underline: style
+                        .underline
+                        .then(gpui::UnderlineStyle::default),
+                    background_color: style.code.then_some(theme.field),
+                    ..Default::default()
+                },
+            ));
+        }
+    }
+    let text_style = TextStyle {
+        color: theme.text,
+        font_family: "SF Pro Text".into(),
+        font_size: px(size).into(),
+        line_height: px(line_height).into(),
+        font_weight: weight,
+        ..Default::default()
+    };
+    div()
+        .w_full()
+        .text_size(px(size))
+        .line_height(px(line_height))
+        .child(
+            StyledText::new(plain)
+                .with_default_highlights(&text_style, highlights),
+        )
+        .into_any_element()
+}
+
+fn parse(notes: &str) -> Vec<Block> {
+    let mut blocks = Vec::new();
+    for line in notes.lines() {
+        let line = line.trim_end();
+        let trimmed = line.trim_start();
+        if trimmed.is_empty() {
+            blocks.push(Block::Blank);
+        } else if trimmed == "---" || trimmed == "***" {
+            blocks.push(Block::Rule);
+        } else if let Some((level, rest)) = heading(trimmed) {
+            blocks.push(Block::Heading(
+                level,
+                parse_inline(rest, SpanStyle::default()),
+            ));
+        } else if let Some(rest) = trimmed
+            .strip_prefix("- ")
+            .or_else(|| trimmed.strip_prefix("* "))
+            .or_else(|| trimmed.strip_prefix("+ "))
+        {
+            blocks.push(Block::Bullet(parse_inline(rest, SpanStyle::default())));
+        } else if let Some((number, rest)) = numbered(trimmed) {
+            blocks.push(Block::Numbered(
+                number,
+                parse_inline(rest, SpanStyle::default()),
+            ));
+        } else if let Some(rest) = trimmed.strip_prefix("> ") {
+            blocks.push(Block::Quote(parse_inline(rest, SpanStyle::default())));
+        } else if let Some((alt, path, consumed)) = parse_image(trimmed)
+            && consumed == trimmed.len()
+        {
+            blocks.push(Block::Image {
+                alt: alt.to_string(),
+                path: path.to_string(),
+            });
+        } else {
+            blocks.push(Block::Paragraph(parse_inline(
+                line,
+                SpanStyle::default(),
+            )));
+        }
+    }
+    blocks
+}
+
+fn heading(line: &str) -> Option<(u8, &str)> {
+    let hashes = line.chars().take_while(|ch| *ch == '#').count();
+    if !(1..=6).contains(&hashes) {
+        return None;
+    }
+    let rest = line[hashes..].strip_prefix(' ')?;
+    Some((hashes as u8, rest))
+}
+
+fn numbered(line: &str) -> Option<(u32, &str)> {
+    let digits = line.chars().take_while(|ch| ch.is_ascii_digit()).count();
+    if digits == 0 {
+        return None;
+    }
+    let number = line[..digits].parse().ok()?;
+    let rest = line[digits..].strip_prefix(". ")?;
+    Some((number, rest))
+}
+
+fn parse_inline(text: &str, base: SpanStyle) -> Vec<Inline> {
+    let mut out = Vec::new();
+    let mut plain = String::new();
+    let mut index = 0;
+    while index < text.len() {
+        let rest = &text[index..];
+        if rest.starts_with("**")
+            && let Some((inner, consumed)) = wrapped(rest, "**")
+        {
+            flush(&mut plain, &mut out, base);
+            let style = SpanStyle { bold: true, ..base };
+            out.extend(parse_inline(inner, style));
+            index += consumed;
+            continue;
+        }
+        if rest.starts_with("__")
+            && let Some((inner, consumed)) = wrapped(rest, "__")
+        {
+            flush(&mut plain, &mut out, base);
+            let style = SpanStyle { bold: true, ..base };
+            out.extend(parse_inline(inner, style));
+            index += consumed;
+            continue;
+        }
+        if rest.starts_with("++")
+            && let Some((inner, consumed)) = wrapped(rest, "++")
+        {
+            flush(&mut plain, &mut out, base);
+            let style = SpanStyle { underline: true, ..base };
+            out.extend(parse_inline(inner, style));
+            index += consumed;
+            continue;
+        }
+        if rest.starts_with("~~")
+            && let Some((inner, consumed)) = wrapped(rest, "~~")
+        {
+            flush(&mut plain, &mut out, base);
+            let style = SpanStyle { strike: true, ..base };
+            out.extend(parse_inline(inner, style));
+            index += consumed;
+            continue;
+        }
+        if rest.starts_with('*')
+            && let Some((inner, consumed)) = wrapped(rest, "*")
+        {
+            flush(&mut plain, &mut out, base);
+            let style = SpanStyle { italic: true, ..base };
+            out.extend(parse_inline(inner, style));
+            index += consumed;
+            continue;
+        }
+        if rest.starts_with('_')
+            && let Some((inner, consumed)) = wrapped(rest, "_")
+        {
+            flush(&mut plain, &mut out, base);
+            let style = SpanStyle { italic: true, ..base };
+            out.extend(parse_inline(inner, style));
+            index += consumed;
+            continue;
+        }
+        if rest.starts_with('`')
+            && let Some((inner, consumed)) = wrapped(rest, "`")
+        {
+            flush(&mut plain, &mut out, base);
+            out.push(Inline::Text {
+                text: inner.to_string(),
+                style: SpanStyle { code: true, ..base },
+            });
+            index += consumed;
+            continue;
+        }
+        let ch = rest.chars().next().expect("non-empty remainder");
+        plain.push(ch);
+        index += ch.len_utf8();
+    }
+    flush(&mut plain, &mut out, base);
+    out
+}
+
+fn flush(plain: &mut String, out: &mut Vec<Inline>, style: SpanStyle) {
+    if plain.is_empty() {
+        return;
+    }
+    out.push(Inline::Text {
+        text: std::mem::take(plain),
+        style,
+    });
+}
+
+fn wrapped<'a>(text: &'a str, marker: &str) -> Option<(&'a str, usize)> {
+    let inner = text.strip_prefix(marker)?;
+    let close = inner.find(marker)?;
+    let consumed = marker.len() + close + marker.len();
+    Some((&inner[..close], consumed))
+}
+
+fn parse_image(text: &str) -> Option<(&str, &str, usize)> {
+    let inner = text.strip_prefix("![")?;
+    let close = inner.find("](")?;
+    let alt = &inner[..close];
+    let tail = &inner[close + 2..];
+    let end = tail.find(')')?;
+    Some((alt, &tail[..end], close + end + 5))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(inlines: &[Inline]) -> String {
+        inlines
+            .iter()
+            .map(|inline| {
+                let Inline::Text { text, .. } = inline;
+                text.clone()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn parses_headings_lists_and_quotes() {
+        let blocks = parse("# Today\n- one\n2. two\n> note\n---");
+        assert_eq!(
+            blocks[0],
+            Block::Heading(1, parse_inline("Today", SpanStyle::default()))
+        );
+        assert!(matches!(blocks[1], Block::Bullet(_)));
+        assert!(matches!(blocks[2], Block::Numbered(2, _)));
+        assert!(matches!(blocks[3], Block::Quote(_)));
+        assert_eq!(blocks[4], Block::Rule);
+    }
+
+    #[test]
+    fn parses_inline_emphasis_and_code() {
+        let inlines = parse_inline(
+            "plain **bold** *italic* ~~gone~~ ++under++ `code`",
+            SpanStyle::default(),
+        );
+        assert!(inlines.iter().any(|inline| matches!(
+            inline,
+            Inline::Text { text, style } if text == "bold" && style.bold
+        )));
+        assert!(inlines.iter().any(|inline| matches!(
+            inline,
+            Inline::Text { text, style } if text == "italic" && style.italic
+        )));
+        assert!(inlines.iter().any(|inline| matches!(
+            inline,
+            Inline::Text { text, style } if text == "gone" && style.strike
+        )));
+        assert!(inlines.iter().any(|inline| matches!(
+            inline,
+            Inline::Text { text, style } if text == "under" && style.underline
+        )));
+        assert!(inlines.iter().any(|inline| matches!(
+            inline,
+            Inline::Text { text, style } if text == "code" && style.code
+        )));
+    }
+
+    #[test]
+    fn images_on_their_own_line_become_blocks() {
+        let blocks = parse("![Cover](/tmp/cover.png)");
+        assert!(matches!(
+            &blocks[0],
+            Block::Image { alt, path } if alt == "Cover" && path == "/tmp/cover.png"
+        ));
+    }
+
+    #[test]
+    fn compact_preview_hides_images_and_caps_length() {
+        let (preview, truncated) =
+            compact_preview("one\n![Shot](/tmp/a.png)\ntwo\nthree", 2, 100);
+        assert_eq!(preview, "one\ntwo…");
+        assert!(truncated);
+        let (preview, truncated) = compact_preview("short note", 8, 320);
+        assert_eq!(preview, "short note");
+        assert!(!truncated);
+        let (preview, truncated) = compact_preview("![Shot](/tmp/a.png)", 8, 320);
+        assert!(preview.is_empty());
+        assert!(truncated);
+    }
+
+    #[test]
+    fn plain_notes_stay_plain() {
+        assert!(!is_rich("Just a note\nwith two lines"));
+        assert!(is_rich("A **bold** note"));
+        assert!(is_rich("- a list"));
+    }
+}

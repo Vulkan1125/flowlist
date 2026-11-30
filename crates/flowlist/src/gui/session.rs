@@ -582,6 +582,9 @@ pub struct Session {
     /// section is collapsed. Missing sections use their content-aware default.
     #[serde(default)]
     pub inspector_sections: BTreeMap<String, bool>,
+    /// Editor font size for task notes. Per device.
+    #[serde(default)]
+    pub notes_font_size: Option<f32>,
 }
 
 impl Session {

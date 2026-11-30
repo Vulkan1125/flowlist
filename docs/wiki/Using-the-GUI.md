@@ -146,6 +146,24 @@ leaving the list.
 
 - **Title, notes, estimate, repeat** are editable fields. `Tab` / `Enter`
   saves the field and moves to the next one; `Esc` cancels the field.
+- **Notes support Markdown.** The inspector shows a capped read-only preview
+  that styles headings, bold, italics, strikethrough, underline, inline code,
+  lists, quotes and inline images. **Open full view** opens the centered editor where
+  all writing happens. It has **Edit** and **Read** modes, and a **Preview**
+  chip to their left that is off by default; turn it on to see the split live
+  preview. Read shows the full rendered note with no editor. The opaque,
+  borderless surface has toolbar icons with titles underneath, text-size
+  buttons and a footer with word and character counts plus reading time. Long
+  notes and images are capped in the inspector; only the expanded editor shows
+  the whole note. The inspector preview keeps a standard text size, while the
+  text-size buttons apply to the expanded editor. Enter continues bullets, numbered lists and quotes, Tab
+  indents, and
+  `⌘B` / `⌘I` / `⌘U` / `⌘⇧7` / `⌘⇧8` / `⌘⇧9` format. A note without markup still
+  reads as plain text, and the stored value stays Markdown for the CLI and MCP
+  server. Images and links stay in Attachments: pasting a single link, an
+  existing file path or a copied image, or dropping files on the note box,
+  attaches them. Images also insert an inline reference so they display in the
+  note.
 - **Priority** is a **None** chip plus High, Medium and Low. Click **None** to
   clear it. Changing the priority of a repeating task opens a small sheet:
   apply it to **This occurrence** or the **Whole series**. Future occurrences

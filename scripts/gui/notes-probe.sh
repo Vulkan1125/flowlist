@@ -1,0 +1,259 @@
+#!/bin/sh
+# Notes probe: Markdown reading, the expanded editor and paste-to-attachment.
+set -eu
+root=$(cd "$(dirname "$0")/../.." && pwd)
+bin=${BIN:-$root/target/release/flowlist}
+
+if [ "$(uname -s)" != "Darwin" ]; then
+	echo "SKIP: the notes probe needs macOS"
+	exit 0
+fi
+if ! command -v swiftc >/dev/null 2>&1; then
+	echo "SKIP: swiftc is not installed"
+	exit 0
+fi
+if [ ! -x "$bin" ]; then
+	echo "missing $bin; run: cargo build --release" >&2
+	exit 1
+fi
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/flowlist-notes.XXXXXX")
+lib=$tmp/lib
+state=$tmp/state.json
+helpers=$tmp/bin
+mkdir -p "$lib" "$helpers"
+pid=""
+cleanup() {
+	if [ -n "$pid" ]; then
+		kill "$pid" 2>/dev/null || true
+		wait "$pid" 2>/dev/null || true
+	fi
+	rm -rf "$tmp"
+}
+trap cleanup EXIT
+
+swiftc -O "$root/scripts/gui/flowctl.swift" -o "$helpers/flowctl"
+swiftc -O "$root/scripts/gui/window.swift" -o "$helpers/window"
+
+"$bin" --data-dir "$lib" folder add 'Personal' >/dev/null
+"$bin" --data-dir "$lib" project add 'Entertainment' --folder 'Personal' >/dev/null
+task=$("$bin" --data-dir "$lib" add 'Notes probe' --note $'# Plan\nA **bold** line with *italics*.\n\n- first\n- second' --json |
+	python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+
+python3 - "$lib/session.json" "$task" <<'PY'
+import json, sys
+json.dump({
+    "view": "inbox",
+    "window": [1250.0, 950.0],
+    "inspector": True,
+    "selected": [sys.argv[2]],
+    "vim_mode": True,
+}, open(sys.argv[1], "w"))
+PY
+
+FLOWLIST_TEST_STATE="$state" "$bin" --data-dir "$lib" gui >"$tmp/out.log" 2>"$tmp/err.log" &
+pid=$!
+for _ in $(seq 1 100); do [ -s "$state" ] && break; sleep 0.2; done
+
+window=""
+for _ in $(seq 1 30); do
+	window=$("$helpers/window" "$pid" move 40 20 || true)
+	wx=$(printf '%s' "$window" | cut -f2)
+	wy=$(printf '%s' "$window" | cut -f3)
+	WX=${wx%.*}; WX=${WX%,*}
+	WY=${wy%.*}; WY=${WY%,*}
+	[ "$WX" -ge 0 ] && [ "$WY" -ge 0 ] && break
+	sleep 0.3
+done
+
+value() {
+	python3 - "$state" "$1" <<'PY'
+import json, sys
+try:
+    value = json.load(open(sys.argv[1])).get(sys.argv[2])
+except (OSError, ValueError):
+    value = None
+print("" if value is None else value)
+PY
+}
+wait_value() {
+	for _ in $(seq 1 80); do
+		[ "$(value "$1")" = "$2" ] && return 0
+		sleep 0.1
+	done
+	echo "FAIL: $1 is '$(value "$1")', wanted '$2'" >&2
+	exit 1
+}
+wait_box() {
+	key=$1
+	i=0
+	for _ in $(seq 1 80); do
+		if python3 - "$state" "$key" <<'PY'
+import json, sys
+boxes = json.load(open(sys.argv[1])).get("notes_boxes") or {}
+sys.exit(0 if sys.argv[2] in boxes else 1)
+PY
+		then return 0; fi
+		i=$((i + 1))
+		if [ $((i % 2)) -eq 0 ]; then PX=900; PY=430; else PX=1100; PY=500; fi
+		"$helpers/flowctl" move $((WX + PX)) $((WY + PY))
+		sleep 0.1
+	done
+	echo "FAIL: notes box '$key' never painted" >&2
+	exit 1
+}
+click_box() {
+	point=$(python3 - "$state" "$1" <<'PY'
+import json, sys
+boxes = json.load(open(sys.argv[1]))["notes_boxes"]
+box = boxes[sys.argv[2]]
+x, y, w, h = box
+print(int(x + w / 2), int(y + h / 2))
+PY
+)
+	"$helpers/flowctl" mouse $((WX + ${point% *})) $((WY + ${point#* }))
+	sleep 0.6
+}
+attachments() {
+	"$bin" --data-dir "$lib" list --json |
+		python3 -c 'import json,sys; d=json.load(sys.stdin); t=[x for g in d["groups"] for x in g["tasks"] if x["title"]=="Notes probe"][0]; print("\n".join(t["attachments"]))'
+}
+notes_text() {
+	"$bin" --data-dir "$lib" list --json |
+		python3 -c 'import json,sys; d=json.load(sys.stdin); t=[x for g in d["groups"] for x in g["tasks"] if x["title"]=="Notes probe"][0]; print(t["notes"], end="")'
+}
+
+wait_box expand
+click_box expand
+wait_value notes_expanded True
+echo "  expanded editor opened"
+
+wait_box mode-read
+click_box mode-read
+wait_value notes_read_mode True
+wait_box mode-edit
+click_box mode-edit
+wait_value notes_read_mode False
+wait_box preview-toggle
+python3 - "$state" <<'PY'
+import json, sys
+assert json.load(open(sys.argv[1]))["notes_edit_preview"] is False
+PY
+click_box preview-toggle
+wait_value notes_edit_preview True
+click_box preview-toggle
+wait_value notes_edit_preview False
+wait_box notes-font-plus
+click_box notes-font-plus
+python3 - "$state" <<'PY'
+import json, sys
+size = json.load(open(sys.argv[1]))["notes_font_size"]
+assert size > 14, size
+print("  read mode and font size work")
+PY
+wait_box notes-font-minus
+click_box notes-font-minus
+
+wait_box expanded-editor
+click_box expanded-editor
+printf 'https://example.com/design-doc' | pbcopy
+"$helpers/flowctl" key 9 cmd
+wait_value toast "Attached example.com/design-doc"
+[ "$(attachments)" = "https://example.com/design-doc" ] || {
+	echo "FAIL: pasted URL did not become an attachment" >&2
+	exit 1
+}
+[ "$(notes_text)" = $'# Plan\nA **bold** line with *italics*.\n\n- first\n- second' ] || {
+	echo "FAIL: pasted URL landed in the note" >&2
+	exit 1
+}
+echo "  pasted URL attached without changing the note"
+
+click_box expanded-editor
+printf 'https://example.com/design-doc' | pbcopy
+"$helpers/flowctl" key 9 cmd
+wait_value toast "Already attached"
+echo "  duplicate link skipped"
+
+"$helpers/flowctl" key 36 cmd
+wait_value notes_expanded False
+
+wait_box expand
+click_box expand
+wait_value notes_expanded True
+wait_box expanded-editor
+click_box expanded-editor
+"$helpers/flowctl" text " changed"
+"$helpers/flowctl" key 53
+wait_value notes_expanded False
+[ "$(notes_text)" = $'# Plan\nA **bold** line with *italics*.\n\n- first\n- second' ] || {
+	echo "FAIL: Cancel kept the edited note" >&2
+	exit 1
+}
+echo "  Cancel discarded the edit"
+
+wait_box expand
+click_box expand
+wait_value notes_expanded True
+wait_box expanded-editor
+click_box expanded-editor
+printf ' saved' | pbcopy
+"$helpers/flowctl" key 9 cmd
+sleep 0.3
+"$helpers/flowctl" key 36 cmd
+wait_value notes_expanded False
+notes_text | grep -q "saved" || {
+	echo "FAIL: Done did not save the edit" >&2
+	exit 1
+}
+echo "  Done saved the edit"
+
+wait_box expand
+click_box expand
+wait_value notes_expanded True
+wait_box expanded-editor
+click_box expanded-editor
+printf '%s' "$root/docs/images/hero.png" | pbcopy
+"$helpers/flowctl" key 9 cmd
+wait_value toast "Attached hero.png"
+"$helpers/flowctl" key 36 cmd
+wait_value notes_expanded False
+notes_text | grep -q '!\[hero.png\]' || {
+	echo "FAIL: image paste did not insert an inline reference" >&2
+	exit 1
+}
+attachments | grep -q "$root/docs/images/hero.png" || {
+	echo "FAIL: image paste did not attach the file" >&2
+	exit 1
+}
+echo "  pasted image attached and inserted inline"
+
+wait_box expand
+click_box expand
+wait_value notes_expanded True
+wait_box expanded-editor
+click_box expanded-editor
+printf 'zz' | pbcopy
+"$helpers/flowctl" key 9 cmd
+sleep 0.2
+"$helpers/flowctl" key 36
+sleep 0.4
+python3 - "$state" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d.get("modal") is None, d.get("modal")
+assert d.get("notes_expanded") is True
+print("  Enter stayed in the note without opening a project sheet")
+PY
+"$helpers/flowctl" key 36 cmd
+wait_value notes_expanded False
+if notes_text | grep -q "Personal / Entertainment"; then
+	echo "FAIL: project autocomplete leaked into the note" >&2
+	exit 1
+fi
+notes_text | grep -q "zz$" || {
+	echo "FAIL: Enter did not start a new line in the note" >&2
+	exit 1
+}
+
+echo "notes probe: PASS"

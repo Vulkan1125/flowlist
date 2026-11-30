@@ -331,6 +331,8 @@ pub fn text_area_with_cursor(
         13.0,
         18.0,
         Some(Rc::new(on_cursor)),
+        false,
+        true,
     )
 }
 
@@ -355,6 +357,8 @@ pub fn text_area_with_size(
         font_size,
         line_height,
         None,
+        false,
+        true,
     )
 }
 
@@ -378,6 +382,60 @@ pub fn text_area_with_size_and_cursor(
         font_size,
         line_height,
         Some(Rc::new(on_cursor)),
+        false,
+        true,
+    )
+}
+
+/// Notes use an opaque reading surface so the window glass never shows
+/// through the writing area.
+pub fn text_area_with_size_and_cursor_opaque(
+    theme: Theme,
+    buffer: &TextBuffer,
+    placeholder: &str,
+    focused: bool,
+    height: f32,
+    font_size: f32,
+    line_height: f32,
+    on_cursor: impl Fn(&TextHit, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    text_area_inner(
+        theme,
+        buffer,
+        placeholder,
+        focused,
+        height,
+        font_size,
+        line_height,
+        Some(Rc::new(on_cursor)),
+        true,
+        true,
+    )
+}
+
+/// A borderless writing surface for the expanded note editor. The card
+/// behind it supplies the opaque background.
+pub fn text_area_with_size_and_cursor_plain(
+    theme: Theme,
+    buffer: &TextBuffer,
+    placeholder: &str,
+    focused: bool,
+    height: f32,
+    font_size: f32,
+    line_height: f32,
+    on_cursor: impl Fn(&TextHit, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    text_area_inner(
+        theme,
+        buffer,
+        placeholder,
+        focused,
+        height,
+        font_size,
+        line_height,
+        Some(Rc::new(on_cursor)),
+        false,
+        false,
     )
 }
 
@@ -390,6 +448,8 @@ fn text_area_inner(
     font_size: f32,
     line_height: f32,
     on_cursor: Option<CursorHandler>,
+    opaque: bool,
+    chrome: bool,
 ) -> impl IntoElement {
     let (sel_start, sel_end) = buffer.selection();
     let cursor = buffer.cursor();
@@ -459,13 +519,23 @@ fn text_area_inner(
         .w_full()
         .min_w_0()
         .p_2()
-        .rounded_md()
-        .border_1()
-        .border_color(if focused { theme.accent } else { theme.border })
-        .bg(if focused { theme.raised } else { theme.field })
-        .text_sm()
-        .cursor(CursorStyle::IBeam)
-        .child(content);
+        .text_size(px(font_size))
+        .line_height(px(line_height))
+        .cursor(CursorStyle::IBeam);
+    if chrome {
+        field = field
+            .rounded_md()
+            .border_1()
+            .border_color(if focused { theme.accent } else { theme.border })
+            .bg(if opaque {
+                theme.bg
+            } else if focused {
+                theme.raised
+            } else {
+                theme.field
+            });
+    }
+    field = field.child(content);
 
     if focused
         && !has_selection

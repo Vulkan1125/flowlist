@@ -17,6 +17,7 @@ scripts/gui/repeat-ends-probe.sh
 scripts/gui/settings-probe.sh
 scripts/gui/layout-probe.sh
 scripts/gui/group-fold-probe.sh
+scripts/gui/notes-probe.sh
 ```
 
 The script skips on non-macOS hosts and when `swiftc` is missing. It needs
@@ -49,6 +50,14 @@ files a plain thought into the Inbox, files a dated thought into Forecast,
 checks that the dated task left the Inbox, closes with `Enter`, returns focus
 to Finder, confirms the panel keeps layer 3 while Finder is in front, and
 checks that `Esc` closes it without moving the main view.
+
+`scripts/gui/notes-probe.sh` opens the centered Notes editor, switches to Read
+mode, checks the live preview starts off and toggles it, changes the font size, pastes a URL to check that it attaches instead of
+landing in the note, repeats the paste to check duplicates are skipped, then
+checks that Cancel discards an edit and Done saves one. It also pastes an image
+path and confirms the image is attached and inserted inline. It also types a
+letter and presses Enter to prove project autocomplete cannot leak into the
+note.
 
 `scripts/gui/group-fold-probe.sh` groups Forecast by folder, opens the folder
 in the sidebar and folds the matching Forecast group. It checks that the
@@ -224,7 +233,9 @@ and `defer_anchor` give the calendar icon boxes. `hide_past` is Today's header
 toggle and `hide_past_anchor` its chip box. `empty_note` is the title the
 content pane painted for an empty list (for example `Nothing planned or due
 today`), so a probe can check the calm Today copy. `content_groups` maps every painted group header to its box, so a probe can
-open a folded section such as Forecast's `forecast:next-month`.
+open a folded section such as Forecast's `forecast:next-month`. `notes_boxes`
+maps the notes toolbar, the expand button and the expanded editor's controls,
+and `notes_expanded` reports whether the centered editor is open.
 `content_row_boxes` maps task rows by id, for drag probes. `content_projects`
 maps Forecast project rows by project id. `modal_message` carries a form's
 inline refusal, and `date_error` names the inspector date field plus its

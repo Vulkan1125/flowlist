@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+### What's new
+
+- **Rich notes and a roomier editor.** Task notes render a Markdown subset in
+  the inspector: headings, bold, italics, strikethrough, underline, inline
+  code, bullet and numbered lists, quotes and inline images. Notes without markup keep the
+  existing plain-text view. The inspector keeps notes as a capped read-only
+  preview with a standard text size; **Open full view** opens the centered
+  editor where all writing happens. That editor has **Edit** and **Read** modes, a **Preview** chip to
+  the left of them that is off by default, adjustable persisted text size,
+  word and character counts, reading time, Cancel and Done. Its surface is
+  fully opaque and borderless, and every toolbar icon has its title underneath
+  it. Read mode is the full rendered note with no source editor. Long notes and
+  images are capped in the inspector; the expanded editor is the only place
+  that shows the whole note and its images. An image-only note says how many
+  images are waiting there. The stored note
+  stays plain Markdown, so the CLI, MCP server and older libraries round-trip
+  it unchanged.
+- **Writing flow.** Enter continues bullets, numbered lists and quotes, and an
+  empty item ends the list. Tab and Shift+Tab indent or outdent. `⌘B`, `⌘I`,
+  `⌘U`, `⌘\``, `⌘⇧7`, `⌘⇧8` and `⌘⇧9` format, `⌘-` / `⌘=` change the text size, and
+  `⌘⏎` finishes the compact editor. The expanded preview is split beside the
+  source on a wide window.
+- **Paste and drop become attachments.** A single pasted `http(s)` or `www`
+  link, an existing file path, an image copied to the clipboard, or files
+  dropped on the note box attach to the open task or project. Pasting or
+  dropping an image also inserts its Markdown reference so it appears inline;
+  links attach without inserting a raw URL. Text selected before the paste
+  names the link, duplicates are skipped, mixed prose and code blocks stay
+  ordinary text, and broken paths fall through to the normal paste.
+
 ### Bug fixes
 
 - **Folder and tag groups keep their own fold state.** Folding a group in

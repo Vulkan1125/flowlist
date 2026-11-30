@@ -290,6 +290,21 @@ working domain and GUI. This page tracks what is implemented and verified.
       keeps the editor open, and `Enter` on the last field ends the session.
       A first-time task stays a draft (with its Delete/Complete actions hidden)
       until that whole field session ends.
+- [x] Rich notes: the inspector renders a Markdown subset — headings, bold,
+      italics, strikethrough, underline, inline code, lists, quotes and inline
+      images —
+      while notes without markup keep the plain-text view. The inspector is a
+      capped read-only preview with **Open full view**; all writing happens in
+      a centered, opaque, borderless editor with **Edit** and **Read** modes,
+      a **Preview** chip left of them (off by default), adjustable persisted
+      text size, word/character counts, reading time, Cancel and Done. Toolbar
+      icons carry their titles underneath. Long notes and images are capped in
+      the inspector; only the expanded editor shows the whole note and its
+      images. Enter continues lists and quotes, Tab indents, and the usual
+      Markdown shortcuts format. Notes stay a plain Markdown string in the
+      shared model. Images and links stay in Attachments; a single pasted link,
+      existing file path or copied image attaches to the open item, and images
+      also insert an inline reference.
 - [x] Rename sheets select the whole name when they open, so typing replaces
       it and one Backspace clears it. Clicks and drags inside sheet fields
       place the caret or select a range with the mouse.
