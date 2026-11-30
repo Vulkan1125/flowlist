@@ -4033,7 +4033,7 @@ impl FlowlistApp {
                         .text_xs()
                         .text_color(theme.text_faint)
                         .flow_tip(self, cx, theme, format!("Planned {label}"))
-                        .child(icons::icon(Icon::PlannedDate, 11.0, theme.text_faint))
+                        .child(date_icon(Icon::PlannedDate, theme.text_faint))
                         .child(label),
                 )
             })
@@ -4048,7 +4048,7 @@ impl FlowlistApp {
                         .text_xs()
                         .text_color(due_color)
                         .flow_tip(self, cx, theme, format!("Due {label}"))
-                        .child(icons::icon(Icon::DueDate, 11.0, due_color))
+                        .child(date_icon(Icon::DueDate, due_color))
                         .child(label),
                 )
             })
@@ -4367,7 +4367,7 @@ impl FlowlistApp {
                             let label = human_date(&stamp, now());
                             content = content
                                 .text_color(due_color)
-                                .child(icons::icon(Icon::DueDate, 11.0, due_color))
+                                .child(date_icon(Icon::DueDate, due_color))
                                 .child(label);
                         }
                         cell.child(content)
@@ -4420,7 +4420,7 @@ impl FlowlistApp {
                         if let Some(stamp) = defer.filter(|stamp| stamp.at > now()) {
                             let label = human_date(&stamp, now());
                             content = content
-                                .child(icons::icon(Icon::DeferDate, 11.0, theme.text_faint))
+                                .child(date_icon(Icon::DeferDate, theme.text_faint))
                                 .child(label);
                         }
                         cell.child(content)
@@ -4473,7 +4473,7 @@ impl FlowlistApp {
                         if let Some(stamp) = planned {
                             let label = human_date(&stamp, now());
                             content = content
-                                .child(icons::icon(Icon::PlannedDate, 11.0, theme.text_faint))
+                                .child(date_icon(Icon::PlannedDate, theme.text_faint))
                                 .child(label);
                         }
                         cell.child(content)
@@ -5349,6 +5349,18 @@ fn row_project_label(db: &Db, view: &View, project: Option<&ProjectId>) -> Optio
         | View::Folder(_) => None,
         _ => Some(db.project_path(project)),
     }
+}
+
+/// Date marks sit a hair high so their optical center matches the x-height
+/// of the label beside them.
+fn date_icon(icon: Icon, color: gpui::Hsla) -> AnyElement {
+    div()
+        .relative()
+        .bottom(px(0.5))
+        .flex()
+        .items_center()
+        .child(icons::icon(icon, 11.0, color))
+        .into_any_element()
 }
 
 #[cfg(test)]

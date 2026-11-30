@@ -637,7 +637,14 @@ pub fn chip_with_icon(
         .flex()
         .items_center()
         .gap_1()
-        .child(icons::icon(icon, 11.0, color))
+        .child(
+            div()
+                .relative()
+                .bottom(px(0.5))
+                .flex()
+                .items_center()
+                .child(icons::icon(icon, 11.0, color)),
+        )
         .child(text.into())
 }
 
