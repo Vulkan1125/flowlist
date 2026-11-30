@@ -30,6 +30,21 @@ open dist/Flowlist.app
 
 `dist/` is ignored by Git; build it locally or attach it to a release.
 
+## A separate dev build
+
+For everyday work, package a bundle with its own identity:
+
+```sh
+scripts/package.sh --dev
+open "dist/Flowlist Dev.app"
+```
+
+That writes `dist/Flowlist Dev.app` with bundle identifier
+`dev.flowlist.Flowlist.dev`, the name "Flowlist Dev", and no release zip or dmg.
+Because the identity differs, Spotlight, Launch Services and `open -a` keep it
+apart from an installed release instead of showing two "Flowlist" apps. The
+login-time server never pins a `dist/` build, release or dev.
+
 ## Publish a release
 
 The in-app update check reads

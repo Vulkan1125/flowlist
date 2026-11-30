@@ -184,11 +184,11 @@ fn in_app_bundle(path: &Path) -> bool {
     path.to_string_lossy().contains(".app/Contents/MacOS/")
 }
 
-/// A packaged build inside the repository, which is replaced on every package
-/// run and should never be pinned as the login item.
+/// A packaged build inside the repository, release or dev. It is replaced on
+/// every package run, so it must never be pinned as the login item.
 fn is_repo_build(path: &Path) -> bool {
-    path.to_string_lossy()
-        .contains("/dist/Flowlist.app/Contents/MacOS/")
+    let text = path.to_string_lossy();
+    text.contains("/dist/") && text.contains(".app/Contents/MacOS/")
 }
 
 /// Why launchd must not be pointed at this path, if it is about to vanish.
@@ -403,6 +403,14 @@ mod tests {
         let dev = Path::new("/repo/dist/Flowlist.app/Contents/MacOS/flowlist");
         assert_eq!(choose_binary(exe, &[], Some(dev)).unwrap().as_path(), dev);
         assert_eq!(choose_binary(exe, &[], None).unwrap().as_path(), exe);
+    }
+
+    #[test]
+    fn never_pins_a_repo_dev_build() {
+        let exe = Path::new("/repo/dist/Flowlist Dev.app/Contents/MacOS/flowlist");
+        let installed = PathBuf::from("/Applications/Flowlist.app/Contents/MacOS/flowlist");
+        let chosen = choose_binary(exe, std::slice::from_ref(&installed), None).unwrap();
+        assert_eq!(chosen, installed);
     }
 
     #[test]

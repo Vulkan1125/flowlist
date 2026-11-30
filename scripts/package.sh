@@ -1,7 +1,12 @@
 #!/bin/sh
-# Assemble dist/Flowlist.app from the release binary.
+# Assemble the macOS app bundle from the release binary.
 #
-# Usage: scripts/package.sh
+# Usage: scripts/package.sh [--dev]
+#
+# Without flags this writes dist/Flowlist.app plus the release zip and dmg.
+# `--dev` writes "dist/Flowlist Dev.app" instead: a separate bundle identifier
+# and name, so a working build never collides with the installed release in
+# Spotlight, Launch Services or `open -a`.
 #
 # The bundle is self-contained: the GUI, CLI and MCP server are the same
 # executable, so `Flowlist.app/Contents/MacOS/flowlist` can also be used from a
@@ -11,6 +16,26 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 
+dev=0
+case "${1:-}" in
+--dev) dev=1 ;;
+"") ;;
+*)
+	echo "usage: scripts/package.sh [--dev]" >&2
+	exit 2
+	;;
+esac
+
+if [ "$dev" -eq 1 ]; then
+	app="dist/Flowlist Dev.app"
+	bundle_id=dev.flowlist.Flowlist.dev
+	bundle_name="Flowlist Dev"
+else
+	app=dist/Flowlist.app
+	bundle_id=dev.flowlist.Flowlist
+	bundle_name=Flowlist
+fi
+
 if [ ! -f assets/icons/Flowlist.icns ]; then
 	scripts/make-icon.sh
 fi
@@ -18,7 +43,6 @@ fi
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 cargo build --release --locked
 
-app=dist/Flowlist.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 
@@ -37,13 +61,13 @@ cat >"$app/Contents/Info.plist" <<PLIST
 	<key>CFBundleIconFile</key>
 	<string>Flowlist</string>
 	<key>CFBundleIdentifier</key>
-	<string>dev.flowlist.Flowlist</string>
+	<string>$bundle_id</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Flowlist</string>
+	<string>$bundle_name</string>
 	<key>CFBundleDisplayName</key>
-	<string>Flowlist</string>
+	<string>$bundle_name</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -84,8 +108,8 @@ else
 	# like a new app and Calendar/Notifications ask again. Keep the identifier
 	# stable across rebuilds instead.
 	codesign --force --sign - \
-		--identifier dev.flowlist.Flowlist \
-		-r='designated => identifier "dev.flowlist.Flowlist"' \
+		--identifier "$bundle_id" \
+		-r="designated => identifier \"$bundle_id\"" \
 		"$app" >/dev/null 2>&1 || {
 		echo "warning: ad-hoc signing failed; the bundle still runs locally" >&2
 	}
@@ -93,6 +117,11 @@ else
 fi
 
 echo "packaged $app ($version)"
+
+if [ "$dev" -eq 1 ]; then
+	echo "dev build: open \"$app\""
+	exit 0
+fi
 
 # The in-app updater downloads a release zip and looks for Flowlist.app inside
 # it, so keep the bundle at the archive root and publish this file as the

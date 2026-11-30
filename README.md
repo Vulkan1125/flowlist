@@ -201,7 +201,9 @@ cargo build --release
 ```
 
 `scripts/package.sh` builds `dist/Flowlist.app` and the release zip used by the
-in-app updater. `cargo test --workspace` runs the suite.
+in-app updater. `scripts/package.sh --dev` builds `dist/Flowlist Dev.app`
+instead, with its own bundle identifier, so a working build stays a separate app
+from an installed release. `cargo test --workspace` runs the suite.
 
 ## License
 

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### What's new
+
+- **A dev app that stays separate.** `scripts/package.sh --dev` builds
+  `dist/Flowlist Dev.app` with its own bundle identifier and name, so a working
+  build no longer appears as a second "Flowlist" beside the installed release in
+  Spotlight, Launch Services or `open -a`. Release packaging is unchanged.
+
 ### Bug fixes
 
 - **Sidebar fold state survives a restart.** Collapsing the TAGS section or a
