@@ -4322,8 +4322,7 @@ impl FlowlistApp {
             // Grow with the text only up to a point. Longer notes stay in a
             // fixed viewport and scroll instead of pushing the inspector
             // sections down the window.
-            let lines = self.field.text().lines().count().max(1);
-            let height = (44.0 + lines.saturating_sub(1) as f32 * 21.0).clamp(96.0, 180.0);
+            let height = inline_notes_height(self.field.text().lines().count());
             row = row.child(
                 div()
                     .on_drop::<gpui::ExternalPaths>(cx.listener(
@@ -6734,6 +6733,12 @@ impl FlowlistApp {
     }
 }
 
+/// Height of the editable notes box in the inspector. It grows with the
+/// source up to a fixed cap; longer notes scroll inside the box.
+fn inline_notes_height(lines: usize) -> f32 {
+    (44.0 + lines.max(1).saturating_sub(1) as f32 * 21.0).clamp(96.0, 180.0)
+}
+
 /// Turn a mouse hit into a caret move, an extended selection, or the word /
 /// whole-text selection a double- or triple-click asks for.
 fn apply_text_hit(buffer: &mut super::text::TextBuffer, hit: &widgets::TextHit) {
@@ -6745,5 +6750,20 @@ fn apply_text_hit(buffer: &mut super::text::TextBuffer, hit: &widgets::TextHit) 
         buffer.select_word_at(hit.index);
     } else {
         buffer.set_cursor(hit.index, false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::inline_notes_height;
+
+    #[test]
+    fn inline_notes_height_grows_then_stops_at_the_cap() {
+        assert_eq!(inline_notes_height(1), 96.0);
+        assert_eq!(inline_notes_height(3), 96.0);
+        assert_eq!(inline_notes_height(5), 128.0);
+        assert_eq!(inline_notes_height(8), 180.0);
+        assert_eq!(inline_notes_height(40), 180.0);
+        assert_eq!(inline_notes_height(500), 180.0);
     }
 }
