@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Bug fixes
+
+- **Sidebar fold state survives a restart.** Collapsing the TAGS section or a
+  nested tag stays collapsed after relaunch. Folder branches still start
+  folded by design.
+
 ## 0.13.0 — 2026-11-30
 
 ### What's new

@@ -53,6 +53,19 @@ PY
   done
   echo "window=$window"
 }
+relaunch() {
+  rm -f "$state"
+  FLOWLIST_TEST_STATE="$state" "$bin" --data-dir "$lib" gui >"$tmp/out.log" 2>"$tmp/err.log" &
+  pid=$!
+  for _ in $(seq 1 100); do [ -s "$state" ] && break; sleep 0.2; done
+  for _ in $(seq 1 30); do
+    window=$("$helpers/window" "$pid" move 40 20 || true)
+    wx=$(printf '%s' "$window" | cut -f2); wy=$(printf '%s' "$window" | cut -f3)
+    WX=${wx%.*}; WY=${wy%.*}
+    if [ "$WX" -ge 0 ] && [ "$WX" -lt 1500 ] && [ "$WY" -ge 0 ] && [ "$WY" -lt 500 ]; then break; fi
+    sleep 0.3
+  done
+}
 value() {
   python3 - "$state" "$1" <<'PY'
 import json, sys
@@ -405,5 +418,23 @@ click_map settings_toggle_rows "sidebar-item-priority:high"
 wait_value modal ""
 wait_has sidebar_visible "priority:high"
 echo "14. The priority row comes back"
+
+# A folded tag section is a device preference and must survive a relaunch.
+wait_map sidebar_sections "tags"
+click_map sidebar_sections "tags"
+wait_has collapsed "section:tags"
+python3 - "$lib/session.json" <<'PY'
+import json, sys
+session = json.load(open(sys.argv[1]))
+assert "section:tags" in session.get("sidebar_collapsed", []), session
+PY
+kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true
+relaunch
+wait_value view inbox
+wait_has collapsed "section:tags"
+wait_lacks sidebar_visible "tag:${tag}"
+click_map sidebar_sections "tags"
+wait_has sidebar_visible "tag:${tag}"
+echo "15. The folded Tags section survives a relaunch"
 
 echo "ALL SIDEBAR CHECKS PASSED"

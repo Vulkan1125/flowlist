@@ -1493,8 +1493,18 @@ impl FlowlistApp {
             suggestion_engaged: false,
             selected,
             anchor: None,
-            expanded: BTreeSet::new(),
-            collapsed_groups: BTreeSet::new(),
+            expanded: session
+                .sidebar_expanded
+                .iter()
+                .filter(|key| persistent_sidebar_key(key))
+                .cloned()
+                .collect(),
+            collapsed_groups: session
+                .sidebar_collapsed
+                .iter()
+                .filter(|key| persistent_sidebar_key(key))
+                .cloned()
+                .collect(),
             show_inspector,
             inspector_project: None,
             show_completed,
@@ -2148,6 +2158,18 @@ impl FlowlistApp {
                 .map(FocusTarget::key)
                 .collect(),
             focus_banner: Some(self.show_focus_banner),
+            sidebar_expanded: self
+                .expanded
+                .iter()
+                .filter(|key| persistent_sidebar_key(key))
+                .cloned()
+                .collect(),
+            sidebar_collapsed: self
+                .collapsed_groups
+                .iter()
+                .filter(|key| persistent_sidebar_key(key))
+                .cloned()
+                .collect(),
             inspector_sections: self.inspector_sections.clone(),
             notes_font_size: Some(self.notes_font_size),
             notes_colors: Some(self.notes_colors),
@@ -6108,12 +6130,16 @@ impl FlowlistApp {
     }
 
     fn toggle_open(&mut self, key: String, default: bool) {
+        let persist = persistent_sidebar_key(&key);
         if self.is_open(&key, default) {
             self.expanded.remove(&key);
             self.collapsed_groups.insert(key);
         } else {
             self.collapsed_groups.remove(&key);
             self.expanded.insert(key);
+        }
+        if persist {
+            self.save_session();
         }
     }
 
@@ -9882,6 +9908,12 @@ fn group_default_open(key: &str) -> bool {
 /// the matching sidebar row too.
 fn group_state_key(key: &str) -> String {
     format!("group:{key}")
+}
+
+/// Fold state that follows the device across launches. Sidebar sections and
+/// tag branches persist; folder branches intentionally start folded.
+fn persistent_sidebar_key(key: &str) -> bool {
+    key.starts_with("section:") || key.starts_with("tag:")
 }
 
 /// What a single pasted token in the Notes field should become. Only a

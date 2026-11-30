@@ -578,6 +578,12 @@ pub struct Session {
     /// Per-perspective sort, grouping and filters.
     #[serde(default)]
     pub view_options: BTreeMap<String, ViewOptions>,
+    /// Sidebar sections and tag branches the user explicitly opened or
+    /// closed. Folders are deliberately not stored; they reset folded.
+    #[serde(default)]
+    pub sidebar_expanded: Vec<String>,
+    #[serde(default)]
+    pub sidebar_collapsed: Vec<String>,
     /// Inspector disclosure choices keyed by section, where true means the
     /// section is collapsed. Missing sections use their content-aware default.
     #[serde(default)]
@@ -953,4 +959,22 @@ mod tests {
         assert_eq!(broken.plain_accent(Appearance::Light), None);
         assert_eq!(Session::default().plain_accent(Appearance::Dark), None);
     }
+    #[test]
+    fn sidebar_fold_state_round_trips_and_legacy_sessions_default_empty() {
+        let mut session = Session::default();
+        session.sidebar_expanded = vec!["section:saved".to_string()];
+        session.sidebar_collapsed = vec!["section:tags".to_string(), "tag:01ABC".to_string()];
+        let restored: Session =
+            serde_json::from_str(&serde_json::to_string(&session).unwrap()).unwrap();
+        assert_eq!(restored.sidebar_expanded, vec!["section:saved"]);
+        assert_eq!(
+            restored.sidebar_collapsed,
+            vec!["section:tags", "tag:01ABC"]
+        );
+
+        let legacy: Session = serde_json::from_str("{}").unwrap();
+        assert!(legacy.sidebar_expanded.is_empty());
+        assert!(legacy.sidebar_collapsed.is_empty());
+    }
+
 }
