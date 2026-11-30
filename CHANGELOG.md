@@ -23,7 +23,8 @@
   the attachment switch keeps note files out of Attachments when off while
   images still render inline. Colors cover heading levels, list markers, code, strikes and
   underlines. Read mode is the full rendered note with no source editor. Long notes and
-  images are capped in the inspector; the expanded editor is the only place
+  images are capped in the inspector; the inline editor keeps a fixed height
+  and scrolls once the note passes roughly eight lines. The expanded editor is the only place
   that shows the whole note and its images. An image-only note says how many
   images are waiting there. The stored note
   stays plain Markdown, so the CLI, MCP server and older libraries round-trip

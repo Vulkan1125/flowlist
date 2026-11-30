@@ -161,8 +161,9 @@ leaving the list.
   has separate switches for colored notes and colored inspector Markdown, plus
   **Add files from notes to Attachments**. Turn that last switch off to keep
   note files out of Attachments; images still render inline. Long
-  notes and images are capped in the inspector; only the expanded editor shows
-  the whole note. The inspector preview keeps a standard text size, while the
+  notes and images are capped in the inspector; the inline editor keeps a
+  fixed height and scrolls, while only the expanded editor shows the whole
+  note. The inspector preview keeps a standard text size, while the
   text-size buttons apply to the expanded editor. Up/Down move between lines
   and keep the column through short or blank lines; Enter continues bullets,
   numbered lists and quotes, Tab indents, and

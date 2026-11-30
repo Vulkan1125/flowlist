@@ -493,4 +493,28 @@ echo "  Up and Down move line by line through pasted paragraphs"
 "$helpers/flowctl" key 53
 wait_value notes_expanded False
 
+wait_box open
+click_box open
+wait_box full-view
+click_box full-view
+wait_value notes_expanded True
+wait_box expanded-editor
+click_box expanded-editor
+"$helpers/flowctl" key 0 cmd
+for line in $(seq 1 40); do printf 'line %s\n' "$line"; done | pbcopy
+"$helpers/flowctl" key 9 cmd
+sleep 0.3
+"$helpers/flowctl" key 36 cmd
+wait_value notes_expanded False
+wait_box open
+click_box open
+wait_box inline-editor
+python3 - "$state" <<'PY'
+import json, sys
+height = json.load(open(sys.argv[1]))["notes_boxes"]["inline-editor"][3]
+assert height <= 181, height
+print(f"  inline notes stay capped at {height:.0f}px")
+PY
+"$helpers/flowctl" key 53
+
 echo "notes probe: PASS"

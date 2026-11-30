@@ -4319,8 +4319,11 @@ impl FlowlistApp {
         }
 
         if inline_editing {
+            // Grow with the text only up to a point. Longer notes stay in a
+            // fixed viewport and scroll instead of pushing the inspector
+            // sections down the window.
             let lines = self.field.text().lines().count().max(1);
-            let height = (44.0 + lines.saturating_sub(1) as f32 * 21.0).clamp(96.0, 320.0);
+            let height = (44.0 + lines.saturating_sub(1) as f32 * 21.0).clamp(96.0, 180.0);
             row = row.child(
                 div()
                     .on_drop::<gpui::ExternalPaths>(cx.listener(
@@ -4335,18 +4338,26 @@ impl FlowlistApp {
                     ))
                     .child(self.notes_probe(
                         "inline-editor",
-                        widgets::text_area_with_size_and_cursor_opaque(
-                            theme,
-                            &self.field,
-                            "Write in Markdown — # heading, **bold**, *italic*, - list",
-                            true,
-                            height,
-                            14.0,
-                            21.0,
-                            cx.listener(|this, hit: &widgets::TextHit, _, cx| {
-                                this.field_text_hit(hit, cx)
-                            }),
-                        ),
+                        div()
+                            .id("inline-notes-scroll")
+                            .h(px(height))
+                            .rounded_md()
+                            .border_1()
+                            .border_color(theme.accent)
+                            .bg(theme.bg)
+                            .overflow_y_scroll()
+                            .child(widgets::text_area_with_size_and_cursor_plain(
+                                theme,
+                                &self.field,
+                                "Write in Markdown — # heading, **bold**, *italic*, - list",
+                                true,
+                                height,
+                                14.0,
+                                21.0,
+                                cx.listener(|this, hit: &widgets::TextHit, _, cx| {
+                                    this.field_text_hit(hit, cx)
+                                }),
+                            )),
                     )),
             );
             return row;
