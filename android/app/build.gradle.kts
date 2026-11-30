@@ -13,8 +13,8 @@ android {
         applicationId = "dev.flowlist.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 77
-        versionName = "0.12.0"
+        versionCode = 78
+        versionName = "0.13.0"
     }
 
     val releaseStore = System.getenv("FLOWLIST_ANDROID_STORE")
