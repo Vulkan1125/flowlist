@@ -14,8 +14,10 @@
   word and character counts, reading time, Cancel and Done. Its surface is
   fully opaque and borderless, every toolbar icon has its title underneath,
   and Undo/Redo works on note keystrokes with `⌘Z` / `⌘⇧Z`. Nested bullets and
-  numbered lists, strikethrough and underline render in the preview. Settings
-  → Workflow can turn the note colors on or off: heading levels, list
+  numbered lists, strikethrough and underline render in the preview. Lists get
+  a base indent; nested numbered levels switch to `a, b, c` and then `i, ii,
+  iii`. Settings → Workflow has separate switches for colored notes and for
+  colored Markdown in the inspector, and the colors cover heading levels, list
   markers, code, strikes and underlines. Read mode is the full rendered note with no source editor. Long notes and
   images are capped in the inspector; the expanded editor is the only place
   that shows the whole note and its images. An image-only note says how many

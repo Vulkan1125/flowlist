@@ -1073,6 +1073,8 @@ pub struct FlowlistApp {
     notes_font_size: f32,
     /// Colour Markdown headings, lists and marks in notes.
     notes_colors: bool,
+    /// Colour Markdown in the compact inspector preview.
+    inspector_notes_colors: bool,
     /// Local text history for the expanded notes editor. The store's undo
     /// only sees committed commands, not keystrokes.
     notes_undo: Vec<String>,
@@ -1552,6 +1554,7 @@ impl FlowlistApp {
                 .unwrap_or(14.0)
                 .clamp(12.0, 22.0),
             notes_colors: session.notes_colors.unwrap_or(true),
+            inspector_notes_colors: session.inspector_notes_colors.unwrap_or(true),
             notes_undo: Vec::new(),
             notes_redo: Vec::new(),
             field_error: None,
@@ -2136,6 +2139,7 @@ impl FlowlistApp {
             inspector_sections: self.inspector_sections.clone(),
             notes_font_size: Some(self.notes_font_size),
             notes_colors: Some(self.notes_colors),
+            inspector_notes_colors: Some(self.inspector_notes_colors),
             toolbar_labels: Some(self.show_toolbar_labels),
             default_layout: self.default_layout,
             shared_layout_enabled: self.shared_layout_enabled,
@@ -7071,6 +7075,7 @@ impl FlowlistApp {
                 focus_banner,
                 toolbar_labels,
                 notes_colors,
+                inspector_notes_colors,
                 default_layout,
                 shared_layout,
                 hide_empty_views,
@@ -7209,6 +7214,7 @@ impl FlowlistApp {
                 }
                 self.show_toolbar_labels = *toolbar_labels;
                 self.notes_colors = *notes_colors;
+                self.inspector_notes_colors = *inspector_notes_colors;
                 self.hide_empty_views = *hide_empty_views;
                 self.notification_requested = false;
                 if self.due_notifications && !notifications::permission().allowed() {

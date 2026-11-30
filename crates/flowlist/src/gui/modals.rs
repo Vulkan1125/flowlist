@@ -285,6 +285,8 @@ pub enum Modal {
         toolbar_labels: bool,
         /// Colour Markdown headings, lists and marks in notes.
         notes_colors: bool,
+        /// Colour Markdown in the compact inspector preview.
+        inspector_notes_colors: bool,
         /// Row layout for a view that has never chosen one.
         default_layout: RowLayout,
         /// Use one layout for every view.
@@ -759,6 +761,7 @@ impl Modal {
             focus_banner: app.show_focus_banner,
             toolbar_labels: app.show_toolbar_labels,
             notes_colors: app.notes_colors,
+            inspector_notes_colors: app.inspector_notes_colors,
             default_layout: app.default_layout,
             shared_layout: app.shared_layout_enabled,
             hide_empty_views: app.hide_empty_views,
@@ -9552,28 +9555,78 @@ impl FlowlistApp {
                 ..
             })
         );
+        let inspector_notes_colors = matches!(
+            &self.modal,
+            Some(Modal::Settings {
+                inspector_notes_colors: true,
+                ..
+            })
+        );
         let notes_card = self.settings_card(
             "Notes",
             Some("Color Markdown headings, list markers and marks."),
             div()
                 .flex()
-                .items_center()
-                .justify_between()
+                .flex_col()
                 .gap_2()
-                .child(div().flex_1().text_sm().child("Colored note headings and lists"))
                 .child(
                     div()
-                        .on_children_prepainted(
-                            self.theme_probe("notes-colors-toggle".to_string()),
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_sm()
+                                .child("Colored note headings and lists"),
                         )
-                        .id("notes-colors-toggle")
-                        .child(widgets::switch(theme, notes_colors))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(Modal::Settings { notes_colors, .. }) = &mut this.modal {
-                                *notes_colors = !*notes_colors;
-                            }
-                            cx.notify();
-                        })),
+                        .child(
+                            div()
+                                .on_children_prepainted(
+                                    self.theme_probe("notes-colors-toggle".to_string()),
+                                )
+                                .id("notes-colors-toggle")
+                                .child(widgets::switch(theme, notes_colors))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Some(Modal::Settings { notes_colors, .. }) = &mut this.modal
+                                    {
+                                        *notes_colors = !*notes_colors;
+                                    }
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_sm()
+                                .child("Color Markdown in inspector notes"),
+                        )
+                        .child(
+                            div()
+                                .on_children_prepainted(
+                                    self.theme_probe("inspector-notes-colors-toggle".to_string()),
+                                )
+                                .id("inspector-notes-colors-toggle")
+                                .child(widgets::switch(theme, inspector_notes_colors))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Some(Modal::Settings {
+                                        inspector_notes_colors,
+                                        ..
+                                    }) = &mut this.modal
+                                    {
+                                        *inspector_notes_colors = !*inspector_notes_colors;
+                                    }
+                                    cx.notify();
+                                })),
+                        ),
                 ),
         );
         let auto_archive = matches!(

@@ -588,6 +588,9 @@ pub struct Session {
     /// Colour Markdown headings, lists and marks in notes. Per device.
     #[serde(default)]
     pub notes_colors: Option<bool>,
+    /// Colour Markdown in the compact inspector preview. Per device.
+    #[serde(default)]
+    pub inspector_notes_colors: Option<bool>,
 }
 
 impl Session {

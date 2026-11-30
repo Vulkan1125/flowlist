@@ -145,9 +145,13 @@ fn render_block(theme: Theme, block: Block, base_size: f32, colors: bool) -> Any
             .items_start()
             .gap_2()
             .w_full()
-            .pl(px(level as f32 * 16.0))
+            .pl(px((level as f32 + 1.0) * 16.0))
             .child(
                 div()
+                    .w(px(22.))
+                    .flex_shrink_0()
+                    .flex()
+                    .justify_end()
                     .text_color(if colors {
                         marker_color(theme)
                     } else {
@@ -175,15 +179,19 @@ fn render_block(theme: Theme, block: Block, base_size: f32, colors: bool) -> Any
             .items_start()
             .gap_2()
             .w_full()
-            .pl(px(level as f32 * 16.0))
+            .pl(px((level as f32 + 1.0) * 16.0))
             .child(
                 div()
+                    .w(px(30.))
+                    .flex_shrink_0()
+                    .flex()
+                    .justify_end()
                     .text_color(if colors {
                         marker_color(theme)
                     } else {
                         theme.text_faint
                     })
-                    .child(format!("{number}.")),
+                    .child(numbered_label(number, level)),
             )
             .child(
                 div()
@@ -257,6 +265,30 @@ fn image(theme: Theme, alt: String, path: String) -> AnyElement {
             ))
             .into_any_element()
     }
+}
+
+fn numbered_label(number: u32, level: usize) -> String {
+    match level {
+        0 => format!("{number}."),
+        1 => {
+            let index = number.saturating_sub(1);
+            if index < 26 {
+                format!("{}.", (b'a' + index as u8) as char)
+            } else {
+                format!("{number}.")
+            }
+        }
+        2 => roman_label(number),
+        _ => format!("{number}."),
+    }
+}
+
+fn roman_label(number: u32) -> String {
+    let value = number.clamp(1, 12);
+    let roman = [
+        "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii",
+    ][value as usize - 1];
+    format!("{roman}.")
 }
 
 fn heading_color(theme: Theme, level: u8) -> gpui::Hsla {
@@ -581,6 +613,13 @@ mod tests {
             &blocks[0],
             Block::Image { alt, path } if alt == "Cover" && path == "/tmp/cover.png"
         ));
+    }
+
+    #[test]
+    fn nested_numbered_markers_use_letters_and_roman() {
+        assert_eq!(numbered_label(1, 0), "1.");
+        assert_eq!(numbered_label(2, 1), "b.");
+        assert_eq!(numbered_label(3, 2), "iii.");
     }
 
     #[test]

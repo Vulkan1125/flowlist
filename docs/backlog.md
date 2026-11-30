@@ -189,8 +189,9 @@ integrations are tracked separately and are not part of this phase.
       **Preview** chip left of them (off by default), adjustable persisted text
       size, word/character counts, reading time and note Undo/Redo. Toolbar
       icons carry titles underneath. Long notes and images are capped in the
-      inspector. Settings → Workflow toggles colored headings, lists and
-      marks. Enter continues lists and quotes, Tab indents, and Markdown
+      inspector. Lists indent at the top level; nested numbered levels use
+      letters then roman markers. Settings → Workflow has separate switches for
+      colored notes and colored inspector Markdown. Enter continues lists and quotes, Tab indents, and Markdown
       shortcuts format. Images and links stay in Attachments; a pasted link,
       existing file path or copied image attaches, and images also insert an
       inline reference. The Mac pass is on `feat/rich-text-notes`; Android
