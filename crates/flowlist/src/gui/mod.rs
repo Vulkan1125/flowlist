@@ -9050,16 +9050,12 @@ impl FlowlistApp {
                     *counter = 0;
                 }
                 let indent: String = line.chars().take(leading).collect();
-                let marker = format!("{}. ", counters[level]);
+                let marker = format!("{}. ", source_marker(counters[level], level));
                 out[index] = format!("{indent}{marker}{rest}");
                 if index == caret_line {
-                    let digits = trimmed
-                        .chars()
-                        .take_while(|ch| ch.is_ascii_digit())
-                        .count();
-                    let old_marker = digits
-                        + 1
-                        + usize::from(trimmed[digits..].starts_with(". "));
+                    let dot = trimmed.find('.').unwrap_or(0);
+                    let old_marker =
+                        dot + 1 + usize::from(trimmed[dot + 1..].starts_with(' '));
                     caret_marker_delta = marker.chars().count() as i32 - old_marker as i32;
                 }
                 last_level = Some(level);
@@ -9697,28 +9693,80 @@ fn list_continuation(line: &str) -> (Option<String>, bool) {
     if trimmed.starts_with("> ") {
         return (Some("> ".to_string()), false);
     }
-    let digits = trimmed.chars().take_while(|ch| ch.is_ascii_digit()).count();
-    if digits > 0 && trimmed[digits..].starts_with(". ") {
-        if trimmed[digits + 2..].is_empty() {
+    if let Some((_, rest)) = split_numbered_source(trimmed) {
+        if rest.is_empty() {
             return (None, true);
         }
-        let number = trimmed[..digits].parse::<u32>().unwrap_or(1) + 1;
-        return (Some(format!("{number}. ")), false);
+        // The block renumberer replaces this placeholder with the right
+        // numeric, alphabetic or roman marker for the level.
+        return (Some("1. ".to_string()), false);
     }
     (None, false)
 }
 
 fn split_numbered_source(line: &str) -> Option<(u32, &str)> {
-    let digits = line.chars().take_while(|ch| ch.is_ascii_digit()).count();
-    if digits == 0 {
+    let dot = line.find('.')?;
+    let marker = &line[..dot];
+    if marker.is_empty() {
         return None;
     }
-    let number = line[..digits].parse().ok()?;
-    let rest = &line[digits..];
-    if rest == "." {
-        return Some((number, ""));
+    let rest = &line[dot + 1..];
+    let content = if rest.is_empty() {
+        ""
+    } else {
+        rest.strip_prefix(' ')?
+    };
+    Some((source_marker_value(marker)?, content))
+}
+
+fn source_marker_value(marker: &str) -> Option<u32> {
+    if marker.chars().all(|ch| ch.is_ascii_digit()) {
+        return marker.parse().ok();
     }
-    Some((number, rest.strip_prefix(". ")?))
+    let mut chars = marker.chars();
+    let first = chars.next()?;
+    if chars.next().is_none() && first.is_ascii_alphabetic() {
+        let lower = first.to_ascii_lowercase();
+        return Some((lower as u32 - b'a' as u32) + 1);
+    }
+    let mut total = 0u32;
+    let mut previous = 0u32;
+    for ch in marker.chars().rev() {
+        let value = match ch.to_ascii_lowercase() {
+            'i' => 1,
+            'v' => 5,
+            'x' => 10,
+            'l' => 50,
+            'c' => 100,
+            'd' => 500,
+            'm' => 1000,
+            _ => return None,
+        };
+        if value < previous {
+            total = total.checked_sub(value)?;
+        } else {
+            total = total.checked_add(value)?;
+            previous = value;
+        }
+    }
+    (total > 0).then_some(total)
+}
+
+fn source_marker(number: u32, level: usize) -> String {
+    match level {
+        0 => number.to_string(),
+        1 if number <= 26 => ((b'a' + number as u8 - 1) as char).to_string(),
+        2 => roman_source_marker(number),
+        _ => number.to_string(),
+    }
+}
+
+fn roman_source_marker(number: u32) -> String {
+    let value = number.clamp(1, 12);
+    [
+        "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii",
+    ][value as usize - 1]
+        .to_string()
 }
 
 fn note_paste_item(text: &str) -> Option<NotePasteItem> {
@@ -12184,7 +12232,8 @@ mod tests {
     fn list_enter_continues_or_ends_the_marker() {
         assert_eq!(list_continuation("- item"), (Some("- ".to_string()), false));
         assert_eq!(list_continuation("> quote"), (Some("> ".to_string()), false));
-        assert_eq!(list_continuation("2. item"), (Some("3. ".to_string()), false));
+        assert_eq!(list_continuation("2. item"), (Some("1. ".to_string()), false));
+        assert_eq!(list_continuation("b. item"), (Some("1. ".to_string()), false));
         assert_eq!(list_continuation("- "), (None, true));
         assert_eq!(list_continuation("1. "), (None, true));
         assert_eq!(list_continuation("plain line"), (None, false));

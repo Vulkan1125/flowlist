@@ -16,8 +16,8 @@
   and Undo/Redo works on note keystrokes with `⌘Z` / `⌘⇧Z`. Nested bullets and
   numbered lists, strikethrough and underline render in the preview. Lists get
   a compact base indent; nested numbered levels restart at `a, b, c` and then
-  `i, ii, iii`. Tab also renumbers the source marker to `1.` so the editor and
-  the preview agree. Settings → Workflow has separate switches for colored notes and for
+  `i, ii, iii`. Tab rewrites the source marker to `a., b., c.` so the editor
+  and the preview use the same marker. Settings → Workflow has separate switches for colored notes and for
   colored Markdown in the inspector; the inspector switch is independent of the
   full editor. Colors cover heading levels, list markers, code, strikes and
   underlines. Read mode is the full rendered note with no source editor. Long notes and

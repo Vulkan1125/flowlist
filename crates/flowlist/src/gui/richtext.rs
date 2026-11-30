@@ -504,16 +504,58 @@ fn heading(line: &str) -> Option<(u8, &str)> {
 }
 
 fn numbered(line: &str) -> Option<(u32, &str)> {
-    let digits = line.chars().take_while(|ch| ch.is_ascii_digit()).count();
-    if digits == 0 {
+    let dot = line.find('.')?;
+    let marker = &line[..dot];
+    if marker.is_empty() {
         return None;
     }
-    let number = line[..digits].parse().ok()?;
-    let rest = &line[digits..];
-    if rest == "." {
-        return Some((number, ""));
+    let rest = &line[dot + 1..];
+    let content = if rest.is_empty() {
+        ""
+    } else {
+        rest.strip_prefix(' ')?
+    };
+    Some((marker_value(marker)?, content))
+}
+
+/// Ordered lists accept digits, one letter (a, b, c) or lowercase roman
+/// numerals (i, ii, iii), so the source and the rendered list can use the
+/// same marker.
+fn marker_value(marker: &str) -> Option<u32> {
+    if marker.chars().all(|ch| ch.is_ascii_digit()) {
+        return marker.parse().ok();
     }
-    Some((number, rest.strip_prefix(". ")?))
+    let mut chars = marker.chars();
+    let first = chars.next()?;
+    if chars.next().is_none() && first.is_ascii_alphabetic() {
+        let lower = first.to_ascii_lowercase();
+        return Some((lower as u32 - b'a' as u32) + 1);
+    }
+    roman_value(marker)
+}
+
+fn roman_value(marker: &str) -> Option<u32> {
+    let mut total = 0u32;
+    let mut previous = 0u32;
+    for ch in marker.chars().rev() {
+        let value = match ch.to_ascii_lowercase() {
+            'i' => 1,
+            'v' => 5,
+            'x' => 10,
+            'l' => 50,
+            'c' => 100,
+            'd' => 500,
+            'm' => 1000,
+            _ => return None,
+        };
+        if value < previous {
+            total = total.checked_sub(value)?;
+        } else {
+            total = total.checked_add(value)?;
+            previous = value;
+        }
+    }
+    (total > 0).then_some(total)
 }
 
 fn parse_inline(text: &str, base: SpanStyle) -> Vec<Inline> {
@@ -696,6 +738,13 @@ mod tests {
             })
             .collect();
         assert_eq!(numbers, vec![1, 2, 3, 1]);
+    }
+
+    #[test]
+    fn alphabetic_ordered_markers_are_lists() {
+        let blocks = parse("a. first\nb. second");
+        assert!(matches!(&blocks[0], Block::Numbered(1, 0, _)));
+        assert!(matches!(&blocks[1], Block::Numbered(2, 0, _)));
     }
 
     #[test]
