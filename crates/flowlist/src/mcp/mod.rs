@@ -120,6 +120,20 @@ impl Server {
                 if modern {
                     if let Some(object) = value.as_object_mut() {
                         object.insert("resultType".into(), json!("complete"));
+                        // Cached listings carry an explicit freshness hint.
+                        // Everything here is local and user-specific, so keep
+                        // it private and immediately stale.
+                        if matches!(
+                            method,
+                            "server/discover"
+                                | "tools/list"
+                                | "resources/list"
+                                | "resources/read"
+                                | "prompts/list"
+                        ) {
+                            object.insert("ttlMs".into(), json!(0));
+                            object.insert("cacheScope".into(), json!("private"));
+                        }
                     }
                 }
                 Some(json!({"jsonrpc": "2.0", "id": id, "result": value}))
@@ -2153,6 +2167,19 @@ mod tests {
                 shutting_down: false,
             },
         )
+    }
+
+    #[test]
+    fn modern_tools_list_carries_cache_hints() {
+        let (_dir, mut server) = server();
+        let response = server
+            .handle(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}))
+            .unwrap();
+        let result = &response["result"];
+        assert_eq!(result["resultType"], "complete");
+        assert_eq!(result["ttlMs"], 0);
+        assert_eq!(result["cacheScope"], "private");
+        assert_eq!(result["tools"].as_array().unwrap().len(), 40);
     }
 
     #[test]
