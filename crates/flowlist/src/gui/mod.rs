@@ -11378,7 +11378,8 @@ impl Render for FlowlistApp {
         if let Some(task) = self.inspector_priority_menu.clone()
             && let Some(anchor) = self.inspector_priority_anchor.get()
         {
-            let (x, y) = menu_position(anchor, viewport, 180.0, 170.0);
+            let width = f32::from(anchor.size.width);
+            let (x, y) = menu_position(anchor, viewport, width, 170.0);
             root = root.child(fade_in(
                 "inspector-priority-fade",
                 div()
@@ -11387,7 +11388,7 @@ impl Render for FlowlistApp {
                     .occlude()
                     .left(px(x))
                     .top(px(y))
-                    .w(px(180.))
+                    .w(px(width))
                     .child(self.render_inspector_priority_menu(&task, cx)),
             ));
         }

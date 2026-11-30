@@ -3378,6 +3378,7 @@ impl FlowlistApp {
             .flex()
             .flex_col()
             .gap(px(1.))
+            .w_full()
             .p_1()
             .rounded_lg()
             .border_1()
