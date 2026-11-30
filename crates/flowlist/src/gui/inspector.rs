@@ -4844,7 +4844,7 @@ impl FlowlistApp {
                                             .items_center()
                                             .gap_1()
                                             .child(icons::icon(
-                                                Icon::Eye,
+                                                Icon::BookOpen,
                                                 11.0,
                                                 if read_mode {
                                                     theme.accent
