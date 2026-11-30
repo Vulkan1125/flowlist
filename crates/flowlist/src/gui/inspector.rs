@@ -6470,12 +6470,16 @@ impl FlowlistApp {
         for (index, path) in attachments.iter().enumerate() {
             let link = flowlist_core::model::attachment::is_web_link(path);
             let name = flowlist_core::model::attachment::attachment_name(path);
+            let image_note = !link
+                && super::is_image_path(path)
+                && matches!(target, super::modals::AttachmentTarget::Task(_));
             // The name shares its row with the open and remove controls. The
             // inspector is a fixed 320 wide with 12 of padding and an 8 inset
-            // on the row, so 204 points is what the text can claim.
+            // on the row, so 204 points is what the text can claim; the note
+            // action takes a little of that room.
             let name = widgets::fit_head(
                 &name,
-                204.0,
+                if image_note { 174.0 } else { 204.0 },
                 12.0,
                 gpui::FontWeight::NORMAL,
                 theme.text,
@@ -6555,6 +6559,28 @@ impl FlowlistApp {
                                         &rename_path,
                                     );
                                     this.open_modal(modal, cx);
+                                })),
+                        )
+                    })
+                    .when(image_note, |this| {
+                        let note_target = target.clone();
+                        let note_path = path.clone();
+                        this.child(
+                            div()
+                                .id(super::sid(format!("attachment-note:{index}")))
+                                .flex_shrink_0()
+                                .text_xs()
+                                .text_color(theme.accent)
+                                .cursor_pointer()
+                                .hover(|style| style.text_color(theme.text))
+                                .flow_tip(self, cx, theme, "Insert this image in the notes")
+                                .child("note")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.insert_attachment_in_notes(
+                                        note_target.clone(),
+                                        note_path.clone(),
+                                        cx,
+                                    );
                                 })),
                         )
                     })

@@ -160,16 +160,16 @@ wait_box expanded-editor
 click_box expanded-editor
 printf 'https://example.com/design-doc' | pbcopy
 "$helpers/flowctl" key 9 cmd
-wait_value toast "Attached example.com/design-doc"
-[ "$(attachments)" = "https://example.com/design-doc" ] || {
-	echo "FAIL: pasted URL did not become an attachment" >&2
+wait_value toast "Will attach example.com/design-doc on Done"
+[ -z "$(attachments)" ] || {
+	echo "FAIL: pasted URL was attached before Done" >&2
 	exit 1
 }
 [ "$(notes_text)" = $'# Plan\nA **bold** line with *italics*.\n\n- first\n- second' ] || {
 	echo "FAIL: pasted URL landed in the note" >&2
 	exit 1
 }
-echo "  pasted URL attached without changing the note"
+echo "  pasted URL stays pending until Done"
 
 click_box expanded-editor
 printf 'https://example.com/design-doc' | pbcopy
@@ -179,6 +179,11 @@ echo "  duplicate link skipped"
 
 "$helpers/flowctl" key 36 cmd
 wait_value notes_expanded False
+[ "$(attachments)" = "https://example.com/design-doc" ] || {
+	echo "FAIL: pasted URL was not attached on Done" >&2
+	exit 1
+}
+echo "  Done saved the pending URL attachment"
 
 wait_box open
 click_box open
@@ -223,7 +228,35 @@ wait_box expanded-editor
 click_box expanded-editor
 printf '%s' "$root/docs/images/hero.png" | pbcopy
 "$helpers/flowctl" key 9 cmd
-wait_value toast "Attached hero.png"
+wait_value toast "Will attach hero.png on Done"
+if attachments | grep -q "$root/docs/images/hero.png"; then
+	echo "FAIL: image was attached before Done" >&2
+	exit 1
+fi
+"$helpers/flowctl" key 6 cmd
+sleep 0.3
+"$helpers/flowctl" key 36 cmd
+wait_value notes_expanded False
+if attachments | grep -q "$root/docs/images/hero.png"; then
+	echo "FAIL: image removed before Done was still attached" >&2
+	exit 1
+fi
+notes_text | grep -q '!\[hero.png\]' && {
+	echo "FAIL: removed image reference was saved" >&2
+	exit 1
+}
+echo "  image removed before Done is not attached"
+
+wait_box open
+click_box open
+wait_box full-view
+click_box full-view
+wait_value notes_expanded True
+wait_box expanded-editor
+click_box expanded-editor
+printf '%s' "$root/docs/images/hero.png" | pbcopy
+"$helpers/flowctl" key 9 cmd
+wait_value toast "Will attach hero.png on Done"
 "$helpers/flowctl" key 36 cmd
 wait_value notes_expanded False
 notes_text | grep -q '!\[hero.png\]' || {
@@ -231,10 +264,27 @@ notes_text | grep -q '!\[hero.png\]' || {
 	exit 1
 }
 attachments | grep -q "$root/docs/images/hero.png" || {
-	echo "FAIL: image paste did not attach the file" >&2
+	echo "FAIL: image paste did not attach the file on Done" >&2
 	exit 1
 }
-echo "  pasted image attached and inserted inline"
+echo "  pasted image attaches and inserts inline on Done"
+
+wait_box open
+click_box open
+printf '%s' "$root/Cargo.toml" | pbcopy
+"$helpers/flowctl" key 9 cmd
+wait_value toast "Will attach Cargo.toml on Done"
+if attachments | grep -q "$root/Cargo.toml"; then
+	echo "FAIL: inline edit attached a file before finishing" >&2
+	exit 1
+fi
+"$helpers/flowctl" key 53
+sleep 0.4
+if attachments | grep -q "$root/Cargo.toml"; then
+	echo "FAIL: inline Cancel kept a pending attachment" >&2
+	exit 1
+fi
+echo "  inline Cancel drops pending attachments"
 
 wait_box open
 click_box open

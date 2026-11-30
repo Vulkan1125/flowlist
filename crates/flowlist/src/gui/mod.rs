@@ -1079,6 +1079,13 @@ pub struct FlowlistApp {
     /// only sees committed commands, not keystrokes.
     notes_undo: Vec<String>,
     notes_redo: Vec<String>,
+    /// Attachments added while a note editor is open. They are written with
+    /// the note on Done, so removing the reference before saving also drops
+    /// the attachment.
+    notes_pending_attachments: Vec<String>,
+    /// Converted images created for pending note references. Cancelling the
+    /// edit removes them again.
+    notes_pending_files: Vec<String>,
     field_error: Option<String>,
     /// The task created by `o`/`O` while its title is still being typed.
     /// Inspector actions stay out of the way until the title is committed.
@@ -1557,6 +1564,8 @@ impl FlowlistApp {
             inspector_notes_colors: session.inspector_notes_colors.unwrap_or(true),
             notes_undo: Vec::new(),
             notes_redo: Vec::new(),
+            notes_pending_attachments: Vec::new(),
+            notes_pending_files: Vec::new(),
             field_error: None,
             draft_task: None,
             modal: None,
@@ -3789,7 +3798,10 @@ impl FlowlistApp {
             cx.notify();
             return false;
         };
-        let existing = self.note_attachment_urls();
+        let mut existing = self.note_attachment_urls();
+        existing.extend(self.notes_pending_attachments.iter().map(|path| {
+            flowlist_core::model::attachment::attachment_url(path).to_string()
+        }));
         let mut fresh = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
         let mut skipped = 0;
@@ -3815,6 +3827,22 @@ impl FlowlistApp {
         }
         let count = fresh.len();
         let first = fresh[0].clone();
+        if self.editing == Some(EditField::Notes) {
+            // A note editor is open. Hold the attachment until Done so a
+            // cancelled edit, or an image removed from the note, does not
+            // leave anything behind in Attachments.
+            self.notes_pending_attachments.extend(fresh);
+            self.toast = Some(if count == 1 {
+                format!(
+                    "Will attach {} on Done",
+                    flowlist_core::model::attachment::attachment_name(&first)
+                )
+            } else {
+                format!("Will attach {count} items on Done")
+            });
+            cx.notify();
+            return true;
+        }
         self.add_attachments(task, project, fresh, cx);
         self.toast = Some(if count == 1 {
             format!(
@@ -3854,18 +3882,110 @@ impl FlowlistApp {
     /// Attach paths and, for images, also put a Markdown reference in the
     /// note so the image can be viewed inline.
     fn attach_note_files(&mut self, paths: Vec<String>, cx: &mut Context<Self>) -> bool {
-        let images: Vec<String> = paths
-            .iter()
-            .filter(|path| is_image_path(path))
-            .cloned()
-            .collect();
-        let handled = self.attach_note_paths(paths, cx);
+        let mut attach_paths = Vec::with_capacity(paths.len());
+        let mut images = Vec::new();
+        for path in paths {
+            if is_image_path(&path) {
+                let (prepared, converted) = self.prepare_note_image(&path);
+                if self.editing == Some(EditField::Notes)
+                    && let Some(converted) = converted
+                {
+                    self.notes_pending_files.push(converted);
+                }
+                attach_paths.push(prepared.clone());
+                images.push(prepared);
+            } else {
+                attach_paths.push(path);
+            }
+        }
+        let handled = self.attach_note_paths(attach_paths, cx);
         if handled {
             for image in images {
                 self.insert_note_image_markup(&image, cx);
             }
         }
         handled
+    }
+
+    /// macOS Photos usually hands us HEIC. GPUI can display PNG/JPEG but not
+    /// HEIC, so convert a HEIC/HEIF file once and attach the PNG copy.
+    fn prepare_note_image(&mut self, path: &str) -> (String, Option<String>) {
+        let lower = path.to_ascii_lowercase();
+        if !lower.ends_with(".heic") && !lower.ends_with(".heif") {
+            return (path.to_string(), None);
+        }
+        let dir = self.store.paths().root.join("attachments");
+        if std::fs::create_dir_all(&dir).is_err() {
+            return (path.to_string(), None);
+        }
+        let dest = dir.join(format!(
+            "note-image-{}.png",
+            flowlist_core::time::now().timestamp_millis()
+        ));
+        let Ok(status) = std::process::Command::new("sips")
+            .args(["-s", "format", "png", path])
+            .arg("--out")
+            .arg(&dest)
+            .status()
+        else {
+            return (path.to_string(), None);
+        };
+        if status.success() && dest.is_file() {
+            let converted = dest.to_string_lossy().to_string();
+            (converted.clone(), Some(converted))
+        } else {
+            (path.to_string(), None)
+        }
+    }
+
+    /// Put an already-attached image into the task's notes. Used by the small
+    /// note action on image attachment rows.
+    fn insert_attachment_in_notes(
+        &mut self,
+        target: modals::AttachmentTarget,
+        path: String,
+        cx: &mut Context<Self>,
+    ) {
+        let modals::AttachmentTarget::Task(id) = target else {
+            self.toast = Some("Project notes are edited from the project sheet".to_string());
+            cx.notify();
+            return;
+        };
+        if self.selected_one().as_ref() == Some(&id)
+            && (self.notes_expanded
+                || (self.editing == Some(EditField::Notes)
+                    && self.focus == FocusArea::Field))
+        {
+            self.insert_note_image_markup(&path, cx);
+            return;
+        }
+        let Some(task) = self.store.db().tasks.get(&id) else {
+            return;
+        };
+        let markup = format!(
+            "![{}]({path})",
+            flowlist_core::model::attachment::attachment_name(&path)
+        );
+        let mut notes = task.notes.clone();
+        if notes.contains(&markup) {
+            self.toast = Some("Image is already in the note".to_string());
+            cx.notify();
+            return;
+        }
+        if !notes.is_empty() && !notes.ends_with('\n') {
+            notes.push('\n');
+        }
+        notes.push_str(&markup);
+        notes.push('\n');
+        self.execute(Command::UpdateTask {
+            id,
+            patch: TaskPatch {
+                notes: Some(notes),
+                ..Default::default()
+            },
+        });
+        self.toast = Some("Inserted in notes".to_string());
+        cx.notify();
     }
 
     /// Ask for files from the toolbar. Images also insert an inline reference.
@@ -5260,6 +5380,9 @@ impl FlowlistApp {
     }
 
     fn begin_edit(&mut self, field: EditField, cx: &mut Context<Self>) {
+        // A new field session never inherits attachments staged by an older
+        // note edit that ended some other way.
+        self.discard_pending_note_attachments();
         let Some(id) = self.selected_one() else {
             self.toast = Some("Select a task first".to_string());
             cx.notify();
@@ -5364,7 +5487,28 @@ impl FlowlistApp {
                 patch.title = Some(value);
             }
             EditField::Notes => {
-                patch.notes = Some(raw);
+                patch.notes = Some(raw.clone());
+                if !self.notes_pending_attachments.is_empty() {
+                    let mut attachments = self
+                        .store
+                        .db()
+                        .tasks
+                        .get(&id)
+                        .map(|task| task.attachments.clone())
+                        .unwrap_or_default();
+                    for path in &self.notes_pending_attachments {
+                        // An image only belongs in Attachments while its
+                        // Markdown reference is still in the note. Other
+                        // files were added explicitly and always save.
+                        if !note_attachment_survives(path, &raw) {
+                            continue;
+                        }
+                        if !attachments.contains(path) {
+                            attachments.push(path.clone());
+                        }
+                    }
+                    patch.attachments = Some(attachments);
+                }
             }
             EditField::Project => {
                 if value.is_empty() {
@@ -5549,6 +5693,16 @@ impl FlowlistApp {
             }
             cx.notify();
             return false;
+        }
+        if field == EditField::Notes {
+            let pending = std::mem::take(&mut self.notes_pending_attachments);
+            for path in std::mem::take(&mut self.notes_pending_files) {
+                let kept =
+                    pending.iter().any(|item| item == &path) && note_attachment_survives(&path, &raw);
+                if !kept {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
         }
         self.editing = None;
         self.field_error = None;
@@ -8881,6 +9035,15 @@ impl FlowlistApp {
         cx.notify();
     }
 
+    /// Drop attachments staged by the note editor without saving. Converted
+    /// image copies created for the cancelled edit are removed too.
+    fn discard_pending_note_attachments(&mut self) {
+        self.notes_pending_attachments.clear();
+        for path in std::mem::take(&mut self.notes_pending_files) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
     /// Open the Notes field as a larger editor over the window. The compact
     /// editor and the expanded one share the same buffer and one commit.
     fn note_snapshot(&mut self) {
@@ -8947,6 +9110,7 @@ impl FlowlistApp {
         if save {
             self.commit_field(cx);
         } else {
+            self.discard_pending_note_attachments();
             if let Some(original) = original {
                 self.field.set(original);
             }
@@ -9338,6 +9502,9 @@ impl FlowlistApp {
             FocusArea::Capture => self.capture.clear(),
             FocusArea::Search => self.search.clear(),
             FocusArea::Field => {
+                if self.editing == Some(EditField::Notes) {
+                    self.discard_pending_note_attachments();
+                }
                 self.editing = None;
                 self.batch_editing = None;
                 self.field_error = None;
@@ -9669,9 +9836,19 @@ enum NotePasteItem {
 /// Image extensions that the note preview can draw inline.
 fn is_image_path(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
-    [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".svg"]
+    [
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".svg", ".heic",
+        ".heif",
+    ]
         .iter()
         .any(|ext| lower.ends_with(ext))
+}
+
+/// A pending image only joins Attachments while its inline reference is
+/// still in the saved note. Other files were added deliberately and always
+/// survive.
+fn note_attachment_survives(path: &str, notes: &str) -> bool {
+    !is_image_path(path) || notes.contains(path)
 }
 
 /// What Enter should put on the next line of a list or quote. The boolean is
@@ -12023,8 +12200,8 @@ mod tests {
         DATE_PICKER_HEIGHT, DATE_PICKER_WIDTH, DateField, View, accent_for, clock_hour_12,
         clock_hour_24, date_picker_position,
         first_of_month, group_state_key, inline_date_picker_position, menu_position_right,
-        effective_priority_filters, list_continuation, note_paste_item, picker_default_time,
-        picker_stamp, stepped_time, NotePasteItem,
+        effective_priority_filters, list_continuation, note_attachment_survives, note_paste_item,
+        picker_default_time, picker_stamp, stepped_time, NotePasteItem,
     };
     use chrono::{NaiveDate, NaiveTime};
     use flowlist_core::model::{BuiltinPerspective, Priority};
@@ -12237,6 +12414,15 @@ mod tests {
         assert_eq!(list_continuation("- "), (None, true));
         assert_eq!(list_continuation("1. "), (None, true));
         assert_eq!(list_continuation("plain line"), (None, false));
+    }
+
+    #[test]
+    fn pending_note_images_only_save_while_referenced() {
+        let image = "/tmp/photo.png";
+        assert!(note_attachment_survives(image, "![photo](/tmp/photo.png)"));
+        assert!(!note_attachment_survives(image, "removed from the note"));
+        let document = "/tmp/plan.pdf";
+        assert!(note_attachment_survives(document, "no inline reference"));
     }
 
     #[test]
