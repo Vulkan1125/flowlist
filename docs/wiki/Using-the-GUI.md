@@ -156,7 +156,7 @@ leaving the list.
   text-size buttons and a footer with word and character counts plus reading
   time. `⌘Z` / `⌘⇧Z` undo and redo note typing; nested list items,
   strikethrough and underline render in the preview. Top-level lists indent,
-  nested numbered levels use `a, b, c` then `i, ii, iii`. Settings → Workflow
+  nested numbered levels restart at `a, b, c` then `i, ii, iii`. Settings → Workflow
   has separate switches for colored notes and colored inspector Markdown. Long
   notes and images are capped in the inspector; only the expanded editor shows
   the whole note. The inspector preview keeps a standard text size, while the

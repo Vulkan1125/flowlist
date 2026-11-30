@@ -300,8 +300,8 @@ working domain and GUI. This page tracks what is implemented and verified.
       text size, word/character counts, reading time, Cancel and Done, and local
       note Undo/Redo (`⌘Z` / `⌘⇧Z`). Toolbar icons carry their titles underneath;
       nested lists, strikethrough and underline render in the preview. Lists
-      indent one step at the top level and nested numbered levels use letters
-      then roman markers. Settings → Workflow has separate switches for colored
+      indent one step at the top level, and nested numbered levels restart at
+      letters then roman markers. Settings → Workflow has separate switches for colored
       notes and colored inspector Markdown. Long notes and images are capped in
       the inspector; only the expanded editor shows the whole note and its
       images. Enter continues lists and quotes, Tab indents, and the usual

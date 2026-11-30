@@ -145,13 +145,15 @@ fn render_block(theme: Theme, block: Block, base_size: f32, colors: bool) -> Any
             .items_start()
             .gap_2()
             .w_full()
-            .pl(px((level as f32 + 1.0) * 16.0))
+            .pl(px(level as f32 * 14.0))
             .child(
                 div()
                     .w(px(22.))
                     .flex_shrink_0()
                     .flex()
                     .justify_end()
+                    .text_size(px(base_size))
+                    .line_height(px(line_height))
                     .text_color(if colors {
                         marker_color(theme)
                     } else {
@@ -179,13 +181,15 @@ fn render_block(theme: Theme, block: Block, base_size: f32, colors: bool) -> Any
             .items_start()
             .gap_2()
             .w_full()
-            .pl(px((level as f32 + 1.0) * 16.0))
+            .pl(px(level as f32 * 14.0))
             .child(
                 div()
-                    .w(px(30.))
+                    .w(px(22.))
                     .flex_shrink_0()
                     .flex()
                     .justify_end()
+                    .text_size(px(base_size))
+                    .line_height(px(line_height))
                     .text_color(if colors {
                         marker_color(theme)
                     } else {
@@ -393,11 +397,18 @@ fn parse(notes: &str) -> Vec<Block> {
                 level,
                 parse_inline(rest, SpanStyle::default()),
             ));
-        } else if let Some(rest) = trimmed
-            .strip_prefix("- ")
-            .or_else(|| trimmed.strip_prefix("* "))
-            .or_else(|| trimmed.strip_prefix("+ "))
+        } else if trimmed == "-"
+            || trimmed == "*"
+            || trimmed == "+"
+            || trimmed.starts_with("- ")
+            || trimmed.starts_with("* ")
+            || trimmed.starts_with("+ ")
         {
+            let rest = trimmed
+                .strip_prefix("- ")
+                .or_else(|| trimmed.strip_prefix("* "))
+                .or_else(|| trimmed.strip_prefix("+ "))
+                .unwrap_or(&trimmed[1..]);
             blocks.push(Block::Bullet(
                 level,
                 parse_inline(rest, SpanStyle::default()),
@@ -424,7 +435,63 @@ fn parse(notes: &str) -> Vec<Block> {
             )));
         }
     }
+    renumber_lists(&mut blocks);
     blocks
+}
+
+/// Markdown ignores the literal list numbers on screen. Top-level lists keep
+/// their first number, every deeper level restarts at one, and consecutive
+/// items increment within their level.
+fn renumber_lists(blocks: &mut [Block]) {
+    let mut counters = [0u32; 7];
+    let mut last_list_level = None;
+    let mut in_list = false;
+    for block in blocks {
+        match block {
+            Block::Numbered(number, level, _) => {
+                let level = (*level).min(6);
+                if !in_list {
+                    counters = [0; 7];
+                }
+                if level == 0 {
+                    if counters[0] == 0 {
+                        counters[0] = (*number).max(1);
+                    } else {
+                        counters[0] += 1;
+                    }
+                } else if counters[level] == 0
+                    || last_list_level.is_none_or(|previous| previous < level)
+                {
+                    counters[level] = 1;
+                } else {
+                    counters[level] += 1;
+                }
+                for counter in &mut counters[level + 1..] {
+                    *counter = 0;
+                }
+                *number = counters[level];
+                last_list_level = Some(level);
+                in_list = true;
+            }
+            Block::Bullet(level, _) => {
+                let level = (*level).min(6);
+                if !in_list {
+                    counters = [0; 7];
+                }
+                for counter in &mut counters[level..] {
+                    *counter = 0;
+                }
+                last_list_level = Some(level);
+                in_list = true;
+            }
+            Block::Blank => {}
+            _ => {
+                counters = [0; 7];
+                last_list_level = None;
+                in_list = false;
+            }
+        }
+    }
 }
 
 fn heading(line: &str) -> Option<(u8, &str)> {
@@ -442,8 +509,11 @@ fn numbered(line: &str) -> Option<(u32, &str)> {
         return None;
     }
     let number = line[..digits].parse().ok()?;
-    let rest = line[digits..].strip_prefix(". ")?;
-    Some((number, rest))
+    let rest = &line[digits..];
+    if rest == "." {
+        return Some((number, ""));
+    }
+    Some((number, rest.strip_prefix(". ")?))
 }
 
 fn parse_inline(text: &str, base: SpanStyle) -> Vec<Inline> {
@@ -613,6 +683,19 @@ mod tests {
             &blocks[0],
             Block::Image { alt, path } if alt == "Cover" && path == "/tmp/cover.png"
         ));
+    }
+
+    #[test]
+    fn tabbed_numbered_items_restart_the_nested_sequence() {
+        let blocks = parse("1. one\n2. two\n3. three\n  4. nested");
+        let numbers: Vec<u32> = blocks
+            .iter()
+            .filter_map(|block| match block {
+                Block::Numbered(number, _, _) => Some(*number),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(numbers, vec![1, 2, 3, 1]);
     }
 
     #[test]

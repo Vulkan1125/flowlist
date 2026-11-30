@@ -4367,7 +4367,7 @@ impl FlowlistApp {
                 ))
                 .into_any_element()
         } else if super::richtext::is_rich(shown) {
-            super::richtext::render(theme, shown, 14.0, self.notes_colors && self.inspector_notes_colors)
+            super::richtext::render(theme, shown, 14.0, self.inspector_notes_colors)
         } else if shown.is_empty() {
             div()
                 .text_color(theme.text_faint)
