@@ -88,8 +88,9 @@ Choose a view or filter:
 | `-P/--perspective <NAME\|ID>` | a saved perspective |
 | `-s/--search <TEXT>` | text filter |
 | `--due <WINDOW>` | `today`, `overdue`, `next7`, or a date |
-| `--sort <ORDER>` | `manual`, `due`, `defer`, `name`, `flagged`, `estimate`, `created`, `completed` |
-| `--group <GROUP>` | `none`, `project`, `folder`, `tag`, `due`, `defer`, `flagged`, `estimate` |
+| `--planned <WINDOW>` | `today`, `overdue`, `next7`, or a date |
+| `--sort <ORDER>` | `manual`, `due`, `defer`, `planned`, `name`, `priority`, `flagged`, `estimate`, `created`, `completed`, `due_flagged`, `tag`, `added`, `changed`, `dropped`, `review` |
+| `--group <GROUP>` | `none`, `project`, `folder`, `tag`, `tags_combined`, `due`, `defer`, `planned`, `completed`, `dropped`, `added`, `changed`, `review`, `flagged`, `estimate` |
 | `--limit <N>` | maximum rows |
 | `--include-completed` | include completed tasks |
 
@@ -100,11 +101,16 @@ flowlist done <ID>... [--undo]
 flowlist remove <ID>... [--series]   # move to Trash; --series takes the chain
 flowlist edit <ID> [--title ...] [--notes ...] [--due ...] [--defer ...] \
   [--estimate ...] [--flag|--unflag] [--repeat ...] [--project ...] \
-  [--parent ...] [--sequential] [--priority ...] [--alerts ...] \
+  [--parent ...] [--sequential] [--step-mode parallel|sequential|one_off] \
+  [--fullscreen|--no-fullscreen] [--priority ...] [--alerts ...] \
   [--remove-notification TYPE]... [--restore-notification TYPE]... \
   [--custom-notification DATE]... [--clear-custom-notifications] \
   [--attach <PATH>]... [--clear-attachments]
 ```
+
+`--step-mode one_off` converts child tasks into checklist steps in the same
+undo step; `parallel` and `sequential` switch back. `add` and both project
+commands accept `--fullscreen` to opt into full-screen reminders.
 
 Use `none` to clear dates, estimates, repeat rules, projects or parents.
 `--alerts none` clears extra relative alerts. Notification types are `defer`,
@@ -184,21 +190,22 @@ eight-character suffix. Human-readable `list` output shows progress as `☑ n/m`
 
 ```sh
 flowlist project add <NAME> [--folder <PATH>] [--note ...] [--due ...] \
-  [--planned ...] \
-  [--defer ...] [--review-days N] [--sequential] [--icon <ICON>]
+  [--planned ...] [--defer ...] [--review-days N] [--sequential] \
+  [--fullscreen] [--icon <ICON>]
 flowlist project list [--closed]  # open, or done/dropped/archived
 flowlist project edit <ID> [--name ...] [--note ...] [--folder <PATH>|none] \
   [--planned ...] \
   [--due ...] [--defer ...] [--review-days N] [--next-review DATE] \
-  [--sequential] [--icon <ICON>] [--alerts ...] \
-  [--remove-notification TYPE]... [--restore-notification TYPE]... \
-  [--custom-notification DATE]... [--clear-custom-notifications]
+  [--sequential] [--fullscreen|--no-fullscreen] [--icon <ICON>] \
+  [--alerts ...] [--remove-notification TYPE]... \
+  [--restore-notification TYPE]... [--custom-notification DATE]... \
+  [--clear-custom-notifications]
 flowlist project status <ID> active|on-hold|done|dropped
 flowlist project archive <ID>... [--undo]
 flowlist project delete <ID>      # tasks move to Trash; undo restores both
 flowlist project review <ID> [--on DATE]
 
-flowlist folder add <PATH>
+flowlist folder add <PATH> [--fullscreen]
 flowlist folder list
 flowlist folder rename <ID> <NAME>
 flowlist folder archive <ID> [--undo]  # every project inside the folder
@@ -227,9 +234,11 @@ flowlist tag remove <ID>
 
 ```sh
 flowlist perspective add <NAME> [--filter '<JSON FILTER>'] \
-  [--group-by none|project|folder|tag|due|defer|flagged|estimate] \
-  [--sort <ORDER>] [--show-completed] [--pinned] [--icon <SLUG|EMOJI>] \
-  [--description <TEXT>]        # --note still works
+  [--group-by <GROUP>] [--sort <ORDER>] [--show-completed] [--pinned] \
+  [--icon <SLUG|EMOJI>] [--description <TEXT>]   # --note still works
+flowlist perspective edit <ID> [--name ...] [--filter ...] \
+  [--group-by ...] [--sort ...] [--show-completed|--hide-completed] \
+  [--pinned|--unpinned] [--icon ...] [--description ...]
 flowlist perspective list
 flowlist perspective remove <ID>
 ```
@@ -253,6 +262,30 @@ flowlist review done <ID> [--on YYYY-MM-DD]
 ```
 
 Reviewing a project advances its next review date by its review interval.
+
+## Settings
+
+```sh
+flowlist settings
+flowlist settings set KEY=VALUE...
+```
+
+`settings` prints the library-wide settings, or the same object with `--json`.
+`settings set` changes one or more values in one undoable step:
+
+```sh
+flowlist settings set trash_retention_days=30 forecast_flagged=true \
+  default_due_time=17:00 forecast_tag=errand
+```
+
+Supported keys are `default_review_days`, `show_completed_days`, `changed_days`,
+`week_starts_on`, `due_soon_days`, `default_due_time`, `default_defer_time`,
+`current_location`, `nearby_radius_km`, `trash_retention_days`,
+`forecast_due_counts`, `forecast_tag`, `forecast_flagged`,
+`default_defer_notification`, `default_planned_notification`,
+`default_latest_start_notification`, `default_due_notification`,
+`default_custom_notification_time` and `auto_archive_closed_projects`.
+Times use `HH:MM`; `none` clears an optional time, tag or location.
 
 ## Search, stats and location
 

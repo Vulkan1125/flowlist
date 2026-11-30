@@ -368,6 +368,12 @@ Nested folders and their projects are removed; tasks move to Trash.
 | `--icon <ICON>` | Named icon or one emoji. |
 | `--description <TEXT>` | One-line subtitle. |
 
+**`flowlist perspective edit <ID>`**
+
+Change a saved view's name, filter, grouping, sort, pin, completed setting,
+icon or description without recreating it. Use `--show-completed` /
+`--hide-completed` and `--pinned` / `--unpinned` to set the booleans.
+
 **`flowlist perspective list`**
 
 **`flowlist perspective remove <ID>`**
@@ -407,6 +413,26 @@ flowlist search [OPTIONS] <QUERY>
 | `--limit <LIMIT>` | Maximum hits. Default `25`. |
 
 Searches tasks, projects, folders, tags and perspectives.
+
+## `settings`
+
+```text
+flowlist settings
+flowlist settings set KEY=VALUE...
+```
+
+Reads or changes library-wide defaults. Examples:
+
+```sh
+flowlist settings
+flowlist settings set trash_retention_days=30 forecast_flagged=true
+flowlist settings set default_due_time=17:00 forecast_tag=errand
+```
+
+Use `none` to clear an optional time, tag or location. Supported keys include
+the review and completed windows, trash retention, Forecast tag and flags,
+default notifications, notification time, near me location and radius, and
+auto-archive.
 
 ## `stats`
 

@@ -10,8 +10,8 @@ use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 
 use flowlist_core::command::{
-    Command as CoreCommand, ImportMode, NewProject, NewTask, ProjectPatch, TagPatch, TaskPatch,
-    TaskPlacement,
+    Command as CoreCommand, ImportMode, NewProject, NewTask, ProjectPatch, SettingsPatch, TagPatch,
+    TaskPatch, TaskPlacement,
 };
 use flowlist_core::db::{ContainerPosition, Db, Position};
 use flowlist_core::ids::{ChecklistId, ContainerId, FolderId, ProjectId, TagId, TaskId};
@@ -222,9 +222,19 @@ impl Server {
             "delete_project" => self.tool_delete_project(args),
             "list_tags" => self.tool_list_tags(args),
             "create_tag" => self.tool_create_tag(args),
+            "update_tag" => self.tool_update_tag(args),
             "delete_tag" => self.tool_delete_tag(args),
             "list_folders" => self.tool_list_folders(args),
             "create_folder" => self.tool_create_folder(args),
+            "rename_folder" => self.tool_rename_folder(args),
+            "move_folder" => self.tool_move_folder(args),
+            "delete_folder" => self.tool_delete_folder(args),
+            "list_perspectives" => self.tool_list_perspectives(args),
+            "create_perspective" => self.tool_create_perspective(args),
+            "update_perspective" => self.tool_update_perspective(args),
+            "delete_perspective" => self.tool_delete_perspective(args),
+            "get_settings" => self.tool_get_settings(args),
+            "update_settings" => self.tool_update_settings(args),
             "review_list" => self.tool_review_list(args),
             "complete_review" => self.tool_complete_review(args),
             "stats" => self.tool_stats(args),
@@ -304,6 +314,9 @@ impl Server {
         }
         if bool_arg(args, "sequential")?.unwrap_or(false) {
             new_task.sequential = true;
+        }
+        if bool_arg(args, "fullscreen_reminder")?.unwrap_or(false) {
+            new_task.fullscreen_reminder = true;
         }
         new_task.attachments = string_array(args, "attachments")?;
         let outcome = self.store.execute(CoreCommand::CreateTask(new_task))?;
@@ -391,6 +404,9 @@ impl Server {
         if let Some(sequential) = bool_arg(args, "sequential")? {
             patch.sequential = Some(sequential);
         }
+        if let Some(fullscreen) = bool_arg(args, "fullscreen_reminder")? {
+            patch.fullscreen_reminder = Some(fullscreen);
+        }
         if bool_arg(args, "clear_attachments")?.unwrap_or(false) {
             patch.attachments = Some(Vec::new());
         } else if args.get("attachments").is_some() {
@@ -400,6 +416,19 @@ impl Server {
             id: id.clone(),
             patch,
         })?;
+        if let Some(mode) = string_arg(args, "step_mode")? {
+            let (sequential, one_off) = match mode.to_lowercase().as_str() {
+                "parallel" => (false, false),
+                "sequential" => (true, false),
+                "one_off" | "one-off" | "checklist" => (false, true),
+                other => bail!("unknown step_mode: {other}"),
+            };
+            self.store.execute(CoreCommand::SetTaskStepMode {
+                id: id.clone(),
+                sequential,
+                steps_one_off: one_off,
+            })?;
+        }
         Ok(render::task_value(self.store.db(), &id))
     }
 
@@ -747,12 +776,27 @@ impl Server {
                         window: due_window(&due, at)?,
                     });
                 }
+                if let Some(planned) = string_arg(args, "planned")? {
+                    conditions.push(Condition::Planned {
+                        window: due_window(&planned, at)?,
+                    });
+                }
                 if let Some(priority) = string_arg(args, "priority")? {
                     conditions.push(Condition::Priority {
                         value: parse_priority(&priority)?,
                     });
                 }
-                let filter = FilterNode::all_conditions(conditions);
+                let filter = if let Some(raw) = args.get("filter") {
+                    match raw {
+                        Value::Null => FilterNode::all_conditions(conditions),
+                        Value::String(value) => serde_json::from_str(value)
+                            .context("filter must be a JSON filter tree")?,
+                        value => serde_json::from_value(value.clone())
+                            .context("filter must be a JSON filter tree")?,
+                    }
+                } else {
+                    FilterNode::all_conditions(conditions)
+                };
                 let sort = string_arg(args, "sort")?
                     .map(|value| parse_sort(&value))
                     .transpose()?
@@ -863,6 +907,8 @@ impl Server {
         if let Some(icon) = string_arg(args, "icon")? {
             project.icon = parse_project_icon(&icon)?;
         }
+        project.fullscreen_reminder =
+            bool_arg(args, "fullscreen_reminder")?.unwrap_or(false);
         project.attachments = string_array(args, "attachments")?;
         let outcome = self.store.execute(CoreCommand::CreateProject(project))?;
         let created = outcome.created.first().cloned().unwrap_or_default();
@@ -911,6 +957,9 @@ impl Server {
         }
         if let Some(icon) = string_arg(args, "icon")? {
             patch.icon = Some(parse_project_icon(&icon)?);
+        }
+        if let Some(fullscreen) = bool_arg(args, "fullscreen_reminder")? {
+            patch.fullscreen_reminder = Some(fullscreen);
         }
         if bool_arg(args, "clear_attachments")?.unwrap_or(false) {
             patch.attachments = Some(Vec::new());
@@ -1062,6 +1111,39 @@ impl Server {
         Ok(render::tag_value(self.store.db(), &id))
     }
 
+    fn tool_update_tag(&mut self, args: &Value) -> Result<Value> {
+        let id = resolve_tag(self.store.db(), &require_string(args, "id")?)?;
+        let mut patch = TagPatch::default();
+        if let Some(name) = string_arg(args, "name")? {
+            patch.name = Some(name);
+        }
+        if let Some(parent) = string_arg(args, "parent")? {
+            patch.parent = if parent.eq_ignore_ascii_case("none") {
+                Some(None)
+            } else {
+                Some(Some(resolve_tag(self.store.db(), &parent)?))
+            };
+        }
+        if let Some(status) = string_arg(args, "status")? {
+            patch.status = Some(parse_tag_status(&status)?);
+        }
+        if bool_arg(args, "clear_location")?.unwrap_or(false) {
+            patch.location = Some(None);
+        } else if let (Some(lat), Some(lon)) = (
+            args.get("lat").and_then(Value::as_f64),
+            args.get("lon").and_then(Value::as_f64),
+        ) {
+            patch.location = Some(Some(Geo { lat, lon }));
+        } else if args.get("lat").is_some() || args.get("lon").is_some() {
+            bail!("lat and lon must be given together");
+        }
+        self.store.execute(CoreCommand::UpdateTag {
+            id: id.clone(),
+            patch,
+        })?;
+        Ok(render::tag_value(self.store.db(), &id))
+    }
+
     fn tool_delete_tag(&mut self, args: &Value) -> Result<Value> {
         let id = resolve_tag(self.store.db(), &require_string(args, "id")?)?;
         self.store
@@ -1094,12 +1176,129 @@ impl Server {
 
     fn tool_create_folder(&mut self, args: &Value) -> Result<Value> {
         let path = require_string(args, "path")?;
-        let id = self.ensure_folder(&path)?;
+        let fullscreen = bool_arg(args, "fullscreen_reminder")?.unwrap_or(false);
+        let id = self.ensure_folder_with_fullscreen(&path, fullscreen)?;
         Ok(json!({
             "id": id.to_string(),
             "short_id": id.short(),
             "path": self.store.db().folder_path(&id),
         }))
+    }
+
+    fn tool_rename_folder(&mut self, args: &Value) -> Result<Value> {
+        let id = resolve_folder(self.store.db(), &require_string(args, "id")?)?;
+        let name = require_string(args, "name")?;
+        self.store.execute(CoreCommand::RenameFolder {
+            id: id.clone(),
+            name,
+        })?;
+        Ok(json!({
+            "id": id.to_string(),
+            "short_id": id.short(),
+            "path": self.store.db().folder_path(&id),
+        }))
+    }
+
+    fn tool_move_folder(&mut self, args: &Value) -> Result<Value> {
+        let id = resolve_folder(self.store.db(), &require_string(args, "id")?)?;
+        let parent = match string_arg(args, "parent")? {
+            Some(path) if path.eq_ignore_ascii_case("none") => None,
+            Some(path) => Some(resolve_folder(self.store.db(), &path)?),
+            None => self
+                .store
+                .db()
+                .folders
+                .get(&id)
+                .and_then(|folder| folder.parent.clone()),
+        };
+        let position = if let Some(before) = string_arg(args, "before")? {
+            ContainerPosition::Before(ContainerId::Folder(resolve_folder(
+                self.store.db(),
+                &before,
+            )?))
+        } else if let Some(after) = string_arg(args, "after")? {
+            ContainerPosition::After(ContainerId::Folder(resolve_folder(
+                self.store.db(),
+                &after,
+            )?))
+        } else if bool_arg(args, "start")?.unwrap_or(false) {
+            ContainerPosition::Start
+        } else {
+            ContainerPosition::End
+        };
+        self.store.execute(CoreCommand::MoveFolder {
+            id: id.clone(),
+            placement: flowlist_core::command::ContainerPlacement { parent, position },
+        })?;
+        Ok(json!({
+            "id": id.to_string(),
+            "short_id": id.short(),
+            "path": self.store.db().folder_path(&id),
+        }))
+    }
+
+    fn tool_delete_folder(&mut self, args: &Value) -> Result<Value> {
+        let id = resolve_folder(self.store.db(), &require_string(args, "id")?)?;
+        self.store
+            .execute(CoreCommand::DeleteFolder { id: id.clone() })?;
+        Ok(json!({"deleted": id.to_string()}))
+    }
+
+    // --------------------------------------------------------- perspectives
+
+    fn tool_list_perspectives(&mut self, _args: &Value) -> Result<Value> {
+        self.store.refresh()?;
+        let db = self.store.db();
+        let mut rows: Vec<&Perspective> = db.perspectives.values().collect();
+        rows.sort_by_key(|perspective| perspective.position);
+        Ok(json!({
+            "perspectives": rows.iter().map(|perspective| perspective_value(perspective)).collect::<Vec<_>>(),
+        }))
+    }
+
+    fn tool_create_perspective(&mut self, args: &Value) -> Result<Value> {
+        let name = require_string(args, "name")?;
+        let mut perspective = Perspective::new(name);
+        apply_perspective_args(&mut perspective, args)?;
+        let outcome = self
+            .store
+            .execute(CoreCommand::SavePerspective { perspective })?;
+        let saved = outcome
+            .affected
+            .first()
+            .cloned()
+            .ok_or_else(|| anyhow!("perspective was not saved"))?;
+        let id = self.store.db().resolve_perspective(&saved)?;
+        Ok(perspective_value(&self.store.db().perspectives[&id]))
+    }
+
+    fn tool_update_perspective(&mut self, args: &Value) -> Result<Value> {
+        let id = find_perspective(self.store.db(), &require_string(args, "id")?)?;
+        let mut perspective = self.store.db().perspectives[&id].clone();
+        apply_perspective_args(&mut perspective, args)?;
+        self.store
+            .execute(CoreCommand::SavePerspective { perspective })?;
+        Ok(perspective_value(&self.store.db().perspectives[&id]))
+    }
+
+    fn tool_delete_perspective(&mut self, args: &Value) -> Result<Value> {
+        let id = find_perspective(self.store.db(), &require_string(args, "id")?)?;
+        self.store
+            .execute(CoreCommand::DeletePerspective { id: id.clone() })?;
+        Ok(json!({"deleted": id.to_string()}))
+    }
+
+    // -------------------------------------------------------------- settings
+
+    fn tool_get_settings(&mut self, _args: &Value) -> Result<Value> {
+        self.store.refresh()?;
+        Ok(render::settings_value(self.store.db()))
+    }
+
+    fn tool_update_settings(&mut self, args: &Value) -> Result<Value> {
+        let patch = settings_patch(args, self.store.db())?;
+        self.store.execute(CoreCommand::UpdateSettings(patch))?;
+        Ok(render::settings_value(self.store.db()))
     }
 
     // --------------------------------------------------------------- review
@@ -1229,12 +1428,22 @@ impl Server {
     // -------------------------------------------------------------- helpers
 
     fn ensure_folder(&mut self, path: &str) -> Result<FolderId> {
-        let mut parent: Option<FolderId> = None;
-        for part in path
+        self.ensure_folder_with_fullscreen(path, false)
+    }
+
+    fn ensure_folder_with_fullscreen(
+        &mut self,
+        path: &str,
+        fullscreen_reminder: bool,
+    ) -> Result<FolderId> {
+        let parts: Vec<&str> = path
             .split('/')
             .map(str::trim)
             .filter(|part| !part.is_empty())
-        {
+            .collect();
+        let last = parts.len().saturating_sub(1);
+        let mut parent: Option<FolderId> = None;
+        for (index, part) in parts.iter().enumerate() {
             let siblings = self.store.db().container_children(parent.clone()).to_vec();
             let existing = siblings.into_iter().find_map(|container| match container {
                 ContainerId::Folder(id) => self
@@ -1253,7 +1462,7 @@ impl Server {
                         name: part.to_string(),
                         parent: parent.clone(),
                         position: ContainerPosition::End,
-                        fullscreen_reminder: false,
+                        fullscreen_reminder: fullscreen_reminder && index == last,
                     })?;
                     let created = outcome
                         .created
@@ -1433,6 +1642,7 @@ fn tool_definitions() -> Vec<Value> {
                     "alerts": s("Alerts such as due:-15m, defer, planned:+1h"),
                     "repeat": s("Repeat rule, e.g. every 2 weeks after completion"),
                     "sequential": b("Work through subtasks in order"),
+                    "fullscreen_reminder": b("Opt this task into full-screen reminders"),
                     "attachments": arr("Local file paths or http(s) links to reference"),
                 }),
                 &["title"],
@@ -1458,6 +1668,8 @@ fn tool_definitions() -> Vec<Value> {
                     "removed_notifications": arr("Default notification types to remove: defer, planned, latest_start, due"),
                     "custom_notifications": arr("Absolute custom notification dates"),
                     "repeat": s("Repeat rule"),
+                    "sequential": b("Sequential children"),
+                    "fullscreen_reminder": b("Opt this task into full-screen reminders"),
                 }),
                 &["title"],
             ),
@@ -1489,6 +1701,8 @@ fn tool_definitions() -> Vec<Value> {
                     "project": s("Project path, or null to move to the inbox"),
                     "parent": s("Parent task id, or null to clear"),
                     "sequential": b("Sequential children"),
+                    "step_mode": s("parallel | sequential | one_off"),
+                    "fullscreen_reminder": b("Opt this task into full-screen reminders"),
                     "attachments": arr("Replace the task's attachment paths and links"),
                     "clear_attachments": b("Remove every attachment"),
                 }),
@@ -1645,6 +1859,8 @@ fn tool_definitions() -> Vec<Value> {
                     "completed": b("Only completed tasks"),
                     "priority": s("low | medium | high"),
                     "due": s("Due window: today, overdue, tomorrow, next7, next30, none, or a date"),
+                    "planned": s("Planned window: today, overdue, tomorrow, next7, next30, none, or a date"),
+                    "filter": s("A JSON FilterNode tree, used instead of the shorthand filters"),
                     "sort": s("manual | due | defer | planned | name | priority | flagged | estimate | created | completed | due_flagged | tag | added | changed | dropped | review"),
                     "group": s("none | project | folder | tag | tags_combined | due | defer | planned | completed | dropped | added | changed | review | flagged | estimate"),
                     "show_completed": b("Include completed tasks"),
@@ -1688,6 +1904,7 @@ fn tool_definitions() -> Vec<Value> {
                     "sequential": b("Work through top-level tasks in order"),
                     "complete_with_last_action": b("Mark the project done when its last task is completed"),
                     "archived": b("Hide the project in Archive; false restores it"),
+                    "fullscreen_reminder": b("Opt the project into full-screen reminders"),
                     "icon": s("project | folder | star | briefcase | home | heart | book | code | rocket | coffee, or one emoji"),
                     "attachments": arr("Local file paths or http(s) links to reference"),
                 }),
@@ -1711,6 +1928,7 @@ fn tool_definitions() -> Vec<Value> {
                     "kind": s("parallel | sequential | single_actions"),
                     "sequential": b("Sequential tasks"),
                     "complete_with_last_action": b("Mark the project done when its last task is completed"),
+                    "fullscreen_reminder": b("Opt the project into full-screen reminders"),
                     "icon": s("project | folder | star | briefcase | home | heart | book | code | rocket | coffee, or one emoji"),
                     "attachments": arr("Replace the project's attachment paths and links"),
                     "clear_attachments": b("Remove every attachment"),
@@ -1783,6 +2001,22 @@ fn tool_definitions() -> Vec<Value> {
             ),
         ),
         tool(
+            "update_tag",
+            "Rename a tag or change its parent, status or location.",
+            schema(
+                json!({
+                    "id": s("Tag id or path"),
+                    "name": s("New tag name"),
+                    "parent": s("Parent tag path, or null/none for the root"),
+                    "status": s("available | blocked | on-hold"),
+                    "lat": json!({"type": "number", "description": "Latitude"}),
+                    "lon": json!({"type": "number", "description": "Longitude"}),
+                    "clear_location": b("Remove the stored location"),
+                }),
+                &["id"],
+            ),
+        ),
+        tool(
             "delete_tag",
             "Delete a tag and remove it from tasks.",
             schema(json!({"id": s("Tag id or path")}), &["id"]),
@@ -1795,7 +2029,127 @@ fn tool_definitions() -> Vec<Value> {
         tool(
             "create_folder",
             "Create a folder (nested paths supported).",
-            schema(json!({"path": s("Folder path")}), &["path"]),
+            schema(
+                json!({
+                    "path": s("Folder path"),
+                    "fullscreen_reminder": b("Opt every project and task in the folder into full-screen reminders"),
+                }),
+                &["path"],
+            ),
+        ),
+        tool(
+            "rename_folder",
+            "Rename a folder without moving it.",
+            schema(
+                json!({
+                    "id": s("Folder id, prefix or path"),
+                    "name": s("New folder name"),
+                }),
+                &["id", "name"],
+            ),
+        ),
+        tool(
+            "move_folder",
+            "Move or reorder a folder in the container tree.",
+            schema(
+                json!({
+                    "id": s("Folder id, prefix or path"),
+                    "parent": s("Destination parent folder path, or null/none for the root"),
+                    "before": s("Place before this sibling folder id"),
+                    "after": s("Place after this sibling folder id"),
+                    "start": b("Place first in the destination"),
+                }),
+                &["id"],
+            ),
+        ),
+        tool(
+            "delete_folder",
+            "Delete a folder, its nested folders and their projects; tasks move to Trash.",
+            schema(json!({"id": s("Folder id, prefix or path")}), &["id"]),
+        ),
+        tool(
+            "list_perspectives",
+            "List custom saved perspectives with their filter, grouping, sort and presentation.",
+            schema(json!({}), &[]),
+        ),
+        tool(
+            "create_perspective",
+            "Create a custom saved perspective.",
+            schema(
+                json!({
+                    "name": s("Perspective name"),
+                    "filter": s("A JSON FilterNode tree"),
+                    "group_by": s("none | project | folder | tag | tags_combined | due | defer | planned | completed | dropped | added | changed | review | flagged | estimate"),
+                    "sort": s("manual | due | defer | planned | name | priority | flagged | estimate | created | completed | due_flagged | tag | added | changed | dropped | review"),
+                    "project_group_by": s("How matching projects group"),
+                    "project_sort": s("How matching projects sort"),
+                    "show_completed": b("Include completed tasks"),
+                    "position": n("Rail position"),
+                    "pinned": b("Keep this view above the saved views"),
+                    "icon": s("A named icon or one emoji, or null to clear"),
+                    "description": s("One-line description shown under the view title"),
+                }),
+                &["name"],
+            ),
+        ),
+        tool(
+            "update_perspective",
+            "Update a saved perspective. Omit a field to leave it unchanged.",
+            schema(
+                json!({
+                    "id": s("Perspective id, short id or name"),
+                    "name": s("New name"),
+                    "filter": s("A JSON FilterNode tree"),
+                    "group_by": s("Grouping"),
+                    "sort": s("Sort order"),
+                    "project_group_by": s("How matching projects group"),
+                    "project_sort": s("How matching projects sort"),
+                    "show_completed": b("Include completed tasks"),
+                    "position": n("Rail position"),
+                    "pinned": b("Pin the view"),
+                    "icon": s("A named icon or one emoji, or null to clear"),
+                    "description": s("One-line description"),
+                }),
+                &["id"],
+            ),
+        ),
+        tool(
+            "delete_perspective",
+            "Delete a saved perspective.",
+            schema(json!({"id": s("Perspective id, short id or name")}), &["id"]),
+        ),
+        tool(
+            "get_settings",
+            "Read library-wide settings.",
+            schema(json!({}), &[]),
+        ),
+        tool(
+            "update_settings",
+            "Change library-wide settings. Omit a field to leave it unchanged.",
+            schema(
+                json!({
+                    "default_review_days": n("Default project review interval"),
+                    "show_completed_days": n("Days completed tasks stay in the Completed view"),
+                    "changed_days": n("Days the Changed view looks back"),
+                    "week_starts_on": n("0 = Monday … 6 = Sunday"),
+                    "due_soon_days": n("Days ahead that count as Due Soon"),
+                    "default_due_time": s("HH:MM or null"),
+                    "default_defer_time": s("HH:MM or null"),
+                    "current_location": s("lat,lon or an object with lat and lon, or null"),
+                    "nearby_radius_km": json!({"type": "number", "description": "Nearby radius in kilometres"}),
+                    "trash_retention_days": n("0 keeps Trash forever"),
+                    "forecast_due_counts": b("Count only due work in Forecast badges"),
+                    "forecast_tag": s("Tag path whose undated actions enter Forecast, or null"),
+                    "forecast_flagged": b("Show flagged undated actions in Forecast"),
+                    "default_defer_notification": b("Notify on defer dates by default"),
+                    "default_planned_notification": b("Notify on planned dates by default"),
+                    "default_latest_start_notification": b("Notify at the latest start time by default"),
+                    "default_due_notification": b("Notify on due dates by default"),
+                    "default_custom_notification_time": s("HH:MM used by date-only custom notifications, or null"),
+                    "auto_archive_closed_projects": b("Move done/dropped projects to Archive"),
+                }),
+                &[],
+            ),
         ),
         tool(
             "review_list",
@@ -2028,6 +2382,161 @@ fn optional_stamp(
     }
 }
 
+fn perspective_value(perspective: &Perspective) -> Value {
+    json!({
+        "id": perspective.id.to_string(),
+        "short_id": perspective.id.short(),
+        "name": perspective.name,
+        "filter": perspective.filter,
+        "group_by": perspective.group_by.slug(),
+        "sort": perspective.sort.slug(),
+        "project_group_by": perspective.project_group_by.slug(),
+        "project_sort": perspective.project_sort.slug(),
+        "show_completed": perspective.show_completed,
+        "position": perspective.position,
+        "pinned": perspective.pinned,
+        "icon": perspective.icon,
+        "description": perspective.description,
+    })
+}
+
+fn apply_perspective_args(perspective: &mut Perspective, args: &Value) -> Result<()> {
+    if let Some(name) = string_arg(args, "name")? {
+        perspective.name = name;
+    }
+    if let Some(filter) = args.get("filter") {
+        perspective.filter = match filter {
+            Value::Null => FilterNode::All(Vec::new()),
+            Value::String(value) => serde_json::from_str(value)
+                .context("filter must be a JSON filter tree")?,
+            value => serde_json::from_value(value.clone())
+                .context("filter must be a JSON filter tree")?,
+        };
+    }
+    if let Some(group) = string_arg(args, "group_by")? {
+        perspective.group_by = parse_group(&group)?;
+    }
+    if let Some(sort) = string_arg(args, "sort")? {
+        perspective.sort = parse_sort(&sort)?;
+    }
+    if let Some(group) = string_arg(args, "project_group_by")? {
+        perspective.project_group_by = parse_group(&group)?;
+    }
+    if let Some(sort) = string_arg(args, "project_sort")? {
+        perspective.project_sort = parse_sort(&sort)?;
+    }
+    if let Some(show_completed) = bool_arg(args, "show_completed")? {
+        perspective.show_completed = show_completed;
+    }
+    if let Some(pinned) = bool_arg(args, "pinned")? {
+        perspective.pinned = pinned;
+    }
+    if let Some(position) = optional_u32(args, "position")? {
+        perspective.position = position;
+    }
+    if let Some(description) = string_arg(args, "description")? {
+        perspective.description = description;
+    }
+    match args.get("icon") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(value)) if value.eq_ignore_ascii_case("none") => {
+            perspective.icon = None;
+        }
+        Some(Value::String(value)) => perspective.icon = Some(parse_project_icon(value)?),
+        _ => bail!("icon must be a string or null"),
+    }
+    Ok(())
+}
+
+fn settings_patch(args: &Value, db: &Db) -> Result<SettingsPatch> {
+    let mut patch = SettingsPatch::default();
+    patch.default_review_days = optional_u32(args, "default_review_days")?;
+    patch.show_completed_days = optional_u32(args, "show_completed_days")?;
+    patch.changed_days = optional_u32(args, "changed_days")?;
+    patch.due_soon_days = optional_u32(args, "due_soon_days")?;
+    patch.trash_retention_days = optional_u32(args, "trash_retention_days")?;
+    if let Some(value) = args.get("week_starts_on") {
+        let week = value
+            .as_u64()
+            .ok_or_else(|| anyhow!("week_starts_on must be 0–6"))?;
+        if week > 6 {
+            bail!("week_starts_on must be 0–6");
+        }
+        patch.week_starts_on = Some(week as u8);
+    }
+    patch.default_due_time = optional_time_arg(args, "default_due_time")?;
+    patch.default_defer_time = optional_time_arg(args, "default_defer_time")?;
+    patch.default_custom_notification_time =
+        optional_time_arg(args, "default_custom_notification_time")?;
+    if args.get("current_location").is_some() {
+        patch.current_location = Some(match args.get("current_location") {
+            Some(Value::Null) => None,
+            Some(Value::String(value)) if value.eq_ignore_ascii_case("none") => None,
+            Some(Value::String(value)) => {
+                let (lat, lon) = value
+                    .split_once(',')
+                    .ok_or_else(|| anyhow!("current_location must be lat,lon or null"))?;
+                Some(Geo {
+                    lat: lat.trim().parse()?,
+                    lon: lon.trim().parse()?,
+                })
+            }
+            Some(Value::Object(map)) => Some(Geo {
+                lat: map
+                    .get("lat")
+                    .and_then(Value::as_f64)
+                    .ok_or_else(|| anyhow!("current_location.lat is required"))?,
+                lon: map
+                    .get("lon")
+                    .and_then(Value::as_f64)
+                    .ok_or_else(|| anyhow!("current_location.lon is required"))?,
+            }),
+            _ => bail!("current_location must be lat,lon or null"),
+        });
+    }
+    if let Some(radius) = args.get("nearby_radius_km") {
+        let radius = radius
+            .as_f64()
+            .ok_or_else(|| anyhow!("nearby_radius_km must be a number"))?;
+        if radius <= 0.0 {
+            bail!("nearby_radius_km must be greater than zero");
+        }
+        patch.nearby_radius_km = Some(radius);
+    }
+    if args.get("forecast_tag").is_some() {
+        patch.forecast_tag = Some(match string_arg(args, "forecast_tag")? {
+            Some(value) if !value.eq_ignore_ascii_case("none") => Some(resolve_tag(db, &value)?),
+            _ => None,
+        });
+    }
+    patch.forecast_due_counts = bool_arg(args, "forecast_due_counts")?;
+    patch.forecast_flagged = bool_arg(args, "forecast_flagged")?;
+    patch.default_defer_notification = bool_arg(args, "default_defer_notification")?;
+    patch.default_planned_notification = bool_arg(args, "default_planned_notification")?;
+    patch.default_latest_start_notification =
+        bool_arg(args, "default_latest_start_notification")?;
+    patch.default_due_notification = bool_arg(args, "default_due_notification")?;
+    patch.auto_archive_closed_projects = bool_arg(args, "auto_archive_closed_projects")?;
+    Ok(patch)
+}
+
+fn optional_time_arg(
+    args: &Value,
+    key: &str,
+) -> Result<Option<Option<chrono::NaiveTime>>> {
+    match args.get(key) {
+        None => Ok(None),
+        Some(Value::Null) => Ok(Some(None)),
+        Some(Value::String(value)) if value.eq_ignore_ascii_case("none") => Ok(Some(None)),
+        Some(Value::String(value)) => {
+            let time = chrono::NaiveTime::parse_from_str(value.trim(), "%H:%M")
+                .map_err(|_| anyhow!("{key} must be HH:MM or null"))?;
+            Ok(Some(Some(time)))
+        }
+        _ => bail!("{key} must be HH:MM or null"),
+    }
+}
+
 fn find_perspective(db: &Db, spec: &str) -> Result<flowlist_core::ids::PerspectiveId> {
     if let Some(perspective) = db
         .perspectives
@@ -2179,7 +2688,10 @@ mod tests {
         assert_eq!(result["resultType"], "complete");
         assert_eq!(result["ttlMs"], 0);
         assert_eq!(result["cacheScope"], "private");
-        assert_eq!(result["tools"].as_array().unwrap().len(), 40);
+        assert_eq!(
+            result["tools"].as_array().unwrap().len(),
+            tool_definitions().len()
+        );
     }
 
     #[test]
@@ -2318,4 +2830,131 @@ mod tests {
         assert_eq!(folder["projects"].as_array().unwrap().len(), 2);
         assert!(!server.store.db().projects[&beta_key].is_archived());
     }
+    #[test]
+    fn perspective_tools_round_trip() {
+        let (_dir, mut server) = server();
+        let created = server
+            .tool_create_perspective(&json!({
+                "name": "Bugs",
+                "filter": {"type": "condition", "condition": {"type": "flagged", "value": true}},
+                "group_by": "project",
+                "sort": "priority",
+            }))
+            .unwrap();
+        let id = created["id"].as_str().unwrap().to_string();
+        assert_eq!(created["name"], "Bugs");
+        assert_eq!(created["group_by"], "project");
+
+        let updated = server
+            .tool_update_perspective(&json!({
+                "id": id.clone(),
+                "name": "Open bugs",
+                "pinned": true,
+                "description": "Flagged work",
+            }))
+            .unwrap();
+        assert_eq!(updated["name"], "Open bugs");
+        assert_eq!(updated["pinned"], true);
+        assert_eq!(updated["description"], "Flagged work");
+
+        let listed = server.tool_list_perspectives(&json!({})).unwrap();
+        assert!(listed["perspectives"].as_array().unwrap().iter().any(|p| p["id"] == id));
+
+        server.tool_delete_perspective(&json!({"id": id})).unwrap();
+        assert!(
+            !server
+                .tool_list_perspectives(&json!({}))
+                .unwrap()["perspectives"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p["name"] == "Open bugs")
+        );
+    }
+
+    #[test]
+    fn tag_and_folder_management_tools_work() {
+        let (_dir, mut server) = server();
+        let tag = server.tool_create_tag(&json!({"path": "area/alpha"})).unwrap();
+        let tag_id = tag["id"].as_str().unwrap().to_string();
+        let renamed = server
+            .tool_update_tag(&json!({"id": tag_id, "name": "beta", "status": "blocked"}))
+            .unwrap();
+        assert_eq!(renamed["name"], "beta");
+        assert_eq!(renamed["status_key"], "blocked");
+
+        server.tool_create_folder(&json!({"path": "Work"})).unwrap();
+        server.tool_create_folder(&json!({"path": "Work/Client"})).unwrap();
+        let renamed = server
+            .tool_rename_folder(&json!({"id": "Work/Client", "name": "Client2"}))
+            .unwrap();
+        assert_eq!(renamed["path"], "Work / Client2");
+        let moved = server
+            .tool_move_folder(&json!({"id": "Work/Client2", "parent": "none"}))
+            .unwrap();
+        assert_eq!(moved["path"], "Client2");
+        server.tool_delete_folder(&json!({"id": "Client2"})).unwrap();
+        assert!(
+            !server
+                .tool_list_folders(&json!({}))
+                .unwrap()["folders"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|folder| folder["path"] == "Client2")
+        );
+    }
+
+    #[test]
+    fn settings_tool_round_trip() {
+        let (_dir, mut server) = server();
+        let updated = server
+            .tool_update_settings(&json!({
+                "trash_retention_days": 30,
+                "forecast_flagged": true,
+                "default_due_time": "17:00",
+                "week_starts_on": 0,
+            }))
+            .unwrap();
+        assert_eq!(updated["trash_retention_days"], 30);
+        assert_eq!(updated["forecast_flagged"], true);
+        assert_eq!(updated["default_due_time"], "17:00");
+        let read = server.tool_get_settings(&json!({})).unwrap();
+        assert_eq!(read["trash_retention_days"], 30);
+    }
+
+    #[test]
+    fn task_step_mode_and_fullscreen_round_trip() {
+        let (_dir, mut server) = server();
+        let task = server
+            .tool_add_task(&json!({"title": "Mode", "fullscreen_reminder": true}))
+            .unwrap();
+        assert_eq!(task["fullscreen_reminder"], true);
+        let id = task["id"].as_str().unwrap().to_string();
+        let updated = server
+            .tool_update_task(&json!({"id": id, "step_mode": "one_off"}))
+            .unwrap();
+        assert_eq!(updated["sequential"], false);
+        assert_eq!(updated["one_off"], true);
+    }
+
+    #[test]
+    fn list_tasks_accepts_planned_and_filter_trees() {
+        let (_dir, mut server) = server();
+        server
+            .tool_add_task(&json!({"title": "Planned", "planned": "today"}))
+            .unwrap();
+        let planned = server
+            .tool_list_tasks(&json!({"planned": "today"}))
+            .unwrap();
+        assert!(planned.to_string().contains("Planned"));
+
+        let filtered = server
+            .tool_list_tasks(&json!({
+                "filter": {"type": "condition", "condition": {"type": "flagged", "value": true}}
+            }))
+            .unwrap();
+        assert!(filtered.to_string().contains("groups"));
+    }
+
 }

@@ -102,6 +102,8 @@ pub enum CliCommand {
     Search(SearchArgs),
     /// Print library counters.
     Stats,
+    /// Read or change library-wide settings.
+    Settings(SettingsArgs),
     /// Export the library as JSON or TaskPaper.
     Export(ExportArgs),
     /// Import a JSON or TaskPaper library.
@@ -192,6 +194,9 @@ pub struct AddArgs {
     /// Make this a subtask of an existing task.
     #[arg(long)]
     pub parent: Option<String>,
+    /// Opt this task into full-screen reminders.
+    #[arg(long)]
+    pub fullscreen: bool,
     /// Attach a file path or http(s) link; repeat for several attachments.
     #[arg(long = "attach")]
     pub attachments: Vec<String>,
@@ -313,6 +318,15 @@ pub struct EditArgs {
     pub parent: Option<String>,
     #[arg(long)]
     pub sequential: bool,
+    /// parallel | sequential | one_off.
+    #[arg(long)]
+    pub step_mode: Option<String>,
+    /// Opt this task into full-screen reminders.
+    #[arg(long)]
+    pub fullscreen: bool,
+    /// Turn full-screen reminders off.
+    #[arg(long)]
+    pub no_fullscreen: bool,
     /// low | medium | high; `none` clears it.
     #[arg(long)]
     pub priority: Option<String>,
@@ -580,6 +594,9 @@ pub struct ProjectAddArgs {
     /// auto | manual. Auto marks the project done with its last task.
     #[arg(long)]
     pub completion: Option<String>,
+    /// Opt the project into full-screen reminders.
+    #[arg(long)]
+    pub fullscreen: bool,
     /// Attach a file path or http(s) link; repeat for several attachments.
     #[arg(long = "attach")]
     pub attachments: Vec<String>,
@@ -617,6 +634,12 @@ pub struct ProjectEditArgs {
     /// A named icon (project, star, rocket, …) or one emoji such as 🏃
     #[arg(long)]
     pub icon: Option<String>,
+    /// Opt the project into full-screen reminders.
+    #[arg(long)]
+    pub fullscreen: bool,
+    /// Turn full-screen reminders off.
+    #[arg(long)]
+    pub no_fullscreen: bool,
     /// Attach a file path or http(s) link; repeat for several attachments.
     #[arg(long = "attach")]
     pub attachments: Vec<String>,
@@ -650,6 +673,9 @@ pub struct FolderArgs {
 pub enum FolderCommand {
     Add {
         path: String,
+        /// Opt every project and task in this folder into full-screen reminders.
+        #[arg(long)]
+        fullscreen: bool,
     },
     #[command(alias = "ls")]
     List,
@@ -679,6 +705,7 @@ pub struct PerspectiveArgs {
 #[derive(Subcommand, Debug, Clone)]
 pub enum PerspectiveCommand {
     Add(PerspectiveAddArgs),
+    Edit(PerspectiveEditArgs),
     #[command(alias = "ls")]
     List,
     #[command(alias = "rm")]
@@ -717,6 +744,62 @@ pub struct PerspectiveAddArgs {
     /// One-line description shown under the view title.
     #[arg(long, alias = "note")]
     pub description: Option<String>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct PerspectiveEditArgs {
+    #[arg(value_name = "ID")]
+    pub id: String,
+    #[arg(long)]
+    pub name: Option<String>,
+    /// A JSON filter tree.
+    #[arg(long)]
+    pub filter: Option<String>,
+    #[arg(long)]
+    pub group_by: Option<String>,
+    #[arg(long)]
+    pub sort: Option<String>,
+    #[arg(long)]
+    pub project_group: Option<String>,
+    #[arg(long)]
+    pub project_sort: Option<String>,
+    #[arg(long)]
+    pub show_completed: bool,
+    #[arg(long)]
+    pub hide_completed: bool,
+    /// Keep this view above the saved views.
+    #[arg(long)]
+    pub pinned: bool,
+    #[arg(long)]
+    pub unpinned: bool,
+    /// A named icon or one emoji; `none` clears it.
+    #[arg(long)]
+    pub icon: Option<String>,
+    /// One-line description shown under the view title.
+    #[arg(long, alias = "note")]
+    pub description: Option<String>,
+}
+
+#[derive(Args, Debug, Clone, Default)]
+pub struct SettingsArgs {
+    #[command(subcommand)]
+    pub command: Option<SettingsCommand>,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum SettingsCommand {
+    #[command(alias = "show")]
+    Get,
+    #[command(alias = "update")]
+    Set(SettingsSetArgs),
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct SettingsSetArgs {
+    /// KEY=VALUE pairs, for example trash_retention_days=30
+    /// forecast_flagged=true default_due_time=17:00.
+    #[arg(value_name = "KEY=VALUE", required = true)]
+    pub values: Vec<String>,
 }
 
 #[derive(Args, Debug, Clone, Default)]
@@ -811,6 +894,7 @@ fn try_run() -> Result<()> {
         CliCommand::Review(args) => cmd_review(&cli, args, &paint),
         CliCommand::Search(args) => cmd_search(&cli, args, &paint),
         CliCommand::Stats => cmd_stats(&cli, &paint),
+        CliCommand::Settings(args) => cmd_settings(&cli, args, &paint),
         CliCommand::Export(args) => cmd_export(&cli, args),
         CliCommand::Import(args) => cmd_import(&cli, args, &paint),
         CliCommand::Doctor(args) => cmd_doctor(&cli, args, &paint),
@@ -1111,6 +1195,9 @@ fn cmd_add(cli: &Cli, args: AddArgs, paint: &Paint) -> Result<()> {
         }
     }
     task.custom_notifications.sort_by_key(|stamp| stamp.at);
+    if args.fullscreen {
+        task.fullscreen_reminder = true;
+    }
     let outcome = store.execute(CoreCommand::CreateTask(task))?;
     let created = outcome
         .created
@@ -1463,6 +1550,9 @@ fn cmd_edit(cli: &Cli, args: EditArgs, paint: &Paint) -> Result<()> {
     if args.project.is_some() && args.parent.is_some() {
         bail!("choose either --project or --parent, not both");
     }
+    if args.fullscreen && args.no_fullscreen {
+        bail!("--fullscreen and --no-fullscreen cannot be used together");
+    }
     let mut patch = TaskPatch::default();
     if let Some(title) = args.title {
         patch.title = Some(title);
@@ -1586,10 +1676,28 @@ fn cmd_edit(cli: &Cli, args: EditArgs, paint: &Paint) -> Result<()> {
     if args.sequential {
         patch.sequential = Some(true);
     }
+    if args.fullscreen {
+        patch.fullscreen_reminder = Some(true);
+    } else if args.no_fullscreen {
+        patch.fullscreen_reminder = Some(false);
+    }
     store.execute(CoreCommand::UpdateTask {
         id: id.clone(),
         patch,
     })?;
+    if let Some(mode) = &args.step_mode {
+        let (sequential, one_off) = match mode.to_lowercase().as_str() {
+            "parallel" => (false, false),
+            "sequential" => (true, false),
+            "one_off" | "one-off" | "checklist" => (false, true),
+            other => bail!("unknown step mode: {other}"),
+        };
+        store.execute(CoreCommand::SetTaskStepMode {
+            id: id.clone(),
+            sequential,
+            steps_one_off: one_off,
+        })?;
+    }
     if cli.json {
         println!(
             "{}",
@@ -2130,6 +2238,7 @@ fn cmd_project(cli: &Cli, args: ProjectArgs, paint: &Paint) -> Result<()> {
                 .map(|path| path.trim().to_string())
                 .filter(|path| !path.is_empty())
                 .collect();
+            new_project.fullscreen_reminder = args.fullscreen;
             let outcome = store.execute(CoreCommand::CreateProject(new_project))?;
             let created = outcome.created.first().cloned().unwrap_or_default();
             let id = store.db().resolve_project(&created)?;
@@ -2264,6 +2373,9 @@ fn cmd_project(cli: &Cli, args: ProjectArgs, paint: &Paint) -> Result<()> {
             }
         }
         ProjectCommand::Edit(args) => {
+            if args.fullscreen && args.no_fullscreen {
+                bail!("--fullscreen and --no-fullscreen cannot be used together");
+            }
             let id = resolve_project(store.db(), &args.id)?;
             let reference = now();
             let mut patch = ProjectPatch::default();
@@ -2300,6 +2412,11 @@ fn cmd_project(cli: &Cli, args: ProjectArgs, paint: &Paint) -> Result<()> {
             }
             if let Some(icon) = &args.icon {
                 patch.icon = Some(parse_project_icon(icon)?);
+            }
+            if args.fullscreen {
+                patch.fullscreen_reminder = Some(true);
+            } else if args.no_fullscreen {
+                patch.fullscreen_reminder = Some(false);
             }
             if args.clear_attachments {
                 patch.attachments = Some(Vec::new());
@@ -2388,8 +2505,8 @@ fn cmd_project(cli: &Cli, args: ProjectArgs, paint: &Paint) -> Result<()> {
 fn cmd_folder(cli: &Cli, args: FolderArgs, paint: &Paint) -> Result<()> {
     let mut store = open_store(cli)?;
     match args.command {
-        FolderCommand::Add { path } => {
-            let id = ensure_folder(&mut store, &path)?;
+        FolderCommand::Add { path, fullscreen } => {
+            let id = ensure_folder_with_fullscreen(&mut store, &path, fullscreen)?;
             if cli.json {
                 println!(
                     "{}",
@@ -2568,6 +2685,74 @@ fn cmd_perspective(cli: &Cli, args: PerspectiveArgs, paint: &Paint) -> Result<()
                 );
             }
         }
+        PerspectiveCommand::Edit(args) => {
+            if args.show_completed && args.hide_completed {
+                bail!("--show-completed and --hide-completed cannot be used together");
+            }
+            if args.pinned && args.unpinned {
+                bail!("--pinned and --unpinned cannot be used together");
+            }
+            let id = resolve_perspective(store.db(), &args.id)?;
+            let mut perspective = store.db().perspectives[&id].clone();
+            if let Some(name) = args.name {
+                perspective.name = name;
+            }
+            if let Some(filter) = args.filter {
+                perspective.filter =
+                    serde_json::from_str(&filter).context("--filter must be a JSON filter tree")?;
+            }
+            if let Some(group_by) = args.group_by {
+                perspective.group_by = parse_group(&group_by)?;
+            }
+            if let Some(sort) = args.sort {
+                perspective.sort = parse_sort(&sort)?;
+            }
+            if let Some(group_by) = args.project_group {
+                perspective.project_group_by = parse_project_group(&group_by)?;
+            }
+            if let Some(sort) = args.project_sort {
+                perspective.project_sort = parse_project_sort(&sort)?;
+            }
+            if args.show_completed {
+                perspective.show_completed = true;
+            } else if args.hide_completed {
+                perspective.show_completed = false;
+            }
+            if args.pinned {
+                perspective.pinned = true;
+            } else if args.unpinned {
+                perspective.pinned = false;
+            }
+            if let Some(description) = args.description {
+                perspective.description = description;
+            }
+            if let Some(icon) = args.icon {
+                perspective.icon = if icon.eq_ignore_ascii_case("none") {
+                    None
+                } else {
+                    Some(IconSpec::parse(&icon).map_err(|message| anyhow!(message))?)
+                };
+            }
+            store.execute(CoreCommand::SavePerspective { perspective })?;
+            let updated = &store.db().perspectives[&id];
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "id": id.to_string(),
+                        "short_id": id.short(),
+                        "name": updated.name,
+                    }))?
+                );
+            } else {
+                println!(
+                    "{} {}  {}",
+                    paint.green("Updated perspective"),
+                    paint.cyan(id.short()),
+                    updated.name
+                );
+            }
+        }
         PerspectiveCommand::List => {
             store.refresh()?;
             let db = store.db();
@@ -2730,6 +2915,144 @@ fn cmd_stats(cli: &Cli, paint: &Paint) -> Result<()> {
     );
     println!("  Tags / folders    {} / {}", counts.tags, counts.folders);
     Ok(())
+}
+
+fn cmd_settings(cli: &Cli, args: SettingsArgs, paint: &Paint) -> Result<()> {
+    let mut store = open_store(cli)?;
+    match args.command.unwrap_or(SettingsCommand::Get) {
+        SettingsCommand::Get => {
+            store.refresh()?;
+            let value = render::settings_value(store.db());
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&value)?);
+            } else {
+                println!("{}", paint.bold("Settings"));
+                if let Some(fields) = value.as_object() {
+                    for (key, value) in fields {
+                        println!("  {key:<36} {value}");
+                    }
+                }
+            }
+        }
+        SettingsCommand::Set(args) => {
+            let patch = settings_patch_from_pairs(store.db(), &args.values)?;
+            store.execute(CoreCommand::UpdateSettings(patch))?;
+            let value = render::settings_value(store.db());
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&value)?);
+            } else {
+                println!("{}", paint.green("Updated settings"));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn settings_patch_from_pairs(db: &Db, values: &[String]) -> Result<SettingsPatch> {
+    let mut patch = SettingsPatch::default();
+    for pair in values {
+        let (key, raw) = pair
+            .split_once('=')
+            .ok_or_else(|| anyhow!("settings use KEY=VALUE, got {pair}"))?;
+        let key = key.trim().to_lowercase();
+        let value = raw.trim();
+        match key.as_str() {
+            "default_review_days" => patch.default_review_days = Some(parse_setting_u32(value, &key)?),
+            "show_completed_days" => patch.show_completed_days = Some(parse_setting_u32(value, &key)?),
+            "changed_days" => patch.changed_days = Some(parse_setting_u32(value, &key)?),
+            "due_soon_days" => patch.due_soon_days = Some(parse_setting_u32(value, &key)?),
+            "trash_retention_days" => {
+                patch.trash_retention_days = Some(parse_setting_u32(value, &key)?)
+            }
+            "week_starts_on" => {
+                let week = parse_setting_u32(value, &key)?;
+                if week > 6 {
+                    bail!("week_starts_on must be 0–6");
+                }
+                patch.week_starts_on = Some(week as u8);
+            }
+            "nearby_radius_km" => {
+                let radius: f64 = value
+                    .parse()
+                    .map_err(|_| anyhow!("nearby_radius_km must be a number"))?;
+                if radius <= 0.0 {
+                    bail!("nearby_radius_km must be greater than zero");
+                }
+                patch.nearby_radius_km = Some(radius);
+            }
+            "default_due_time" => patch.default_due_time = Some(parse_setting_time(value, &key)?),
+            "default_defer_time" => {
+                patch.default_defer_time = Some(parse_setting_time(value, &key)?)
+            }
+            "default_custom_notification_time" => {
+                patch.default_custom_notification_time = Some(parse_setting_time(value, &key)?)
+            }
+            "current_location" => {
+                patch.current_location = Some(if value.eq_ignore_ascii_case("none") {
+                    None
+                } else {
+                    let (lat, lon) = value
+                        .split_once(',')
+                        .ok_or_else(|| anyhow!("current_location must be lat,lon or none"))?;
+                    Some(flowlist_core::model::Geo {
+                        lat: lat.trim().parse()?,
+                        lon: lon.trim().parse()?,
+                    })
+                });
+            }
+            "forecast_tag" => {
+                patch.forecast_tag = Some(if value.eq_ignore_ascii_case("none") {
+                    None
+                } else {
+                    Some(resolve_tag(db, value)?)
+                });
+            }
+            "forecast_due_counts" => {
+                patch.forecast_due_counts = Some(parse_setting_bool(value, &key)?)
+            }
+            "forecast_flagged" => patch.forecast_flagged = Some(parse_setting_bool(value, &key)?),
+            "default_defer_notification" => {
+                patch.default_defer_notification = Some(parse_setting_bool(value, &key)?)
+            }
+            "default_planned_notification" => {
+                patch.default_planned_notification = Some(parse_setting_bool(value, &key)?)
+            }
+            "default_latest_start_notification" => {
+                patch.default_latest_start_notification = Some(parse_setting_bool(value, &key)?)
+            }
+            "default_due_notification" => {
+                patch.default_due_notification = Some(parse_setting_bool(value, &key)?)
+            }
+            "auto_archive_closed_projects" => {
+                patch.auto_archive_closed_projects = Some(parse_setting_bool(value, &key)?)
+            }
+            other => bail!("unknown setting: {other}"),
+        }
+    }
+    Ok(patch)
+}
+
+fn parse_setting_u32(value: &str, key: &str) -> Result<u32> {
+    value
+        .parse()
+        .map_err(|_| anyhow!("{key} must be a whole number"))
+}
+
+fn parse_setting_bool(value: &str, key: &str) -> Result<bool> {
+    match value.to_ascii_lowercase().as_str() {
+        "true" | "yes" | "on" | "1" => Ok(true),
+        "false" | "no" | "off" | "0" => Ok(false),
+        _ => bail!("{key} must be true or false"),
+    }
+}
+
+fn parse_setting_time(value: &str, key: &str) -> Result<Option<chrono::NaiveTime>> {
+    if value.eq_ignore_ascii_case("none") {
+        return Ok(None);
+    }
+    chrono::NaiveTime::parse_from_str(value, "%H:%M")
+        .map(Some)
+        .map_err(|_| anyhow!("{key} must be HH:MM or none"))
 }
 
 fn cmd_export(cli: &Cli, args: ExportArgs) -> Result<()> {
@@ -3140,12 +3463,22 @@ fn split_parent_path(path: &str, explicit_parent: Option<&str>) -> (Option<Strin
 }
 
 fn ensure_folder(store: &mut Store, path: &str) -> Result<FolderId> {
-    let mut parent: Option<FolderId> = None;
-    for part in path
+    ensure_folder_with_fullscreen(store, path, false)
+}
+
+fn ensure_folder_with_fullscreen(
+    store: &mut Store,
+    path: &str,
+    fullscreen_reminder: bool,
+) -> Result<FolderId> {
+    let parts: Vec<&str> = path
         .split('/')
         .map(str::trim)
         .filter(|part| !part.is_empty())
-    {
+        .collect();
+    let last = parts.len().saturating_sub(1);
+    let mut parent: Option<FolderId> = None;
+    for (index, part) in parts.iter().enumerate() {
         let siblings = store.db().container_children(parent.clone()).to_vec();
         let existing = siblings.into_iter().find_map(|container| match container {
             ContainerId::Folder(id) => store
@@ -3163,7 +3496,7 @@ fn ensure_folder(store: &mut Store, path: &str) -> Result<FolderId> {
                     name: part.to_string(),
                     parent: parent.clone(),
                     position: ContainerPosition::End,
-                    fullscreen_reminder: false,
+                    fullscreen_reminder: fullscreen_reminder && index == last,
                 })?;
                 let created = outcome
                     .created

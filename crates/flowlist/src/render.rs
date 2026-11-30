@@ -71,6 +71,7 @@ pub fn task_value(db: &Db, id: &TaskId) -> Value {
         "repeat": task.repeat.as_ref().map(|rule| rule.description()),
         "repeat_series": task.repeat_series.as_ref().map(|id| id.to_string()),
         "sequential": task.sequential,
+        "one_off": task.steps_one_off,
         "attachments": task.attachments,
         "availability": status.label(),
         "availability_detail": status.detail(db),
@@ -202,6 +203,35 @@ pub fn search_value(_db: &Db, hits: &[flowlist_core::search::SearchHit]) -> Valu
             "score": hit.score,
         })).collect::<Vec<_>>(),
         "count": hits.len(),
+    })
+}
+
+/// Library-wide settings shared by the GUI, CLI and MCP server.
+pub fn settings_value(db: &Db) -> Value {
+    let settings = &db.settings;
+    let time = |value: Option<chrono::NaiveTime>| {
+        value.map(|time| time.format("%H:%M").to_string())
+    };
+    json!({
+        "default_review_days": settings.default_review_days,
+        "show_completed_days": settings.show_completed_days,
+        "changed_days": settings.changed_days,
+        "week_starts_on": settings.week_starts_on,
+        "due_soon_days": settings.due_soon_days,
+        "default_due_time": time(settings.default_due_time),
+        "default_defer_time": time(settings.default_defer_time),
+        "current_location": settings.current_location,
+        "nearby_radius_km": settings.nearby_radius_km,
+        "trash_retention_days": settings.trash_retention_days,
+        "forecast_due_counts": settings.forecast_due_counts,
+        "forecast_tag": settings.forecast_tag.as_ref().map(|id| db.tag_path(id)),
+        "forecast_flagged": settings.forecast_flagged,
+        "default_defer_notification": settings.default_defer_notification,
+        "default_planned_notification": settings.default_planned_notification,
+        "default_latest_start_notification": settings.default_latest_start_notification,
+        "default_due_notification": settings.default_due_notification,
+        "default_custom_notification_time": time(settings.default_custom_notification_time),
+        "auto_archive_closed_projects": settings.auto_archive_closed_projects,
     })
 }
 

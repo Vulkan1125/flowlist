@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+### What's new
+
+- **CLI and MCP settings.** `flowlist settings` reads library-wide settings and
+  `flowlist settings set KEY=VALUE` changes them in one undoable step. MCP adds
+  `get_settings` and `update_settings` with the same fields: review and
+  completed windows, trash retention, Forecast tag and flags, default
+  notifications and auto-archive.
+- **Saved perspectives from every client.** `flowlist perspective edit` changes
+  an existing saved view, and MCP adds `list_perspectives`,
+  `create_perspective`, `update_perspective` and `delete_perspective`.
+- **MCP management parity.** New `update_tag`, `rename_folder`, `move_folder`
+  and `delete_folder` tools match the CLI's tag and folder controls.
+- **Planning and filter trees in MCP.** `list_tasks` accepts a `planned`
+  window and a full JSON `filter` tree.
+- **Step mode and full-screen reminders.** Task and project commands accept
+  `--fullscreen`/`--no-fullscreen`; `edit --step-mode one_off` converts child
+  tasks into checklist steps. MCP exposes the same fields plus
+  `step_mode`, and folders can be created with full-screen reminders.
+
+### Bug fixes
+
+- **Modern MCP clients accept the catalogue.** `tools/list`, resource listings
+  and discovery now include the `2026-07-28` `ttlMs` and `cacheScope` hints.
+  OpenCode and other modern clients no longer reject Flowlist's tool list.
+
 ## 0.12.0 — 2026-11-30
 
 ### What's new

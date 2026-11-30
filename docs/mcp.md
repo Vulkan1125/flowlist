@@ -52,7 +52,7 @@ tasks. `create_project` and `update_project` accept the same `attachments` and
 | `capture` | add a task using quick-entry text or explicit fields |
 | `add_task` | alias of `capture` |
 | `get_task` | fetch one task by id or unique prefix |
-| `update_task` | change fields; omit to keep, send `null`/`"none"` to clear |
+| `update_task` | change fields; omit to keep, send `null`/`"none"` to clear; `step_mode` switches parallel, sequential or one-off steps |
 | `complete_task` | complete or reopen; repeating tasks spawn the next occurrence |
 | `delete_task` | delete a task and its subtasks; `series: true` takes the whole repeating chain |
 | `move_task` | move to the inbox, a project or another task |
@@ -65,11 +65,18 @@ as `due:-15m, defer, planned:+1h`. They also accept `removed_notifications`
 (default types to remove) and `custom_notifications` (absolute date/time
 strings). `update_project` accepts the same three fields.
 
+`capture`, `add_task`, `update_task`, `create_project`, `update_project` and
+`create_folder` accept `fullscreen_reminder` to opt into full-screen reminders.
+`update_task` additionally accepts `step_mode` (`parallel`, `sequential` or
+`one_off`); one-off converts child tasks into checklist steps.
+
 `list_tasks` accepts `view` (`inbox`, `today`, `projects`, `forecast`, `flagged`,
 `tags`, `completed`, `archive`, `changed`, `attachments`, `nearby`, `review`,
 `trash` or `custom` with `perspective`), plus `project`, `folder`, `tags`
 (an array; all must match), `search`, `available`, `flagged`, `inbox`,
-`completed`, `priority`, `due`, `sort`, `group`, `show_completed` and `limit`.
+`completed`, `priority`, `due`, `planned`, `sort`, `group`, `show_completed`
+and `limit`. Pass `filter` with a JSON `FilterNode` tree to use the full
+saved-view filter language instead of the shorthand fields.
 `view=review` returns the review queue as projects. A built-in view without
 `limit` returns every matching task, grouped the way the GUI shows it.
 
@@ -121,9 +128,24 @@ unchecked.
 | `delete_project` | delete a project and move its tasks to Trash |
 | `list_tags` | tags with usage counts |
 | `create_tag` | create a nested tag path |
+| `update_tag` | rename, reparent, change status or set/clear a location |
 | `delete_tag` | delete a tag and remove it from tasks |
 | `list_folders` | folders with project counts |
 | `create_folder` | create a nested folder path |
+| `rename_folder` | rename a folder |
+| `move_folder` | move or reorder a folder under another folder or the root |
+| `delete_folder` | delete a folder, its nested folders and their projects |
+
+### Perspectives and settings
+
+| Tool | Purpose |
+| --- | --- |
+| `list_perspectives` | saved views with filter, grouping, sort and presentation |
+| `create_perspective` | create a saved view from a JSON filter tree |
+| `update_perspective` | rename, filter, regroup, sort, pin or change its icon |
+| `delete_perspective` | delete a saved view |
+| `get_settings` | read library-wide settings |
+| `update_settings` | change review, trash, Forecast, notification and archive defaults |
 
 ### Review, library and history
 

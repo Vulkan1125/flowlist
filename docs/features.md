@@ -134,7 +134,10 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] `tag add|remove|set`, `tags`
 - [x] `project add|list|status|review|edit|archive`
 - [x] `folder add|list|rename|remove|archive`
-- [x] `perspective add|list|remove`
+- [x] `perspective add|edit|list|remove`
+- [x] `settings` read and `settings set KEY=VALUE` for library defaults
+- [x] `--fullscreen`/`--no-fullscreen` on tasks and projects, `--step-mode`
+      for parallel/sequential/one-off steps
 - [x] `review`, `review done`
 - [x] `search`, `stats`, `where`
 - [x] `export`, `import`, `doctor`
@@ -149,12 +152,15 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] Modern `2026-07-28` lifecycle and legacy `initialize`
 - [x] Task tools: capture/add/get/update/complete/delete/move/convert/tags/list
 - [x] Trash tools: list/restore/purge/empty
-- [x] Priority and attachment fields on task tools; `kind` and `icon` on
-      project tools
+- [x] Priority, attachment, full-screen reminder and step-mode fields on task
+      tools; `kind`, `icon` and full-screen reminders on project tools
 - [x] Checklist tools: list/add/update/delete/move
 - [x] Project tools: list/create/update/status/archive
-- [x] Tag tools: list/create/delete
-- [x] Folder tools: list/create
+- [x] Tag tools: list/create/update/delete
+- [x] Folder tools: list/create/rename/move/delete
+- [x] Perspective tools: list/create/update/delete
+- [x] Settings tools: get/update library defaults
+- [x] `planned` and full JSON `filter` on `list_tasks`
 - [x] Review list and complete
 - [x] Search, stats, library info
 - [x] Undo/redo

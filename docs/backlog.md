@@ -58,6 +58,12 @@ intentionally outside Phase 5.
 
 ### Phase 4 — Larger product bets
 
+- [ ] **Project sections / real headings** — non-actionable, ordered headings
+      inside a project so features and bugs can be grouped without tags or
+      splitting the project. A heading is a first-class project child rather
+      than a blank task: it must survive reordering, import/export and undo.
+      Needs model and query support, GUI rendering and drag/reorder, CLI
+      commands, MCP tools, and Android rendering.
 - [x] **Things 3-style quick capture popup** — `⌃⌥Space` opens a compact
       620×150 floating panel in the middle of the screen. The main window keeps
       its view, selection and scroll. The panel previews the parsed title and
