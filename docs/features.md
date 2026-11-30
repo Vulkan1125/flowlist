@@ -307,8 +307,9 @@ working domain and GUI. This page tracks what is implemented and verified.
       Attachments**; with the last one off, note files stay out of Attachments
       while inline images still render. Long notes and images are capped in
       the inspector; only the expanded editor shows the whole note and its
-      images. Enter continues lists and quotes, Tab indents, and the usual
-      Markdown shortcuts format. Notes stay a plain Markdown string in the
+      images. Enter continues lists and quotes, Up/Down move between lines
+      without losing the column, Tab indents, and the usual Markdown
+      shortcuts format. Notes stay a plain Markdown string in the
       shared model. Images and links stay in Attachments; a single pasted link,
       existing file path or copied image attaches to the open item, and images
       also insert an inline reference.

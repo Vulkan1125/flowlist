@@ -9662,11 +9662,11 @@ pub(super) fn handle_buffer_key(
             BufferKey::Changed
         }
         "up" => {
-            buffer.home(mods.shift);
+            buffer.move_line_up(mods.shift);
             BufferKey::Changed
         }
         "down" => {
-            buffer.end(mods.shift);
+            buffer.move_line_down(mods.shift);
             BufferKey::Changed
         }
         "home" => {
@@ -10814,6 +10814,7 @@ impl FlowlistApp {
         state["notes_read_mode"] = serde_json::json!(self.notes_read_mode);
         state["notes_pending"] = serde_json::json!(self.notes_pending_attachments.len());
         state["notes_text"] = serde_json::json!(self.notes_expanded.then(|| self.field.text().to_string()));
+        state["notes_cursor"] = serde_json::json!(self.notes_expanded.then(|| self.field.cursor()));
         state["notes_font_size"] = serde_json::json!(self.notes_font_size);
         state["notes_edit_preview"] = serde_json::json!(self.notes_edit_preview);
         state["calendar_event_boxes"] =

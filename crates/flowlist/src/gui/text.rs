@@ -11,6 +11,9 @@ pub struct TextBuffer {
     cursor: usize,
     /// Selection anchor in characters; equal to `cursor` when there is none.
     anchor: usize,
+    /// Column remembered across a run of Up/Down presses. Short lines clamp
+    /// the caret without losing the column the run started from.
+    vertical_goal: Option<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -40,6 +43,7 @@ impl TextBuffer {
             text,
             cursor,
             anchor: cursor,
+            vertical_goal: None,
         }
     }
 
@@ -68,18 +72,21 @@ impl TextBuffer {
         self.text = text.into();
         self.cursor = self.cursor_chars();
         self.anchor = self.cursor;
+        self.vertical_goal = None;
     }
 
     pub fn clear(&mut self) {
         self.text.clear();
         self.cursor = 0;
         self.anchor = 0;
+        self.vertical_goal = None;
     }
 
     pub fn take(&mut self) -> String {
         let text = std::mem::take(&mut self.text);
         self.cursor = 0;
         self.anchor = 0;
+        self.vertical_goal = None;
         text
     }
 
@@ -113,6 +120,7 @@ impl TextBuffer {
         self.text.replace_range(start_byte..end_byte, "");
         self.cursor = start;
         self.anchor = start;
+        self.vertical_goal = None;
         true
     }
 
@@ -122,6 +130,7 @@ impl TextBuffer {
         self.text.insert(index, ch);
         self.cursor += 1;
         self.anchor = self.cursor;
+        self.vertical_goal = None;
     }
 
     pub fn insert_str(&mut self, value: &str) {
@@ -130,6 +139,7 @@ impl TextBuffer {
         self.text.insert_str(index, value);
         self.cursor += value.chars().count();
         self.anchor = self.cursor;
+        self.vertical_goal = None;
     }
 
     pub fn backspace(&mut self) {
@@ -143,6 +153,7 @@ impl TextBuffer {
         self.text.remove(index);
         self.cursor -= 1;
         self.anchor = self.cursor;
+        self.vertical_goal = None;
     }
 
     pub fn delete_forward(&mut self) {
@@ -154,6 +165,7 @@ impl TextBuffer {
         }
         let index = self.byte_index(self.cursor);
         self.text.remove(index);
+        self.vertical_goal = None;
     }
 
     pub fn move_left(&mut self, extend: bool) {
@@ -161,6 +173,7 @@ impl TextBuffer {
         if !extend {
             self.anchor = self.cursor;
         }
+        self.vertical_goal = None;
     }
 
     pub fn move_right(&mut self, extend: bool) {
@@ -168,6 +181,7 @@ impl TextBuffer {
         if !extend {
             self.anchor = self.cursor;
         }
+        self.vertical_goal = None;
     }
 
     pub fn home(&mut self, extend: bool) {
@@ -175,6 +189,7 @@ impl TextBuffer {
         if !extend {
             self.anchor = 0;
         }
+        self.vertical_goal = None;
     }
 
     pub fn end(&mut self, extend: bool) {
@@ -182,11 +197,78 @@ impl TextBuffer {
         if !extend {
             self.anchor = self.cursor;
         }
+        self.vertical_goal = None;
+    }
+
+    /// Move one logical line up, keeping the column the vertical run started
+    /// from. On the first line this behaves like Home.
+    pub fn move_line_up(&mut self, extend: bool) {
+        let chars: Vec<char> = self.text.chars().collect();
+        let (line_start, _) = self.line_bounds(&chars, self.cursor);
+        let goal = self
+            .vertical_goal
+            .unwrap_or_else(|| self.cursor.saturating_sub(line_start));
+        if line_start == 0 {
+            self.cursor = 0;
+        } else {
+            let previous_end = line_start - 1;
+            let previous_start = chars[..previous_end]
+                .iter()
+                .rposition(|ch| *ch == '\n')
+                .map(|index| index + 1)
+                .unwrap_or(0);
+            self.cursor = previous_start + goal.min(previous_end - previous_start);
+        }
+        if !extend {
+            self.anchor = self.cursor;
+        }
+        self.vertical_goal = Some(goal);
+    }
+
+    /// Move one logical line down, keeping the column the vertical run
+    /// started from. On the last line this behaves like End.
+    pub fn move_line_down(&mut self, extend: bool) {
+        let chars: Vec<char> = self.text.chars().collect();
+        let (line_start, line_end) = self.line_bounds(&chars, self.cursor);
+        let goal = self
+            .vertical_goal
+            .unwrap_or_else(|| self.cursor.saturating_sub(line_start));
+        if line_end >= chars.len() {
+            self.cursor = chars.len();
+        } else {
+            let next_start = line_end + 1;
+            let next_end = chars[next_start..]
+                .iter()
+                .position(|ch| *ch == '\n')
+                .map(|index| next_start + index)
+                .unwrap_or(chars.len());
+            self.cursor = next_start + goal.min(next_end - next_start);
+        }
+        if !extend {
+            self.anchor = self.cursor;
+        }
+        self.vertical_goal = Some(goal);
+    }
+
+    fn line_bounds(&self, chars: &[char], index: usize) -> (usize, usize) {
+        let index = index.min(chars.len());
+        let start = chars[..index]
+            .iter()
+            .rposition(|ch| *ch == '\n')
+            .map(|position| position + 1)
+            .unwrap_or(0);
+        let end = chars[index..]
+            .iter()
+            .position(|ch| *ch == '\n')
+            .map(|position| index + position)
+            .unwrap_or(chars.len());
+        (start, end)
     }
 
     pub fn select_all(&mut self) {
         self.anchor = 0;
         self.cursor = self.cursor_chars();
+        self.vertical_goal = None;
     }
 
     /// Select the word under a character index, the way a double-click does.
@@ -211,6 +293,7 @@ impl TextBuffer {
         }
         self.anchor = start;
         self.cursor = end;
+        self.vertical_goal = None;
     }
 
     /// Put the caret at a character index, clamped to the text. `extend`
@@ -220,6 +303,7 @@ impl TextBuffer {
         if !extend {
             self.anchor = self.cursor;
         }
+        self.vertical_goal = None;
     }
 
     pub fn move_word_left(&mut self, extend: bool) {
@@ -235,6 +319,7 @@ impl TextBuffer {
         if !extend {
             self.anchor = index;
         }
+        self.vertical_goal = None;
     }
 
     pub fn move_word_right(&mut self, extend: bool) {
@@ -250,6 +335,7 @@ impl TextBuffer {
         if !extend {
             self.anchor = index;
         }
+        self.vertical_goal = None;
     }
 
     pub fn selected_text(&self) -> String {
@@ -278,6 +364,50 @@ mod tests {
         buffer.set_cursor(99, false);
         assert_eq!(buffer.cursor(), 5);
         assert!(!buffer.has_selection());
+    }
+
+    #[test]
+    fn up_and_down_move_one_line_at_a_time() {
+        let mut buffer = TextBuffer::new("abc\ndefgh\nij\nklmnop");
+        buffer.set_cursor(1, false);
+        buffer.move_line_down(false);
+        assert_eq!(buffer.cursor(), 5);
+        buffer.move_line_down(false);
+        assert_eq!(buffer.cursor(), 11);
+        buffer.move_line_down(false);
+        assert_eq!(buffer.cursor(), 14);
+        buffer.move_line_down(false);
+        assert_eq!(buffer.cursor(), 19);
+        buffer.move_line_up(false);
+        assert_eq!(buffer.cursor(), 11);
+        buffer.move_line_up(false);
+        assert_eq!(buffer.cursor(), 5);
+        buffer.move_line_up(false);
+        assert_eq!(buffer.cursor(), 1);
+        buffer.move_line_up(false);
+        assert_eq!(buffer.cursor(), 0);
+    }
+
+    #[test]
+    fn a_short_line_does_not_lose_the_vertical_column() {
+        let mut buffer = TextBuffer::new("abcdef\n\nxyz");
+        buffer.set_cursor(5, false);
+        buffer.move_line_down(false);
+        assert_eq!(buffer.cursor(), 7);
+        buffer.move_line_down(false);
+        assert_eq!(buffer.cursor(), 11);
+        buffer.move_line_up(false);
+        assert_eq!(buffer.cursor(), 7);
+        buffer.move_line_up(false);
+        assert_eq!(buffer.cursor(), 5);
+    }
+
+    #[test]
+    fn shift_arrows_extend_a_line_selection() {
+        let mut buffer = TextBuffer::new("abc\ndef");
+        buffer.set_cursor(1, false);
+        buffer.move_line_down(true);
+        assert_eq!(buffer.selection(), (1, 5));
     }
 
     #[test]

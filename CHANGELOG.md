@@ -50,6 +50,7 @@
 
 ### Bug fixes
 
+- **Arrow keys in notes move line by line.** Up and Down now step through pasted paragraphs instead of jumping to the start or end of the whole note. A short or blank line keeps the column the vertical move started from.
 - **Inspector priority is a dropdown.** The four-chip row is now one labeled select with the current flag, a chevron and a check on the chosen row. It closes on an outside click or Escape.
 - **Settings is opaque.** The Settings sheet and its layout menu no longer show the window glass through the selected family background.
 - **Folder and tag groups keep their own fold state.** Folding a group in

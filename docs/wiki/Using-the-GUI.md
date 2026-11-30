@@ -163,8 +163,9 @@ leaving the list.
   note files out of Attachments; images still render inline. Long
   notes and images are capped in the inspector; only the expanded editor shows
   the whole note. The inspector preview keeps a standard text size, while the
-  text-size buttons apply to the expanded editor. Enter continues bullets, numbered lists and quotes, Tab
-  indents, and
+  text-size buttons apply to the expanded editor. Up/Down move between lines
+  and keep the column through short or blank lines; Enter continues bullets,
+  numbered lists and quotes, Tab indents, and
   `⌘B` / `⌘I` / `⌘U` / `⌘⇧7` / `⌘⇧8` / `⌘⇧9` format. A note without markup still
   reads as plain text, and the stored value stays Markdown for the CLI and MCP
   server. Images and links stay in Attachments: pasting a single link, an

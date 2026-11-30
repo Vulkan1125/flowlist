@@ -432,4 +432,35 @@ if attachments | grep -q "$tmp/second.png"; then
 fi
 echo "  setting off keeps note files out of Attachments"
 
+wait_box open
+click_box open
+wait_box full-view
+click_box full-view
+wait_value notes_expanded True
+wait_box expanded-editor
+click_box expanded-editor
+"$helpers/flowctl" key 0 cmd
+printf 'alpha beta\n\nsecond line\nthird line' | pbcopy
+"$helpers/flowctl" key 9 cmd
+wait_value notes_cursor 34
+"$helpers/flowctl" key 126
+wait_value notes_cursor 22
+"$helpers/flowctl" key 126
+wait_value notes_cursor 11
+"$helpers/flowctl" key 126
+wait_value notes_cursor 10
+"$helpers/flowctl" key 126
+wait_value notes_cursor 0
+"$helpers/flowctl" key 125
+wait_value notes_cursor 11
+"$helpers/flowctl" key 125
+wait_value notes_cursor 22
+"$helpers/flowctl" key 125
+wait_value notes_cursor 34
+"$helpers/flowctl" key 125
+wait_value notes_cursor 34
+echo "  Up and Down move line by line through pasted paragraphs"
+"$helpers/flowctl" key 53
+wait_value notes_expanded False
+
 echo "notes probe: PASS"
