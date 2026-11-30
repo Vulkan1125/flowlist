@@ -591,6 +591,12 @@ pub struct Session {
     /// Colour Markdown in the compact inspector preview. Per device.
     #[serde(default)]
     pub inspector_notes_colors: Option<bool>,
+    /// Keep the notes preview shown when the full editor opens. Per device.
+    #[serde(default)]
+    pub notes_edit_preview: Option<bool>,
+    /// Also file note attachments in Attachments. Per device.
+    #[serde(default)]
+    pub notes_to_attachments: Option<bool>,
 }
 
 impl Session {

@@ -81,7 +81,7 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] Pinned saved views: pinned views sort to the top of the SAVED section
       and can keep the pin mark, take a named icon, or use an emoji chosen from
       a tabbed, searchable icon card. Saved views also carry a one-line
-      description editable in the editor. A shipped **Running** view
+      description editable in the editor. A shipped **Running tasks** view
       collects started work that is not due yet; it is editable and deletable
       like any other saved view
 - [x] Hide empty custom views option: a saved view leaves the sidebar until
@@ -296,13 +296,16 @@ working domain and GUI. This page tracks what is implemented and verified.
       while notes without markup keep the plain-text view. The inspector is a
       capped read-only preview with **Open full view**; all writing happens in
       a centered, opaque, borderless editor with **Edit** and **Read** modes,
-      a **Preview** chip left of them (off by default), adjustable persisted
-      text size, word/character counts, reading time, Cancel and Done, and local
+      a **Preview** chip left of them that remembers its last choice,
+      adjustable persisted text size, word/character counts, reading time,
+      Cancel and Done, and local
       note Undo/Redo (`⌘Z` / `⌘⇧Z`). Toolbar icons carry their titles underneath;
       nested lists, strikethrough and underline render in the preview. Lists
       indent one step at the top level, and nested numbered levels restart at
       letters then roman markers. Settings → Workflow has separate switches for colored
-      notes and colored inspector Markdown. Long notes and images are capped in
+      notes, colored inspector Markdown and **Add files from notes to
+      Attachments**; with the last one off, note files stay out of Attachments
+      while inline images still render. Long notes and images are capped in
       the inspector; only the expanded editor shows the whole note and its
       images. Enter continues lists and quotes, Tab indents, and the usual
       Markdown shortcuts format. Notes stay a plain Markdown string in the

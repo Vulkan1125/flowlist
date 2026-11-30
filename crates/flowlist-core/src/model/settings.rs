@@ -70,7 +70,7 @@ pub struct Settings {
     /// Time used by a date-only absolute custom notification.
     #[serde(default = "default_custom_notification_time")]
     pub default_custom_notification_time: Option<NaiveTime>,
-    /// Whether the shipped Running saved view has been offered to this
+    /// Whether the shipped Running tasks saved view has been offered to this
     /// library. Once true it stays true, so renaming or deleting the view is
     /// permanent.
     #[serde(default)]

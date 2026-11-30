@@ -10,22 +10,27 @@
   existing plain-text view. The inspector preview can be edited in place
   without a toolbar; its **Full view** link continues the same buffer in the
   centered editor. The preview keeps a standard text size. That editor has **Edit** and **Read** modes, a **Preview** chip to
-  the left of them that is off by default, adjustable persisted text size,
+  the left of them that remembers its last on/off choice, adjustable persisted text size,
   word and character counts, reading time, Cancel and Done. Its surface is
   fully opaque and borderless, every toolbar icon has its title underneath,
   and Undo/Redo works on note keystrokes with `⌘Z` / `⌘⇧Z`. Nested bullets and
   numbered lists, strikethrough and underline render in the preview. Lists get
   a compact base indent; nested numbered levels restart at `a, b, c` and then
   `i, ii, iii`. Tab rewrites the source marker to `a., b., c.` so the editor
-  and the preview use the same marker. Settings → Workflow has separate switches for colored notes and for
-  colored Markdown in the inspector; the inspector switch is independent of the
-  full editor. Colors cover heading levels, list markers, code, strikes and
+  and the preview use the same marker. Settings → Workflow has separate switches for colored notes, for
+  colored Markdown in the inspector, and for **Add files from notes to
+  Attachments**; the inspector switch is independent of the full editor and
+  the attachment switch keeps note files out of Attachments when off while
+  images still render inline. Colors cover heading levels, list markers, code, strikes and
   underlines. Read mode is the full rendered note with no source editor. Long notes and
   images are capped in the inspector; the expanded editor is the only place
   that shows the whole note and its images. An image-only note says how many
   images are waiting there. The stored note
   stays plain Markdown, so the CLI, MCP server and older libraries round-trip
   it unchanged.
+- **Running tasks.** The shipped saved view for started work is now called
+  **Running tasks**. Libraries that already have the old **Running** view are
+  renamed in place without adding an undo step.
 - **Writing flow.** Enter continues bullets, numbered lists and quotes, and an
   empty item ends the list. Tab and Shift+Tab indent or outdent. `⌘B`, `⌘I`,
   `⌘U`, `⌘\``, `⌘⇧7`, `⌘⇧8` and `⌘⇧9` format, `⌘-` / `⌘=` change the text size, and
@@ -38,7 +43,8 @@
   links attach without inserting a raw URL. While a note editor is open these
   attachments wait silently until the note is saved, then one toast reports
   the count: Cancel, or deleting the image reference first, leaves Attachments
-  untouched. Text selected before the paste names the link,
+  untouched. With **Add files from notes to Attachments** off, files stay in
+  the note and an inline image still renders. Text selected before the paste names the link,
   duplicates are skipped, mixed prose and code blocks stay ordinary text, and
   broken paths fall through to the normal paste.
 

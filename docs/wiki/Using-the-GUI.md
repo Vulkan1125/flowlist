@@ -150,15 +150,17 @@ leaving the list.
   that styles headings, bold, italics, strikethrough, underline, inline code,
   lists, quotes and inline images. **Open full view** opens the centered editor where
   all writing happens. It has **Edit** and **Read** modes, and a **Preview**
-  chip to their left that is off by default; turn it on to see the split live
-  preview. Read shows the full rendered note with no editor. The opaque,
+  chip to their left that starts off and remembers your last choice; turn it
+  on to see the split live preview. Read shows the full rendered note with no editor. The opaque,
   borderless surface has toolbar icons with titles underneath, Undo/Redo,
   text-size buttons and a footer with word and character counts plus reading
   time. `⌘Z` / `⌘⇧Z` undo and redo note typing; nested list items,
   strikethrough and underline render in the preview. Top-level lists indent,
   nested numbered levels restart at `a, b, c` then `i, ii, iii`, and Tab
   rewrites the source marker to match. Settings → Workflow
-  has separate switches for colored notes and colored inspector Markdown. Long
+  has separate switches for colored notes and colored inspector Markdown, plus
+  **Add files from notes to Attachments**. Turn that last switch off to keep
+  note files out of Attachments; images still render inline. Long
   notes and images are capped in the inspector; only the expanded editor shows
   the whole note. The inspector preview keeps a standard text size, while the
   text-size buttons apply to the expanded editor. Enter continues bullets, numbered lists and quotes, Tab
@@ -493,8 +495,8 @@ titles itself **Search** and ranks the closest matches first.
   and the header shows only the view name. `perspective add --description` sets
   it from the CLI. Each view can take a named icon or emoji from a searchable
   card with **Icons** and **Emoji** tabs (`perspective add --icon`, including
-  `--icon 🏃`). A shipped **Running** view lists started work that is not due
-  yet. It can be edited or deleted like any other saved view. Folding SAVED
+  `--icon 🏃`). A shipped **Running tasks** view lists started work that is
+  not due yet. It can be edited or deleted like any other saved view. Folding SAVED
   hides every saved view, pinned or not.
   The Mac editor covers project, folder, tag, tags-combined, due, defer,
   planned, completed, dropped, added, changed, next-review, flagged and

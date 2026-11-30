@@ -1075,6 +1075,8 @@ pub struct FlowlistApp {
     notes_colors: bool,
     /// Colour Markdown in the compact inspector preview.
     inspector_notes_colors: bool,
+    /// Also file attachments added from a note in Attachments.
+    notes_to_attachments: bool,
     /// Local text history for the expanded notes editor. The store's undo
     /// only sees committed commands, not keystrokes.
     notes_undo: Vec<String>,
@@ -1555,13 +1557,14 @@ impl FlowlistApp {
             notes_expanded_scroll: ScrollHandle::new(),
             notes_read_mode: false,
             notes_preview_scroll: ScrollHandle::new(),
-            notes_edit_preview: false,
+            notes_edit_preview: session.notes_edit_preview.unwrap_or(false),
             notes_font_size: session
                 .notes_font_size
                 .unwrap_or(14.0)
                 .clamp(12.0, 22.0),
             notes_colors: session.notes_colors.unwrap_or(true),
             inspector_notes_colors: session.inspector_notes_colors.unwrap_or(true),
+            notes_to_attachments: session.notes_to_attachments.unwrap_or(true),
             notes_undo: Vec::new(),
             notes_redo: Vec::new(),
             notes_pending_attachments: Vec::new(),
@@ -2149,6 +2152,8 @@ impl FlowlistApp {
             notes_font_size: Some(self.notes_font_size),
             notes_colors: Some(self.notes_colors),
             inspector_notes_colors: Some(self.inspector_notes_colors),
+            notes_edit_preview: Some(self.notes_edit_preview),
+            notes_to_attachments: Some(self.notes_to_attachments),
             toolbar_labels: Some(self.show_toolbar_labels),
             default_layout: self.default_layout,
             shared_layout_enabled: self.shared_layout_enabled,
@@ -3802,12 +3807,27 @@ impl FlowlistApp {
         existing.extend(self.notes_pending_attachments.iter().map(|path| {
             flowlist_core::model::attachment::attachment_url(path).to_string()
         }));
+        // When the setting is off, files added from a note stay in the note
+        // only. A link is still an attachment, and an image reference still
+        // lands in the buffer so the note can display it.
+        let skip_files =
+            self.editing == Some(EditField::Notes) && !self.notes_to_attachments;
+        let mut note_only = false;
         let mut fresh = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
         let mut skipped = 0;
         for item in items {
             let item = item.trim().to_string();
             if item.is_empty() {
+                continue;
+            }
+            let link = flowlist_core::model::attachment::is_web_link(&item)
+                || item
+                    .to_ascii_lowercase()
+                    .strip_prefix("www.")
+                    .is_some_and(|rest| !rest.is_empty());
+            if skip_files && !link {
+                note_only = true;
                 continue;
             }
             let url = flowlist_core::model::attachment::attachment_url(&item).to_string();
@@ -3818,6 +3838,10 @@ impl FlowlistApp {
             }
         }
         if fresh.is_empty() {
+            if note_only {
+                cx.notify();
+                return true;
+            }
             if skipped > 0 {
                 self.toast = Some("Already attached".to_string());
                 cx.notify();
@@ -7236,6 +7260,7 @@ impl FlowlistApp {
                 toolbar_labels,
                 notes_colors,
                 inspector_notes_colors,
+                notes_to_attachments,
                 default_layout,
                 shared_layout,
                 hide_empty_views,
@@ -7375,6 +7400,7 @@ impl FlowlistApp {
                 self.show_toolbar_labels = *toolbar_labels;
                 self.notes_colors = *notes_colors;
                 self.inspector_notes_colors = *inspector_notes_colors;
+                self.notes_to_attachments = *notes_to_attachments;
                 self.hide_empty_views = *hide_empty_views;
                 self.notification_requested = false;
                 if self.due_notifications && !notifications::permission().allowed() {

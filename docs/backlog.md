@@ -97,13 +97,13 @@ integrations are tracked separately and are not part of this phase.
       editor, Planned sorting and grouping, CLI `--planned`, MCP
       `planned` / `planned_at`, Android display, and distinct
       marks for Defer, Planned and Due.
-- [x] **Past plans and Running** — a planned date that slips stays in
+- [x] **Past plans and Running tasks** — a planned date that slips stays in
       Forecast's Past section and in Today's Past plans group; one Hide past
       chip folds both carried-over groups. Forecast treats Due, Defer and
       Planned independently, calendar clicks include planned days, and work
       more than 30 days out folds under **Later**. Saved views
       can be pinned to the top of SAVED and given a custom rail icon. A shipped,
-      pinned **Running** view lists started work that is not due yet and can be
+      pinned **Running tasks** view lists started work that is not due yet and can be
       edited or deleted. Saved views carry an editable description, and
       projects and views share a tabbed, searchable icon card for named icons
       and emoji. Sidebar project and folder menus have Edit sheets.

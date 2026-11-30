@@ -4699,6 +4699,7 @@ impl FlowlistApp {
             ))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.notes_edit_preview = !this.notes_edit_preview;
+                this.save_session();
                 cx.notify();
             }))
             .into_any_element()

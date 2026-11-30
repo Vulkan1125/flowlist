@@ -287,6 +287,8 @@ pub enum Modal {
         notes_colors: bool,
         /// Colour Markdown in the compact inspector preview.
         inspector_notes_colors: bool,
+        /// Also file note attachments in Attachments.
+        notes_to_attachments: bool,
         /// Row layout for a view that has never chosen one.
         default_layout: RowLayout,
         /// Use one layout for every view.
@@ -762,6 +764,7 @@ impl Modal {
             toolbar_labels: app.show_toolbar_labels,
             notes_colors: app.notes_colors,
             inspector_notes_colors: app.inspector_notes_colors,
+            notes_to_attachments: app.notes_to_attachments,
             default_layout: app.default_layout,
             shared_layout: app.shared_layout_enabled,
             hide_empty_views: app.hide_empty_views,
@@ -9562,9 +9565,16 @@ impl FlowlistApp {
                 ..
             })
         );
+        let notes_to_attachments = matches!(
+            &self.modal,
+            Some(Modal::Settings {
+                notes_to_attachments: true,
+                ..
+            })
+        );
         let notes_card = self.settings_card(
             "Notes",
-            Some("Color Markdown headings, list markers and marks."),
+            Some("Color Markdown and choose where note files are kept."),
             div()
                 .flex()
                 .flex_col()
@@ -9623,6 +9633,37 @@ impl FlowlistApp {
                                     }) = &mut this.modal
                                     {
                                         *inspector_notes_colors = !*inspector_notes_colors;
+                                    }
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_sm()
+                                .child("Add files from notes to Attachments"),
+                        )
+                        .child(
+                            div()
+                                .on_children_prepainted(
+                                    self.theme_probe("notes-to-attachments-toggle".to_string()),
+                                )
+                                .id("notes-to-attachments-toggle")
+                                .child(widgets::switch(theme, notes_to_attachments))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Some(Modal::Settings {
+                                        notes_to_attachments,
+                                        ..
+                                    }) = &mut this.modal
+                                    {
+                                        *notes_to_attachments = !*notes_to_attachments;
                                     }
                                     cx.notify();
                                 })),

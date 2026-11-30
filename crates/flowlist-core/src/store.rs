@@ -23,6 +23,18 @@ use crate::time::now;
 pub const HISTORY_LIMIT: usize = 40 * 2; // 40 undo steps plus redo states
 const LOCK_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// Rename the old shipped view without touching any other saved view.
+fn rename_running_views(db: &mut Db) -> bool {
+    let mut changed = false;
+    for perspective in db.perspectives.values_mut() {
+        if perspective.name == "Running" {
+            perspective.name = "Running tasks".to_string();
+            changed = true;
+        }
+    }
+    changed
+}
+
 pub struct Store {
     paths: DataPaths,
     data: DataFile,
@@ -153,6 +165,9 @@ impl Store {
             last_mtime,
             warning,
         };
+        // The shipped view is called Running tasks now. Rename it before the
+        // seed check so an older library keeps its one saved view.
+        store.rename_running_view()?;
         // Offer the shipped views once. The marker makes deletion and
         // renaming permanent instead of re-seeding on every launch.
         store.seed_shipped_views()?;
@@ -166,6 +181,65 @@ impl Store {
             store.warning = recovery_warning;
         }
         Ok(store)
+    }
+
+    /// Rename the shipped Running view that older libraries already hold.
+    /// This is a migration, not an undoable command: it updates every history
+    /// snapshot in step so a later Undo cannot bring the old name back.
+    fn rename_running_view(&mut self) -> Result<()> {
+        if !self
+            .data
+            .db
+            .perspectives
+            .values()
+            .any(|perspective| perspective.name == "Running")
+        {
+            return Ok(());
+        }
+        let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+        let (mut data, warning) = self.load_latest_locked()?;
+        let mut history = persist::load_history(&self.paths, &data.db);
+        if history.current() != Some(&data.db) {
+            history = HistoryFile::new(&data.db);
+        }
+        if !rename_running_views(&mut data.db) {
+            return Ok(());
+        }
+        let at = now();
+        data.db.modified_at = at;
+        for entry in &mut history.entries {
+            rename_running_views(&mut entry.state);
+        }
+        if let Some(entry) = history.entries.get_mut(history.cursor) {
+            entry.state.modified_at = at;
+        }
+        data.db.validate()?;
+        data.revision = data.revision.saturating_add(1);
+        data.updated_at = now();
+        let transaction = persist::TransactionFile {
+            schema_version: persist::SCHEMA_VERSION,
+            data: data.clone(),
+            history: history.clone(),
+        };
+        persist::save_transaction(&self.paths, &transaction)?;
+        persist::save_data(&self.paths, &data)?;
+        persist::save_history(&self.paths, &history)?;
+        let _ = persist::clear_transaction(&self.paths);
+        let journal_warning = persist::append_journal(
+            &self.paths,
+            &persist::JournalEntry {
+                revision: data.revision,
+                at: data.updated_at,
+                label: "Rename Running saved view".to_string(),
+            },
+        )
+        .err()
+        .map(|error| format!("change journal could not be written: {error}"));
+        self.data = data;
+        self.history = history;
+        self.last_mtime = mtime(&self.paths.data());
+        self.warning = joined_warning(warning, journal_warning);
+        Ok(())
     }
 
     /// Add the saved views Flowlist ships with. They are ordinary records, so
@@ -189,9 +263,9 @@ impl Store {
             if !db
                 .perspectives
                 .values()
-                .any(|perspective| perspective.name.eq_ignore_ascii_case("Running"))
+                .any(|perspective| perspective.name.eq_ignore_ascii_case("Running tasks"))
             {
-                let mut perspective = Perspective::new("Running");
+                let mut perspective = Perspective::new("Running tasks");
                 perspective.filter = FilterNode::All(vec![
                     FilterNode::Condition(Condition::Status {
                         value: TaskStatus::Available,
@@ -238,7 +312,7 @@ impl Store {
                 db.settings.cleared_running_icon = true;
             }
             let mut outcome = Outcome::new("Seed shipped views");
-            outcome.message = Some("Added the Running saved view".to_string());
+            outcome.message = Some("Added the Running tasks saved view".to_string());
             Ok(outcome)
         })?;
         Ok(())

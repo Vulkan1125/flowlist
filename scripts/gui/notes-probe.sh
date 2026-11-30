@@ -84,6 +84,20 @@ wait_value() {
 	echo "FAIL: $1 is '$(value "$1")', wanted '$2'" >&2
 	exit 1
 }
+wait_note_contains() {
+	needle=$1
+	for _ in $(seq 1 80); do
+		if python3 - "$state" "$needle" <<'PY'
+import json, sys
+text = json.load(open(sys.argv[1])).get("notes_text") or ""
+sys.exit(0 if sys.argv[2] in text else 1)
+PY
+		then return 0; fi
+		sleep 0.1
+	done
+	echo "FAIL: the note never contained '$needle'" >&2
+	exit 1
+}
 wait_box() {
 	key=$1
 	i=0
@@ -143,8 +157,21 @@ assert json.load(open(sys.argv[1]))["notes_edit_preview"] is False
 PY
 click_box preview-toggle
 wait_value notes_edit_preview True
+python3 - "$lib/session.json" <<'PY'
+import json, sys
+assert json.load(open(sys.argv[1])).get("notes_edit_preview") is True
+PY
+"$helpers/flowctl" key 36 cmd
+wait_value notes_expanded False
+wait_box open
+click_box open
+wait_box full-view
+click_box full-view
+wait_value notes_expanded True
+wait_value notes_edit_preview True
 click_box preview-toggle
 wait_value notes_edit_preview False
+echo "  preview choice survives reopening full view"
 wait_box notes-font-plus
 click_box notes-font-plus
 python3 - "$state" <<'PY'
@@ -357,5 +384,52 @@ notes_text | grep -q "zz$" || {
 	echo "FAIL: Enter did not start a new line in the note" >&2
 	exit 1
 }
+
+# Keep note files out of Attachments when the setting is off. Relaunching is
+# the cheapest way to set the device preference without driving the sheet.
+kill "$pid" 2>/dev/null || true
+wait "$pid" 2>/dev/null || true
+pid=""
+python3 - "$lib/session.json" <<'PY'
+import json, sys
+session = json.load(open(sys.argv[1]))
+session["notes_to_attachments"] = False
+json.dump(session, open(sys.argv[1], "w"))
+PY
+cp "$root/docs/images/hero.png" "$tmp/second.png"
+rm -f "$state"
+FLOWLIST_TEST_STATE="$state" "$bin" --data-dir "$lib" gui >"$tmp/out.log" 2>"$tmp/err.log" &
+pid=$!
+for _ in $(seq 1 100); do [ -s "$state" ] && break; sleep 0.2; done
+for _ in $(seq 1 30); do
+	window=$("$helpers/window" "$pid" move 40 20 || true)
+	wx=$(printf '%s' "$window" | cut -f2)
+	wy=$(printf '%s' "$window" | cut -f3)
+	WX=${wx%.*}; WX=${WX%,*}
+	WY=${wy%.*}; WY=${WY%,*}
+	[ "$WX" -ge 0 ] && [ "$WY" -ge 0 ] && break
+	sleep 0.3
+done
+wait_box open
+click_box open
+wait_box full-view
+click_box full-view
+wait_value notes_expanded True
+wait_box expanded-editor
+click_box expanded-editor
+printf '%s' "$tmp/second.png" | pbcopy
+"$helpers/flowctl" key 9 cmd
+wait_note_contains 'second.png'
+"$helpers/flowctl" key 36 cmd
+wait_value notes_expanded False
+notes_text | grep -q '!\[second.png\]' || {
+	echo "FAIL: setting off dropped the inline image" >&2
+	exit 1
+}
+if attachments | grep -q "$tmp/second.png"; then
+	echo "FAIL: setting off still attached a note file" >&2
+	exit 1
+fi
+echo "  setting off keeps note files out of Attachments"
 
 echo "notes probe: PASS"
