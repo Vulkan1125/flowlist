@@ -3810,8 +3810,7 @@ impl FlowlistApp {
         // When the setting is off, files added from a note stay in the note
         // only. A link is still an attachment, and an image reference still
         // lands in the buffer so the note can display it.
-        let skip_files =
-            self.editing == Some(EditField::Notes) && !self.notes_to_attachments;
+        let skip_files = !self.notes_to_attachments;
         let mut note_only = false;
         let mut fresh = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
@@ -3899,6 +3898,9 @@ impl FlowlistApp {
     /// Attach paths and, for images, also put a Markdown reference in the
     /// note so the image can be viewed inline.
     fn attach_note_files(&mut self, paths: Vec<String>, cx: &mut Context<Self>) -> bool {
+        let task_target = self
+            .notes_attachment_target()
+            .and_then(|(task, _)| task);
         let mut attach_paths = Vec::with_capacity(paths.len());
         let mut images = Vec::new();
         for path in paths {
@@ -3917,8 +3919,19 @@ impl FlowlistApp {
         }
         let handled = self.attach_note_paths(attach_paths, cx);
         if handled {
+            let editing_notes = self.editing == Some(EditField::Notes);
             for image in images {
-                self.insert_note_image_markup(&image, cx);
+                if editing_notes {
+                    self.insert_note_image_markup(&image, cx);
+                } else if let Some(task) = task_target.clone() {
+                    // A drop on the compact preview has no open buffer to
+                    // insert into, so append the reference to the task.
+                    self.insert_attachment_in_notes(
+                        modals::AttachmentTarget::Task(task),
+                        image,
+                        cx,
+                    );
+                }
             }
         }
         handled
@@ -3968,6 +3981,14 @@ impl FlowlistApp {
             cx.notify();
             return;
         };
+        // An image attachment can itself be HEIC from Photos. Convert it
+        // before inserting the reference so the note can draw it.
+        let (path, converted) = self.prepare_note_image(&path);
+        if self.editing == Some(EditField::Notes)
+            && let Some(converted) = converted
+        {
+            self.notes_pending_files.push(converted);
+        }
         if self.selected_one().as_ref() == Some(&id)
             && (self.notes_expanded
                 || (self.editing == Some(EditField::Notes)
@@ -4073,7 +4094,13 @@ impl FlowlistApp {
             cx.notify();
             return true;
         }
-        self.attach_note_files(vec![path.to_string_lossy().to_string()], cx)
+        let saved = path.to_string_lossy().to_string();
+        if self.editing == Some(EditField::Notes) {
+            // The decoded clipboard image is new. Cancelling the note should
+            // remove it again; the commit keeps it while the note refers to it.
+            self.notes_pending_files.push(saved.clone());
+        }
+        self.attach_note_files(vec![saved], cx)
     }
 
     /// A single pasted URL or existing file path becomes an attachment. Mixed
@@ -5718,11 +5745,12 @@ impl FlowlistApp {
             return false;
         }
         if field == EditField::Notes {
-            let pending = std::mem::take(&mut self.notes_pending_attachments);
+            let _ = std::mem::take(&mut self.notes_pending_attachments);
             for path in std::mem::take(&mut self.notes_pending_files) {
-                let kept =
-                    pending.iter().any(|item| item == &path) && note_attachment_survives(&path, &raw);
-                if !kept {
+                // A converted image belongs to the note while its reference
+                // is still there, even when the setting keeps it out of
+                // Attachments. Delete only genuinely abandoned copies.
+                if !raw.contains(&path) {
                     let _ = std::fs::remove_file(path);
                 }
             }

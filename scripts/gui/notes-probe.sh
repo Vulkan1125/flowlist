@@ -432,6 +432,36 @@ if attachments | grep -q "$tmp/second.png"; then
 fi
 echo "  setting off keeps note files out of Attachments"
 
+if sips -s format heic "$root/docs/images/hero.png" --out "$tmp/photo.heic" >/dev/null 2>&1; then
+	wait_box open
+	click_box open
+	wait_box full-view
+	click_box full-view
+	wait_value notes_expanded True
+	wait_box expanded-editor
+	click_box expanded-editor
+	printf '%s' "$tmp/photo.heic" | pbcopy
+	"$helpers/flowctl" key 9 cmd
+	wait_note_contains 'note-image-'
+	"$helpers/flowctl" key 36 cmd
+	wait_value notes_expanded False
+	converted=$("$bin" --data-dir "$lib" list --json |
+		python3 -c 'import json,re,sys
+d = json.load(sys.stdin)
+t = [x for g in d["groups"] for x in g["tasks"] if x["title"] == "Notes probe"][0]
+found = re.findall(r"\((/[^)]*note-image-[^)]*\.png)\)", t["notes"])
+print(found[-1] if found else "")')
+	[ -n "$converted" ] && [ -f "$converted" ] || {
+		echo "FAIL: converted HEIC image was deleted while still referenced" >&2
+		exit 1
+	}
+	if attachments | grep -q "$tmp/photo.heic"; then
+		echo "FAIL: setting off still attached the HEIC file" >&2
+		exit 1
+	fi
+	echo "  a HEIC image stays inline when the setting is off"
+fi
+
 wait_box open
 click_box open
 wait_box full-view

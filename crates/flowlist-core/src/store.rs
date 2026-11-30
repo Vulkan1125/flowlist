@@ -23,11 +23,20 @@ use crate::time::now;
 pub const HISTORY_LIMIT: usize = 40 * 2; // 40 undo steps plus redo states
 const LOCK_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// The shipped view kept its own shape, so a user-created view that happens
+/// to be called Running is left alone.
+fn is_shipped_running_view(perspective: &Perspective) -> bool {
+    perspective.name == "Running"
+        && perspective.pinned
+        && perspective.group_by == GroupBy::Project
+        && perspective.sort == SortBy::Planned
+}
+
 /// Rename the old shipped view without touching any other saved view.
 fn rename_running_views(db: &mut Db) -> bool {
     let mut changed = false;
     for perspective in db.perspectives.values_mut() {
-        if perspective.name == "Running" {
+        if is_shipped_running_view(perspective) {
             perspective.name = "Running tasks".to_string();
             changed = true;
         }
@@ -192,7 +201,7 @@ impl Store {
             .db
             .perspectives
             .values()
-            .any(|perspective| perspective.name == "Running")
+            .any(is_shipped_running_view)
         {
             return Ok(());
         }

@@ -8,8 +8,8 @@ use flowlist_core::command::{
 use flowlist_core::db::{ContainerPosition, Position};
 use flowlist_core::ids::{FolderId, ProjectId, TagId, TaskId};
 use flowlist_core::model::{
-    BuiltinPerspective, Condition, FilterNode, GroupBy, IconSpec, Priority, ProjectKind,
-    ProjectStatus, RepeatMode, RepeatPattern, RepeatRule, SortBy, TagStatus, Task,
+    BuiltinPerspective, Condition, FilterNode, GroupBy, IconSpec, Perspective, Priority,
+    ProjectKind, ProjectStatus, RepeatMode, RepeatPattern, RepeatRule, SortBy, TagStatus, Task,
 };
 use flowlist_core::paths::DataPaths;
 use flowlist_core::store::Store;
@@ -4463,4 +4463,44 @@ fn due_only_forecast_skips_defer_and_planned_dates() {
         true
     )
     .contains(&task_id));
+}
+
+#[test]
+fn the_shipped_running_view_is_renamed_without_touching_a_custom_one() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths.clone()).unwrap();
+    let mut shipped = store
+        .db()
+        .perspectives
+        .values()
+        .find(|perspective| perspective.name == "Running tasks")
+        .cloned()
+        .expect("fresh library seeds Running tasks");
+    shipped.name = "Running".to_string();
+    store
+        .execute(Command::SavePerspective { perspective: shipped })
+        .unwrap();
+    store
+        .execute(Command::SavePerspective {
+            perspective: Perspective::new("Running"),
+        })
+        .unwrap();
+    drop(store);
+
+    let store = Store::open(paths).unwrap();
+    let names: Vec<&str> = store
+        .db()
+        .perspectives
+        .values()
+        .map(|perspective| perspective.name.as_str())
+        .collect();
+    assert_eq!(
+        names.iter().filter(|name| **name == "Running tasks").count(),
+        1
+    );
+    assert_eq!(
+        names.iter().filter(|name| **name == "Running").count(),
+        1,
+        "a custom Running view keeps its name: {names:?}"
+    );
 }
