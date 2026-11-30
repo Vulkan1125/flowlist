@@ -7,14 +7,16 @@
 - **Rich notes and a roomier editor.** Task notes render a Markdown subset in
   the inspector: headings, bold, italics, strikethrough, underline, inline
   code, bullet and numbered lists, quotes and inline images. Notes without markup keep the
-  existing plain-text view. The inspector keeps notes as a capped read-only
-  preview with a standard text size; **Open full view** opens the centered
-  editor where all writing happens. That editor has **Edit** and **Read** modes, a **Preview** chip to
+  existing plain-text view. The inspector preview can be edited in place
+  without a toolbar; its **Full view** link continues the same buffer in the
+  centered editor. The preview keeps a standard text size. That editor has **Edit** and **Read** modes, a **Preview** chip to
   the left of them that is off by default, adjustable persisted text size,
   word and character counts, reading time, Cancel and Done. Its surface is
   fully opaque and borderless, every toolbar icon has its title underneath,
   and Undo/Redo works on note keystrokes with `⌘Z` / `⌘⇧Z`. Nested bullets and
-  numbered lists, strikethrough and underline render in the preview. Read mode is the full rendered note with no source editor. Long notes and
+  numbered lists, strikethrough and underline render in the preview. Settings
+  → Workflow can turn the note colors on or off: heading levels, list
+  markers, code, strikes and underlines. Read mode is the full rendered note with no source editor. Long notes and
   images are capped in the inspector; the expanded editor is the only place
   that shows the whole note and its images. An image-only note says how many
   images are waiting there. The stored note

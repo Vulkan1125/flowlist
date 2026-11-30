@@ -155,7 +155,8 @@ leaving the list.
   borderless surface has toolbar icons with titles underneath, Undo/Redo,
   text-size buttons and a footer with word and character counts plus reading
   time. `⌘Z` / `⌘⇧Z` undo and redo note typing; nested list items,
-  strikethrough and underline render in the preview. Long
+  strikethrough and underline render in the preview. Settings → Workflow can turn the
+  Markdown colors on or off. Long
   notes and images are capped in the inspector; only the expanded editor shows
   the whole note. The inspector preview keeps a standard text size, while the
   text-size buttons apply to the expanded editor. Enter continues bullets, numbered lists and quotes, Tab

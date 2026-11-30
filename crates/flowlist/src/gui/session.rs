@@ -585,6 +585,9 @@ pub struct Session {
     /// Editor font size for task notes. Per device.
     #[serde(default)]
     pub notes_font_size: Option<f32>,
+    /// Colour Markdown headings, lists and marks in notes. Per device.
+    #[serde(default)]
+    pub notes_colors: Option<bool>,
 }
 
 impl Session {

@@ -125,6 +125,8 @@ notes_text() {
 
 wait_box open
 click_box open
+wait_box full-view
+click_box full-view
 wait_value notes_expanded True
 echo "  expanded editor opened"
 
@@ -180,6 +182,8 @@ wait_value notes_expanded False
 
 wait_box open
 click_box open
+wait_box full-view
+click_box full-view
 wait_value notes_expanded True
 wait_box expanded-editor
 click_box expanded-editor
@@ -194,6 +198,8 @@ echo "  Cancel discarded the edit"
 
 wait_box open
 click_box open
+wait_box full-view
+click_box full-view
 wait_value notes_expanded True
 wait_box expanded-editor
 click_box expanded-editor
@@ -210,6 +216,8 @@ echo "  Done saved the edit"
 
 wait_box open
 click_box open
+wait_box full-view
+click_box full-view
 wait_value notes_expanded True
 wait_box expanded-editor
 click_box expanded-editor
@@ -230,6 +238,8 @@ echo "  pasted image attached and inserted inline"
 
 wait_box open
 click_box open
+wait_box full-view
+click_box full-view
 wait_value notes_expanded True
 wait_box expanded-editor
 click_box expanded-editor

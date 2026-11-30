@@ -4258,10 +4258,29 @@ impl FlowlistApp {
 
     fn inspector_notes(&self, notes: &str, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
+        let inline_editing =
+            self.editing == Some(EditField::Notes) && self.focus == super::FocusArea::Field;
         let header = div()
             .flex()
             .items_center()
-            .child(div().text_xs().text_color(theme.text_faint).child("Notes"));
+            .justify_between()
+            .child(div().text_xs().text_color(theme.text_faint).child("Notes"))
+            .when(!self.notes_expanded, |this| {
+                this.child(
+                    div()
+                        .id("notes-full-view")
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .text_xs()
+                        .text_color(theme.accent)
+                        .cursor_pointer()
+                        .hover(|style| style.text_color(theme.text))
+                        .flow_tip(self, cx, theme, "Continue in full view")
+                        .child(self.notes_probe("full-view", "⤢ Full view"))
+                        .on_click(cx.listener(|this, _, _, cx| this.expand_notes(cx))),
+                )
+            });
         let mut row = div().flex().flex_col().gap_1().child(header);
         if self.notes_expanded {
             row = row.child(
@@ -4299,6 +4318,40 @@ impl FlowlistApp {
             return row;
         }
 
+        if inline_editing {
+            let lines = self.field.text().lines().count().max(1);
+            let height = (44.0 + lines.saturating_sub(1) as f32 * 21.0).clamp(96.0, 320.0);
+            row = row.child(
+                div()
+                    .on_drop::<gpui::ExternalPaths>(cx.listener(
+                        |this, paths: &gpui::ExternalPaths, _, cx| {
+                            let paths: Vec<String> = paths
+                                .paths()
+                                .iter()
+                                .map(|path| path.to_string_lossy().to_string())
+                                .collect();
+                            this.attach_note_files(paths, cx);
+                        },
+                    ))
+                    .child(self.notes_probe(
+                        "inline-editor",
+                        widgets::text_area_with_size_and_cursor_opaque(
+                            theme,
+                            &self.field,
+                            "Write in Markdown — # heading, **bold**, *italic*, - list",
+                            true,
+                            height,
+                            14.0,
+                            21.0,
+                            cx.listener(|this, hit: &widgets::TextHit, _, cx| {
+                                this.field_text_hit(hit, cx)
+                            }),
+                        ),
+                    )),
+            );
+            return row;
+        }
+
         let (preview, truncated) = super::richtext::compact_preview(notes, 6, 220);
         let image_count = notes
             .lines()
@@ -4314,7 +4367,7 @@ impl FlowlistApp {
                 ))
                 .into_any_element()
         } else if super::richtext::is_rich(shown) {
-            super::richtext::render(theme, shown, 14.0)
+            super::richtext::render(theme, shown, 14.0, self.notes_colors)
         } else if shown.is_empty() {
             div()
                 .text_color(theme.text_faint)
@@ -4350,33 +4403,11 @@ impl FlowlistApp {
                 },
             ))
             .child(self.notes_probe("open", body))
-            .on_click(cx.listener(|this, _, _, cx| this.expand_notes(cx)));
+            .on_click(cx.listener(|this, _, _, cx| this.begin_edit(EditField::Notes, cx)));
         if truncated {
             notes_box = notes_box.max_h(px(170.)).overflow_hidden();
         }
         row = row.child(notes_box);
-        if truncated {
-            row = row.child(
-                div()
-                    .id("notes-open-full")
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .text_xs()
-                    .text_color(theme.accent)
-                    .cursor_pointer()
-                    .hover(|style| style.text_color(theme.text))
-                    .child(if image_count > 0 {
-                        format!(
-                            "⤢ {image_count} image{} · Open full view",
-                            if image_count == 1 { "" } else { "s" }
-                        )
-                    } else {
-                        "⤢ Open full view".to_string()
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| this.expand_notes(cx))),
-            );
-        }
         row
     }
 
@@ -4891,7 +4922,7 @@ impl FlowlistApp {
                 .child("Nothing written yet.")
                 .into_any_element()
         } else if super::richtext::is_rich(preview_text) {
-            super::richtext::render(theme, preview_text, self.notes_font_size)
+            super::richtext::render(theme, preview_text, self.notes_font_size, self.notes_colors)
         } else {
             div()
                 .w_full()

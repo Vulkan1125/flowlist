@@ -1071,6 +1071,8 @@ pub struct FlowlistApp {
     notes_edit_preview: bool,
     /// Font size for the note editor and preview.
     notes_font_size: f32,
+    /// Colour Markdown headings, lists and marks in notes.
+    notes_colors: bool,
     /// Local text history for the expanded notes editor. The store's undo
     /// only sees committed commands, not keystrokes.
     notes_undo: Vec<String>,
@@ -1549,6 +1551,7 @@ impl FlowlistApp {
                 .notes_font_size
                 .unwrap_or(14.0)
                 .clamp(12.0, 22.0),
+            notes_colors: session.notes_colors.unwrap_or(true),
             notes_undo: Vec::new(),
             notes_redo: Vec::new(),
             field_error: None,
@@ -2132,6 +2135,7 @@ impl FlowlistApp {
             focus_banner: Some(self.show_focus_banner),
             inspector_sections: self.inspector_sections.clone(),
             notes_font_size: Some(self.notes_font_size),
+            notes_colors: Some(self.notes_colors),
             toolbar_labels: Some(self.show_toolbar_labels),
             default_layout: self.default_layout,
             shared_layout_enabled: self.shared_layout_enabled,
@@ -5306,6 +5310,10 @@ impl FlowlistApp {
                 .unwrap_or_else(|| "3".to_string()),
         };
         self.field.set(value);
+        if field == EditField::Notes {
+            self.notes_undo.clear();
+            self.notes_redo.clear();
+        }
         if field == EditField::Project {
             // Opening the project picker selects the current path so typing
             // replaces it and immediately filters the dropdown.
@@ -7062,6 +7070,7 @@ impl FlowlistApp {
                 custom_notification_time,
                 focus_banner,
                 toolbar_labels,
+                notes_colors,
                 default_layout,
                 shared_layout,
                 hide_empty_views,
@@ -7199,6 +7208,7 @@ impl FlowlistApp {
                     self.focus_banner_until = None;
                 }
                 self.show_toolbar_labels = *toolbar_labels;
+                self.notes_colors = *notes_colors;
                 self.hide_empty_views = *hide_empty_views;
                 self.notification_requested = false;
                 if self.due_notifications && !notifications::permission().allowed() {
@@ -7540,6 +7550,25 @@ impl FlowlistApp {
                 None
             };
             if self.focus == FocusArea::Field && self.editing == Some(EditField::Notes) {
+                if mods.platform && stroke.key == "z" {
+                    if mods.shift {
+                        self.note_redo(cx);
+                    } else {
+                        self.note_undo(cx);
+                    }
+                    return;
+                }
+                if mods.platform && stroke.key == "y" {
+                    self.note_redo(cx);
+                    return;
+                }
+                let typing = !mods.platform
+                    && (stroke.key_char.is_some()
+                        || matches!(stroke.key.as_str(), "backspace" | "delete"));
+                let pasting = mods.platform && stroke.key == "v";
+                if typing || pasting {
+                    self.note_snapshot();
+                }
                 if mods.platform
                     && (stroke.key == "enter" || stroke.key == "return")
                     && !self.notes_expanded
@@ -8892,8 +8921,6 @@ impl FlowlistApp {
         self.notes_expanded = true;
         self.suggestion_engaged = false;
         self.suggestion_index = 0;
-        self.notes_undo.clear();
-        self.notes_redo.clear();
         cx.notify();
     }
 

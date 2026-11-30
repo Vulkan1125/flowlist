@@ -283,6 +283,8 @@ pub enum Modal {
         focus_banner: bool,
         /// Show button titles under the header icons.
         toolbar_labels: bool,
+        /// Colour Markdown headings, lists and marks in notes.
+        notes_colors: bool,
         /// Row layout for a view that has never chosen one.
         default_layout: RowLayout,
         /// Use one layout for every view.
@@ -756,6 +758,7 @@ impl Modal {
             ),
             focus_banner: app.show_focus_banner,
             toolbar_labels: app.show_toolbar_labels,
+            notes_colors: app.notes_colors,
             default_layout: app.default_layout,
             shared_layout: app.shared_layout_enabled,
             hide_empty_views: app.hide_empty_views,
@@ -7794,23 +7797,31 @@ impl FlowlistApp {
             Some("Small titles under header icons."),
             div()
                 .flex()
-                .items_center()
-                .justify_between()
+                .flex_col()
                 .gap_2()
-                .child(div().flex_1().text_sm().child("Show button titles"))
                 .child(
                     div()
-                        .on_children_prepainted(
-                            self.theme_probe("toolbar-labels-toggle".to_string()),
-                        )
-                        .id("toolbar-labels-toggle")
-                        .child(widgets::switch(theme, toolbar_labels))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(Modal::Settings { toolbar_labels, .. }) = &mut this.modal {
-                                *toolbar_labels = !*toolbar_labels;
-                            }
-                            cx.notify();
-                        })),
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(div().flex_1().text_sm().child("Show button titles"))
+                        .child(
+                            div()
+                                .on_children_prepainted(
+                                    self.theme_probe("toolbar-labels-toggle".to_string()),
+                                )
+                                .id("toolbar-labels-toggle")
+                                .child(widgets::switch(theme, toolbar_labels))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Some(Modal::Settings { toolbar_labels, .. }) =
+                                        &mut this.modal
+                                    {
+                                        *toolbar_labels = !*toolbar_labels;
+                                    }
+                                    cx.notify();
+                                })),
+                        ),
                 ),
         );
         div()
@@ -9534,6 +9545,37 @@ impl FlowlistApp {
                 ..
             })
         );
+        let notes_colors = matches!(
+            &self.modal,
+            Some(Modal::Settings {
+                notes_colors: true,
+                ..
+            })
+        );
+        let notes_card = self.settings_card(
+            "Notes",
+            Some("Color Markdown headings, list markers and marks."),
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(div().flex_1().text_sm().child("Colored note headings and lists"))
+                .child(
+                    div()
+                        .on_children_prepainted(
+                            self.theme_probe("notes-colors-toggle".to_string()),
+                        )
+                        .id("notes-colors-toggle")
+                        .child(widgets::switch(theme, notes_colors))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(Modal::Settings { notes_colors, .. }) = &mut this.modal {
+                                *notes_colors = !*notes_colors;
+                            }
+                            cx.notify();
+                        })),
+                ),
+        );
         let auto_archive = matches!(
             &self.modal,
             Some(Modal::Settings {
@@ -9606,6 +9648,7 @@ impl FlowlistApp {
             .child(forecast_card)
             .child(archive_card)
             .child(focus_card)
+            .child(notes_card)
             .child(
                 self.settings_card(
                     "Review and history",

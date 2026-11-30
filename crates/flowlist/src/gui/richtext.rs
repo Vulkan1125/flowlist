@@ -11,7 +11,7 @@ use gpui::{
 };
 use std::path::PathBuf;
 
-use super::theme::Theme;
+use super::theme::{Appearance, Theme};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct SpanStyle {
@@ -84,15 +84,20 @@ pub(super) fn compact_preview(
     (preview, truncated)
 }
 
-pub(super) fn render(theme: Theme, notes: &str, base_size: f32) -> AnyElement {
+pub(super) fn render(
+    theme: Theme,
+    notes: &str,
+    base_size: f32,
+    colors: bool,
+) -> AnyElement {
     let mut column = div().flex().flex_col().gap_1().w_full();
     for block in parse(notes) {
-        column = column.child(render_block(theme, block, base_size));
+        column = column.child(render_block(theme, block, base_size, colors));
     }
     column.into_any_element()
 }
 
-fn render_block(theme: Theme, block: Block, base_size: f32) -> AnyElement {
+fn render_block(theme: Theme, block: Block, base_size: f32, colors: bool) -> AnyElement {
     let line_height = (base_size * 1.5).max(18.0);
     match block {
         Block::Blank => div().h(px(6.)).into_any_element(),
@@ -101,14 +106,25 @@ fn render_block(theme: Theme, block: Block, base_size: f32) -> AnyElement {
             .h(px(1.))
             .bg(theme.border_soft)
             .into_any_element(),
-        Block::Paragraph(inlines) => {
-            inline_text(theme, inlines, base_size, line_height, FontWeight::NORMAL)
-        }
+        Block::Paragraph(inlines) => inline_text(
+            theme,
+            inlines,
+            base_size,
+            line_height,
+            FontWeight::NORMAL,
+            theme.text,
+            colors,
+        ),
         Block::Heading(level, inlines) => {
             let (size, line_height) = match level {
                 1 => (base_size + 5.0, line_height + 6.0),
                 2 => (base_size + 3.0, line_height + 3.0),
                 _ => (base_size + 1.0, line_height + 1.0),
+            };
+            let color = if colors {
+                heading_color(theme, level)
+            } else {
+                theme.text
             };
             div()
                 .w_full()
@@ -119,6 +135,8 @@ fn render_block(theme: Theme, block: Block, base_size: f32) -> AnyElement {
                     size,
                     line_height,
                     FontWeight::BOLD,
+                    color,
+                    colors,
                 ))
                 .into_any_element()
         }
@@ -128,7 +146,15 @@ fn render_block(theme: Theme, block: Block, base_size: f32) -> AnyElement {
             .gap_2()
             .w_full()
             .pl(px(level as f32 * 16.0))
-            .child(div().text_color(theme.text_faint).child("•"))
+            .child(
+                div()
+                    .text_color(if colors {
+                        marker_color(theme)
+                    } else {
+                        theme.text_faint
+                    })
+                    .child("•"),
+            )
             .child(
                 div()
                     .flex_1()
@@ -139,6 +165,8 @@ fn render_block(theme: Theme, block: Block, base_size: f32) -> AnyElement {
                         base_size,
                         line_height,
                         FontWeight::NORMAL,
+                        theme.text,
+                        colors,
                     )),
             )
             .into_any_element(),
@@ -148,7 +176,15 @@ fn render_block(theme: Theme, block: Block, base_size: f32) -> AnyElement {
             .gap_2()
             .w_full()
             .pl(px(level as f32 * 16.0))
-            .child(div().text_color(theme.text_faint).child(format!("{number}.")))
+            .child(
+                div()
+                    .text_color(if colors {
+                        marker_color(theme)
+                    } else {
+                        theme.text_faint
+                    })
+                    .child(format!("{number}.")),
+            )
             .child(
                 div()
                     .flex_1()
@@ -159,13 +195,19 @@ fn render_block(theme: Theme, block: Block, base_size: f32) -> AnyElement {
                         base_size,
                         line_height,
                         FontWeight::NORMAL,
+                        theme.text,
+                        colors,
                     )),
             )
             .into_any_element(),
         Block::Quote(inlines) => div()
             .w_full()
             .border_l_2()
-            .border_color(theme.accent)
+            .border_color(if colors {
+                theme.accent
+            } else {
+                theme.border
+            })
             .pl_3()
             .text_color(theme.text_dim)
             .child(inline_text(
@@ -174,6 +216,8 @@ fn render_block(theme: Theme, block: Block, base_size: f32) -> AnyElement {
                 base_size,
                 line_height,
                 FontWeight::NORMAL,
+                theme.text_dim,
+                colors,
             ))
             .into_any_element(),
         Block::Image { alt, path } => image(theme, alt, path),
@@ -215,12 +259,35 @@ fn image(theme: Theme, alt: String, path: String) -> AnyElement {
     }
 }
 
+fn heading_color(theme: Theme, level: u8) -> gpui::Hsla {
+    let (light, dark) = match level {
+        1 => (0x1F6FEB, 0x79B8FF),
+        2 => (0x1A7F37, 0x7EE787),
+        _ => (0x9A6700, 0xE3B341),
+    };
+    let value = match theme.appearance {
+        Appearance::Light => light,
+        Appearance::Dark => dark,
+    };
+    gpui::rgb(value).into()
+}
+
+fn marker_color(theme: Theme) -> gpui::Hsla {
+    let value = match theme.appearance {
+        Appearance::Light => 0x8250DF,
+        Appearance::Dark => 0xD2A8FF,
+    };
+    gpui::rgb(value).into()
+}
+
 fn inline_text(
     theme: Theme,
     inlines: Vec<Inline>,
     size: f32,
     line_height: f32,
     weight: FontWeight,
+    color: gpui::Hsla,
+    colors: bool,
 ) -> AnyElement {
     let mut plain = String::new();
     let mut highlights = Vec::new();
@@ -235,21 +302,28 @@ fn inline_text(
                     font_style: style.italic.then_some(FontStyle::Italic),
                     strikethrough: style.strike.then(|| StrikethroughStyle {
                         thickness: px(1.),
-                        color: None,
+                        color: colors.then_some(theme.text_dim),
                     }),
                     underline: style.underline.then(|| gpui::UnderlineStyle {
                         thickness: px(1.),
-                        color: None,
+                        color: colors.then_some(theme.text_dim),
                         wavy: false,
                     }),
-                    background_color: style.code.then_some(theme.field),
+                    color: style
+                        .code
+                        .then_some(if colors { marker_color(theme) } else { theme.text }),
+                    background_color: style.code.then_some(if colors {
+                        theme.accent_soft
+                    } else {
+                        theme.field
+                    }),
                     ..Default::default()
                 },
             ));
         }
     }
     let text_style = TextStyle {
-        color: theme.text,
+        color,
         font_family: "SF Pro Text".into(),
         font_size: px(size).into(),
         line_height: px(line_height).into(),
