@@ -31,8 +31,8 @@ enum Inline {
 enum Block {
     Paragraph(Vec<Inline>),
     Heading(u8, Vec<Inline>),
-    Bullet(Vec<Inline>),
-    Numbered(u32, Vec<Inline>),
+    Bullet(usize, Vec<Inline>),
+    Numbered(u32, usize, Vec<Inline>),
     Quote(Vec<Inline>),
     Image { alt: String, path: String },
     Rule,
@@ -122,11 +122,12 @@ fn render_block(theme: Theme, block: Block, base_size: f32) -> AnyElement {
                 ))
                 .into_any_element()
         }
-        Block::Bullet(inlines) => div()
+        Block::Bullet(level, inlines) => div()
             .flex()
             .items_start()
             .gap_2()
             .w_full()
+            .pl(px(level as f32 * 16.0))
             .child(div().text_color(theme.text_faint).child("•"))
             .child(
                 div()
@@ -141,11 +142,12 @@ fn render_block(theme: Theme, block: Block, base_size: f32) -> AnyElement {
                     )),
             )
             .into_any_element(),
-        Block::Numbered(number, inlines) => div()
+        Block::Numbered(number, level, inlines) => div()
             .flex()
             .items_start()
             .gap_2()
             .w_full()
+            .pl(px(level as f32 * 16.0))
             .child(div().text_color(theme.text_faint).child(format!("{number}.")))
             .child(
                 div()
@@ -231,10 +233,15 @@ fn inline_text(
                 HighlightStyle {
                     font_weight: style.bold.then_some(FontWeight::BOLD),
                     font_style: style.italic.then_some(FontStyle::Italic),
-                    strikethrough: style.strike.then(StrikethroughStyle::default),
-                    underline: style
-                        .underline
-                        .then(gpui::UnderlineStyle::default),
+                    strikethrough: style.strike.then(|| StrikethroughStyle {
+                        thickness: px(1.),
+                        color: None,
+                    }),
+                    underline: style.underline.then(|| gpui::UnderlineStyle {
+                        thickness: px(1.),
+                        color: None,
+                        wavy: false,
+                    }),
                     background_color: style.code.then_some(theme.field),
                     ..Default::default()
                 },
@@ -264,6 +271,12 @@ fn parse(notes: &str) -> Vec<Block> {
     let mut blocks = Vec::new();
     for line in notes.lines() {
         let line = line.trim_end();
+        let leading = line
+            .chars()
+            .take_while(|ch| *ch == ' ' || *ch == '\t')
+            .map(|ch| if ch == '\t' { 2 } else { 1 })
+            .sum::<usize>();
+        let level = (leading / 2).min(6);
         let trimmed = line.trim_start();
         if trimmed.is_empty() {
             blocks.push(Block::Blank);
@@ -279,10 +292,14 @@ fn parse(notes: &str) -> Vec<Block> {
             .or_else(|| trimmed.strip_prefix("* "))
             .or_else(|| trimmed.strip_prefix("+ "))
         {
-            blocks.push(Block::Bullet(parse_inline(rest, SpanStyle::default())));
+            blocks.push(Block::Bullet(
+                level,
+                parse_inline(rest, SpanStyle::default()),
+            ));
         } else if let Some((number, rest)) = numbered(trimmed) {
             blocks.push(Block::Numbered(
                 number,
+                level,
                 parse_inline(rest, SpanStyle::default()),
             ));
         } else if let Some(rest) = trimmed.strip_prefix("> ") {
@@ -449,8 +466,8 @@ mod tests {
             blocks[0],
             Block::Heading(1, parse_inline("Today", SpanStyle::default()))
         );
-        assert!(matches!(blocks[1], Block::Bullet(_)));
-        assert!(matches!(blocks[2], Block::Numbered(2, _)));
+        assert!(matches!(blocks[1], Block::Bullet(_, _)));
+        assert!(matches!(blocks[2], Block::Numbered(2, _, _)));
         assert!(matches!(blocks[3], Block::Quote(_)));
         assert_eq!(blocks[4], Block::Rule);
     }
@@ -490,6 +507,13 @@ mod tests {
             &blocks[0],
             Block::Image { alt, path } if alt == "Cover" && path == "/tmp/cover.png"
         ));
+    }
+
+    #[test]
+    fn nested_lists_keep_their_indent() {
+        let blocks = parse("  - child\n    1. grandchild");
+        assert!(matches!(&blocks[0], Block::Bullet(1, _)));
+        assert!(matches!(&blocks[1], Block::Numbered(1, 2, _)));
     }
 
     #[test]

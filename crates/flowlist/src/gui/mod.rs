@@ -1071,6 +1071,10 @@ pub struct FlowlistApp {
     notes_edit_preview: bool,
     /// Font size for the note editor and preview.
     notes_font_size: f32,
+    /// Local text history for the expanded notes editor. The store's undo
+    /// only sees committed commands, not keystrokes.
+    notes_undo: Vec<String>,
+    notes_redo: Vec<String>,
     field_error: Option<String>,
     /// The task created by `o`/`O` while its title is still being typed.
     /// Inspector actions stay out of the way until the title is committed.
@@ -1545,6 +1549,8 @@ impl FlowlistApp {
                 .notes_font_size
                 .unwrap_or(14.0)
                 .clamp(12.0, 22.0),
+            notes_undo: Vec::new(),
+            notes_redo: Vec::new(),
             field_error: None,
             draft_task: None,
             modal: None,
@@ -3816,6 +3822,7 @@ impl FlowlistApp {
 
     /// Insert an image reference at the caret, on its own line.
     fn insert_note_image_markup(&mut self, path: &str, cx: &mut Context<Self>) {
+        self.note_snapshot();
         let name = flowlist_core::model::attachment::attachment_name(path);
         let before: String = self.field.text().chars().take(self.field.cursor()).collect();
         let after: String = self
@@ -7290,6 +7297,25 @@ impl FlowlistApp {
             self.editing = Some(EditField::Notes);
             self.suggestion_engaged = false;
             self.suggestion_index = 0;
+            if mods.platform && stroke.key == "z" {
+                if mods.shift {
+                    self.note_redo(cx);
+                } else {
+                    self.note_undo(cx);
+                }
+                return;
+            }
+            if mods.platform && stroke.key == "y" {
+                self.note_redo(cx);
+                return;
+            }
+            let typing = !mods.platform
+                && (stroke.key_char.is_some()
+                    || matches!(stroke.key.as_str(), "backspace" | "delete"));
+            let pasting = mods.platform && stroke.key == "v";
+            if typing || pasting {
+                self.note_snapshot();
+            }
             // Enter belongs to the note before any generic field or app
             // shortcut gets a chance to commit it. ⌘⏎ is the only save chord.
             if mods.platform && (stroke.key == "enter" || stroke.key == "return") {
@@ -8822,6 +8848,39 @@ impl FlowlistApp {
 
     /// Open the Notes field as a larger editor over the window. The compact
     /// editor and the expanded one share the same buffer and one commit.
+    fn note_snapshot(&mut self) {
+        if self.notes_read_mode {
+            return;
+        }
+        let text = self.field.text().to_string();
+        if self.notes_undo.last() == Some(&text) {
+            return;
+        }
+        self.notes_undo.push(text);
+        if self.notes_undo.len() > 100 {
+            self.notes_undo.remove(0);
+        }
+        self.notes_redo.clear();
+    }
+
+    fn note_undo(&mut self, cx: &mut Context<Self>) {
+        let Some(previous) = self.notes_undo.pop() else {
+            return;
+        };
+        self.notes_redo.push(self.field.text().to_string());
+        self.field.set(previous);
+        cx.notify();
+    }
+
+    fn note_redo(&mut self, cx: &mut Context<Self>) {
+        let Some(next) = self.notes_redo.pop() else {
+            return;
+        };
+        self.notes_undo.push(self.field.text().to_string());
+        self.field.set(next);
+        cx.notify();
+    }
+
     fn expand_notes(&mut self, cx: &mut Context<Self>) {
         if self.editing != Some(EditField::Notes) {
             self.begin_edit(EditField::Notes, cx);
@@ -8833,6 +8892,8 @@ impl FlowlistApp {
         self.notes_expanded = true;
         self.suggestion_engaged = false;
         self.suggestion_index = 0;
+        self.notes_undo.clear();
+        self.notes_redo.clear();
         cx.notify();
     }
 
@@ -8847,6 +8908,8 @@ impl FlowlistApp {
             return;
         }
         self.notes_expanded = false;
+        self.notes_undo.clear();
+        self.notes_redo.clear();
         let original = self.notes_expanded_original.take();
         if save {
             self.commit_field(cx);
@@ -8864,6 +8927,7 @@ impl FlowlistApp {
     /// Wrap the notes selection (or insert an empty pair at the caret) with
     /// Markdown markers.
     fn wrap_note_selection(&mut self, before: &str, after: &str, cx: &mut Context<Self>) {
+        self.note_snapshot();
         if self.field.has_selection() {
             let selected = self.field.selected_text();
             self.field.delete_selection();
@@ -8891,6 +8955,7 @@ impl FlowlistApp {
         prefix_chars: usize,
         cx: &mut Context<Self>,
     ) {
+        self.note_snapshot();
         let caret = self.field.cursor();
         let text = self.field.text().to_string();
         let chars: Vec<char> = text.chars().collect();
@@ -8995,6 +9060,7 @@ impl FlowlistApp {
 
     /// Enter in a note continues a list or quote; an empty item ends it.
     fn notes_newline(&mut self, cx: &mut Context<Self>) {
+        self.note_snapshot();
         let caret = self.field.cursor();
         let text = self.field.text().to_string();
         let chars: Vec<char> = text.chars().collect();
@@ -9031,6 +9097,7 @@ impl FlowlistApp {
     /// Tab indents the current line (or each selected line); Shift+Tab removes
     /// up to two leading spaces.
     fn indent_note_lines(&mut self, outdent: bool, cx: &mut Context<Self>) {
+        self.note_snapshot();
         let caret = self.field.cursor();
         let (sel_start, sel_end) = self.field.selection();
         let text = self.field.text().to_string();
@@ -10315,6 +10382,7 @@ impl FlowlistApp {
             serde_json::json!(anchor(self.inspector_priority_anchor.get()));
         state["notes_expanded"] = serde_json::json!(self.notes_expanded);
         state["notes_read_mode"] = serde_json::json!(self.notes_read_mode);
+        state["notes_text"] = serde_json::json!(self.notes_expanded.then(|| self.field.text().to_string()));
         state["notes_font_size"] = serde_json::json!(self.notes_font_size);
         state["notes_edit_preview"] = serde_json::json!(self.notes_edit_preview);
         state["calendar_event_boxes"] =

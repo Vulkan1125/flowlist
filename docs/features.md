@@ -297,8 +297,9 @@ working domain and GUI. This page tracks what is implemented and verified.
       capped read-only preview with **Open full view**; all writing happens in
       a centered, opaque, borderless editor with **Edit** and **Read** modes,
       a **Preview** chip left of them (off by default), adjustable persisted
-      text size, word/character counts, reading time, Cancel and Done. Toolbar
-      icons carry their titles underneath. Long notes and images are capped in
+      text size, word/character counts, reading time, Cancel and Done, and local
+      note Undo/Redo (`⌘Z` / `⌘⇧Z`). Toolbar icons carry their titles underneath;
+      nested lists, strikethrough and underline render in the preview. Long notes and images are capped in
       the inspector; only the expanded editor shows the whole note and its
       images. Enter continues lists and quotes, Tab indents, and the usual
       Markdown shortcuts format. Notes stay a plain Markdown string in the

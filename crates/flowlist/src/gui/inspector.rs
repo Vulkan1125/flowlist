@@ -4260,26 +4260,7 @@ impl FlowlistApp {
         let header = div()
             .flex()
             .items_center()
-            .justify_between()
-            .child(div().text_xs().text_color(theme.text_faint).child("Notes"))
-            .when(!self.notes_expanded, |this| {
-                this.child(
-                    div()
-                        .id("notes-expand")
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .w(px(20.))
-                        .h(px(20.))
-                        .rounded_sm()
-                        .text_color(theme.text_faint)
-                        .cursor_pointer()
-                        .hover(|style| style.bg(theme.hover).text_color(theme.text))
-                        .flow_tip(self, cx, theme, "Open full view")
-                        .child(self.notes_probe("expand", "⤢"))
-                        .on_click(cx.listener(|this, _, _, cx| this.expand_notes(cx))),
-                )
-            });
+            .child(div().text_xs().text_color(theme.text_faint).child("Notes"));
         let mut row = div().flex().flex_col().gap_1().child(header);
         if self.notes_expanded {
             row = row.child(
@@ -4367,7 +4348,7 @@ impl FlowlistApp {
                     this.attach_note_files(paths, cx);
                 },
             ))
-            .child(body)
+            .child(self.notes_probe("open", body))
             .on_click(cx.listener(|this, _, _, cx| this.expand_notes(cx)));
         if truncated {
             notes_box = notes_box.max_h(px(170.)).overflow_hidden();
@@ -4449,6 +4430,27 @@ impl FlowlistApp {
             .border_1()
             .border_color(theme.border_soft)
             .bg(theme.bg)
+            .child(
+                titled(
+                    "notes-undo",
+                    div().child(icons::icon(Icon::Undo, 13.0, theme.text)),
+                    "Undo",
+                )
+                .opacity(if self.notes_undo.is_empty() { 0.4 } else { 1.0 })
+                .flow_tip(self, cx, theme, "Undo (⌘Z)")
+                .on_click(cx.listener(|this, _, _, cx| this.note_undo(cx))),
+            )
+            .child(
+                titled(
+                    "notes-redo",
+                    div().child(icons::icon(Icon::Redo, 13.0, theme.text)),
+                    "Redo",
+                )
+                .opacity(if self.notes_redo.is_empty() { 0.4 } else { 1.0 })
+                .flow_tip(self, cx, theme, "Redo (⌘⇧Z)")
+                .on_click(cx.listener(|this, _, _, cx| this.note_redo(cx))),
+            )
+            .child(divider())
             .child(
                 titled(
                     "notes-h1",

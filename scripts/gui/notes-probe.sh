@@ -123,8 +123,8 @@ notes_text() {
 		python3 -c 'import json,sys; d=json.load(sys.stdin); t=[x for g in d["groups"] for x in g["tasks"] if x["title"]=="Notes probe"][0]; print(t["notes"], end="")'
 }
 
-wait_box expand
-click_box expand
+wait_box open
+click_box open
 wait_value notes_expanded True
 echo "  expanded editor opened"
 
@@ -178,8 +178,8 @@ echo "  duplicate link skipped"
 "$helpers/flowctl" key 36 cmd
 wait_value notes_expanded False
 
-wait_box expand
-click_box expand
+wait_box open
+click_box open
 wait_value notes_expanded True
 wait_box expanded-editor
 click_box expanded-editor
@@ -192,8 +192,8 @@ wait_value notes_expanded False
 }
 echo "  Cancel discarded the edit"
 
-wait_box expand
-click_box expand
+wait_box open
+click_box open
 wait_value notes_expanded True
 wait_box expanded-editor
 click_box expanded-editor
@@ -208,8 +208,8 @@ notes_text | grep -q "saved" || {
 }
 echo "  Done saved the edit"
 
-wait_box expand
-click_box expand
+wait_box open
+click_box open
 wait_value notes_expanded True
 wait_box expanded-editor
 click_box expanded-editor
@@ -228,8 +228,8 @@ attachments | grep -q "$root/docs/images/hero.png" || {
 }
 echo "  pasted image attached and inserted inline"
 
-wait_box expand
-click_box expand
+wait_box open
+click_box open
 wait_value notes_expanded True
 wait_box expanded-editor
 click_box expanded-editor
@@ -244,6 +244,21 @@ d = json.load(open(sys.argv[1]))
 assert d.get("modal") is None, d.get("modal")
 assert d.get("notes_expanded") is True
 print("  Enter stayed in the note without opening a project sheet")
+PY
+"$helpers/flowctl" key 6 cmd
+sleep 0.3
+python3 - "$state" <<'PY'
+import json, sys
+text = json.load(open(sys.argv[1])).get("notes_text") or ""
+assert not text.endswith("zz\n"), repr(text)
+PY
+"$helpers/flowctl" key 6 cmdshift
+sleep 0.3
+python3 - "$state" <<'PY'
+import json, sys
+text = json.load(open(sys.argv[1])).get("notes_text") or ""
+assert text.endswith("zz\n"), repr(text)
+print("  note undo and redo work")
 PY
 "$helpers/flowctl" key 36 cmd
 wait_value notes_expanded False

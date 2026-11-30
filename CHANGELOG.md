@@ -12,8 +12,9 @@
   editor where all writing happens. That editor has **Edit** and **Read** modes, a **Preview** chip to
   the left of them that is off by default, adjustable persisted text size,
   word and character counts, reading time, Cancel and Done. Its surface is
-  fully opaque and borderless, and every toolbar icon has its title underneath
-  it. Read mode is the full rendered note with no source editor. Long notes and
+  fully opaque and borderless, every toolbar icon has its title underneath,
+  and Undo/Redo works on note keystrokes with `⌘Z` / `⌘⇧Z`. Nested bullets and
+  numbered lists, strikethrough and underline render in the preview. Read mode is the full rendered note with no source editor. Long notes and
   images are capped in the inspector; the expanded editor is the only place
   that shows the whole note and its images. An image-only note says how many
   images are waiting there. The stored note
