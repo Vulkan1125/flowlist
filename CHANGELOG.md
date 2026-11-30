@@ -36,8 +36,9 @@
   dropped on the note box attach to the open task or project. Pasting or
   dropping an image also inserts its Markdown reference so it appears inline;
   links attach without inserting a raw URL. While a note editor is open these
-  attachments wait until the note is saved: Cancel, or deleting the image
-  reference first, leaves Attachments untouched. Text selected before the paste names the link,
+  attachments wait silently until the note is saved, then one toast reports
+  the count: Cancel, or deleting the image reference first, leaves Attachments
+  untouched. Text selected before the paste names the link,
   duplicates are skipped, mixed prose and code blocks stay ordinary text, and
   broken paths fall through to the normal paste.
 

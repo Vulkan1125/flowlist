@@ -3830,16 +3830,9 @@ impl FlowlistApp {
         if self.editing == Some(EditField::Notes) {
             // A note editor is open. Hold the attachment until Done so a
             // cancelled edit, or an image removed from the note, does not
-            // leave anything behind in Attachments.
+            // leave anything behind in Attachments. The commit reports one
+            // count instead of a toast for every dropped file.
             self.notes_pending_attachments.extend(fresh);
-            self.toast = Some(if count == 1 {
-                format!(
-                    "Will attach {} on Done",
-                    flowlist_core::model::attachment::attachment_name(&first)
-                )
-            } else {
-                format!("Will attach {count} items on Done")
-            });
             cx.notify();
             return true;
         }
@@ -5477,6 +5470,9 @@ impl FlowlistApp {
         let value = raw.trim().to_string();
         self.date_error = None;
         let mut patch = TaskPatch::default();
+        // Reported once after a note edit finishes, never per drop.
+        let mut note_attached = 0usize;
+        let mut note_attached_name = String::new();
         match field {
             EditField::Title => {
                 if value.is_empty() {
@@ -5505,6 +5501,9 @@ impl FlowlistApp {
                         }
                         if !attachments.contains(path) {
                             attachments.push(path.clone());
+                            note_attached += 1;
+                            note_attached_name =
+                                flowlist_core::model::attachment::attachment_name(path);
                         }
                     }
                     patch.attachments = Some(attachments);
@@ -5702,6 +5701,13 @@ impl FlowlistApp {
                 if !kept {
                     let _ = std::fs::remove_file(path);
                 }
+            }
+            if note_attached > 0 {
+                self.toast = Some(if note_attached == 1 {
+                    format!("Attached {note_attached_name}")
+                } else {
+                    format!("{note_attached} files attached")
+                });
             }
         }
         self.editing = None;
@@ -10780,6 +10786,7 @@ impl FlowlistApp {
             serde_json::json!(anchor(self.inspector_priority_anchor.get()));
         state["notes_expanded"] = serde_json::json!(self.notes_expanded);
         state["notes_read_mode"] = serde_json::json!(self.notes_read_mode);
+        state["notes_pending"] = serde_json::json!(self.notes_pending_attachments.len());
         state["notes_text"] = serde_json::json!(self.notes_expanded.then(|| self.field.text().to_string()));
         state["notes_font_size"] = serde_json::json!(self.notes_font_size);
         state["notes_edit_preview"] = serde_json::json!(self.notes_edit_preview);

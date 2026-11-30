@@ -168,8 +168,9 @@ leaving the list.
   server. Images and links stay in Attachments: pasting a single link, an
   existing file path or a copied image, or dropping files on the note box,
   attaches them. Images also insert an inline reference so they display in the
-  note. Attachments added while editing are saved with the note (Done in full
-  view); Cancel, or removing the image reference before saving, keeps them out
+  note. Attachments added while editing stay pending without a toast each
+  time, then save with the note (Done in full view) with one count in the
+  toast; Cancel, or removing the image reference before saving, keeps them out
   of Attachments.
 - **Priority** is a dropdown with **No priority**, High, Medium and Low. The
   current choice shows its flag and a check in the menu. Changing the priority of a repeating task opens a small sheet:
