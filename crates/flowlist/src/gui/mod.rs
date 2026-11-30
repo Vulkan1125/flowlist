@@ -944,6 +944,9 @@ pub struct FlowlistApp {
     /// The open "Add Notification" menu and the control it points at.
     notification_menu: Option<NotificationTarget>,
     notification_anchor: Rc<Cell<Option<Bounds<gpui::Pixels>>>>,
+    /// The open inspector priority dropdown and the select it points at.
+    inspector_priority_menu: Option<TaskId>,
+    inspector_priority_anchor: Rc<Cell<Option<Bounds<gpui::Pixels>>>>,
     /// The open repeat dropdown (unit, pattern, mode, schedule or ends) and
     /// the button each control points at.
     repeat_menu: Option<(TaskId, RepeatMenu)>,
@@ -1562,6 +1565,8 @@ impl FlowlistApp {
             inspector_tab: InspectorTab::Properties,
             notification_menu: None,
             notification_anchor: Rc::new(Cell::new(None)),
+            inspector_priority_menu: None,
+            inspector_priority_anchor: Rc::new(Cell::new(None)),
             repeat_menu: None,
             repeat_menu_anchors: Rc::new(RefCell::new(BTreeMap::new())),
             theme_on_open: None,
@@ -10305,6 +10310,9 @@ impl FlowlistApp {
         state["batch_boxes"] = serde_json::json!(self.batch_boxes.borrow().clone());
         state["notification_boxes"] = serde_json::json!(self.notification_boxes.borrow().clone());
         state["notes_boxes"] = serde_json::json!(self.notes_boxes.borrow().clone());
+        state["inspector_priority_open"] = serde_json::json!(self.inspector_priority_menu.is_some());
+        state["inspector_priority_anchor"] =
+            serde_json::json!(anchor(self.inspector_priority_anchor.get()));
         state["notes_expanded"] = serde_json::json!(self.notes_expanded);
         state["notes_read_mode"] = serde_json::json!(self.notes_read_mode);
         state["notes_font_size"] = serde_json::json!(self.notes_font_size);
@@ -11154,6 +11162,7 @@ impl Render for FlowlistApp {
         if self.view_menu_open
             || self.priority_menu_open
             || self.notification_menu.is_some()
+            || self.inspector_priority_menu.is_some()
             || self.repeat_menu.is_some()
             || self.sidebar_menu.is_some()
             || self.date_picker.is_some()
@@ -11176,6 +11185,7 @@ impl Render for FlowlistApp {
                             this.view_menu_open = false;
                             this.priority_menu_open = false;
                             this.notification_menu = None;
+                            this.inspector_priority_menu = None;
                             this.repeat_menu = None;
                             this.sidebar_menu = None;
                             this.date_picker = None;
@@ -11188,6 +11198,7 @@ impl Render for FlowlistApp {
                             this.view_menu_open = false;
                             this.priority_menu_open = false;
                             this.notification_menu = None;
+                            this.inspector_priority_menu = None;
                             this.repeat_menu = None;
                             this.sidebar_menu = None;
                             this.date_picker = None;
@@ -11295,6 +11306,22 @@ impl Render for FlowlistApp {
         }
         if self.notes_expanded {
             root = root.child(self.render_notes_expanded(cx));
+        }
+        if let Some(task) = self.inspector_priority_menu.clone()
+            && let Some(anchor) = self.inspector_priority_anchor.get()
+        {
+            let (x, y) = menu_position(anchor, viewport, 180.0, 170.0);
+            root = root.child(fade_in(
+                "inspector-priority-fade",
+                div()
+                    .id("inspector-priority-layer")
+                    .absolute()
+                    .occlude()
+                    .left(px(x))
+                    .top(px(y))
+                    .w(px(180.))
+                    .child(self.render_inspector_priority_menu(&task, cx)),
+            ));
         }
         if self.toast.is_some() {
             root = root.child(self.render_toast(cx));

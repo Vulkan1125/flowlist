@@ -164,8 +164,8 @@ leaving the list.
   existing file path or a copied image, or dropping files on the note box,
   attaches them. Images also insert an inline reference so they display in the
   note.
-- **Priority** is a **None** chip plus High, Medium and Low. Click **None** to
-  clear it. Changing the priority of a repeating task opens a small sheet:
+- **Priority** is a dropdown with **No priority**, High, Medium and Low. The
+  current choice shows its flag and a check in the menu. Changing the priority of a repeating task opens a small sheet:
   apply it to **This occurrence** or the **Whole series**. Future occurrences
   inherit the series priority.
 - The **Subtasks** tab is an inline list: tick a child, click its title to open

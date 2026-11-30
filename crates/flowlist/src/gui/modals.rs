@@ -1946,7 +1946,7 @@ impl FlowlistApp {
             .rounded_xl()
             .border_1()
             .border_color(theme.border)
-            .bg(theme.raised)
+            .bg(if is_settings { theme.bg } else { theme.raised })
             .shadow_2xl()
             .overflow_hidden()
             .child(header)
@@ -3195,7 +3195,7 @@ impl FlowlistApp {
             .rounded_lg()
             .border_1()
             .border_color(theme.border)
-            .bg(theme.raised)
+            .bg(theme.bg)
             .shadow_lg()
             .overflow_y_scroll()
             .track_scroll(&self.view_menu_scroll);
@@ -3333,7 +3333,7 @@ impl FlowlistApp {
             .rounded_lg()
             .border_1()
             .border_color(theme.border)
-            .bg(theme.raised)
+            .bg(theme.bg)
             .shadow_lg();
         for layout in [RowLayout::Fluid, RowLayout::Columns] {
             let active = current == layout;

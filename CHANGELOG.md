@@ -34,6 +34,8 @@
 
 ### Bug fixes
 
+- **Inspector priority is a dropdown.** The four-chip row is now one labeled select with the current flag, a chevron and a check on the chosen row. It closes on an outside click or Escape.
+- **Settings is opaque.** The Settings sheet and its layout menu no longer show the window glass through the selected family background.
 - **Folder and tag groups keep their own fold state.** Folding a group in
   Forecast or another grouped view no longer opens or closes the matching
   folder or tag in the sidebar. Content groups now use their own keys instead

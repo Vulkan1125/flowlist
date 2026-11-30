@@ -3286,32 +3286,59 @@ impl FlowlistApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = self.theme;
-        let mut chips = div().flex().items_center().gap_1();
-        chips = chips.child(
-            div()
-                .id(super::sid(format!("priority-none:{id}")))
-                .cursor_pointer()
-                .child(widgets::toggle_chip(theme, "None", current.is_none()))
-                .on_click(cx.listener({
-                    let id = id.clone();
-                    move |this, _, _, cx| this.choose_task_priority(id.clone(), None, cx)
-                })),
-        );
-        for priority in Priority::ALL {
-            let active = current == Some(priority);
-            chips = chips.child(
+        let open = self.inspector_priority_menu.as_ref() == Some(id);
+        let label = current
+            .map(|priority| priority.label().to_string())
+            .unwrap_or_else(|| "No priority".to_string());
+        let flag_color = current.map(|priority| super::theme::priority_color(theme, priority));
+        let anchor = self.inspector_priority_anchor.clone();
+        let click_id = id.clone();
+        let trigger = div()
+            .id(super::sid(format!("priority-select:{id}")))
+            .w_full()
+            .h(px(30.))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .px_2()
+            .rounded_md()
+            .border_1()
+            .border_color(if open { theme.accent } else { theme.border })
+            .bg(theme.field)
+            .cursor_pointer()
+            .hover(|style| style.bg(theme.hover))
+            .child(
                 div()
-                    .id(super::sid(format!("priority-{priority:?}:{id}")))
-                    .cursor_pointer()
-                    .child(widgets::toggle_chip(theme, priority.label(), active))
-                    .on_click(cx.listener({
-                        let id = id.clone();
-                        move |this, _, _, cx| {
-                            this.choose_task_priority(id.clone(), Some(priority), cx)
-                        }
-                    })),
-            );
-        }
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .min_w_0()
+                    .when_some(flag_color, |this, color| {
+                        this.child(icons::icon(Icon::Flagged, 12.0, color))
+                    })
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_sm()
+                            .text_color(if current.is_some() {
+                                theme.text
+                            } else {
+                                theme.text_dim
+                            })
+                            .child(label),
+                    ),
+            )
+            .child(icons::icon(Icon::ChevronDown, 12.0, theme.text_faint))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.inspector_priority_menu = if this.inspector_priority_menu.as_ref() == Some(&click_id) {
+                    None
+                } else {
+                    Some(click_id.clone())
+                };
+                cx.notify();
+            }));
         div()
             .flex()
             .flex_col()
@@ -3322,7 +3349,97 @@ impl FlowlistApp {
                     .text_color(theme.text_faint)
                     .child("Priority"),
             )
-            .child(chips)
+            .child(
+                div()
+                    .on_children_prepainted(move |bounds, _, _| {
+                        if let Some(bounds) = bounds.first() {
+                            anchor.set(Some(*bounds));
+                        }
+                    })
+                    .child(trigger),
+            )
+    }
+
+    /// The inspector's single-choice priority menu. It sits in a root overlay
+    /// so the inspector scroll area cannot clip it.
+    pub(super) fn render_inspector_priority_menu(
+        &self,
+        id: &TaskId,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = self.theme;
+        let current = self
+            .store
+            .db()
+            .tasks
+            .get(id)
+            .and_then(|task| task.priority);
+        let mut menu = div()
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .p_1()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.bg)
+            .shadow_lg();
+        let options: [Option<Priority>; 4] = [
+            None,
+            Some(Priority::High),
+            Some(Priority::Medium),
+            Some(Priority::Low),
+        ];
+        for option in options {
+            let selected = current == option;
+            let (slug, label, color) = match option {
+                None => ("none", "No priority".to_string(), theme.text_faint),
+                Some(priority) => (
+                    priority.slug(),
+                    priority.label().to_string(),
+                    super::theme::priority_color(theme, priority),
+                ),
+            };
+            let pick = id.clone();
+            menu = menu.child(
+                div()
+                    .id(super::sid(format!("priority-pick:{slug}:{id}")))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .px_2()
+                    .py_1()
+                    .rounded_sm()
+                    .text_sm()
+                    .text_color(if selected { theme.accent } else { theme.text })
+                    .bg(if selected {
+                        theme.selection
+                    } else {
+                        theme.clear
+                    })
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.hover))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .when(option.is_some(), |this| {
+                                this.child(icons::icon(Icon::Flagged, 12.0, color))
+                            })
+                            .child(label),
+                    )
+                    .when(selected, |this| {
+                        this.child(icons::icon(Icon::Check, 12.0, theme.accent))
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.inspector_priority_menu = None;
+                        this.choose_task_priority(pick.clone(), option, cx);
+                    })),
+            );
+        }
+        menu.into_any_element()
     }
 
     fn field_text_hit(&mut self, hit: &widgets::TextHit, cx: &mut Context<Self>) {

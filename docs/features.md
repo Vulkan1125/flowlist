@@ -284,7 +284,7 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] Complete/reopen, flag/unflag, delete, undo/redo and post-delete focus
 - [x] Trash restore / delete forever, with retention set in Settings, plus a
       **Select all** button and `⌘A` for one-step restore or purge
-- [x] Priority chips in the inspector and a priority filter in every view
+- [x] Priority dropdown in the inspector and a priority filter in every view
 - [x] Inline title/notes/tag/project/date/estimate/repeat editing. `Tab` and
       `Enter` save the current field and move to the next; a failed validation
       keeps the editor open, and `Enter` on the last field ends the session.
