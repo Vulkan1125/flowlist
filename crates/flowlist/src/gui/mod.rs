@@ -8979,6 +8979,130 @@ impl FlowlistApp {
         cx.notify();
     }
 
+    /// Renumber the ordered-list block around the caret in the source. This
+    /// keeps the text editor in step with the rendered list: tabbing the
+    /// fourth item under 1–3 turns its source marker into 1., which renders
+    /// as a., and the next item becomes 2. instead of 5.
+    fn renumber_note_list_block(&mut self, cx: &mut Context<Self>) {
+        let text = self.field.text().to_string();
+        let caret = self.field.cursor();
+        let chars: Vec<char> = text.chars().collect();
+        let caret_line = chars[..caret].iter().filter(|ch| **ch == '\n').count();
+        let lines: Vec<String> = text.split('\n').map(str::to_string).collect();
+        if lines.is_empty() {
+            return;
+        }
+        let list_line = |line: &str| {
+            let trimmed = line.trim_start();
+            trimmed.is_empty()
+                || trimmed == "-"
+                || trimmed == "*"
+                || trimmed == "+"
+                || trimmed.starts_with("- ")
+                || trimmed.starts_with("* ")
+                || trimmed.starts_with("+ ")
+                || split_numbered_source(trimmed).is_some()
+        };
+        let mut start = caret_line.min(lines.len() - 1);
+        while start > 0 && list_line(&lines[start - 1]) {
+            start -= 1;
+        }
+        let mut end = caret_line.min(lines.len() - 1);
+        while end + 1 < lines.len() && list_line(&lines[end + 1]) {
+            end += 1;
+        }
+
+        let mut counters = [0u32; 7];
+        let mut in_list = false;
+        let mut last_level = None;
+        let mut out = lines.clone();
+        let mut caret_marker_delta = 0i32;
+        for index in start..=end {
+            let line = &lines[index];
+            let trimmed = line.trim_start();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let leading = line
+                .chars()
+                .take_while(|ch| *ch == ' ' || *ch == '\t')
+                .map(|ch| if ch == '\t' { 2 } else { 1 })
+                .sum::<usize>();
+            let level = (leading / 2).min(6);
+            if let Some((number, rest)) = split_numbered_source(trimmed) {
+                if !in_list {
+                    counters = [0; 7];
+                }
+                if level == 0 {
+                    if counters[0] == 0 {
+                        counters[0] = 1;
+                    } else {
+                        counters[0] += 1;
+                    }
+                } else if counters[level] == 0
+                    || last_level.is_none_or(|previous| previous < level)
+                {
+                    counters[level] = 1;
+                } else {
+                    counters[level] += 1;
+                }
+                for counter in &mut counters[level + 1..] {
+                    *counter = 0;
+                }
+                let indent: String = line.chars().take(leading).collect();
+                let marker = format!("{}. ", counters[level]);
+                out[index] = format!("{indent}{marker}{rest}");
+                if index == caret_line {
+                    let digits = trimmed
+                        .chars()
+                        .take_while(|ch| ch.is_ascii_digit())
+                        .count();
+                    let old_marker = digits
+                        + 1
+                        + usize::from(trimmed[digits..].starts_with(". "));
+                    caret_marker_delta = marker.chars().count() as i32 - old_marker as i32;
+                }
+                last_level = Some(level);
+                in_list = true;
+            } else {
+                for counter in &mut counters[level..] {
+                    *counter = 0;
+                }
+                last_level = Some(level);
+                in_list = true;
+            }
+        }
+
+        let rebuilt = out.join("\n");
+        if rebuilt == text {
+            return;
+        }
+        let old_line_start = chars[..caret]
+            .iter()
+            .rposition(|ch| *ch == '\n')
+            .map(|index| index + 1)
+            .unwrap_or(0);
+        let caret_col = caret.saturating_sub(old_line_start);
+        let new_line_start = out
+            .iter()
+            .take(caret_line)
+            .map(|line| line.chars().count() + 1)
+            .sum::<usize>();
+        let new_line_len = out
+            .get(caret_line)
+            .map(|line| line.chars().count())
+            .unwrap_or(0);
+        let new_col = if caret_marker_delta >= 0 {
+            (caret_col as i32 + caret_marker_delta) as usize
+        } else {
+            caret_col.saturating_sub((-caret_marker_delta) as usize)
+        }
+        .min(new_line_len);
+        self.field.set(rebuilt);
+        self.field.set_cursor(new_line_start + new_col, false);
+        cx.notify();
+    }
+
     /// Replace the line under the caret and place the caret at the same
     /// relative offset inside its content.
     fn replace_note_line(
@@ -9089,6 +9213,7 @@ impl FlowlistApp {
             indent.chars().count() + prefix.chars().count(),
             cx,
         );
+        self.renumber_note_list_block(cx);
     }
 
     /// Enter in a note continues a list or quote; an empty item ends it.
@@ -9124,6 +9249,7 @@ impl FlowlistApp {
                 self.field.insert_str(&marker);
             }
         }
+        self.renumber_note_list_block(cx);
         cx.notify();
     }
 
@@ -9175,6 +9301,7 @@ impl FlowlistApp {
         rebuilt.extend(&chars[end..]);
         self.field.set(rebuilt);
         self.field.set_cursor(new_caret.min(self.field.cursor_chars()), false);
+        self.renumber_note_list_block(cx);
         cx.notify();
     }
 
@@ -9579,6 +9706,19 @@ fn list_continuation(line: &str) -> (Option<String>, bool) {
         return (Some(format!("{number}. ")), false);
     }
     (None, false)
+}
+
+fn split_numbered_source(line: &str) -> Option<(u32, &str)> {
+    let digits = line.chars().take_while(|ch| ch.is_ascii_digit()).count();
+    if digits == 0 {
+        return None;
+    }
+    let number = line[..digits].parse().ok()?;
+    let rest = &line[digits..];
+    if rest == "." {
+        return Some((number, ""));
+    }
+    Some((number, rest.strip_prefix(". ")?))
 }
 
 fn note_paste_item(text: &str) -> Option<NotePasteItem> {
