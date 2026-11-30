@@ -1013,6 +1013,7 @@ fn cmd_serve(cli: &Cli, args: ServeArgs, paint: &Paint) -> Result<()> {
 
 fn print_serve_status(paths: &DataPaths, paint: &Paint) -> Result<()> {
     let agent = crate::serve::agent::installed();
+    let healthy = crate::serve::agent::healthy();
     let running = crate::serve::running(&paths.root);
     if let Some(info) = running {
         let remaining = (info.pairing_expires_at - Utc::now().timestamp()).max(0);
@@ -1029,10 +1030,12 @@ fn print_serve_status(paths: &DataPaths, paint: &Paint) -> Result<()> {
     }
     println!(
         "  Login agent: {}",
-        if agent {
+        if !agent {
+            paint.dim("not installed")
+        } else if healthy {
             paint.green("installed")
         } else {
-            paint.dim("not installed")
+            paint.yellow("installed, but its app is missing — run --install-agent again")
         }
     );
     Ok(())

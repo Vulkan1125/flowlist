@@ -7,6 +7,10 @@
 - **Sidebar fold state survives a restart.** Collapsing the TAGS section or a
   nested tag stays collapsed after relaunch. Folder branches still start
   folded by design.
+- **Mobile login item points at a real install.** The background server now
+  prefers the app in Applications over a repo `dist/` build, refuses a mounted
+  disk image or a relocated app with a clear message, and Settings reports
+  "Needs repair" (instead of "Starting") when the app it points at is gone.
 
 ## 0.13.0 — 2026-11-30
 

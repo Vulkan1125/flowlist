@@ -9791,19 +9791,24 @@ impl FlowlistApp {
         let mobile = crate::serve::load_mobile(&root);
         let running = crate::serve::running(&root);
         let installed = crate::serve::agent::installed();
+        let healthy = crate::serve::agent::healthy();
         let addresses = crate::serve::addresses();
         let port = mobile.port;
         let status = if running.is_some() {
             "Running"
-        } else if installed {
+        } else if installed && healthy {
             "Starting"
+        } else if installed {
+            "Needs repair"
         } else {
             "Off"
         };
         let status_color = if running.is_some() {
             theme.success
-        } else if installed {
+        } else if installed && healthy {
             theme.warning
+        } else if installed {
+            theme.danger
         } else {
             theme.text_faint
         };
@@ -9819,7 +9824,8 @@ impl FlowlistApp {
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let installed = crate::serve::agent::installed();
-                    if installed {
+                    let healthy = crate::serve::agent::healthy();
+                    if installed && healthy {
                         match crate::serve::agent::remove() {
                             Ok(_) => {
                                 this.toast = Some("Mobile access off".into())
@@ -9827,6 +9833,9 @@ impl FlowlistApp {
                             Err(error) => this.toast = Some(error.to_string()),
                         }
                     } else {
+                        // Installing also repairs an agent whose app moved or
+                        // was deleted, which is why a broken install takes this
+                        // branch instead of turning the switch off.
                         let mobile = crate::serve::load_mobile(&paths.root);
                         match crate::serve::agent::install(&paths, mobile.port) {
                             Ok(_) => {
@@ -9861,7 +9870,7 @@ impl FlowlistApp {
                         .items_center()
                         .gap_2()
                         .child(div().size(px(7.)).rounded_full().bg(status_color))
-                        .child(widgets::switch(theme, installed)),
+                        .child(widgets::switch(theme, installed && healthy)),
                 )
         };
 

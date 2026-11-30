@@ -495,6 +495,12 @@ flowlist serve [OPTIONS]
 | `--uninstall-agent` | Stop and remove the login-time server. |
 | `--status` | Print whether the server is running and the pairing code. |
 
+The login agent prefers the copy of Flowlist in `/Applications` (or
+`~/Applications`) over a build in the repository, and refuses a mounted disk
+image or a relocated app. Move Flowlist to Applications before turning Mobile
+access on. `--status` says "installed, but its app is missing" when the agent
+points at an app that is gone; running `--install-agent` again repairs it.
+
 ## `mcp`
 
 ```text

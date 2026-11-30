@@ -50,7 +50,7 @@ pub fn loaded() -> bool {
 }
 
 pub fn install(paths: &DataPaths, port: u16) -> Result<PathBuf> {
-    let binary = install_binary();
+    let binary = install_binary()?;
     let plist = plist_path()?;
     let log = log_path()?;
     if let Some(parent) = plist.parent() {
@@ -98,33 +98,29 @@ pub fn install(paths: &DataPaths, port: u16) -> Result<PathBuf> {
     Ok(plist)
 }
 
-/// The executable the agent should run. A binary inside `Flowlist.app` is
-/// ideal: macOS can attach the app's name and icon to the login item. When the
-/// command is run from a bare build such as `target/release/flowlist`, prefer a
-/// packaged app nearby so the login item does not appear as an anonymous
-/// executable.
-fn install_binary() -> PathBuf {
+/// The binary the installed agent will run, read back from its plist.
+pub fn installed_binary() -> Option<PathBuf> {
+    let text = std::fs::read_to_string(plist_path().ok()?).ok()?;
+    program_from_plist(&text)
+}
+
+/// Whether the agent is installed *and* the app it points at still exists. A
+/// plist left behind by a deleted, ejected or relocated app would otherwise
+/// look like it is still starting.
+pub fn healthy() -> bool {
+    installed_binary().is_some_and(|binary| binary.is_file())
+}
+
+/// The executable the agent should run, preferring an installation macOS keeps
+/// around. A binary inside `Flowlist.app` is ideal because the login item gets
+/// the app's name and icon; a temporary location such as a mounted disk image
+/// is not, because launchd would respawn a path that no longer exists.
+fn install_binary() -> Result<PathBuf> {
     let exe = std::env::current_exe()
         .ok()
         .map(|path| std::fs::canonicalize(&path).unwrap_or(path));
-    let Some(exe) = exe else {
-        return PathBuf::from("flowlist");
-    };
-    if in_app_bundle(&exe) {
-        return exe;
-    }
-    for ancestor in exe.ancestors().skip(1).take(5) {
-        let bundled = ancestor
-            .join("dist")
-            .join("Flowlist.app")
-            .join("Contents")
-            .join("MacOS")
-            .join("flowlist");
-        if bundled.is_file() {
-            return bundled;
-        }
-    }
     let home = std::env::var_os("HOME").map(PathBuf::from);
+    let mut installed = Vec::new();
     for root in [
         Some(PathBuf::from("/Applications")),
         home.map(|home| home.join("Applications")),
@@ -132,20 +128,92 @@ fn install_binary() -> PathBuf {
     .into_iter()
     .flatten()
     {
-        let bundled = root
-            .join("Flowlist.app")
-            .join("Contents")
-            .join("MacOS")
-            .join("flowlist");
-        if bundled.is_file() {
-            return bundled;
+        if let Some(binary) = app_binary_in(&root) {
+            installed.push(binary);
         }
     }
-    exe
+    let dev = exe.as_deref().and_then(|exe| {
+        exe.ancestors()
+            .skip(1)
+            .take(5)
+            .find_map(|ancestor| app_binary_in(&ancestor.join("dist")))
+    });
+    let Some(exe) = exe else {
+        return Ok(installed
+            .into_iter()
+            .next()
+            .or(dev)
+            .unwrap_or_else(|| PathBuf::from("flowlist")));
+    };
+    choose_binary(&exe, &installed, dev.as_deref())
+}
+
+/// Pick the agent binary. Kept separate from the environment so the preference
+/// order stays testable: the app the user launched when it lives somewhere
+/// durable, then any installed copy, then a repo build, and never a path that
+/// is about to disappear.
+fn choose_binary(exe: &Path, installed: &[PathBuf], dev: Option<&Path>) -> Result<PathBuf> {
+    let bundled = in_app_bundle(exe);
+    if bundled && ephemeral_reason(exe).is_none() && !is_repo_build(exe) {
+        return Ok(exe.to_path_buf());
+    }
+    if let Some(binary) = installed.first() {
+        return Ok(binary.clone());
+    }
+    if let Some(dev) = dev {
+        return Ok(dev.to_path_buf());
+    }
+    if let Some(reason) = ephemeral_reason(exe) {
+        bail!(
+            "Flowlist is running from a temporary location ({reason}). Move Flowlist to the Applications folder, then turn Mobile access on again."
+        );
+    }
+    Ok(exe.to_path_buf())
+}
+
+fn app_binary_in(root: &Path) -> Option<PathBuf> {
+    let binary = root
+        .join("Flowlist.app")
+        .join("Contents")
+        .join("MacOS")
+        .join("flowlist");
+    binary.is_file().then_some(binary)
 }
 
 fn in_app_bundle(path: &Path) -> bool {
     path.to_string_lossy().contains(".app/Contents/MacOS/")
+}
+
+/// A packaged build inside the repository, which is replaced on every package
+/// run and should never be pinned as the login item.
+fn is_repo_build(path: &Path) -> bool {
+    path.to_string_lossy()
+        .contains("/dist/Flowlist.app/Contents/MacOS/")
+}
+
+/// Why launchd must not be pointed at this path, if it is about to vanish.
+fn ephemeral_reason(path: &Path) -> Option<&'static str> {
+    let text = path.to_string_lossy();
+    if text.contains("/AppTranslocation/") {
+        return Some("macOS relocated it to a temporary folder");
+    }
+    if text.contains("/Volumes/") {
+        return Some("it is running from a mounted disk image");
+    }
+    if text.contains("/Downloads/") {
+        return Some("it still sits in Downloads");
+    }
+    None
+}
+
+/// The first `ProgramArguments` string, i.e. the executable launchd runs.
+fn program_from_plist(text: &str) -> Option<PathBuf> {
+    let start = text.find("<key>ProgramArguments</key>")?;
+    let rest = &text[start..];
+    let opened = rest.find("<string>")? + "<string>".len();
+    let rest = &rest[opened..];
+    let end = rest.find("</string>")?;
+    Some(PathBuf::from(xml_unescape(&rest[..end])))
 }
 
 /// The launchd plist for the mobile server. `AssociatedBundleIdentifiers`
@@ -236,6 +304,15 @@ fn xml(value: &str) -> String {
         .replace('"', "&quot;")
 }
 
+fn xml_unescape(value: &str) -> String {
+    value
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+}
+
 pub fn logs() -> Option<PathBuf> {
     log_path().ok().filter(|path| path.exists())
 }
@@ -277,5 +354,66 @@ mod tests {
         assert!(text.contains("<key>AssociatedBundleIdentifiers</key>"));
         assert!(text.contains("<string>dev.flowlist.Flowlist</string>"));
         assert!(text.contains("<string>7777</string>"));
+    }
+
+    #[test]
+    fn prefers_the_installed_app_over_a_repo_build() {
+        let installed = PathBuf::from("/Applications/Flowlist.app/Contents/MacOS/flowlist");
+        let dev = Path::new("/repo/dist/Flowlist.app/Contents/MacOS/flowlist");
+        let chosen = choose_binary(dev, std::slice::from_ref(&installed), Some(dev)).unwrap();
+        assert_eq!(chosen, installed);
+    }
+
+    #[test]
+    fn keeps_a_running_app_installed_outside_the_repo() {
+        let exe = Path::new("/Users/me/Apps/Flowlist.app/Contents/MacOS/flowlist");
+        let installed = PathBuf::from("/Applications/Flowlist.app/Contents/MacOS/flowlist");
+        assert_eq!(
+            choose_binary(exe, &[installed], None).unwrap().as_path(),
+            exe
+        );
+    }
+
+    #[test]
+    fn never_pins_a_mounted_disk_image() {
+        let exe = Path::new("/Volumes/Flowlist/Flowlist.app/Contents/MacOS/flowlist");
+        let installed = PathBuf::from("/Applications/Flowlist.app/Contents/MacOS/flowlist");
+        assert_eq!(
+            choose_binary(exe, &[installed], None).unwrap(),
+            PathBuf::from("/Applications/Flowlist.app/Contents/MacOS/flowlist")
+        );
+        let error = choose_binary(exe, &[], None).unwrap_err().to_string();
+        assert!(
+            error.contains("Move Flowlist to the Applications folder"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn refuses_a_relocated_app() {
+        let exe = Path::new(
+            "/private/var/folders/xy/AppTranslocation/ABC/d/Flowlist.app/Contents/MacOS/flowlist",
+        );
+        assert!(choose_binary(exe, &[], None).is_err());
+    }
+
+    #[test]
+    fn falls_back_to_a_repo_build_from_a_bare_binary() {
+        let exe = Path::new("/Users/me/Projects/flowlist/target/release/flowlist");
+        let dev = Path::new("/repo/dist/Flowlist.app/Contents/MacOS/flowlist");
+        assert_eq!(choose_binary(exe, &[], Some(dev)).unwrap().as_path(), dev);
+        assert_eq!(choose_binary(exe, &[], None).unwrap().as_path(), exe);
+    }
+
+    #[test]
+    fn reads_the_agent_binary_back_from_the_plist() {
+        let binary = Path::new("/Applications/Flowlist & Co.app/Contents/MacOS/flowlist");
+        let text = plist_text(
+            binary,
+            Path::new("/Users/me/Library/Application Support/Flowlist"),
+            Path::new("/Users/me/Library/Logs/Flowlist-serve.log"),
+            7777,
+        );
+        assert_eq!(program_from_plist(&text).unwrap(), binary);
     }
 }
