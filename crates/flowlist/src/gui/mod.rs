@@ -6015,18 +6015,26 @@ impl FlowlistApp {
             &self.pinned_columns,
             self.content_pane_width(),
             &self.column_requirements,
+            &self.column_widths,
         );
         if start.len() != ids.len() || index >= start.len() {
             return;
         }
         let usable = content::column_usable_width(self.content_pane_width());
         let mut widths = start.to_vec();
+        let mut touched: Vec<usize> = Vec::new();
+        // A manual drag may narrow a column below its text width; the value
+        // then ellipsizes. Only the automatic fit respects content floors.
+        let minimum = |_id: &str| content::COLUMN_MIN;
         if from_left {
             // Dragging the leading divider only changes the first column;
-            // the title area takes or gives the difference.
+            // the title area takes or gives the difference. The pane is the
+            // only ceiling, not a fixed maximum width.
             let others: f32 = widths.iter().skip(1).sum();
-            let max = (usable - others).clamp(content::COLUMN_MIN, content::COLUMN_MAX);
-            widths[index] = desired.clamp(content::COLUMN_MIN, max);
+            let floor = minimum(ids[index]);
+            let max = (usable - others).max(floor);
+            widths[index] = desired.clamp(floor, max);
+            touched.push(index);
         } else {
             let neighbor = if index + 1 < widths.len() {
                 index + 1
@@ -6036,20 +6044,44 @@ impl FlowlistApp {
                 index
             };
             if neighbor == index {
-                widths[index] = desired;
+                widths[index] = desired.max(content::COLUMN_MIN);
+                touched.push(index);
             } else {
-                // Widening one column takes room from its neighbour, so the
-                // columns keep filling the same area instead of spilling
-                // under the title.
-                let neighbor_width = (start[neighbor] - (desired - start[index]))
-                    .clamp(content::COLUMN_MIN, content::COLUMN_MAX);
-                widths[neighbor] = neighbor_width;
-                widths[index] = (start[index] + (start[neighbor] - neighbor_width))
-                    .clamp(content::COLUMN_MIN, content::COLUMN_MAX);
+                // The divider belongs to the pair, not to the dragged column
+                // alone. Both sides stay inside their own limits and the move
+                // stops when either is reached; the rest of the columns never
+                // absorb the difference.
+                let (left, right) = if neighbor > index {
+                    (index, neighbor)
+                } else {
+                    (neighbor, index)
+                };
+                let left_delta = if neighbor > index {
+                    desired - start[index]
+                } else {
+                    start[index] - desired
+                };
+                if let Some((left_width, right_width)) = content::trade_width(
+                    start[left],
+                    start[right],
+                    minimum(ids[left]),
+                    minimum(ids[right]),
+                    left_delta,
+                ) {
+                    widths[left] = left_width;
+                    widths[right] = right_width;
+                    touched.push(left);
+                    touched.push(right);
+                }
             }
         }
-        for (id, width) in ids.iter().zip(&widths) {
-            self.column_widths.insert((*id).to_string(), *width);
+        // Only the columns the divider actually touched are written back.
+        // Every other column keeps the width the user gave it, so a drag in a
+        // narrow pane can never overwrite a wider layout.
+        for index in touched {
+            if let Some(id) = ids.get(index) {
+                self.column_widths.insert((*id).to_string(), widths[index]);
+            }
         }
         self.column_width_basis = usable;
         cx.notify();
@@ -10422,6 +10454,7 @@ impl FlowlistApp {
                 &self.pinned_columns,
                 self.content_pane_width(),
                 &self.column_requirements,
+                &self.column_widths,
             )
             .iter()
             .map(|id| (*id).to_string())

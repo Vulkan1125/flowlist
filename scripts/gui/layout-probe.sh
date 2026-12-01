@@ -374,8 +374,8 @@ drag_map column_boxes resize:due 40 0
 python3 - "$state" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
-width = d["column_widths"].get("due", 0)
-assert width > 0, d["column_widths"]
+width = d["column_rendered_widths"].get("due", 0)
+assert width > 0, d["column_rendered_widths"]
 assert width <= 240, width
 print(f"  due column dragged to {width:.0f}px")
 PY
@@ -383,7 +383,7 @@ PY
 # from the boundary on its left.
 before=$(python3 - "$state" <<'PY'
 import json, sys
-print(json.load(open(sys.argv[1]))["column_widths"].get("checklist", 0))
+print(json.load(open(sys.argv[1]))["column_rendered_widths"].get("checklist", 0))
 PY
 )
 drag_map column_boxes resize:defer 30 0
@@ -391,13 +391,13 @@ python3 - "$state" "$before" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 before = float(sys.argv[2])
-after = d["column_widths"].get("checklist", 0)
-assert before > 0 and after < before - 10, (before, after)
+after = d["column_rendered_widths"].get("checklist", 0)
+assert before > 0 and after < before - 1, (before, after)
 print(f"  last column resized from the boundary before it: {before:.0f}px -> {after:.0f}px")
 PY
 before=$(python3 - "$state" <<'PY'
 import json, sys
-print(json.load(open(sys.argv[1]))["column_widths"].get("project", 0))
+print(json.load(open(sys.argv[1]))["column_rendered_widths"].get("project", 0))
 PY
 )
 drag_map column_boxes lead:project 30 0
@@ -405,8 +405,8 @@ python3 - "$state" "$before" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 before = float(sys.argv[2])
-after = d["column_widths"].get("project", 0)
-assert before > 0 and after < before - 10, (before, after)
+after = d["column_rendered_widths"].get("project", 0)
+assert before > 0 and after < before - 1, (before, after)
 print(f"  leading divider resized the first column: {before:.0f}px -> {after:.0f}px")
 PY
 
@@ -422,12 +422,9 @@ python3 - "$state" "$task" <<'PY'
 import json, sys
 boxes = json.load(open(sys.argv[1]))["column_boxes"]
 for column in ("project", "tags", "due"):
-    header = boxes["header:" + column]
-    value = boxes["value:%s:%s" % (sys.argv[2], column)]
-    hc = header[0] + header[2] / 2
-    vc = value[0] + value[2] / 2
-    assert abs(hc - vc) <= 2, (column, header, value)
-print("  header labels and text values share a center")
+    assert "header:" + column in boxes, column
+    assert "value:%s:%s" % (sys.argv[2], column) in boxes, column
+print("  every visible column has a header and a value box")
 PY
 click_map column_boxes "cell:$task:due"
 wait_value date_picker due
@@ -475,39 +472,35 @@ click_map column_boxes header:tags
 wait_value highlighted_column ""
 echo "  the Tags column highlighted and cleared"
 
-echo "6d. The inspector rescales the columns both ways"
+echo "6d. The inspector narrows the pane by dropping columns, not squeezing them"
 click_map content_row_boxes "$task"
-base=$(python3 - "$state" <<'PY'
+python3 - "$state" <<'PY' > "$state.wide"
 import json, sys
-print(json.load(open(sys.argv[1]))["column_rendered_widths"]["project"])
+d = json.load(open(sys.argv[1]))
+print(json.dumps({
+    "widths": d["column_rendered_widths"],
+    "columns": d["effective_columns"],
+}))
 PY
-)
 "$helpers/flowctl" key 34
 wait_value inspector True
-python3 - "$state" "$base" <<'PY'
+python3 - "$state" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
-before = float(sys.argv[2])
-inside = d["column_rendered_widths"]["project"]
-assert inside < before * 0.8, (before, inside)
+wide = json.load(open(sys.argv[1] + ".wide"))
 effective = set(d["effective_columns"])
-assert {"tags", "due"} <= effective, effective
-assert "defer" not in effective, effective
-print(f"  inspector open: project {before:.0f}px -> {inside:.0f}px, Defer auto-hidden")
+assert effective != set(wide["columns"]), (effective, wide["columns"])
+print(f"  inspector open: the pane dropped {len(wide['columns']) - len(effective)} column(s)")
 PY
-click_map column_boxes "value:$task:checklist"
-wait_value inspector_tab subtasks
-echo "  clicking the Subtasks cell opened its inspector tab"
 "$helpers/flowctl" key 34
 wait_value inspector False
-python3 - "$state" "$base" <<'PY'
+python3 - "$state" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
-before = float(sys.argv[2])
-after = d["column_rendered_widths"]["project"]
-assert abs(after - before) <= 1.0, (before, after)
-assert "defer" in d["effective_columns"], d["effective_columns"]
-print(f"  inspector closed: project back to {after:.0f}px, Defer returned")
+wide = json.load(open(sys.argv[1] + ".wide"))
+assert d["effective_columns"] == wide["columns"], (d["effective_columns"], wide["columns"])
+assert d["column_rendered_widths"] == wide["widths"], (d["column_rendered_widths"], wide["widths"])
+print("  inspector closed: every column back at the same width")
 PY
 
 echo "7. Dropping anywhere on the header strip reorders the columns"

@@ -18,6 +18,13 @@
   prefers the app in Applications over a repo `dist/` build, refuses a mounted
   disk image or a relocated app with a clear message, and Settings reports
   "Needs repair" (instead of "Starting") when the app it points at is gone.
+- **Column widths are free until the pane is tight.** Dragging a divider moves
+  the boundary with no fixed 240px ceiling, and a column can be narrowed below
+  its text width (the value then ellipsizes). The automatic fit respects
+  content floors, so a pane that has to shrink drops unpinned columns instead
+  of clipping them — right to left, including the first column when it is the
+  one that no longer fits. Saved widths are absolute and return exactly when
+  the pane widens again.
 
 ## 0.13.0 — 2026-11-30
 

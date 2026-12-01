@@ -82,20 +82,21 @@ fn column_label(id: &str) -> &'static str {
 /// How much of a column's share each field asks for. The title keeps its own
 /// minimum, and the remaining width is divided by these weights so the one
 /// line still fits when the window or inspector changes.
-fn column_weight(id: &str) -> f32 {
+/// The width a column gets before the user resizes it. Deliberately modest so
+/// one column cannot eat the whole pane; its content floor can still widen it.
+fn column_default_width(id: &str) -> f32 {
     match id {
-        "project" => 1.3,
-        "tags" => 1.2,
-        "due" | "defer" | "planned" => 0.9,
-        "estimate" => 0.7,
-        "checklist" => 0.7,
-        "flag" => 0.35,
-        _ => 0.8,
+        "project" => 180.0,
+        "tags" => 240.0,
+        "due" | "defer" | "planned" => 130.0,
+        "estimate" => 90.0,
+        "checklist" => 80.0,
+        "flag" => 60.0,
+        _ => 120.0,
     }
 }
 
 pub(super) const COLUMN_MIN: f32 = 48.0;
-pub(super) const COLUMN_MAX: f32 = 240.0;
 const COLUMN_ROW_PADDING: f32 = 56.0;
 const COLUMN_TITLE_MIN: f32 = 190.0;
 
@@ -138,7 +139,23 @@ pub(super) fn static_column_requirements() -> BTreeMap<String, f32> {
         .collect()
 }
 
-fn requirement_for<'a>(
+/// The width a column wants. The user's width wins; a column that has never
+/// been resized asks for the width its content needs.
+fn wanted_width(
+    id: &str,
+    requirements: &BTreeMap<String, f32>,
+    overrides: &BTreeMap<String, f32>,
+) -> f32 {
+    overrides
+        .get(id)
+        .copied()
+        .filter(|width| width.is_finite())
+        .map(|width| width.max(COLUMN_MIN))
+        .unwrap_or_else(|| requirement_for(requirements, id))
+}
+
+/// The content floor for one column, capped at the maximum.
+pub(super) fn requirement_for<'a>(
     requirements: &'a BTreeMap<String, f32>,
     id: &'a str,
 ) -> f32 {
@@ -146,6 +163,32 @@ fn requirement_for<'a>(
         .get(id)
         .copied()
         .unwrap_or_else(|| column_content_min(id))
+}
+
+/// Trade width across one divider inside the fixed column block. A positive
+/// `delta` widens the left column and narrows the right one; a negative one
+/// does the reverse. There is no maximum width here: the block keeps its total,
+/// so a column can be as wide as its neighbour allows. Only the content floors
+/// stop a drag.
+pub(super) fn trade_width(
+    left: f32,
+    right: f32,
+    left_min: f32,
+    right_min: f32,
+    delta: f32,
+) -> Option<(f32, f32)> {
+    if !delta.is_finite() || delta.abs() < 0.5 {
+        return None;
+    }
+    let moved = if delta > 0.0 {
+        delta.min((right - right_min).max(0.0))
+    } else {
+        delta.max(-(left - left_min).max(0.0))
+    };
+    if moved.abs() < 0.5 {
+        return None;
+    }
+    Some((left + moved, right - moved))
 }
 
 /// The visible columns after dropping unpinned columns until the remaining
@@ -158,13 +201,18 @@ pub(super) fn effective_column_ids<'a>(
     pinned: &BTreeSet<String>,
     pane_width: f32,
     requirements: &BTreeMap<String, f32>,
+    overrides: &BTreeMap<String, f32>,
 ) -> Vec<&'a str> {
     let usable = column_usable_width(pane_width);
     let mut ids = visible_column_ids(columns);
-    while ids.len() > 1 {
+    // Drop unpinned columns until the rest can give every column the width it
+    // wants. A width the user already narrowed by hand counts instead of the
+    // content need, so a deliberate small column is not pushed out. Pinned
+    // columns are never dropped, even if that leaves them tight.
+    while !ids.is_empty() {
         let minimum: f32 = ids
             .iter()
-            .map(|id| requirement_for(requirements, id))
+            .map(|id| wanted_width(id, requirements, overrides))
             .sum();
         if minimum <= usable {
             break;
@@ -201,81 +249,39 @@ pub(super) fn reordered_columns(
     Some(reordered)
 }
 
-/// Fit the visible columns into the content pane. Columns the user resized
-/// keep their pixel width; the rest share what is left by weight. A narrow
-/// pane scales the whole set down instead of pushing the title off screen.
+/// Widths for the visible columns. Every column starts from its saved width,
+/// or from a modest default when it has never been resized. The content floor
+/// can widen it, and the pane scales the set only when pinned columns cannot
+/// be dropped.
 fn column_widths(
     pane_width: f32,
     ids: &[&str],
     overrides: &BTreeMap<String, f32>,
-    basis: f32,
+    _basis: f32,
     requirements: &BTreeMap<String, f32>,
 ) -> Vec<f32> {
     if ids.is_empty() {
         return Vec::new();
     }
     let usable = column_usable_width(pane_width);
-    // The pane changes when the inspector opens or closes. Scaling the saved
-    // pixels by the same ratio keeps the user's proportions instead of
-    // leaving the columns cramped at one side.
-    let scale = if basis.is_finite() && basis > 1.0 {
-        usable / basis
-    } else {
-        1.0
-    };
-    let minima: Vec<f32> = ids
+    let mut widths: Vec<f32> = ids
         .iter()
-        .map(|id| requirement_for(requirements, id).min(COLUMN_MAX))
+        .map(|id| {
+            let wanted = overrides
+                .get(*id)
+                .copied()
+                .filter(|width| width.is_finite())
+                .unwrap_or_else(|| column_default_width(id));
+            wanted.max(COLUMN_MIN)
+        })
         .collect();
-    let min_total: f32 = minima.iter().sum();
-    let mut widths = vec![0.0f32; ids.len()];
-    let mut stored_sum = 0.0;
-    let mut fitted = Vec::new();
-    for (index, id) in ids.iter().enumerate() {
-        match overrides
-            .get(*id)
-            .copied()
-            .filter(|width| width.is_finite())
-        {
-            Some(width) => {
-                let width = (width * scale).clamp(minima[index], COLUMN_MAX);
-                widths[index] = width;
-                stored_sum += width;
-            }
-            None => fitted.push(index),
-        }
-    }
-    let remaining = (usable - stored_sum).max(0.0);
-    let total_weight: f32 = fitted.iter().map(|index| column_weight(ids[*index])).sum();
-    for index in fitted {
-        widths[index] = if total_weight > 0.0 {
-            (remaining * column_weight(ids[index]) / total_weight)
-                .clamp(minima[index], COLUMN_MAX)
-        } else {
-            minima[index]
-        };
-    }
     let sum: f32 = widths.iter().sum();
-    if min_total > usable && min_total > 0.0 {
-        // More content minimums than the pane can hold. This cannot happen
-        // for the visible set, which drops columns first, but direct callers
-        // (and a one-column pane) still get a finite layout.
-        let scale = usable / min_total;
-        for (width, minimum) in widths.iter_mut().zip(&minima) {
-            *width = minimum * scale;
-        }
-    } else if sum > usable && sum > min_total {
-        // Shrink only the room above each column's content minimum, so text
-        // never clips to make the set fit.
-        let adjustable = sum - min_total;
-        let target = (usable - min_total).max(0.0);
-        let factor = if adjustable > 0.0 {
-            target / adjustable
-        } else {
-            0.0
-        };
-        for (width, minimum) in widths.iter_mut().zip(&minima) {
-            *width = minimum + (*width - minimum) * factor;
+    if sum > usable && sum > 0.0 {
+        // Only pinned columns can remain in a pane this narrow, so shrink the
+        // set together. This is the cramped fallback, not the normal path.
+        let scale = usable / sum;
+        for width in &mut widths {
+            *width *= scale;
         }
     }
     widths
@@ -290,7 +296,9 @@ impl FlowlistApp {
         let db = self.store.db();
         let mut bump = |id: &str, width: f32| {
             let entry = requirements.entry(id.to_string()).or_insert(0.0);
-            *entry = entry.max(width.min(COLUMN_MAX));
+            // No ceiling: a long tag or project path sets the real floor, so
+            // the column either fits or is dropped instead of clipping.
+            *entry = entry.max(width);
         };
         for group in groups {
             for row in &group.rows {
@@ -2394,6 +2402,7 @@ impl FlowlistApp {
             &self.pinned_columns,
             self.content_pane_width(),
             &self.column_requirements,
+            &self.column_widths,
         );
         let mut menu = div().flex().flex_col().gap(px(1.));
         if self.shared_layout_enabled {
@@ -3488,6 +3497,7 @@ impl FlowlistApp {
             &self.pinned_columns,
             self.content_pane_width(),
             requirements,
+            &self.column_widths,
         );
         if ids.is_empty() {
             return div().into_any_element();
@@ -3528,6 +3538,7 @@ impl FlowlistApp {
                 .w(px(widths.get(index).copied().unwrap_or(COLUMN_MIN)))
                 .h(px(22.))
                 .flex_shrink_0()
+                .when(index == 0, |this| this.ml(px(12.)))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -3811,6 +3822,7 @@ impl FlowlistApp {
             &self.pinned_columns,
             self.content_pane_width(),
             &self.column_requirements,
+            &self.column_widths,
         );
         let widths = column_widths(
             self.content_pane_width(),
@@ -3956,9 +3968,11 @@ impl FlowlistApp {
             .min_w_0()
             .overflow_hidden()
             .whitespace_nowrap()
+            .truncate()
+            .text_ellipsis()
             .text_color(title_color)
             .when(completed, |this| this.line_through())
-            .child(title);
+            .child(div().min_w_0().truncate().text_ellipsis().child(title));
         let meta_line = div()
             .flex()
             .flex_wrap()
@@ -4218,6 +4232,7 @@ impl FlowlistApp {
             .flex_shrink()
             .min_w_0()
             .overflow_hidden()
+            .pr_3()
             .child(checkbox)
             .child(title_line)
             .when_some(disclosure, |this, disclosure| this.child(disclosure));
@@ -4254,6 +4269,7 @@ impl FlowlistApp {
                 &self.pinned_columns,
                 self.content_pane_width(),
                 requirements,
+                &self.column_widths,
             );
             let widths: Vec<f32> = column_widths(
                 self.content_pane_width(),
@@ -4298,25 +4314,35 @@ impl FlowlistApp {
                     .h(px(22.))
                     .flex()
                     .items_center()
-                    .justify_center()
+                    .justify_start()
                     .w(px(width))
                     .flex_shrink_0()
+                    .when(index == 0, |this| this.ml(px(12.)))
                     .overflow_hidden()
                     .whitespace_nowrap()
+                    .truncate()
+                    .text_ellipsis()
+                    .px_1()
                     .text_xs()
                     .text_color(theme.text_faint)
                     .when(highlighted, |this| {
                         this.bg(theme.accent_soft).text_color(theme.text)
                     });
                 cell = match *column {
-                    "project" => cell.child(project.clone().unwrap_or_default()),
+                    "project" => cell.child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_ellipsis()
+                            .child(project.clone().unwrap_or_default()),
+                    ),
                     "tags" => {
                         let text = tags
                             .iter()
                             .map(|tag| format!("#{tag}"))
                             .collect::<Vec<_>>()
                             .join(" ");
-                        cell.child(text)
+                        cell.child(div().min_w_0().truncate().text_ellipsis().child(text))
                     }
                     "due" => {
                         let sink = cell_sink.clone();
@@ -4638,12 +4664,12 @@ impl FlowlistApp {
                         let desired = if from_left {
                             let usable = column_usable_width(this.content_pane_width());
                             let first_right = (right - total) + widths[0];
-                            let max =
-                                (usable - (total - widths[0])).clamp(COLUMN_MIN, COLUMN_MAX);
+                            let max = (usable - (total - widths[0])).max(COLUMN_MIN);
                             (first_right - pointer).clamp(COLUMN_MIN, max)
                         } else {
-                            (pointer + 2.5 - (right - total) - prefix)
-                                .clamp(COLUMN_MIN, COLUMN_MAX)
+                            // No fixed ceiling: the pointer decides the width
+                            // and the handler stops it at the content floor.
+                            (pointer + 2.5 - (right - total) - prefix).max(COLUMN_MIN)
                         };
                         this.resize_column_drag(index, &widths, desired, from_left, cx);
                     },
@@ -5432,43 +5458,126 @@ mod tests {
             .map(|id| id.to_string())
             .collect();
         let none = BTreeSet::new();
-        let wide = effective_column_ids(&columns, &none, 1254.0, &static_column_requirements());
+        let wide = effective_column_ids(&columns, &none, 1254.0, &static_column_requirements(), &BTreeMap::new());
         assert_eq!(wide.len(), 6);
-        let narrow = effective_column_ids(&columns, &none, 694.0, &static_column_requirements());
+        let narrow = effective_column_ids(&columns, &none, 694.0, &static_column_requirements(), &BTreeMap::new());
         assert!(narrow.contains(&"due"), "{narrow:?}");
         assert!(narrow.contains(&"flag"), "{narrow:?}");
         assert!(!narrow.contains(&"defer"), "{narrow:?}");
         assert!(!narrow.contains(&"checklist"), "{narrow:?}");
 
         let pinned = BTreeSet::from(["tags".to_string(), "due".to_string()]);
-        let narrow = effective_column_ids(&columns, &pinned, 694.0, &static_column_requirements());
+        let narrow = effective_column_ids(&columns, &pinned, 694.0, &static_column_requirements(), &BTreeMap::new());
         assert!(narrow.contains(&"tags"), "{narrow:?}");
         assert!(narrow.contains(&"due"), "{narrow:?}");
         assert!(narrow.len() < 6, "{narrow:?}");
         // Widening brings the dropped column back.
-        let wide = effective_column_ids(&columns, &pinned, 1254.0, &static_column_requirements());
+        let wide = effective_column_ids(&columns, &pinned, 1254.0, &static_column_requirements(), &BTreeMap::new());
         assert_eq!(wide.len(), 6);
     }
 
     #[test]
-    fn saved_widths_follow_the_pane_when_the_inspector_changes() {
+    fn saved_widths_return_when_space_comes_back() {
         let ids = ["project", "tags", "due", "flag", "defer"];
-        let saved = [90.0, 85.0, 75.0, 55.0, 143.0];
+        let saved = [100.0, 95.0, 130.0, 60.0, 143.0];
         let mut overrides = BTreeMap::new();
         for (id, width) in ids.iter().zip(saved) {
             overrides.insert((*id).to_string(), width);
         }
-        // Saved with the inspector open, drawn with it closed: the columns
-        // grow proportionally instead of staying cramped at the right.
-        let narrow = column_widths(694.0, &ids, &overrides, 448.0, &static_column_requirements());
+        // A narrow pane shrinks the painted set without touching the saved
+        // pixels.
+        let narrow = column_widths(740.0, &ids, &overrides, 448.0, &static_column_requirements());
+        assert!(narrow.iter().sum::<f32>() <= 494.0 + 0.01);
+        assert!(narrow.iter().all(|width| *width > 0.0));
+        // With room again, every column is exactly where the user left it,
+        // whatever basis the pane changes recorded.
         let wide = column_widths(1014.0, &ids, &overrides, 448.0, &static_column_requirements());
-        for (narrow, wide) in narrow.iter().zip(&wide) {
-            assert!(wide > narrow, "{narrow} {wide}");
+        assert_eq!(wide, saved);
+        let back = column_widths(1014.0, &ids, &overrides, 694.0, &static_column_requirements());
+        assert_eq!(back, saved);
+    }
+
+    #[test]
+    fn a_column_that_would_clip_is_dropped_even_when_it_is_first() {
+        let columns: Vec<String> = ["tags", "due", "flag"].iter().map(|id| id.to_string()).collect();
+        let pinned = BTreeSet::from(["due".to_string(), "flag".to_string()]);
+        // Tags needs 300px of real text; the pane can seat Due and Flag but
+        // not Tags, so the unpinned first column goes instead of clipping.
+        let mut requirements = static_column_requirements();
+        requirements.insert("tags".to_string(), 300.0);
+        let ids = effective_column_ids(&columns, &pinned, 694.0, &requirements, &BTreeMap::new());
+        assert_eq!(ids, ["due", "flag"]);
+        // Pinned columns are never dropped, even when they have to be tight.
+        let pinned_all = BTreeSet::from(["tags".to_string(), "due".to_string(), "flag".to_string()]);
+        let ids = effective_column_ids(&columns, &pinned_all, 400.0, &requirements, &BTreeMap::new());
+        assert_eq!(ids.len(), 3);
+    }
+
+    #[test]
+    fn a_hand_narrowed_column_stays_visible() {
+        let columns: Vec<String> = ["tags", "due", "flag"].iter().map(|id| id.to_string()).collect();
+        let pinned = BTreeSet::from(["due".to_string(), "flag".to_string()]);
+        let mut requirements = static_column_requirements();
+        requirements.insert("tags".to_string(), 300.0);
+        // The user narrowed Tags by hand, so its floor is that width, not the
+        // 300px the text would like. It stays and ellipsizes.
+        let overrides = BTreeMap::from([("tags".to_string(), 120.0)]);
+        let ids = effective_column_ids(&columns, &pinned, 694.0, &requirements, &overrides);
+        assert!(ids.contains(&"tags"), "{ids:?}");
+    }
+
+    #[test]
+    fn a_divider_trades_freely_until_a_content_floor() {
+        // No fixed ceiling: a column grows as long as its neighbour has width
+        // to give. 240 is just a size, not a wall.
+        assert_eq!(
+            trade_width(150.0, 120.0, 60.0, 60.0, 30.0),
+            Some((180.0, 90.0))
+        );
+        assert_eq!(
+            trade_width(240.0, 120.0, 60.0, 60.0, 100.0),
+            Some((300.0, 60.0))
+        );
+        // The divider moves back the same way.
+        assert_eq!(
+            trade_width(150.0, 120.0, 60.0, 60.0, -30.0),
+            Some((120.0, 150.0))
+        );
+        // The neighbour stops the drag at its own content floor.
+        assert_eq!(
+            trade_width(150.0, 70.0, 60.0, 60.0, 30.0),
+            Some((160.0, 60.0))
+        );
+        // The dragged column stops at its floor when shrinking.
+        assert_eq!(
+            trade_width(70.0, 100.0, 60.0, 60.0, -40.0),
+            Some((60.0, 110.0))
+        );
+        // Nothing to give in either direction: the drag is ignored.
+        assert!(trade_width(150.0, 48.0, 60.0, 48.0, 30.0).is_none());
+        assert!(trade_width(48.0, 150.0, 48.0, 60.0, -30.0).is_none());
+        // A drag that rounds to nothing, or a bad number, is ignored.
+        assert!(trade_width(150.0, 120.0, 60.0, 60.0, 0.2).is_none());
+        assert!(trade_width(150.0, 120.0, 60.0, 60.0, f32::NAN).is_none());
+    }
+
+    #[test]
+    fn widths_that_fit_are_painted_exactly() {
+        // Absolute widths, no remembered-pane scaling: with room, every
+        // column paints at the size the user set.
+        let ids = ["project", "tags", "due", "flag", "defer"];
+        let saved = [100.0, 95.0, 130.0, 60.0, 143.0];
+        let mut overrides = BTreeMap::new();
+        for (id, width) in ids.iter().zip(saved) {
+            overrides.insert((*id).to_string(), width);
         }
-        assert!(wide.iter().sum::<f32>() <= 768.0 + 0.01);
-        // The same saved widths shrink again when the inspector opens.
-        let back = column_widths(694.0, &ids, &overrides, 768.0, &static_column_requirements());
-        assert!(back.iter().sum::<f32>() <= 448.0 + 0.01);
+        for pane in [1014.0, 1254.0] {
+            let widths = column_widths(pane, &ids, &overrides, 0.0, &static_column_requirements());
+            assert_eq!(widths, saved, "pane {pane}");
+        }
+        // A pane too small to seat them scales the set, never overflowing.
+        let tight = column_widths(600.0, &ids, &overrides, 0.0, &static_column_requirements());
+        assert!(tight.iter().sum::<f32>() <= column_usable_width(600.0) + 0.01);
     }
 
     #[test]
