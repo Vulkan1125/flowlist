@@ -4362,7 +4362,7 @@ impl FlowlistApp {
                     .h(px(22.))
                     .flex()
                     .items_center()
-                    .justify_start()
+                    .justify_center()
                     .w(px(width))
                     .flex_shrink_0()
                     .when(index == 0, |this| this.ml(px(12.)))
@@ -4370,6 +4370,7 @@ impl FlowlistApp {
                     .whitespace_nowrap()
                     .truncate()
                     .text_ellipsis()
+                    .text_center()
                     .px_1()
                     .text_xs()
                     .text_color(theme.text_faint)
@@ -4379,6 +4380,7 @@ impl FlowlistApp {
                 cell = match *column {
                     "project" => cell.child(
                         div()
+                            .w_full()
                             .min_w_0()
                             .truncate()
                             .text_ellipsis()
@@ -4390,7 +4392,14 @@ impl FlowlistApp {
                             .map(|tag| format!("#{tag}"))
                             .collect::<Vec<_>>()
                             .join(" ");
-                        cell.child(div().min_w_0().truncate().text_ellipsis().child(text))
+                        cell.child(
+                            div()
+                                .w_full()
+                                .min_w_0()
+                                .truncate()
+                                .text_ellipsis()
+                                .child(text),
+                        )
                     }
                     "due" => {
                         let sink = cell_sink.clone();
