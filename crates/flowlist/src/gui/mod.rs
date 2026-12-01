@@ -817,6 +817,9 @@ pub struct FlowlistApp {
     favicon_misses: Rc<RefCell<BTreeSet<String>>>,
     /// Subtask disclosure chevrons, measured so the GUI probe can click them.
     task_disclosures: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
+    /// Fluid rows: the flag and the metadata line, for layout probes.
+    task_flag_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
+    task_meta_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
     /// Inspector subtask rows, measured so a probe can drag one onto another.
     inspector_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
     /// Applies to every list, and is what the sidebar priority rows set.
@@ -1446,6 +1449,8 @@ impl FlowlistApp {
             favicon_requests: Rc::new(RefCell::new(BTreeSet::new())),
             favicon_misses: Rc::new(RefCell::new(BTreeSet::new())),
             task_disclosures: Rc::new(RefCell::new(BTreeMap::new())),
+            task_flag_boxes: Rc::new(RefCell::new(BTreeMap::new())),
+            task_meta_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             inspector_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             priority_filters,
             only_available,
@@ -10977,6 +10982,8 @@ impl FlowlistApp {
             None
         });
         state["task_disclosures"] = serde_json::json!(self.task_disclosures.borrow().clone());
+        state["task_flags"] = serde_json::json!(self.task_flag_boxes.borrow().clone());
+        state["task_meta"] = serde_json::json!(self.task_meta_boxes.borrow().clone());
         state["inspector_subtasks"] = serde_json::json!(self.inspector_boxes.borrow().clone());
         let text = state.to_string();
         if self.test_state_last.as_deref() == Some(text.as_str()) {

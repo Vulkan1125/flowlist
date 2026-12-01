@@ -4036,7 +4036,28 @@ impl FlowlistApp {
                     .text_ellipsis()
                     .child(display_title),
             );
+        let meta_sink = self.task_meta_boxes.clone();
+        let meta_probe = id.to_string();
         let meta_line = div()
+            .on_children_prepainted(move |bounds, _, _| {
+                if bounds.is_empty() {
+                    return;
+                }
+                let mut left = f32::MAX;
+                let mut top = f32::MAX;
+                let mut right = f32::MIN;
+                let mut bottom = f32::MIN;
+                for bounds in bounds {
+                    left = left.min(f32::from(bounds.origin.x));
+                    top = top.min(f32::from(bounds.origin.y));
+                    right = right.max(f32::from(bounds.origin.x + bounds.size.width));
+                    bottom = bottom.max(f32::from(bounds.origin.y + bounds.size.height));
+                }
+                meta_sink.borrow_mut().insert(
+                    meta_probe.clone(),
+                    [left, top, right - left, bottom - top],
+                );
+            })
             .flex()
             .flex_wrap()
             .items_center()
@@ -4162,12 +4183,27 @@ impl FlowlistApp {
         } else {
             theme.text_faint
         };
+        let flag_sink = self.task_flag_boxes.clone();
+        let flag_probe = flag_id.to_string();
         let flag = div()
+            .on_children_prepainted(move |bounds, _, _| {
+                if let Some(bounds) = bounds.first() {
+                    flag_sink.borrow_mut().insert(
+                        flag_probe.clone(),
+                        [
+                            f32::from(bounds.origin.x),
+                            f32::from(bounds.origin.y),
+                            f32::from(bounds.size.width),
+                            f32::from(bounds.size.height),
+                        ],
+                    );
+                }
+            })
             .id(super::sid(format!("flag:{}", flag_id)))
             .w(px(12.))
             // With a chevron, its hit area carries the one-circle gap. Without
-            // one, keep the same gap before the flag.
-            .when(!has_children, |this| this.ml_2())
+            // one, keep the same one-circle gap before the flag.
+            .when(!has_children, |this| this.ml(px(16.)))
             .text_color(flag_color)
             .opacity(if flagged { 1.0 } else { 0.0 })
             .cursor_pointer()
@@ -4300,16 +4336,17 @@ impl FlowlistApp {
             .child(title_line.pl(px(8.)))
             .when_some(disclosure, |this, disclosure| this.child(disclosure));
         let content = if fluid {
-            let first_line = leading
-                .when(show_flag, |this| this.child(flag))
-                .child(div().flex_grow());
+            // Title and flag stay together on the left. The metadata is the
+            // other end of the row: right-aligned when it fits, on its own
+            // line under the title when the pane is too narrow.
+            let first_line = leading.when(show_flag, |this| this.child(flag));
             div()
                 .flex_1()
                 .min_w_0()
                 .flex()
                 .flex_wrap()
                 .items_center()
-                .justify_start()
+                .justify_between()
                 .gap_2()
                 .pl_2()
                 .pr_4()
