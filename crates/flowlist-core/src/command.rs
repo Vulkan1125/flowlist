@@ -291,6 +291,8 @@ pub struct SettingsPatch {
     #[serde(deserialize_with = "deserialize_double_option")]
     pub default_custom_notification_time: Option<Option<chrono::NaiveTime>>,
     pub auto_archive_closed_projects: Option<bool>,
+    pub column_header_align: Option<crate::model::ColumnAlign>,
+    pub column_value_align: Option<crate::model::ColumnAlign>,
     pub sidebar: Option<crate::model::SidebarOptions>,
 }
 
@@ -2332,6 +2334,12 @@ impl Command {
                 }
                 if let Some(value) = patch.default_custom_notification_time {
                     settings.default_custom_notification_time = value;
+                }
+                if let Some(value) = patch.column_header_align {
+                    settings.column_header_align = value;
+                }
+                if let Some(value) = patch.column_value_align {
+                    settings.column_value_align = value;
                 }
                 if let Some(value) = patch.auto_archive_closed_projects {
                     settings.auto_archive_closed_projects = value;

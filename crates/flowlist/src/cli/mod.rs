@@ -2967,6 +2967,18 @@ fn settings_patch_from_pairs(db: &Db, values: &[String]) -> Result<SettingsPatch
             "trash_retention_days" => {
                 patch.trash_retention_days = Some(parse_setting_u32(value, &key)?)
             }
+            "column_header_align" | "header_align" => {
+                patch.column_header_align = Some(
+                    flowlist_core::model::ColumnAlign::from_slug(value)
+                        .ok_or_else(|| anyhow!("column_header_align must be left, center or right"))?,
+                )
+            }
+            "column_value_align" | "value_align" => {
+                patch.column_value_align = Some(
+                    flowlist_core::model::ColumnAlign::from_slug(value)
+                        .ok_or_else(|| anyhow!("column_value_align must be left, center or right"))?,
+                )
+            }
             "week_starts_on" => {
                 let week = parse_setting_u32(value, &key)?;
                 if week > 6 {

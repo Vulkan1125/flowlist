@@ -159,6 +159,24 @@ open_settings() {
   wait_map theme_boxes "accent-pick"
   wait_map theme_boxes "accent-sv"
 }
+# The sheet scrolls; a control added in Appearance can push a later card below
+# the fold. Scroll until the box is inside the window before clicking it.
+ensure_settings_box() {
+	for _ in $(seq 1 10); do
+		inside=$(python3 - "$state" "$1" <<'PY'
+import json, sys
+boxes = json.load(open(sys.argv[1])).get("theme_boxes") or {}
+box = boxes.get(sys.argv[2])
+print(1 if box and 140 < box[1] < 1250 else 0)
+PY
+)
+		[ "$inside" = "1" ] && return 0
+		"$helpers/flowctl" move $((WX + 700)) $((WY + 700))
+		"$helpers/flowctl" scroll $((WX + 700)) $((WY + 700)) 4
+		sleep 0.2
+	done
+	return 0
+}
 accent_setting() {
   python3 - "$lib/session.json" "$1" <<'PY'
 import json, sys
@@ -247,6 +265,7 @@ kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true
 launch
 wait_value accent "$teal"
 open_settings
+ensure_settings_box "accent-reset"
 click_map theme_boxes "accent-reset"
 wait_value accent "#181818"
 "$helpers/flowctl" key 36

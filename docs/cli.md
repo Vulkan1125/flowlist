@@ -284,8 +284,10 @@ Supported keys are `default_review_days`, `show_completed_days`, `changed_days`,
 `forecast_due_counts`, `forecast_tag`, `forecast_flagged`,
 `default_defer_notification`, `default_planned_notification`,
 `default_latest_start_notification`, `default_due_notification`,
-`default_custom_notification_time` and `auto_archive_closed_projects`.
-Times use `HH:MM`; `none` clears an optional time, tag or location.
+`default_custom_notification_time`, `auto_archive_closed_projects`,
+`column_header_align` and `column_value_align`. Times use `HH:MM`; `none`
+clears an optional time, tag or location. Alignment keys take `left`, `center`
+(or `centre`) or `right`.
 
 ## Search, stats and location
 

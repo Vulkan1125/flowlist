@@ -9,6 +9,35 @@ use serde::{Deserialize, Serialize};
 use super::tag::Geo;
 use crate::ids::TagId;
 
+/// Alignment of a column's header label or its values.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ColumnAlign {
+    Left,
+    #[default]
+    Center,
+    Right,
+}
+
+impl ColumnAlign {
+    pub fn slug(self) -> &'static str {
+        match self {
+            ColumnAlign::Left => "left",
+            ColumnAlign::Center => "center",
+            ColumnAlign::Right => "right",
+        }
+    }
+
+    pub fn from_slug(value: &str) -> Option<Self> {
+        match value.trim().to_lowercase().as_str() {
+            "left" | "l" => Some(ColumnAlign::Left),
+            "center" | "centre" | "middle" | "c" | "m" => Some(ColumnAlign::Center),
+            "right" | "r" => Some(ColumnAlign::Right),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     /// Default review interval applied to new projects, in days.
@@ -82,6 +111,12 @@ pub struct Settings {
     /// Move a project to Archive when it is marked Done or Dropped.
     #[serde(default = "default_true")]
     pub auto_archive_closed_projects: bool,
+    /// How Columns-layout header labels align inside their cell.
+    #[serde(default)]
+    pub column_header_align: ColumnAlign,
+    /// How Columns-layout values align inside their cell.
+    #[serde(default)]
+    pub column_value_align: ColumnAlign,
 }
 
 /// Sidebar presentation, kept in the library so every client agrees on what
@@ -244,6 +279,8 @@ impl Default for Settings {
             seeded_running_view: false,
             cleared_running_icon: false,
             auto_archive_closed_projects: true,
+            column_header_align: ColumnAlign::Center,
+            column_value_align: ColumnAlign::Center,
         }
     }
 }
@@ -265,7 +302,19 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
-    use super::SidebarOptions;
+    use super::{ColumnAlign, Settings, SidebarOptions};
+
+    #[test]
+    fn column_alignment_defaults_to_centre_and_round_trips() {
+        let settings = Settings::default();
+        assert_eq!(settings.column_header_align, ColumnAlign::Center);
+        assert_eq!(settings.column_value_align, ColumnAlign::Center);
+        assert_eq!(ColumnAlign::from_slug("centre"), Some(ColumnAlign::Center));
+        assert_eq!(ColumnAlign::from_slug("RIGHT"), Some(ColumnAlign::Right));
+        let json = serde_json::to_string(&settings).unwrap();
+        assert!(json.contains("\"column_header_align\":\"center\""), "{json}");
+        assert!(serde_json::from_str::<Settings>("{}").unwrap().column_value_align == ColumnAlign::Center);
+    }
 
     #[test]
     fn inbox_today_and_trash_cannot_be_hidden() {

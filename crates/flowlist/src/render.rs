@@ -232,6 +232,8 @@ pub fn settings_value(db: &Db) -> Value {
         "default_due_notification": settings.default_due_notification,
         "default_custom_notification_time": time(settings.default_custom_notification_time),
         "auto_archive_closed_projects": settings.auto_archive_closed_projects,
+        "column_header_align": settings.column_header_align.slug(),
+        "column_value_align": settings.column_value_align.slug(),
     })
 }
 

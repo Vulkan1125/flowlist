@@ -22,7 +22,7 @@ pub use repeat::{
     RepeatEnd, RepeatMode, RepeatOutcome, RepeatPattern, RepeatRule, RepeatSchedule,
     increment_repeat_title,
 };
-pub use settings::{Settings, SidebarOptions};
+pub use settings::{ColumnAlign, Settings, SidebarOptions};
 pub use tag::{Geo, Tag, TagStatus};
 pub use task::ChecklistItem;
 pub use task::{AlertEvent, DefaultNotification, Priority, Task, TaskAlert};

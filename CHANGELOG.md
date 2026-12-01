@@ -4,6 +4,10 @@
 
 ### What's new
 
+- **Column alignment is a setting.** Settings → Appearance → Layout has
+  separate **Column headers** and **Column items** dropdowns with Left, Centre
+  and Right. The choice lives in the library, so the GUI, CLI
+  (`column_header_align`, `column_value_align`) and MCP agree.
 - **A dev app that stays separate.** `scripts/package.sh --dev` builds
   `dist/Flowlist Dev.app` with its own bundle identifier and name, so a working
   build no longer appears as a second "Flowlist" beside the installed release in

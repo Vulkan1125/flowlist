@@ -145,7 +145,7 @@ unchecked.
 | `update_perspective` | rename, filter, regroup, sort, pin or change its icon |
 | `delete_perspective` | delete a saved view |
 | `get_settings` | read library-wide settings |
-| `update_settings` | change review, trash, Forecast, notification and archive defaults |
+| `update_settings` | change review, trash, Forecast, notification, archive and column-alignment defaults |
 
 ### Review, library and history
 

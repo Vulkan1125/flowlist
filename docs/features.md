@@ -159,6 +159,9 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] Tag tools: list/create/update/delete
 - [x] Folder tools: list/create/rename/move/delete
 - [x] Perspective tools: list/create/update/delete
+- [x] Settings → Appearance → Layout: column header and value alignment (left,
+      centre, right) for the Columns layout, stored in the library and shared by
+      every client.
 - [x] Settings tools: get/update library defaults
 - [x] `planned` and full JSON `filter` on `list_tasks`
 - [x] Review list and complete

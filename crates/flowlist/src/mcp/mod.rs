@@ -2147,6 +2147,8 @@ fn tool_definitions() -> Vec<Value> {
                     "default_due_notification": b("Notify on due dates by default"),
                     "default_custom_notification_time": s("HH:MM used by date-only custom notifications, or null"),
                     "auto_archive_closed_projects": b("Move done/dropped projects to Archive"),
+                    "column_header_align": s("Columns header alignment: left, center or right"),
+                    "column_value_align": s("Columns value alignment: left, center or right"),
                 }),
                 &[],
             ),
@@ -2455,6 +2457,23 @@ fn settings_patch(args: &Value, db: &Db) -> Result<SettingsPatch> {
     patch.changed_days = optional_u32(args, "changed_days")?;
     patch.due_soon_days = optional_u32(args, "due_soon_days")?;
     patch.trash_retention_days = optional_u32(args, "trash_retention_days")?;
+    for (key, target) in [
+        ("column_header_align", 0),
+        ("column_value_align", 1),
+    ] {
+        if let Some(value) = args.get(key) {
+            let text = value
+                .as_str()
+                .ok_or_else(|| anyhow!("{key} must be left, center or right"))?;
+            let align = flowlist_core::model::ColumnAlign::from_slug(text)
+                .ok_or_else(|| anyhow!("{key} must be left, center or right"))?;
+            if target == 0 {
+                patch.column_header_align = Some(align);
+            } else {
+                patch.column_value_align = Some(align);
+            }
+        }
+    }
     if let Some(value) = args.get("week_starts_on") {
         let week = value
             .as_u64()
@@ -2914,13 +2933,20 @@ mod tests {
                 "forecast_flagged": true,
                 "default_due_time": "17:00",
                 "week_starts_on": 0,
+                "column_header_align": "left",
+                "column_value_align": "right",
             }))
             .unwrap();
         assert_eq!(updated["trash_retention_days"], 30);
         assert_eq!(updated["forecast_flagged"], true);
         assert_eq!(updated["default_due_time"], "17:00");
+        assert_eq!(updated["column_header_align"], "left");
+        assert_eq!(updated["column_value_align"], "right");
         let read = server.tool_get_settings(&json!({})).unwrap();
         assert_eq!(read["trash_retention_days"], 30);
+        assert_eq!(read["column_value_align"], "right");
+        let rejected = server.tool_update_settings(&json!({"column_header_align": "diagonal"}));
+        assert!(rejected.is_err());
     }
 
     #[test]

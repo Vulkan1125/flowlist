@@ -295,6 +295,9 @@ pub enum Modal {
         shared_layout: bool,
         /// Drop saved views from the rail while their filter matches nothing.
         hide_empty_views: bool,
+        /// How Columns-layout headers and values align.
+        header_align: flowlist_core::model::ColumnAlign,
+        value_align: flowlist_core::model::ColumnAlign,
         follow_system: bool,
         theme: ThemeKind,
         appearance: Appearance,
@@ -768,6 +771,8 @@ impl Modal {
             default_layout: app.default_layout,
             shared_layout: app.shared_layout_enabled,
             hide_empty_views: app.hide_empty_views,
+            header_align: settings.column_header_align,
+            value_align: settings.column_value_align,
             follow_system: app.follow_system,
             theme: app.theme.kind(),
             appearance: app.theme.appearance(),
@@ -3295,6 +3300,194 @@ impl FlowlistApp {
                 .left(px(x))
                 .top(px(y))
                 .child(self.render_view_menu(field, cx))
+                .into_any_element(),
+        )
+    }
+
+    fn settings_align_row(
+        &self,
+        title: &'static str,
+        probe: &'static str,
+        current: flowlist_core::model::ColumnAlign,
+        header: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = self.theme;
+        let open = self.settings_align_menu == Some(header);
+        let name = match current {
+            flowlist_core::model::ColumnAlign::Left => "Left",
+            flowlist_core::model::ColumnAlign::Center => "Centre",
+            flowlist_core::model::ColumnAlign::Right => "Right",
+        };
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .child(div().text_sm().child(title))
+            .child(
+                div()
+                    .on_children_prepainted(self.theme_probe(probe.to_string()))
+                    .child(
+                        div()
+                            .id(super::sid(probe))
+                            .w(px(150.))
+                            .h(px(26.))
+                            .px_2()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(if open { theme.accent } else { theme.border })
+                            .bg(if open { theme.selection } else { theme.field })
+                            .text_sm()
+                            .text_color(if open { theme.accent } else { theme.text })
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.hover))
+                            .child(name)
+                            .child(icons::icon(Icon::ChevronDown, 11.0, theme.text_faint))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.settings_align_menu =
+                                    if this.settings_align_menu == Some(header) {
+                                        None
+                                    } else {
+                                        Some(header)
+                                    };
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// The alignment dropdown is a root layer, like the layout menu, so it
+    /// floats over the card instead of pushing the rest of Settings down.
+    pub(super) fn render_settings_align_menu_layer(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let header = self.settings_align_menu?;
+        let Some(Modal::Settings {
+            section: SettingsSection::Appearance,
+            header_align,
+            value_align,
+            ..
+        }) = &self.modal
+        else {
+            return None;
+        };
+        let probe = if header {
+            "settings-align-header"
+        } else {
+            "settings-align-value"
+        };
+        let anchor = {
+            let boxes = self.theme_boxes.borrow();
+            let [x, y, width, height] = *boxes.get(probe)?;
+            Bounds {
+                origin: point(px(x), px(y)),
+                size: size(px(width), px(height)),
+            }
+        };
+        let (x, y) = super::menu_position(
+            anchor,
+            self.window_size.unwrap_or((1254.0, 1404.0)),
+            150.0,
+            96.0,
+        );
+        let theme = self.theme;
+        let current = if header { *header_align } else { *value_align };
+        let mut menu = div()
+            .id("settings-align-menu")
+            .w(px(150.))
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .p_1()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.bg)
+            .shadow_lg();
+        for align in [
+            flowlist_core::model::ColumnAlign::Left,
+            flowlist_core::model::ColumnAlign::Center,
+            flowlist_core::model::ColumnAlign::Right,
+        ] {
+            let active = current == align;
+            let label = match align {
+                flowlist_core::model::ColumnAlign::Left => "Left",
+                flowlist_core::model::ColumnAlign::Center => "Centre",
+                flowlist_core::model::ColumnAlign::Right => "Right",
+            };
+            menu = menu.child(
+                div()
+                    .on_children_prepainted(
+                        self.theme_probe(format!("settings-align-{}", align.slug())),
+                    )
+                    .child(
+                        div()
+                            .id(super::sid(format!("settings-align-{}", align.slug())))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .text_sm()
+                            .text_color(if active { theme.accent } else { theme.text })
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.hover))
+                            .child(label)
+                            .when(active, |this| {
+                                this.child(icons::icon(Icon::Check, 11.0, theme.accent))
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(Modal::Settings {
+                                    header_align,
+                                    value_align,
+                                    ..
+                                }) = &mut this.modal
+                                {
+                                    if header {
+                                        *header_align = align;
+                                    } else {
+                                        *value_align = align;
+                                    }
+                                }
+                                this.settings_align_menu = None;
+                                cx.notify();
+                            })),
+                    ),
+            );
+        }
+        Some(
+            div()
+                .id("settings-align-scrim")
+                .absolute()
+                .left_0()
+                .top_0()
+                .size_full()
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.settings_align_menu = None;
+                        cx.notify();
+                    }),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(x))
+                        .top(px(y))
+                        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                            cx.stop_propagation()
+                        })
+                        .child(menu),
+                )
                 .into_any_element(),
         )
     }
@@ -7790,6 +7983,41 @@ impl FlowlistApp {
                     .child(layout_trigger),
             );
         }
+        let (header_align, value_align) = match &self.modal {
+            Some(Modal::Settings {
+                header_align,
+                value_align,
+                ..
+            }) => (*header_align, *value_align),
+            _ => (
+                flowlist_core::model::ColumnAlign::Center,
+                flowlist_core::model::ColumnAlign::Center,
+            ),
+        };
+        layout_body = layout_body
+            .child(widgets::divider(theme))
+            .child(
+                div()
+                    .pt_1()
+                    .text_xs()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(theme.text_faint)
+                    .child("Column alignment"),
+            )
+            .child(self.settings_align_row(
+                "Column headers",
+                "settings-align-header",
+                header_align,
+                true,
+                cx,
+            ))
+            .child(self.settings_align_row(
+                "Column items",
+                "settings-align-value",
+                value_align,
+                false,
+                cx,
+            ));
         let layout_card = self.settings_card("Layout", None, layout_body);
         let toolbar_labels = matches!(
             &self.modal,

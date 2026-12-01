@@ -1004,6 +1004,9 @@ pub struct FlowlistApp {
     reminder_dismissal_seq: u64,
     /// Appearance's default-layout menu, painted as a root dropdown.
     settings_layout_menu_open: bool,
+    /// Columns alignment menu, painted as a root dropdown. `Some(true)` edits
+    /// the header alignment, `Some(false)` the value alignment.
+    settings_align_menu: Option<bool>,
     /// Last time this device checked for a dismissal from the other device.
     reminder_polled_at: Option<Instant>,
     /// The backdrop of the last test reminder, for the GUI probe.
@@ -1526,6 +1529,7 @@ impl FlowlistApp {
             reminder_open: false,
             reminder_dismissal_seq: 0,
             settings_layout_menu_open: false,
+            settings_align_menu: None,
             reminder_polled_at: None,
             last_reminder_backdrop: None,
             reminder_background,
@@ -6649,6 +6653,7 @@ impl FlowlistApp {
         self.view_menu_open = false;
         self.priority_menu_open = false;
         self.settings_layout_menu_open = false;
+        self.settings_align_menu = None;
         self.sidebar_menu = None;
         self.focus = FocusArea::Modal;
         // A sheet belongs to the window rather than a field session, so the
@@ -7368,6 +7373,8 @@ impl FlowlistApp {
                 default_layout,
                 shared_layout,
                 hide_empty_views,
+                header_align,
+                value_align,
                 follow_system,
                 theme,
                 appearance,
@@ -7436,6 +7443,8 @@ impl FlowlistApp {
                     trash_retention_days: Some(trash),
                     forecast_due_counts: Some(*forecast_due_counts),
                     auto_archive_closed_projects: Some(*auto_archive),
+                    column_header_align: Some(*header_align),
+                    column_value_align: Some(*value_align),
                     forecast_tag: Some(forecast_tag),
                     forecast_flagged: Some(*forecast_flagged),
                     default_defer_notification: Some(*default_defer_notification),
@@ -8085,8 +8094,14 @@ impl FlowlistApp {
             }
             // Modals without text fields still need Escape and Return.
             if stroke.key == "escape" {
+                if self.settings_align_menu.is_some() {
+                    self.settings_align_menu = None;
+                    cx.notify();
+                    return;
+                }
                 if self.settings_layout_menu_open {
                     self.settings_layout_menu_open = false;
+        self.settings_align_menu = None;
                     cx.notify();
                     return;
                 }
@@ -11948,6 +11963,9 @@ impl Render for FlowlistApp {
             root = root.child(self.render_quick_open(window, cx));
         }
         if let Some(layer) = self.render_settings_layout_menu_layer(cx) {
+            root = root.child(layer);
+        }
+        if let Some(layer) = self.render_settings_align_menu_layer(cx) {
             root = root.child(layer);
         }
         if let Some(layer) = self.render_view_menu_layer(cx) {

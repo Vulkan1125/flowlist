@@ -7,7 +7,7 @@ use std::rc::Rc;
 use chrono::{Datelike, Duration, NaiveDate};
 use gpui::{
     AnyElement, Context, CursorStyle, DragMoveEvent, IntoElement, MouseButton, ScrollDelta,
-    SharedString, TextRun, Window, div, font, prelude::*, px,
+    SharedString, TextAlign, TextRun, Window, div, font, prelude::*, px,
 };
 
 use flowlist_core::command::{Command, ProjectPatch};
@@ -283,7 +283,7 @@ pub(super) fn column_widths(
     ids: &[&str],
     overrides: &BTreeMap<String, f32>,
     _basis: f32,
-    requirements: &BTreeMap<String, f32>,
+    _requirements: &BTreeMap<String, f32>,
 ) -> Vec<f32> {
     if ids.is_empty() {
         return Vec::new();
@@ -3526,6 +3526,7 @@ impl FlowlistApp {
         .map(|width| width.round())
         .collect();
         let dragging = cx.has_active_drag();
+        let header_align = self.store.db().settings.column_header_align;
         let mut line = div().flex().items_center().child(div().flex_grow());
         for (index, id) in ids.iter().enumerate() {
             let column = *id;
@@ -3554,7 +3555,20 @@ impl FlowlistApp {
                 .when(index == 0, |this| this.ml(px(12.)))
                 .flex()
                 .items_center()
-                .justify_center()
+                .when(header_align == flowlist_core::model::ColumnAlign::Left, |this| {
+                    this.justify_start()
+                })
+                .when(header_align == flowlist_core::model::ColumnAlign::Center, |this| {
+                    this.justify_center()
+                })
+                .when(header_align == flowlist_core::model::ColumnAlign::Right, |this| {
+                    this.justify_end()
+                })
+                .text_align(match header_align {
+                    flowlist_core::model::ColumnAlign::Left => TextAlign::Left,
+                    flowlist_core::model::ColumnAlign::Center => TextAlign::Center,
+                    flowlist_core::model::ColumnAlign::Right => TextAlign::Right,
+                })
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .rounded_sm()
@@ -4325,6 +4339,7 @@ impl FlowlistApp {
             .map(|width| width.round())
             .collect();
             let total: f32 = widths.iter().sum();
+            let value_align = self.store.db().settings.column_value_align;
             // A definite title width lets the text ellipsize instead of being
             // clipped mid-word by the next column.
             let titles_width =
@@ -4362,7 +4377,20 @@ impl FlowlistApp {
                     .h(px(22.))
                     .flex()
                     .items_center()
-                    .justify_center()
+                    .when(value_align == flowlist_core::model::ColumnAlign::Left, |this| {
+                        this.justify_start()
+                    })
+                    .when(value_align == flowlist_core::model::ColumnAlign::Center, |this| {
+                        this.justify_center()
+                    })
+                    .when(value_align == flowlist_core::model::ColumnAlign::Right, |this| {
+                        this.justify_end()
+                    })
+                    .text_align(match value_align {
+                        flowlist_core::model::ColumnAlign::Left => TextAlign::Left,
+                        flowlist_core::model::ColumnAlign::Center => TextAlign::Center,
+                        flowlist_core::model::ColumnAlign::Right => TextAlign::Right,
+                    })
                     .w(px(width))
                     .flex_shrink_0()
                     .when(index == 0, |this| this.ml(px(12.)))
@@ -4370,7 +4398,6 @@ impl FlowlistApp {
                     .whitespace_nowrap()
                     .truncate()
                     .text_ellipsis()
-                    .text_center()
                     .px_1()
                     .text_xs()
                     .text_color(theme.text_faint)
