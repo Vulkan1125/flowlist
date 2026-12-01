@@ -412,18 +412,36 @@ fn parse(notes: &str) -> Vec<Block> {
                 .or_else(|| trimmed.strip_prefix("* "))
                 .or_else(|| trimmed.strip_prefix("+ "))
                 .unwrap_or(&trimmed[1..]);
+            let text = join_continuation(
+                &lines,
+                &mut index,
+                rest.to_string(),
+                raw.ends_with("  "),
+            );
             blocks.push(Block::Bullet(
                 level,
-                parse_inline(rest, SpanStyle::default()),
+                parse_inline(&text, SpanStyle::default()),
             ));
         } else if let Some((number, rest)) = numbered(trimmed) {
+            let text = join_continuation(
+                &lines,
+                &mut index,
+                rest.to_string(),
+                raw.ends_with("  "),
+            );
             blocks.push(Block::Numbered(
                 number,
                 level,
-                parse_inline(rest, SpanStyle::default()),
+                parse_inline(&text, SpanStyle::default()),
             ));
         } else if let Some(rest) = trimmed.strip_prefix("> ") {
-            blocks.push(Block::Quote(parse_inline(rest, SpanStyle::default())));
+            let text = join_continuation(
+                &lines,
+                &mut index,
+                rest.to_string(),
+                raw.ends_with("  "),
+            );
+            blocks.push(Block::Quote(parse_inline(&text, SpanStyle::default())));
         } else if let Some((alt, path, consumed)) = parse_image(trimmed)
             && consumed == trimmed.len()
         {
@@ -435,26 +453,12 @@ fn parse(notes: &str) -> Vec<Block> {
             // A paragraph may be wrapped over several source lines. Join them
             // with a space, the way CommonMark renders a soft break, so notes
             // written in a fixed-width editor reflow to the panel.
-            let mut text = line.to_string();
-            let mut hard_break = raw.ends_with("  ");
-            while index + 1 < lines.len() {
-                let next_raw = lines[index + 1];
-                let next = next_raw.trim_end();
-                if next.trim().is_empty() || starts_block(next.trim_start()) {
-                    break;
-                }
-                index += 1;
-                if text.ends_with('\\') {
-                    text.pop();
-                    text.push('\n');
-                } else if hard_break {
-                    text.push('\n');
-                } else {
-                    text.push(' ');
-                }
-                text.push_str(next.trim_start());
-                hard_break = next_raw.ends_with("  ");
-            }
+            let text = join_continuation(
+                &lines,
+                &mut index,
+                line.to_string(),
+                raw.ends_with("  "),
+            );
             blocks.push(Block::Paragraph(parse_inline(
                 &text,
                 SpanStyle::default(),
@@ -464,6 +468,36 @@ fn parse(notes: &str) -> Vec<Block> {
     }
     renumber_lists(&mut blocks);
     blocks
+}
+
+/// Append the wrapped lines that belong to `text`. A list item or paragraph
+/// continues until a blank line or the start of another block, so the item's
+/// text reflows under its own marker instead of falling back to the margin.
+fn join_continuation(
+    lines: &[&str],
+    index: &mut usize,
+    mut text: String,
+    mut hard_break: bool,
+) -> String {
+    while *index + 1 < lines.len() {
+        let next_raw = lines[*index + 1];
+        let next = next_raw.trim_end();
+        if next.trim().is_empty() || starts_block(next.trim_start()) {
+            break;
+        }
+        *index += 1;
+        if text.ends_with('\\') {
+            text.pop();
+            text.push('\n');
+        } else if hard_break {
+            text.push('\n');
+        } else {
+            text.push(' ');
+        }
+        text.push_str(next.trim_start());
+        hard_break = next_raw.ends_with("  ");
+    }
+    text
 }
 
 /// A line that starts a block other than a paragraph. Paragraph reflow must
@@ -730,6 +764,56 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    fn items(notes: &str) -> Vec<String> {
+        parse(notes)
+            .into_iter()
+            .filter_map(|block| match block {
+                Block::Bullet(_, inlines) | Block::Numbered(_, _, inlines) => {
+                    Some(text(&inlines))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn wrapped_list_items_keep_their_text_together() {
+        assert_eq!(
+            items("1. First line\ncontinues here\nand ends here."),
+            vec!["First line continues here and ends here."]
+        );
+        assert_eq!(
+            items("- First line\ncontinues here"),
+            vec!["First line continues here"]
+        );
+    }
+
+    #[test]
+    fn a_blank_line_ends_a_list_item() {
+        let blocks = parse("1. First line\n\nA new paragraph");
+        assert_eq!(blocks.len(), 3);
+        assert!(matches!(blocks[0], Block::Numbered(1, _, _)));
+        assert!(matches!(blocks[1], Block::Blank));
+        assert_eq!(
+            blocks[2],
+            Block::Paragraph(parse_inline("A new paragraph", SpanStyle::default()))
+        );
+    }
+
+    #[test]
+    fn a_nested_item_is_not_absorbed() {
+        let items = items("1. Parent item\n- Nested item");
+        assert_eq!(items, vec!["Parent item", "Nested item"]);
+    }
+
+    #[test]
+    fn a_hard_break_inside_an_item_survives() {
+        assert_eq!(
+            items("1. First line  \nSecond line"),
+            vec!["First line\nSecond line"]
+        );
     }
 
     #[test]
