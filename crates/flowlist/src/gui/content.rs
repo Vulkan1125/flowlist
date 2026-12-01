@@ -4023,7 +4023,7 @@ impl FlowlistApp {
         let title_line = div()
             .flex()
             .items_center()
-            .flex_1()
+            .flex_shrink()
             .min_w_0()
             .overflow_hidden()
             .whitespace_nowrap()
@@ -4210,8 +4210,11 @@ impl FlowlistApp {
                         .items_center()
                         .h_full()
                         .gap_1()
-                        // The gap before the flag is part of the toggle target,
-                        // so a small chevron is not a pixel hunt.
+                        // The gaps either side of the chevron are toggle
+                        // targets, so a small chevron is not a pixel hunt.
+                        // The right pad is one task circle (16px), which is
+                        // also the gap before the flag.
+                        .pl(px(8.))
                         .pr(px(16.))
                         .text_color(theme.text_faint)
                         .flow_tip(
@@ -4290,14 +4293,11 @@ impl FlowlistApp {
         let leading = div()
             .flex()
             .items_center()
-            .gap_2()
-            .flex_grow()
             .flex_shrink()
             .min_w_0()
             .overflow_hidden()
-            .pr_3()
             .child(checkbox)
-            .child(title_line)
+            .child(title_line.pl(px(8.)))
             .when_some(disclosure, |this, disclosure| this.child(disclosure));
         let content = if fluid {
             let first_line = leading
@@ -4309,7 +4309,7 @@ impl FlowlistApp {
                 .flex()
                 .flex_wrap()
                 .items_center()
-                .justify_end()
+                .justify_start()
                 .gap_2()
                 .pl_2()
                 .pr_4()
