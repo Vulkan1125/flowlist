@@ -2355,49 +2355,57 @@ impl FlowlistApp {
             let mut row = div().flex().gap_1();
             for option in pair {
                 let option = *option;
-                let selected = self.group == option;
+                // Grouping by the view's own subject only repeats the page
+                // title, so the choice is greyed out and does nothing.
+                let disabled = self.redundant_grouping(&self.view, option);
+                let selected = self.group == option && !disabled;
                 let slug = option.map(group_slug).unwrap_or("default");
                 let key = format!("group:{slug}");
                 let sink = self.header_view_boxes.clone();
-                row = row.child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .px_2()
-                        .py_1()
-                        .rounded_sm()
-                        .text_xs()
-                        .whitespace_nowrap()
-                        .text_color(if selected {
-                            theme.accent
-                        } else {
-                            theme.text_dim
-                        })
-                        .bg(if selected {
-                            theme.selection
-                        } else {
-                            theme.clear
-                        })
-                        .cursor_pointer()
+                let mut item = div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .px_2()
+                    .py_1()
+                    .rounded_sm()
+                    .text_xs()
+                    .whitespace_nowrap()
+                    .text_color(if disabled {
+                        theme.text_faint
+                    } else if selected {
+                        theme.accent
+                    } else {
+                        theme.text_dim
+                    })
+                    .bg(if selected {
+                        theme.selection
+                    } else {
+                        theme.clear
+                    })
+                    .on_children_prepainted(move |bounds, _, _| {
+                        if let Some(bounds) = bounds.first() {
+                            sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
+                        }
+                    })
+                    .id(super::sid(format!("view-group:{slug}")))
+                    .child(group_label(option))
+                    .when(selected, |this| {
+                        this.child(icons::icon(Icon::Check, 11.0, theme.accent))
+                    });
+                item = if disabled {
+                    item.cursor_default()
+                } else {
+                    item.cursor_pointer()
                         .hover(|style| style.bg(theme.hover))
-                        .on_children_prepainted(move |bounds, _, _| {
-                            if let Some(bounds) = bounds.first() {
-                                sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
-                            }
-                        })
-                        .id(super::sid(format!("view-group:{slug}")))
-                        .child(group_label(option))
-                        .when(selected, |this| {
-                            this.child(icons::icon(Icon::Check, 11.0, theme.accent))
-                        })
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.choose_group(option, cx)),
-                        ),
-                );
+                        )
+                };
+                row = row.child(item);
             }
             if pair.len() == 1 {
                 row = row.child(div().flex_1());
@@ -2786,8 +2794,15 @@ impl FlowlistApp {
             && groups
                 .iter()
                 .any(|group| !self.forecast_events_for_group(&group.key).is_empty());
+        // A grouping the user picked is always shown, even when the view
+        // happens to contain a single group. Otherwise choosing "group by
+        // project" on a one-project view would look like it did nothing.
+        // "None" still folds into the single "all" group below, and a project
+        // view grouped by its own project would only repeat the page title.
+        let explicit_grouping = self.group.is_some_and(|group| group != GroupBy::None);
         let show_headers = (groups.len() > 1 && !matches!(self.view, View::Project(_)))
             || has_group_events
+            || explicit_grouping
             || matches!(
                 self.view,
                 View::Builtin(BuiltinPerspective::Projects) | View::Folder(_) | View::Custom(_)
@@ -2806,7 +2821,6 @@ impl FlowlistApp {
             && groups[0].rows.is_empty()
             && groups[0].projects.is_empty()
             && !has_group_events
-            && !show_headers
             && !hidden_completed;
         if groups.is_empty() || entirely_empty {
             if !self.search.is_empty() {
@@ -2891,6 +2905,18 @@ impl FlowlistApp {
             };
             return self.render_empty(title, detail).into_any_element();
         }
+        // The heading a single group would repeat: its own view subject.
+        let own_group_key = match &self.view {
+            View::Project(id) => Some(format!("project:{id}")),
+            View::Tag(id) => Some(format!("tag:{id}")),
+            _ => None,
+        };
+        self.content_group_titles.borrow_mut().clear();
+        for group in groups {
+            self.content_group_titles
+                .borrow_mut()
+                .insert(group.key.clone(), group.title.clone());
+        }
         let mut first_group = true;
         for group in groups {
             if !first_group {
@@ -2903,7 +2929,10 @@ impl FlowlistApp {
             );
             let completed_group = group.key.starts_with("project-completed:");
             let heading_shown = completed_group
-                || (show_headers && !(groups.len() == 1 && group.key == "all"));
+                || (show_headers
+                    && !(groups.len() == 1
+                        && (group.key == "all"
+                            || own_group_key.as_deref() == Some(group.key.as_str()))));
             let indented = heading_shown;
             if heading_shown {
                 list = list.child(self.render_group_header(group, open, cx));

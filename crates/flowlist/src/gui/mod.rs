@@ -805,6 +805,7 @@ pub struct FlowlistApp {
     content_rows: Rc<RefCell<Vec<PaintedTaskRow>>>,
     /// Group header boxes on the last frame, keyed by group key.
     content_group_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
+    content_group_titles: Rc<RefCell<BTreeMap<String, String>>>,
     /// Task row boxes, keyed by task id.
     content_row_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
     /// Forecast project row boxes, keyed by project id.
@@ -1447,6 +1448,7 @@ impl FlowlistApp {
             content_drop_target: None,
             content_rows: Rc::new(RefCell::new(Vec::new())),
             content_group_boxes: Rc::new(RefCell::new(BTreeMap::new())),
+            content_group_titles: Rc::new(RefCell::new(BTreeMap::new())),
             content_row_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             content_project_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             favicons: Rc::new(RefCell::new(BTreeMap::new())),
@@ -2299,6 +2301,30 @@ impl FlowlistApp {
 
     /// Restore layout for the view that is now active. Views without a saved
     /// record start clean rather than inheriting the previous view's filters.
+    /// Grouping a view by the very thing that defines it only repeats the
+    /// page title, so the choice is not offered. A project view always holds
+    /// one project; a tag view is opened for one tag. A tag with children is
+    /// the exception: its view spans the children, so grouping by tag still
+    /// separates them.
+    fn redundant_grouping(&self, view: &View, group: Option<GroupBy>) -> bool {
+        match (view, group) {
+            (View::Project(_), Some(GroupBy::Project)) => true,
+            (View::Tag(id), Some(GroupBy::Tag)) => {
+                !self.store.db().tags.values().any(|tag| tag.parent.as_ref() == Some(id))
+            }
+            _ => false,
+        }
+    }
+
+    /// The Group menu entries the current view greys out.
+    fn disabled_groupings(&self) -> Vec<String> {
+        [GroupBy::Project, GroupBy::Tag]
+            .into_iter()
+            .filter(|group| self.redundant_grouping(&self.view, Some(*group)))
+            .map(|group| format!("group:{}", group_slug(group)))
+            .collect()
+    }
+
     fn restore_view_options(&mut self) {
         let saved = self.view_options.get(&self.view.key()).cloned();
         let mut options = saved.clone().unwrap_or_default();
@@ -2310,6 +2336,11 @@ impl FlowlistApp {
         let state = restored_view_state(&self.view, &options);
         self.sort = state.sort;
         self.group = state.group;
+        // The menu greys out a grouping that would only repeat the page
+        // title, so an older saved value falls back to the view default.
+        if self.redundant_grouping(&self.view, self.group) {
+            self.group = None;
+        }
         self.show_completed = state.show_completed;
         self.only_available = state.only_available;
         self.hide_past = state.hide_past;
@@ -2723,6 +2754,18 @@ impl FlowlistApp {
         if let Some(group_by) = self.group {
             let rows: Vec<TaskRow> = groups.into_iter().flat_map(|group| group.rows).collect();
             groups = query::regroup(db, rows, group_by, at);
+        }
+
+        // Inside a tag view the parent path is already the page title, so a
+        // child group is headed "Client", not "Work / Client".
+        if matches!(self.view, View::Tag(_)) {
+            for group in &mut groups {
+                if group.key.starts_with("tag:") {
+                    if let Some((_, leaf)) = group.title.rsplit_once(" / ") {
+                        group.title = leaf.to_string();
+                    }
+                }
+            }
         }
 
         if !self.search.is_empty() {
@@ -10568,6 +10611,7 @@ impl FlowlistApp {
             "header_view_label": "View",
             "header_view_summary": self.view_summary(),
             "header_view_dot": self.sort.is_some() || self.group.is_some(),
+            "header_view_disabled": self.disabled_groupings(),
             "header_priority_menu": self.priority_menu_open,
             "header_priority_visible": !matches!(self.view, View::Priority(_)),
             "header_view_anchor": self.view_anchor.get().is_some(),
@@ -10993,6 +11037,8 @@ impl FlowlistApp {
                 .collect::<Vec<_>>()
         );
         state["content_groups"] = serde_json::json!(self.content_group_boxes.borrow().clone());
+        state["content_group_titles"] =
+            serde_json::json!(self.content_group_titles.borrow().clone());
         state["content_row_boxes"] = serde_json::json!(self.content_row_boxes.borrow().clone());
         state["content_projects"] = serde_json::json!(self.content_project_boxes.borrow().clone());
         state["batch_boxes"] = serde_json::json!(self.batch_boxes.borrow().clone());
