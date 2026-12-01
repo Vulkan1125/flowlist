@@ -96,12 +96,17 @@ pub struct DragForecastResize;
 /// instead of accumulating rounding drift.
 #[derive(Clone, Debug)]
 pub struct DragColumnResize {
+    /// The column whose divider was grabbed. Looked up by id so the handler
+    /// survives any re-ordering of the visible set.
+    pub id: String,
+    /// Index of that column in the frozen visible set.
     pub index: usize,
-    /// Widths of every visible column when the drag began.
+    /// Widths of every visible column when the drag began. The set is frozen
+    /// for the gesture, so these stay valid and keep the move absolute.
     pub widths: Vec<f32>,
     /// Distance from the start of the columns area to this column's left edge.
     pub prefix: f32,
-    /// Total width of all visible columns when the drag began.
+    /// Total width of the visible columns when the drag began.
     pub total: f32,
     /// True for the leading divider, which resizes from the first column's
     /// left edge instead of its right edge.

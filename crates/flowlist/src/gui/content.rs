@@ -278,7 +278,7 @@ pub(super) fn reordered_columns(
 /// or from a modest default when it has never been resized. The content floor
 /// can widen it, and the pane scales the set only when pinned columns cannot
 /// be dropped.
-fn column_widths(
+pub(super) fn column_widths(
     pane_width: f32,
     ids: &[&str],
     overrides: &BTreeMap<String, f32>,
@@ -2422,13 +2422,7 @@ impl FlowlistApp {
                 .text_color(theme.text_faint)
                 .child(label)
         };
-        let effective_columns = effective_column_ids(
-            &self.columns,
-            &self.pinned_columns,
-            self.content_pane_width(),
-            &self.column_requirements,
-            &self.column_widths,
-        );
+        let effective_columns = self.visible_columns(&self.column_requirements);
         let mut menu = div().flex().flex_col().gap(px(1.));
         if self.shared_layout_enabled {
             menu = menu.child(
@@ -3517,13 +3511,7 @@ impl FlowlistApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.theme;
-        let ids = effective_column_ids(
-            &self.columns,
-            &self.pinned_columns,
-            self.content_pane_width(),
-            requirements,
-            &self.column_widths,
-        );
+        let ids = self.visible_columns(requirements);
         if ids.is_empty() {
             return div().into_any_element();
         }
@@ -3840,15 +3828,23 @@ impl FlowlistApp {
         !self.hidden_fields.contains(id)
     }
 
-    /// Widths the Columns rows paint with right now, after any pane scaling.
-    pub(super) fn rendered_column_widths(&self) -> BTreeMap<String, f32> {
-        let ids = effective_column_ids(
+    /// The columns on screen. While a divider is being dragged this is the set
+    /// frozen at drag start, so a column cannot appear or disappear between two
+    /// mouse moves and move the grip out from under the pointer.
+    /// The columns on screen for the current pane.
+    fn visible_columns<'a>(&'a self, requirements: &BTreeMap<String, f32>) -> Vec<&'a str> {
+        effective_column_ids(
             &self.columns,
             &self.pinned_columns,
             self.content_pane_width(),
-            &self.column_requirements,
+            requirements,
             &self.column_widths,
-        );
+        )
+    }
+
+    /// Widths the Columns rows paint with right now, after any pane scaling.
+    pub(super) fn rendered_column_widths(&self) -> BTreeMap<String, f32> {
+        let ids = self.visible_columns(&self.column_requirements);
         let widths = column_widths(
             self.content_pane_width(),
             &ids,
@@ -3890,13 +3886,7 @@ impl FlowlistApp {
         // string there so a clipped title ends in an ellipsis instead of a
         // chopped word. The stored title is untouched.
         let display_title = if self.layout == session::RowLayout::Columns {
-            let ids = effective_column_ids(
-                &self.columns,
-                &self.pinned_columns,
-                self.content_pane_width(),
-                requirements,
-                &self.column_widths,
-            );
+            let ids = self.visible_columns(requirements);
             let widths = column_widths(
                 self.content_pane_width(),
                 &ids,
@@ -4323,13 +4313,7 @@ impl FlowlistApp {
                 .child(first_line)
                 .child(meta_line)
         } else {
-            let ids = effective_column_ids(
-                &self.columns,
-                &self.pinned_columns,
-                self.content_pane_width(),
-                requirements,
-                &self.column_widths,
-            );
+            let ids = self.visible_columns(requirements);
             let widths: Vec<f32> = column_widths(
                 self.content_pane_width(),
                 &ids,
@@ -4619,6 +4603,7 @@ impl FlowlistApp {
                     _ => cell,
                 };
                 let drag = DragColumnResize {
+                    id: column.to_string(),
                     index,
                     widths: widths.clone(),
                     prefix,
@@ -4657,6 +4642,7 @@ impl FlowlistApp {
                             )
                             .on_drag(
                                 DragColumnResize {
+                                    id: column.to_string(),
                                     index: 0,
                                     widths: widths.clone(),
                                     prefix: 0.0,
@@ -4715,14 +4701,14 @@ impl FlowlistApp {
                         let drag = {
                             let drag = event.drag(cx);
                             (
-                                drag.index,
+                                drag.id.clone(),
                                 drag.widths.clone(),
                                 drag.prefix,
                                 drag.total,
                                 drag.from_left,
                             )
                         };
-                        let (index, widths, prefix, total, from_left) = drag;
+                        let (id, widths, prefix, total, from_left) = drag;
                         let right = f32::from(event.bounds.origin.x + event.bounds.size.width);
                         let pointer = f32::from(event.event.position.x);
                         let desired = if from_left {
@@ -4731,11 +4717,9 @@ impl FlowlistApp {
                             let max = (usable - (total - widths[0])).max(COLUMN_MIN);
                             (first_right - pointer).clamp(COLUMN_MIN, max)
                         } else {
-                            // No fixed ceiling: the pointer decides the width
-                            // and the handler stops it at the content floor.
                             (pointer + 2.5 - (right - total) - prefix).max(COLUMN_MIN)
                         };
-                        this.resize_column_drag(index, &widths, desired, from_left, cx);
+                        this.resize_column_drag(&id, &widths, desired, from_left, cx);
                     },
                 ))
                 .on_mouse_up(

@@ -6004,7 +6004,7 @@ impl FlowlistApp {
     /// when the drag ends so a fast drag does not write the file every frame.
     fn resize_column_drag(
         &mut self,
-        index: usize,
+        id: &str,
         start: &[f32],
         desired: f32,
         from_left: bool,
@@ -6017,11 +6017,29 @@ impl FlowlistApp {
             &self.column_requirements,
             &self.column_widths,
         );
-        if start.len() != ids.len() || index >= start.len() {
+        let Some(index) = ids.iter().position(|column| *column == id) else {
+            return;
+        };
+        // The set can change between two mouse moves when a dropped column
+        // returns. Fall back to the widths on screen instead of stranding the
+        // gesture on a length mismatch.
+        let live: Vec<f32> = if start.len() == ids.len() {
+            start.to_vec()
+        } else {
+            let painted = content::column_widths(
+                self.content_pane_width(),
+                &ids,
+                &self.column_widths,
+                self.column_width_basis,
+                &self.column_requirements,
+            );
+            painted
+        };
+        if index >= live.len() {
             return;
         }
+        let mut widths = live;
         let usable = content::column_usable_width(self.content_pane_width());
-        let mut widths = start.to_vec();
         let mut touched: Vec<usize> = Vec::new();
         // A manual drag may narrow a column below its text width; the value
         // then ellipsizes. Only the automatic fit respects content floors.
