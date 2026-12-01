@@ -7606,9 +7606,26 @@ impl FlowlistApp {
         // shortcuts cannot edit or move the list behind it.
         if self.notes_expanded {
             if self.notes_read_mode {
+                let line = (self.notes_font_size * 1.55).max(20.0);
+                let page = (f32::from(self.notes_preview_scroll.bounds().size.height) * 0.85)
+                    .max(line);
                 match stroke.key.as_str() {
                     "escape" => self.close_notes_expanded(false, cx),
                     "enter" | "return" if mods.platform => self.close_notes_expanded(true, cx),
+                    "space" if mods.shift => self.scroll_notes_reader(-page, cx),
+                    "space" => self.scroll_notes_reader(page, cx),
+                    "pagedown" => self.scroll_notes_reader(page, cx),
+                    "pageup" => self.scroll_notes_reader(-page, cx),
+                    "down" => self.scroll_notes_reader(line, cx),
+                    "up" => self.scroll_notes_reader(-line, cx),
+                    "j" if !mods.platform => self.scroll_notes_reader(line, cx),
+                    "k" if !mods.platform => self.scroll_notes_reader(-line, cx),
+                    "g" if !mods.platform && mods.shift => {
+                        self.scroll_notes_reader(f32::INFINITY, cx)
+                    }
+                    "g" if !mods.platform => self.scroll_notes_reader(f32::NEG_INFINITY, cx),
+                    "home" => self.scroll_notes_reader(f32::NEG_INFINITY, cx),
+                    "end" => self.scroll_notes_reader(f32::INFINITY, cx),
                     _ => {}
                 }
                 return;
@@ -9252,6 +9269,23 @@ impl FlowlistApp {
     fn adjust_note_font(&mut self, delta: f32, cx: &mut Context<Self>) {
         self.notes_font_size = (self.notes_font_size + delta).clamp(12.0, 22.0);
         self.save_session();
+        cx.notify();
+    }
+
+    /// Move the expanded reader by `delta` pixels; positive scrolls down.
+    /// The reader and the wheel share one clamp against the content height.
+    fn scroll_notes_reader(&mut self, delta: f32, cx: &mut Context<Self>) {
+        if !self.notes_expanded || !self.notes_read_mode {
+            return;
+        }
+        let handle = &self.notes_preview_scroll;
+        let max = f32::from(handle.max_offset().height).max(0.0);
+        let current = (-f32::from(handle.offset().y)).clamp(0.0, max);
+        let next = (current + delta).clamp(0.0, max);
+        if (next - current).abs() < 0.5 {
+            return;
+        }
+        handle.set_offset(point(px(0.0), px(-next)));
         cx.notify();
     }
 
@@ -10943,6 +10977,9 @@ impl FlowlistApp {
             serde_json::json!(anchor(self.inspector_priority_anchor.get()));
         state["notes_expanded"] = serde_json::json!(self.notes_expanded);
         state["notes_read_mode"] = serde_json::json!(self.notes_read_mode);
+        let notes_scrolled = (-f32::from(self.notes_preview_scroll.offset().y)).max(0.0);
+        let notes_max = f32::from(self.notes_preview_scroll.max_offset().height).max(0.0);
+        state["notes_scroll"] = serde_json::json!([notes_scrolled, notes_max]);
         state["notes_pending"] = serde_json::json!(self.notes_pending_attachments.len());
         state["notes_text"] = serde_json::json!(self.notes_expanded.then(|| self.field.text().to_string()));
         state["notes_cursor"] = serde_json::json!(self.notes_expanded.then(|| self.field.cursor()));
