@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.13.2 — 2026-12-01
+
+### What's new
+
+- **Read notes without leaving the keyboard.** The expanded Notes reader
+  scrolls with Space and Shift+Space, Page Up/Down, the arrow keys, `j`/`k`,
+  `g`/`G` and Home/End, and carries a thin overlay scrollbar you can drag or
+  click.
+- **A grouping you choose always shows its header.** Grouping a view by
+  project or tag now paints the heading even when every task lands in one
+  group, and it folds like any other. A parent tag view can group by its child
+  tags, headed by the child name alone, and the Group menu greys out a choice
+  that would only repeat the page title.
+- **Columns the view already answers stay out of the way.** The Project column
+  disappears in a project view, a folder's project sections and a project
+  grouping; the Tags column disappears in a tag grouping and in a tag view
+  whose rows share one tag. Group a folder or tag view by anything else and
+  the column returns. Nested tags read as their child name, a folder view
+  labels rows with the bare project name, and the Layout menu greys these
+  fields and columns out with a dash.
+
+### Bug fixes
+
+- **Wrapped markdown reflows.** List items and quotes that wrap over several
+  source lines now stay one block, so continuation lines indent under the item
+  marker instead of falling back to the left margin.
+- **Scrolling a note no longer moves the inspector.** The compact Notes editor
+  owns the wheel while the pointer is over it.
+- **The Notes reader settles on open.** Its layout is measured after the first
+  frame, so the scrollbar is right immediately instead of after an unrelated
+  repaint.
+
 ## 0.13.1 — 2026-12-01
 
 ### What's new
