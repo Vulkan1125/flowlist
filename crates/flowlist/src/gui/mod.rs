@@ -1070,6 +1070,8 @@ pub struct FlowlistApp {
     notes_expanded: bool,
     notes_expanded_original: Option<String>,
     notes_expanded_scroll: ScrollHandle,
+    /// The compact inline Notes editor's viewport.
+    notes_inline_scroll: ScrollHandle,
     /// Show the live Markdown preview beside the expanded editor.
     notes_read_mode: bool,
     notes_preview_scroll: ScrollHandle,
@@ -1576,6 +1578,7 @@ impl FlowlistApp {
             notes_expanded: false,
             notes_expanded_original: None,
             notes_expanded_scroll: ScrollHandle::new(),
+            notes_inline_scroll: ScrollHandle::new(),
             notes_read_mode: false,
             notes_preview_scroll: ScrollHandle::new(),
             notes_edit_preview: session.notes_edit_preview.unwrap_or(false),
@@ -11003,6 +11006,9 @@ impl FlowlistApp {
         let notes_scrolled = (-f32::from(self.notes_preview_scroll.offset().y)).max(0.0);
         let notes_max = f32::from(self.notes_preview_scroll.max_offset().height).max(0.0);
         state["notes_scroll"] = serde_json::json!([notes_scrolled, notes_max]);
+        let inline_scrolled = (-f32::from(self.notes_inline_scroll.offset().y)).max(0.0);
+        let inline_max = f32::from(self.notes_inline_scroll.max_offset().height).max(0.0);
+        state["notes_inline_scroll"] = serde_json::json!([inline_scrolled, inline_max]);
         state["notes_pending"] = serde_json::json!(self.notes_pending_attachments.len());
         state["notes_text"] = serde_json::json!(self.notes_expanded.then(|| self.field.text().to_string()));
         state["notes_cursor"] = serde_json::json!(self.notes_expanded.then(|| self.field.cursor()));

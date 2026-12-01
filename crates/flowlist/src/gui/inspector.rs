@@ -4429,6 +4429,12 @@ impl FlowlistApp {
                             .border_color(theme.accent)
                             .bg(theme.bg)
                             .overflow_y_scroll()
+                            .track_scroll(&self.notes_inline_scroll)
+                            // The note box owns the wheel while the pointer is
+                            // over it; the inspector must not scroll behind it.
+                            .on_scroll_wheel(cx.listener(|_, _, _, cx| {
+                                cx.stop_propagation()
+                            }))
                             .child(widgets::text_area_with_size_and_cursor_plain(
                                 theme,
                                 &self.field,
