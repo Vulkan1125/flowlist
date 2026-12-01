@@ -806,6 +806,9 @@ pub struct FlowlistApp {
     /// Group header boxes on the last frame, keyed by group key.
     content_group_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
     content_group_titles: Rc<RefCell<BTreeMap<String, String>>>,
+    /// Fields and columns the current view makes redundant. Recomputed with
+    /// the rows so the list, the Layout menu and the probes all agree.
+    redundant_fields: Rc<RefCell<BTreeSet<String>>>,
     /// Task row boxes, keyed by task id.
     content_row_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
     /// Forecast project row boxes, keyed by project id.
@@ -1449,6 +1452,7 @@ impl FlowlistApp {
             content_rows: Rc::new(RefCell::new(Vec::new())),
             content_group_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             content_group_titles: Rc::new(RefCell::new(BTreeMap::new())),
+            redundant_fields: Rc::new(RefCell::new(BTreeSet::new())),
             content_row_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             content_project_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             favicons: Rc::new(RefCell::new(BTreeMap::new())),
@@ -2810,7 +2814,51 @@ impl FlowlistApp {
         {
             groups = self.focus_groups(groups);
         }
+        *self.redundant_fields.borrow_mut() = self.redundant_fields_for(&groups);
         groups
+    }
+
+    /// True when the row should not print its project name: the Projects
+    /// dashboard, or any view whose Project column is redundant.
+    fn project_label_suppressed(&self) -> bool {
+        matches!(self.view, View::Builtin(BuiltinPerspective::Projects))
+            || self.redundant_fields.borrow().contains("project")
+    }
+
+    /// The Project and Tags columns repeat what the view or the grouping
+    /// already says. Inside a tag view the Tags column is only worth showing
+    /// when a child tag tells the rows apart.
+    fn redundant_fields_for(&self, groups: &[Group]) -> BTreeSet<String> {
+        let mut hidden = BTreeSet::new();
+        // A folder paints one section per project by default; grouping it by
+        // anything else mixes projects, so the column earns its place again.
+        let folder_sections =
+            matches!(self.view, View::Folder(_)) && self.group.is_none();
+        if matches!(self.view, View::Project(_))
+            || self.group == Some(GroupBy::Project)
+            || folder_sections
+        {
+            hidden.insert("project".to_string());
+        }
+        if self.group == Some(GroupBy::Tag) {
+            hidden.insert("tags".to_string());
+        } else if matches!(self.view, View::Tag(_)) && self.group.is_none() {
+            // In a tag view the column only earns its width when the rows
+            // carry different tags — a parent tag's children, typically.
+            let db = self.store.db();
+            let mut seen = BTreeSet::new();
+            for group in groups {
+                for row in &group.rows {
+                    if let Some(task) = db.tasks.get(&row.id) {
+                        seen.extend(task.tags.iter().cloned());
+                    }
+                }
+            }
+            if seen.len() < 2 {
+                hidden.insert("tags".to_string());
+            }
+        }
+        hidden
     }
 
     fn project_groups(&self, id: &ProjectId) -> Vec<Group> {
@@ -6070,6 +6118,7 @@ impl FlowlistApp {
     ) {
         let ids = content::effective_column_ids(
             &self.columns,
+            &self.redundant_fields.borrow(),
             &self.pinned_columns,
             self.content_pane_width(),
             &self.column_requirements,
@@ -10590,8 +10639,10 @@ impl FlowlistApp {
             "density": self.density.slug(),
             "hidden_fields": self.hidden_fields.iter().cloned().collect::<Vec<_>>(),
             "columns": self.columns.clone(),
+            "redundant_fields": self.redundant_fields.borrow().iter().cloned().collect::<Vec<_>>(),
             "effective_columns": content::effective_column_ids(
                 &self.columns,
+                &self.redundant_fields.borrow(),
                 &self.pinned_columns,
                 self.content_pane_width(),
                 &self.column_requirements,

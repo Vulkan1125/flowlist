@@ -223,6 +223,7 @@ pub(super) fn trade_width(
 /// column cannot make another column appear or disappear mid-drag.
 pub(super) fn effective_column_ids<'a>(
     columns: &'a [String],
+    hidden: &BTreeSet<String>,
     pinned: &BTreeSet<String>,
     pane_width: f32,
     requirements: &BTreeMap<String, f32>,
@@ -230,6 +231,9 @@ pub(super) fn effective_column_ids<'a>(
 ) -> Vec<&'a str> {
     let usable = column_usable_width(pane_width);
     let mut ids = visible_column_ids(columns);
+    // A column the view makes redundant disappears even if it is pinned: the
+    // automatic rule wins while the condition holds.
+    ids.retain(|id| !hidden.contains(*id));
     // Drop unpinned columns until the rest can give every column the width it
     // wants. A width the user already narrowed by hand counts instead of the
     // content need, so a deliberate small column is not pushed out. Pinned
@@ -330,15 +334,18 @@ impl FlowlistApp {
                 let Some(task) = db.tasks.get(&row.id) else {
                     continue;
                 };
-                if let Some(label) =
-                    row_project_label(db, &self.view, row.project.as_ref())
-                {
+                if let Some(label) = row_project_label(
+                    db,
+                    &self.view,
+                    self.project_label_suppressed(),
+                    row.project.as_ref(),
+                ) {
                     bump("project", label.chars().count() as f32 * 6.5 + 10.0);
                 }
                 let tags: String = task
                     .tags
                     .iter()
-                    .filter_map(|tag| db.tags.get(tag).map(|tag| db.tag_path(&tag.id)))
+                    .filter_map(|tag| db.tags.get(tag).map(|tag| tag.name.clone()))
                     .take(3)
                     .map(|tag| format!("#{tag}"))
                     .collect::<Vec<_>>()
@@ -2506,38 +2513,48 @@ impl FlowlistApp {
             let mut column = div().flex_1().flex().flex_col().gap(px(1.));
             column = column.child(section("Fields · Fluid"));
             for (id, label) in FLUID_FIELDS {
-                let visible = !self.hidden_fields.contains(id);
+                // A field the view makes redundant is greyed out and inert;
+                // switching views brings it back.
+                let disabled = self.redundant_fields.borrow().contains(id);
+                let visible = !self.hidden_fields.contains(id) && !disabled;
                 let key = format!("field:{id}");
                 let sink = boxes.clone();
-                column = column.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .mx_1()
-                        .px_1()
-                        .py_1()
-                        .rounded_sm()
-                        .text_xs()
-                        .text_color(if visible {
-                            theme.text
-                        } else {
-                            theme.text_faint
-                        })
-                        .cursor_pointer()
+                let mut item = div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .mx_1()
+                    .px_1()
+                    .py_1()
+                    .rounded_sm()
+                    .text_xs()
+                    .text_color(if visible {
+                        theme.text
+                    } else {
+                        theme.text_faint
+                    })
+                    .on_children_prepainted(move |bounds, _, _| {
+                        if let Some(bounds) = bounds.first() {
+                            sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
+                        }
+                    })
+                    .id(super::sid(format!("layout-field:{id}")))
+                    .child(if disabled {
+                        layout_check_disabled(theme).into_any_element()
+                    } else {
+                        layout_check(theme, visible).into_any_element()
+                    })
+                    .child(label);
+                item = if disabled {
+                    item.cursor_default()
+                } else {
+                    item.cursor_pointer()
                         .hover(|style| style.bg(theme.hover))
-                        .on_children_prepainted(move |bounds, _, _| {
-                            if let Some(bounds) = bounds.first() {
-                                sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
-                            }
-                        })
-                        .id(super::sid(format!("layout-field:{id}")))
-                        .child(layout_check(theme, visible))
-                        .child(label)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.toggle_hidden_field(id, cx)
-                        })),
-                );
+                        }))
+                };
+                column = column.child(item);
             }
             column
         };
@@ -2545,8 +2562,10 @@ impl FlowlistApp {
             let mut column = div().flex_1().flex().flex_col().gap(px(1.));
             column = column.child(section("Columns"));
             for (id, label) in COLUMN_FIELDS {
-                let visible = self.columns.iter().any(|column| column == id);
-                let pinned = self.pinned_columns.contains(id);
+                // A column the view makes redundant is greyed out and inert.
+                let disabled = self.redundant_fields.borrow().contains(id);
+                let visible = self.columns.iter().any(|column| column == id) && !disabled;
+                let pinned = self.pinned_columns.contains(id) && !disabled;
                 let auto_hidden =
                     visible && !effective_columns.iter().any(|column| *column == id);
                 let key = format!("column:{id}");
@@ -2554,89 +2573,92 @@ impl FlowlistApp {
                 let pin_key = format!("pin:{id}");
                 let pin_sink = boxes.clone();
                 let pin_id = id.to_string();
-                column = column.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .mx_1()
-                        .px_1()
-                        .py_1()
-                        .rounded_sm()
-                        .text_xs()
-                        .text_color(if visible {
-                            theme.text
-                        } else {
-                            theme.text_faint
-                        })
-                        .cursor_pointer()
-                        .hover(|style| style.bg(theme.hover))
-                        .on_children_prepainted(move |bounds, _, _| {
-                            if let Some(bounds) = bounds.first() {
-                                sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
-                            }
-                        })
-                        .id(super::sid(format!("layout-column:{id}")))
-                        .child(layout_check(theme, visible))
-                        .child(label)
-                        .when(auto_hidden, |this| {
-                            this.child(
+                let mut item = div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .mx_1()
+                    .px_1()
+                    .py_1()
+                    .rounded_sm()
+                    .text_xs()
+                    .text_color(if visible {
+                        theme.text
+                    } else {
+                        theme.text_faint
+                    })
+                    .on_children_prepainted(move |bounds, _, _| {
+                        if let Some(bounds) = bounds.first() {
+                            sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
+                        }
+                    })
+                    .id(super::sid(format!("layout-column:{id}")))
+                    .child(if disabled {
+                        layout_check_disabled(theme).into_any_element()
+                    } else {
+                        layout_check(theme, visible).into_any_element()
+                    })
+                    .child(label)
+                    .when(auto_hidden, |this| {
+                        this.child(div().text_color(theme.text_faint).child("auto"))
+                    })
+                    .child(div().flex_grow());
+                if !disabled {
+                    item = item.child(
+                        div()
+                            .on_children_prepainted(move |bounds, _, _| {
+                                if let Some(bounds) = bounds.first() {
+                                    pin_sink
+                                        .borrow_mut()
+                                        .insert(pin_key.clone(), bounds_box(bounds));
+                                }
+                            })
+                            .child(
                                 div()
-                                    .text_color(theme.text_faint)
-                                    .child("auto"),
-                            )
-                        })
-                        .child(div().flex_grow())
-                        .child(
-                            div()
-                                .on_children_prepainted(move |bounds, _, _| {
-                                    if let Some(bounds) = bounds.first() {
-                                        pin_sink
-                                            .borrow_mut()
-                                            .insert(pin_key.clone(), bounds_box(bounds));
-                                    }
-                                })
-                                .child(
-                                    div()
-                                        .id(super::sid(format!("layout-pin:{id}")))
-                                        .p(px(2.))
-                                        .rounded_sm()
-                                        .cursor_pointer()
-                                        .when(pinned, |this| this.bg(theme.accent_soft))
-                                        .hover(|style| style.bg(theme.hover))
-                                        .flow_tip(
-                                            self,
-                                            cx,
-                                            theme,
-                                            if pinned {
-                                                "Pinned — click to unpin"
-                                            } else {
-                                                "Always show this column"
-                                            },
-                                        )
-                                        .child(icons::icon(
-                                            Icon::Pin,
-                                            if pinned { 13.0 } else { 11.0 },
-                                            if pinned {
-                                                theme.accent
-                                            } else {
-                                                theme.text_faint
-                                            },
-                                        ))
-                                        .on_mouse_down(
-                                            MouseButton::Left,
-                                            cx.listener(|_, _, _, cx| cx.stop_propagation()),
-                                        )
-                                        .on_click(cx.listener(
-                                            move |this, _, _, cx| {
-                                                cx.stop_propagation();
-                                                this.toggle_pinned_column(&pin_id, cx);
-                                            },
-                                        )),
-                                ),
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| this.toggle_column(id, cx))),
-                );
+                                    .id(super::sid(format!("layout-pin:{id}")))
+                                    .p(px(2.))
+                                    .rounded_sm()
+                                    .cursor_pointer()
+                                    .when(pinned, |this| this.bg(theme.accent_soft))
+                                    .hover(|style| style.bg(theme.hover))
+                                    .flow_tip(
+                                        self,
+                                        cx,
+                                        theme,
+                                        if pinned {
+                                            "Pinned — click to unpin"
+                                        } else {
+                                            "Always show this column"
+                                        },
+                                    )
+                                    .child(icons::icon(
+                                        Icon::Pin,
+                                        if pinned { 13.0 } else { 11.0 },
+                                        if pinned {
+                                            theme.accent
+                                        } else {
+                                            theme.text_faint
+                                        },
+                                    ))
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(|_, _, _, cx| cx.stop_propagation()),
+                                    )
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.toggle_pinned_column(&pin_id, cx);
+                                    })),
+                            ),
+                    );
+                }
+                item = if disabled {
+                    item.cursor_default()
+                } else {
+                    item.cursor_pointer()
+                        .hover(|style| style.bg(theme.hover))
+                        .on_click(cx.listener(move |this, _, _, cx| this.toggle_column(id, cx)))
+                };
+                column = column.child(item);
             }
             column
         };
@@ -3868,7 +3890,7 @@ impl FlowlistApp {
     /// True when a fluid metadata field is switched on. The hidable set is
     /// `FLUID_FIELDS`; the title, circle, chevron and drag targets never ask.
     fn fluid_field_visible(&self, id: &str) -> bool {
-        !self.hidden_fields.contains(id)
+        !self.hidden_fields.contains(id) && !self.redundant_fields.borrow().contains(id)
     }
 
     /// The columns on screen. While a divider is being dragged this is the set
@@ -3876,8 +3898,10 @@ impl FlowlistApp {
     /// mouse moves and move the grip out from under the pointer.
     /// The columns on screen for the current pane.
     fn visible_columns<'a>(&'a self, requirements: &BTreeMap<String, f32>) -> Vec<&'a str> {
+        let hidden = self.redundant_fields.borrow();
         effective_column_ids(
             &self.columns,
+            &hidden,
             &self.pinned_columns,
             self.content_pane_width(),
             requirements,
@@ -3986,13 +4010,20 @@ impl FlowlistApp {
         let due = db.effective_due(&id);
         let defer = db.effective_defer(&id);
         let planned = db.effective_planned(&id);
+        // A nested tag reads as its child name; the parent path is context,
+        // not something every row needs to repeat.
         let tags: Vec<String> = task
             .tags
             .iter()
-            .filter_map(|tag| db.tags.get(tag).map(|tag| db.tag_path(&tag.id)))
+            .filter_map(|tag| db.tags.get(tag).map(|tag| tag.name.clone()))
             .take(3)
             .collect();
-        let project = row_project_label(db, &self.view, task.project.as_ref());
+        let project = row_project_label(
+            db,
+            &self.view,
+            self.project_label_suppressed(),
+            task.project.as_ref(),
+        );
         let availability = row.availability.clone();
         let on_hold = db
             .effective_project(&id)
@@ -5501,6 +5532,21 @@ fn toolbar_chip(
 }
 
 /// The small checked square used by the Layout menu's field and column rows.
+/// A greyed-out option: an empty box with a dash instead of a check, the
+/// usual convention for "not available here".
+fn layout_check_disabled(theme: super::theme::Theme) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .size(px(13.))
+        .rounded_sm()
+        .border_1()
+        .border_color(theme.border)
+        .child(div().w(px(7.)).h(px(1.)).bg(theme.text_faint))
+}
+
 fn layout_check(theme: super::theme::Theme, checked: bool) -> impl IntoElement {
     div()
         .flex()
@@ -5517,14 +5563,30 @@ fn layout_check(theme: super::theme::Theme, checked: bool) -> impl IntoElement {
         })
 }
 
-fn row_project_label(db: &Db, view: &View, project: Option<&ProjectId>) -> Option<String> {
+/// Whether the row should carry its project name. The Projects dashboard and
+/// any view that already paints the project (a project view, a folder's
+/// project sections, a project grouping) leave it to the heading.
+fn row_project_label(
+    db: &Db,
+    view: &View,
+    suppressed: bool,
+    project: Option<&ProjectId>,
+) -> Option<String> {
     let project = project?;
-    match view {
-        View::Builtin(BuiltinPerspective::Projects)
-        | View::Project(_)
-        | View::Folder(_) => None,
-        _ => Some(db.project_path(project)),
+    if suppressed {
+        return None;
     }
+    // A folder view already names the folder, so the row only needs the
+    // project itself.
+    if matches!(view, View::Folder(_)) {
+        return Some(
+            db.projects
+                .get(project)
+                .map(|project| project.name.clone())
+                .unwrap_or_else(|| db.project_path(project)),
+        );
+    }
+    Some(db.project_path(project))
 }
 
 /// Date marks sit a hair high so their optical center matches the x-height
@@ -5608,21 +5670,21 @@ mod tests {
             .map(|id| id.to_string())
             .collect();
         let none = BTreeSet::new();
-        let wide = effective_column_ids(&columns, &none, 1254.0, &static_column_requirements(), &BTreeMap::new());
+        let wide = effective_column_ids(&columns, &BTreeSet::new(), &none, 1254.0, &static_column_requirements(), &BTreeMap::new());
         assert_eq!(wide.len(), 6);
-        let narrow = effective_column_ids(&columns, &none, 694.0, &static_column_requirements(), &BTreeMap::new());
+        let narrow = effective_column_ids(&columns, &BTreeSet::new(), &none, 694.0, &static_column_requirements(), &BTreeMap::new());
         assert!(narrow.contains(&"due"), "{narrow:?}");
         assert!(narrow.contains(&"flag"), "{narrow:?}");
         assert!(!narrow.contains(&"defer"), "{narrow:?}");
         assert!(!narrow.contains(&"checklist"), "{narrow:?}");
 
         let pinned = BTreeSet::from(["tags".to_string(), "due".to_string()]);
-        let narrow = effective_column_ids(&columns, &pinned, 694.0, &static_column_requirements(), &BTreeMap::new());
+        let narrow = effective_column_ids(&columns, &BTreeSet::new(), &pinned, 694.0, &static_column_requirements(), &BTreeMap::new());
         assert!(narrow.contains(&"tags"), "{narrow:?}");
         assert!(narrow.contains(&"due"), "{narrow:?}");
         assert!(narrow.len() < 6, "{narrow:?}");
         // Widening brings the dropped column back.
-        let wide = effective_column_ids(&columns, &pinned, 1254.0, &static_column_requirements(), &BTreeMap::new());
+        let wide = effective_column_ids(&columns, &BTreeSet::new(), &pinned, 1254.0, &static_column_requirements(), &BTreeMap::new());
         assert_eq!(wide.len(), 6);
     }
 
@@ -5648,6 +5710,25 @@ mod tests {
     }
 
     #[test]
+    fn a_redundant_column_disappears_even_when_pinned() {
+        let columns: Vec<String> = ["project", "tags", "due"]
+            .iter()
+            .map(|id| id.to_string())
+            .collect();
+        let pinned = BTreeSet::from(["project".to_string(), "due".to_string()]);
+        let hidden = BTreeSet::from(["project".to_string()]);
+        let ids = effective_column_ids(
+            &columns,
+            &hidden,
+            &pinned,
+            1254.0,
+            &static_column_requirements(),
+            &BTreeMap::new(),
+        );
+        assert_eq!(ids, ["tags", "due"]);
+    }
+
+    #[test]
     fn a_column_that_would_clip_is_dropped_even_when_it_is_first() {
         let columns: Vec<String> = ["tags", "due", "flag"].iter().map(|id| id.to_string()).collect();
         let pinned = BTreeSet::from(["due".to_string(), "flag".to_string()]);
@@ -5655,11 +5736,11 @@ mod tests {
         // not Tags, so the unpinned first column goes instead of clipping.
         let mut requirements = static_column_requirements();
         requirements.insert("tags".to_string(), 300.0);
-        let ids = effective_column_ids(&columns, &pinned, 694.0, &requirements, &BTreeMap::new());
+        let ids = effective_column_ids(&columns, &BTreeSet::new(), &pinned, 694.0, &requirements, &BTreeMap::new());
         assert_eq!(ids, ["due", "flag"]);
         // Pinned columns are never dropped, even when they have to be tight.
         let pinned_all = BTreeSet::from(["tags".to_string(), "due".to_string(), "flag".to_string()]);
-        let ids = effective_column_ids(&columns, &pinned_all, 400.0, &requirements, &BTreeMap::new());
+        let ids = effective_column_ids(&columns, &BTreeSet::new(), &pinned_all, 400.0, &requirements, &BTreeMap::new());
         assert_eq!(ids.len(), 3);
     }
 
@@ -5672,7 +5753,7 @@ mod tests {
         // The user narrowed Tags by hand, so its floor is that width, not the
         // 300px the text would like. It stays and ellipsizes.
         let overrides = BTreeMap::from([("tags".to_string(), 120.0)]);
-        let ids = effective_column_ids(&columns, &pinned, 694.0, &requirements, &overrides);
+        let ids = effective_column_ids(&columns, &BTreeSet::new(), &pinned, 694.0, &requirements, &overrides);
         assert!(ids.contains(&"tags"), "{ids:?}");
     }
 
@@ -5746,26 +5827,28 @@ mod tests {
     }
 
     #[test]
-    fn folder_rows_leave_the_project_to_their_heading() {
+    fn project_labels_follow_the_column_rule() {
         let mut db = Db::new();
         let project = db.ensure_project_path("Personal/Shopping").unwrap();
         let folder = db.ensure_folder_path("Personal").unwrap();
         assert_eq!(
-            row_project_label(&db, &View::Folder(folder), Some(&project)),
+            row_project_label(&db, &View::Folder(folder.clone()), true, Some(&project)),
             None
         );
         assert_eq!(
             row_project_label(
                 &db,
                 &View::Builtin(BuiltinPerspective::Today),
-                Some(&project)
+                false,
+                Some(&project),
             )
             .as_deref(),
             Some("Personal / Shopping")
         );
+        // The folder is already the view title, so only the project is left.
         assert_eq!(
-            row_project_label(&db, &View::Project(project.clone()), Some(&project)),
-            None
+            row_project_label(&db, &View::Folder(folder), false, Some(&project)).as_deref(),
+            Some("Shopping")
         );
     }
 
