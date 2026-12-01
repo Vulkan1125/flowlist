@@ -84,6 +84,31 @@ fn column_label(id: &str) -> &'static str {
 /// line still fits when the window or inspector changes.
 /// The width a column gets before the user resizes it. Deliberately modest so
 /// one column cannot eat the whole pane; its content floor can still widen it.
+/// Cut a title for display when the row has a known width. This is only a
+/// string, never the stored title: the layout still clips as a backstop, but
+/// the reader sees a clear ellipsis instead of a word chopped in half.
+fn elide_title(title: &str, width: f32) -> String {
+    const CHAR_PX: f32 = 6.9;
+    if !width.is_finite() || width <= 0.0 {
+        return title.to_string();
+    }
+    let budget = (width / CHAR_PX).floor() as usize;
+    if title.chars().count() <= budget {
+        return title.to_string();
+    }
+    let mut cut: String = title.chars().take(budget.saturating_sub(1)).collect();
+    if let Some(space) = cut.rfind(' ')
+        && space > cut.len() / 2
+    {
+        cut.truncate(space);
+    }
+    while cut.ends_with(' ') {
+        cut.pop();
+    }
+    cut.push('…');
+    cut
+}
+
 fn column_default_width(id: &str) -> f32 {
     match id {
         "project" => 180.0,
@@ -3861,6 +3886,34 @@ impl FlowlistApp {
         let flagged = task.flagged;
         let title = task.title.clone();
         let painted_title = title.clone();
+        // The columns layout gives the title a known width; cut the display
+        // string there so a clipped title ends in an ellipsis instead of a
+        // chopped word. The stored title is untouched.
+        let display_title = if self.layout == session::RowLayout::Columns {
+            let ids = effective_column_ids(
+                &self.columns,
+                &self.pinned_columns,
+                self.content_pane_width(),
+                requirements,
+                &self.column_widths,
+            );
+            let widths = column_widths(
+                self.content_pane_width(),
+                &ids,
+                &self.column_widths,
+                self.column_width_basis,
+                requirements,
+            );
+            let budget = (self.content_pane_width()
+                - 56.0
+                - widths.iter().sum::<f32>()
+                - 12.0
+                - 34.0)
+                .max(0.0);
+            elide_title(&task.title, budget)
+        } else {
+            title.clone()
+        };
         let subtask_total = task
             .child_order
             .iter()
@@ -3964,15 +4017,21 @@ impl FlowlistApp {
             .then(|| repeat_label(db, &id))
             .flatten();
         let title_line = div()
-            .flex_shrink()
+            .flex()
+            .items_center()
+            .flex_1()
             .min_w_0()
             .overflow_hidden()
             .whitespace_nowrap()
-            .truncate()
-            .text_ellipsis()
             .text_color(title_color)
             .when(completed, |this| this.line_through())
-            .child(div().min_w_0().truncate().text_ellipsis().child(title));
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_ellipsis()
+                    .child(display_title),
+            );
         let meta_line = div()
             .flex()
             .flex_wrap()
@@ -4282,6 +4341,11 @@ impl FlowlistApp {
             .map(|width| width.round())
             .collect();
             let total: f32 = widths.iter().sum();
+            // A definite title width lets the text ellipsize instead of being
+            // clipped mid-word by the next column.
+            let titles_width =
+                (self.content_pane_width() - 56.0 - total - 12.0).max(0.0);
+            let leading = leading.w(px(titles_width));
             // A separate flex line keeps the cells tight against each other:
             // reusing `leading` would put its 8px gap between every column.
             let mut line = div()
