@@ -1118,6 +1118,8 @@ pub struct FlowlistApp {
     scroll_drag_grab: Rc<Cell<Option<f32>>>,
     /// Where the pointer grabbed the inspector scrollbar thumb, in points.
     inspector_scroll_drag_grab: Rc<Cell<Option<f32>>>,
+    /// Grab offset for the Notes reader's scrollbar thumb.
+    notes_scroll_drag_grab: Rc<Cell<Option<f32>>>,
     toast: Option<String>,
     /// Last measured content size, persisted so the next launch reopens at it.
     window_size: Option<(f32, f32)>,
@@ -1622,6 +1624,7 @@ impl FlowlistApp {
             perspective_size: session.perspective_size,
             scroll_drag_grab: Rc::new(Cell::new(None)),
             inspector_scroll_drag_grab: Rc::new(Cell::new(None)),
+            notes_scroll_drag_grab: Rc::new(Cell::new(None)),
             toast,
             window_size,
             window_dirty: false,
@@ -9264,6 +9267,26 @@ impl FlowlistApp {
         self.suggestion_engaged = false;
         self.suggestion_index = 0;
         cx.notify();
+        self.settle_notes_layout(cx);
+    }
+
+    /// The reader's scroll bounds only exist after the first layout. One extra
+    /// frame lets the fade and the thumb use the real content height instead
+    /// of the zero they see while the card is being built.
+    fn settle_notes_layout(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            // Layout can land after the first frame. A few quiet nudges cover
+            // slower frames without looping once the reader is settled.
+            for delay in [16u64, 120, 400, 800] {
+                cx.background_executor()
+                    .timer(Duration::from_millis(delay))
+                    .await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
     }
 
     fn adjust_note_font(&mut self, delta: f32, cx: &mut Context<Self>) {

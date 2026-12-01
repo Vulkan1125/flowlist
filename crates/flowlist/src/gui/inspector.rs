@@ -18,7 +18,8 @@ use flowlist_core::time::{IntervalUnit, Stamp, format_duration, human_date, loca
 
 use super::content::month_grid;
 use super::drag::{
-    DragChecklist, DragInspectorScroll, DragTask, checklist_ghost, inspector_scroll_ghost,
+    DragChecklist, DragInspectorScroll, DragNotesScroll, DragTask, checklist_ghost,
+    inspector_scroll_ghost, notes_scroll_ghost,
 };
 use super::icons::Icon;
 use super::widgets::TipExt;
@@ -750,6 +751,89 @@ impl FlowlistApp {
                     cx.notify();
                 }),
             )
+            .child(thumb)
+            .into_any_element()
+    }
+
+    /// The Notes reader's overlay scrollbar: a thin thumb on the right edge of
+    /// the preview, with a track that jumps on click. It reserves no width, so
+    /// the text keeps the full measure.
+    fn notes_reader_scrollbar(
+        &self,
+        theme: super::theme::Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        const THUMB_WIDTH: f32 = 6.0;
+        const TRACK_WIDTH: f32 = 14.0;
+        const PADDING: f32 = 4.0;
+        const MIN_THUMB: f32 = 24.0;
+
+        let handle = &self.notes_preview_scroll;
+        let bounds = handle.bounds();
+        let viewport = f32::from(bounds.size.height);
+        let max_offset = f32::from(handle.max_offset().height);
+        if viewport <= 0.0 || max_offset <= 1.0 {
+            return div().into_any_element();
+        }
+        let scrolled = (-f32::from(handle.offset().y)).clamp(0.0, max_offset);
+        let thumb_height =
+            (viewport * viewport / (viewport + max_offset)).clamp(MIN_THUMB, viewport);
+        let travel = (viewport - thumb_height).max(1.0);
+        let thumb_top = (scrolled / max_offset) * travel;
+        let thumb_top_window = f32::from(bounds.origin.y) + thumb_top;
+        let grab = self.notes_scroll_drag_grab.clone();
+        let thumb = div()
+            .on_children_prepainted(self.theme_probe("notes-scroll-thumb".to_string()))
+            .id("notes-scroll-thumb")
+            .absolute()
+            .top(px(thumb_top))
+            .right(px(PADDING))
+            .w(px(THUMB_WIDTH))
+            .h(px(thumb_height))
+            .rounded_full()
+            .bg(theme.border)
+            .hover(|style| style.bg(theme.text_faint))
+            .child(div().size_full())
+            .on_drag(DragNotesScroll, move |payload, position, window, cx| {
+                let drag_offset = f32::from(position.y).clamp(0.0, thumb_height);
+                grab.set(Some(drag_offset));
+                notes_scroll_ghost(payload, position, window, cx)
+            });
+        div()
+            .on_children_prepainted(self.theme_probe("notes-scroll-track".to_string()))
+            .id("notes-scroll-track")
+            .absolute()
+            .top_0()
+            .right_0()
+            .h_full()
+            .w(px(TRACK_WIDTH))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
+                    let pointer = f32::from(event.position.y);
+                    if pointer >= thumb_top_window && pointer <= thumb_top_window + thumb_height {
+                        return;
+                    }
+                    let bounds = this.notes_preview_scroll.bounds();
+                    let viewport = f32::from(bounds.size.height);
+                    let max_offset = f32::from(this.notes_preview_scroll.max_offset().height);
+                    if viewport <= 0.0 || max_offset <= 0.0 {
+                        return;
+                    }
+                    let thumb_height =
+                        (viewport * viewport / (viewport + max_offset)).clamp(MIN_THUMB, viewport);
+                    let travel = (viewport - thumb_height).max(1.0);
+                    let pointer = f32::from(event.position.y - bounds.origin.y);
+                    let thumb_top = (pointer - thumb_height / 2.0).clamp(0.0, travel);
+                    let scroll = (thumb_top / travel) * max_offset;
+                    this.notes_preview_scroll
+                        .set_offset(gpui::point(px(0.), px(-scroll)));
+                    cx.notify();
+                }),
+            )
+            // A full-size child gives the probe the track's own bounds; the
+            // thumb is painted after it.
+            .child(div().size_full())
             .child(thumb)
             .into_any_element()
     }
@@ -4823,6 +4907,7 @@ impl FlowlistApp {
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.notes_read_mode = false;
                                         cx.notify();
+                                        this.settle_notes_layout(cx);
                                     })),
                             )
                             .child(
@@ -4868,6 +4953,7 @@ impl FlowlistApp {
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.notes_read_mode = true;
                                         cx.notify();
+                                        this.settle_notes_layout(cx);
                                     })),
                             ),
                     )
@@ -4946,6 +5032,7 @@ impl FlowlistApp {
         let preview = div()
             .flex_1()
             .min_w_0()
+            .min_h_0()
             .flex()
             .flex_col()
             .gap_2()
@@ -4964,15 +5051,25 @@ impl FlowlistApp {
             })
             .child(
                 div()
-                    .id("notes-expanded-preview")
+                    .relative()
                     .flex_1()
                     .min_h_0()
                     .w_full()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.notes_preview_scroll)
-                    .child(div().p_1().w_full().child(preview_body)),
+                    .child(
+                        div()
+                            .id("notes-expanded-preview")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.notes_preview_scroll)
+                            .child(div().p_1().pr_4().w_full().child(preview_body)),
+                    )
+                    .child(self.notes_reader_scrollbar(theme, cx)),
             );
 
+        let handle = &self.notes_preview_scroll;
+        let max_offset = f32::from(handle.max_offset().height);
+        let scrolled = (-f32::from(handle.offset().y)).max(0.0);
+        let more = max_offset > 1.0 && scrolled < max_offset - 1.0;
         let mut body = div().flex().flex_1().min_h_0().w_full().gap_4();
         if show_editor {
             body = body.child(editor);
@@ -5048,6 +5145,28 @@ impl FlowlistApp {
                 MouseButton::Left,
                 cx.listener(|_, _, _, cx| cx.stop_propagation()),
             )
+            .on_drag_move::<DragNotesScroll>(cx.listener(
+                |this, event: &gpui::DragMoveEvent<DragNotesScroll>, _, cx| {
+                    let Some(drag_offset) = this.notes_scroll_drag_grab.get() else {
+                        return;
+                    };
+                    let bounds = this.notes_preview_scroll.bounds();
+                    let viewport = f32::from(bounds.size.height);
+                    let max_offset = f32::from(this.notes_preview_scroll.max_offset().height);
+                    if viewport <= 0.0 || max_offset <= 0.0 {
+                        return;
+                    }
+                    let thumb_height =
+                        (viewport * viewport / (viewport + max_offset)).clamp(24.0, viewport);
+                    let travel = (viewport - thumb_height).max(1.0);
+                    let pointer = f32::from(event.event.position.y - bounds.origin.y);
+                    let thumb_top = (pointer - drag_offset).clamp(0.0, travel);
+                    let scroll = (thumb_top / travel) * max_offset;
+                    this.notes_preview_scroll
+                        .set_offset(gpui::point(px(0.), px(-scroll)));
+                    cx.notify();
+                },
+            ))
             .child(header)
             .when(read_mode, |this| {
                 this.child(div().w_full().h(px(1.)).bg(theme.border_soft))
