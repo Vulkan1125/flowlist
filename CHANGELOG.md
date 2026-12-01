@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.13.1 — 2026-12-01
 
 ### What's new
 
@@ -22,6 +22,15 @@
   prefers the app in Applications over a repo `dist/` build, refuses a mounted
   disk image or a relocated app with a clear message, and Settings reports
   "Needs repair" (instead of "Starting") when the app it points at is gone.
+- **Fluid rows keep their order.** The title, chevron and flag stay together
+  on the left with a one-circle gap after the chevron, and the metadata line is
+  right-aligned when it fits or wraps under the title in a narrow pane. The
+  gaps either side of the chevron are part of its click target.
+- **Task titles ellipsize in the Columns layout.** A long title ends in an
+  ellipsis instead of a chopped word; the stored title is untouched.
+- **A divider drag survives a column returning.** Looking the column up by id
+  and re-anchoring to the widths on screen keeps the gesture alive when the
+  visible set changes mid-drag.
 - **Column widths are free until the pane is tight.** Dragging a divider moves
   the boundary with no fixed 240px ceiling, and a column can be narrowed below
   its text width (the value then ellipsizes). The automatic fit respects
