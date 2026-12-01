@@ -379,8 +379,11 @@ fn inline_text(
 
 fn parse(notes: &str) -> Vec<Block> {
     let mut blocks = Vec::new();
-    for line in notes.lines() {
-        let line = line.trim_end();
+    let lines: Vec<&str> = notes.lines().collect();
+    let mut index = 0;
+    while index < lines.len() {
+        let raw = lines[index];
+        let line = raw.trim_end();
         let leading = line
             .chars()
             .take_while(|ch| *ch == ' ' || *ch == '\t')
@@ -429,14 +432,56 @@ fn parse(notes: &str) -> Vec<Block> {
                 path: path.to_string(),
             });
         } else {
+            // A paragraph may be wrapped over several source lines. Join them
+            // with a space, the way CommonMark renders a soft break, so notes
+            // written in a fixed-width editor reflow to the panel.
+            let mut text = line.to_string();
+            let mut hard_break = raw.ends_with("  ");
+            while index + 1 < lines.len() {
+                let next_raw = lines[index + 1];
+                let next = next_raw.trim_end();
+                if next.trim().is_empty() || starts_block(next.trim_start()) {
+                    break;
+                }
+                index += 1;
+                if text.ends_with('\\') {
+                    text.pop();
+                    text.push('\n');
+                } else if hard_break {
+                    text.push('\n');
+                } else {
+                    text.push(' ');
+                }
+                text.push_str(next.trim_start());
+                hard_break = next_raw.ends_with("  ");
+            }
             blocks.push(Block::Paragraph(parse_inline(
-                line,
+                &text,
                 SpanStyle::default(),
             )));
         }
+        index += 1;
     }
     renumber_lists(&mut blocks);
     blocks
+}
+
+/// A line that starts a block other than a paragraph. Paragraph reflow must
+/// stop before it so a list or heading written without a blank line still
+/// begins its own block.
+fn starts_block(trimmed: &str) -> bool {
+    trimmed == "---"
+        || trimmed == "***"
+        || heading(trimmed).is_some()
+        || trimmed == "-"
+        || trimmed == "*"
+        || trimmed == "+"
+        || trimmed.starts_with("- ")
+        || trimmed.starts_with("* ")
+        || trimmed.starts_with("+ ")
+        || numbered(trimmed).is_some()
+        || trimmed.starts_with("> ")
+        || parse_image(trimmed).is_some_and(|(_, _, consumed)| consumed == trimmed.len())
 }
 
 /// Markdown ignores the literal list numbers on screen. Top-level lists keep
@@ -675,6 +720,59 @@ mod tests {
                 text.clone()
             })
             .collect()
+    }
+
+    fn paragraphs(notes: &str) -> Vec<String> {
+        parse(notes)
+            .into_iter()
+            .filter_map(|block| match block {
+                Block::Paragraph(inlines) => Some(text(&inlines)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn wrapped_lines_join_into_one_paragraph() {
+        assert_eq!(
+            paragraphs("A paragraph wrapped at eighty\ncharacters keeps reflowing\nin the panel."),
+            vec!["A paragraph wrapped at eighty characters keeps reflowing in the panel."]
+        );
+    }
+
+    #[test]
+    fn a_blank_line_separates_paragraphs() {
+        assert_eq!(
+            paragraphs("First paragraph\nstill first\n\nSecond paragraph"),
+            vec!["First paragraph still first", "Second paragraph"]
+        );
+    }
+
+    #[test]
+    fn two_trailing_spaces_keep_a_hard_break() {
+        assert_eq!(
+            paragraphs("First line  \nSecond line"),
+            vec!["First line\nSecond line"]
+        );
+    }
+
+    #[test]
+    fn a_backslash_keeps_a_hard_break() {
+        assert_eq!(
+            paragraphs("First line\\\nSecond line"),
+            vec!["First line\nSecond line"]
+        );
+    }
+
+    #[test]
+    fn a_list_without_a_blank_line_starts_a_new_block() {
+        let blocks = parse("Intro text wrapped\nover two lines\n- first item");
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(
+            blocks[0],
+            Block::Paragraph(parse_inline("Intro text wrapped over two lines", SpanStyle::default()))
+        );
+        assert!(matches!(blocks[1], Block::Bullet(_, _)));
     }
 
     #[test]
