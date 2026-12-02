@@ -8721,7 +8721,7 @@ impl FlowlistApp {
             );
         }
         let reminders_card = self.settings_card(
-            "Reminders",
+            "Notifications",
             Some(
                 "Due-date notifications, plus opt-in full-screen reminders per item.",
             ),
@@ -9512,7 +9512,7 @@ impl FlowlistApp {
             );
         }
         let main_card = self.settings_card(
-            "Calendar",
+            "Event defaults",
             Some("Read-only macOS events in Forecast."),
             body,
         );
@@ -10409,7 +10409,7 @@ impl FlowlistApp {
                     })),
             );
         self.settings_card(
-            "Sidebar",
+            "Visibility and counts",
             Some(
                 "Open one heading at a time. Tick Hide to take a row out of the rail, and \
                  Hide count to quiet its badge. Inbox, Today and Trash always stay.",
