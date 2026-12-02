@@ -1087,6 +1087,8 @@ pub struct FlowlistApp {
     /// the live state; an empty note always opens in edit without erasing the
     /// preference.
     notes_read_preference: bool,
+    /// Whether ⌘⇧V in the capture panel closes it after filing the outline.
+    close_capture_after_paste: bool,
     notes_preview_scroll: ScrollHandle,
     /// Show the live preview while editing in the expanded notes editor.
     notes_edit_preview: bool,
@@ -1598,6 +1600,7 @@ impl FlowlistApp {
             notes_inline_scroll: ScrollHandle::new(),
             notes_read_mode: false,
             notes_read_preference: session.notes_read_mode.unwrap_or(false),
+            close_capture_after_paste: session.close_capture_after_paste.unwrap_or(false),
             notes_preview_scroll: ScrollHandle::new(),
             notes_edit_preview: session.notes_edit_preview.unwrap_or(false),
             notes_font_size: session
@@ -2128,6 +2131,7 @@ impl FlowlistApp {
             hide_empty_views: Some(self.hide_empty_views),
             vim_mode: Some(self.vim_mode),
             notes_read_mode: Some(self.notes_read_preference),
+            close_capture_after_paste: Some(self.close_capture_after_paste),
             notifications: Some(self.due_notifications),
             calendar_events: Some(self.calendar_events_enabled),
             calendar_hidden: self.calendar_hidden.clone(),
@@ -7474,6 +7478,7 @@ impl FlowlistApp {
                 keep_completed_subtasks,
                 forecast_due_counts,
                 auto_archive,
+                close_capture_after_paste,
                 forecast_tag,
                 forecast_flagged,
                 default_defer_notification,
@@ -7590,6 +7595,7 @@ impl FlowlistApp {
                     }
                 }
                 self.vim_mode = *vim_mode;
+        self.close_capture_after_paste = *close_capture_after_paste;
                 self.due_notifications = *notifications;
                 self.forecast_due_only = *forecast_due_only;
                 self.calendar_hidden = calendar_hidden.clone();
@@ -8444,6 +8450,13 @@ impl FlowlistApp {
             }
         }
 
+        // ⌘⇧V turns a pasted outline into a tree of tasks. A plain ⌘V stays
+        // an ordinary paste everywhere, fields included.
+        if mods.platform && mods.shift && stroke.key == "v" && self.focus == FocusArea::Content {
+            self.paste_outline(cx);
+            return;
+        }
+
         if self.vim_mode && self.handle_vim_key(stroke, cx) {
             window.focus(&self.focus_handle);
             return;
@@ -9122,6 +9135,53 @@ impl FlowlistApp {
     /// files into that project, a tag view adds the tag, the Flagged view
     /// flags it, a priority view sets that priority, and Forecast gives it
     /// today's due date.
+    /// Paste an indented outline as a tree of tasks, one undo step, filed like
+    /// a capture into the current view. Empty text says so instead of doing
+    /// nothing.
+    fn paste_outline(&mut self, cx: &mut Context<Self>) {
+        let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
+            self.toast = Some("Nothing to paste".to_string());
+            cx.notify();
+            return;
+        };
+        let mut tasks = flowlist_core::outline::new_tasks(&text);
+        if tasks.is_empty() {
+            self.toast = Some("No tasks in that text".to_string());
+            cx.notify();
+            return;
+        }
+        for task in &mut tasks {
+            if task.parent.is_none() {
+                self.apply_view_defaults(task);
+            }
+        }
+        let destination = match &self.view {
+            View::Project(id) => self
+                .store
+                .db()
+                .projects
+                .get(id)
+                .map(|project| project.name.clone())
+                .unwrap_or_else(|| "the project".to_string()),
+            _ => "Inbox".to_string(),
+        };
+        if let Some(outcome) = self.execute(Command::CreateTasks(tasks)) {
+            let added = outcome.created.len();
+            self.toast = Some(format!(
+                "Added {added} {} to {destination}",
+                if added == 1 { "task" } else { "tasks" }
+            ));
+            if let Some(first) = outcome
+                .created
+                .first()
+                .and_then(|raw| self.store.db().resolve_task(raw).ok())
+            {
+                self.select_only(first);
+            }
+        }
+        cx.notify();
+    }
+
     fn apply_view_defaults(&self, new_task: &mut NewTask) {
         match &self.view {
             View::Project(id) => {

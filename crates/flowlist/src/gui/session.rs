@@ -451,6 +451,9 @@ pub struct Session {
     /// note you only read keeps opening as a document.
     #[serde(default)]
     pub notes_read_mode: Option<bool>,
+    /// Close the capture panel after ⌘⇧V files a pasted outline. Per device.
+    #[serde(default)]
+    pub close_capture_after_paste: Option<bool>,
     /// Due-date reminders on this Mac. Per device, not per library.
     #[serde(default)]
     pub notifications: Option<bool>,

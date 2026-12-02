@@ -12,6 +12,7 @@ pub mod error;
 pub mod export;
 pub mod ids;
 pub mod model;
+pub mod outline;
 pub mod parse;
 pub mod paths;
 pub mod persist;

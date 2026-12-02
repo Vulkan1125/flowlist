@@ -235,6 +235,8 @@ pub enum Modal {
         radius: TextBuffer,
         trash_days: TextBuffer,
         vim_mode: bool,
+        /// Close the capture panel after a pasted outline, per device.
+        close_capture_after_paste: bool,
         /// Due-date reminders, per device.
         notifications: bool,
         /// Show macOS Calendar events in Forecast, per device.
@@ -713,6 +715,7 @@ impl Modal {
             radius: TextBuffer::new(settings.nearby_radius_km.to_string()),
             trash_days: TextBuffer::new(settings.trash_retention_days.to_string()),
             vim_mode: app.vim_mode,
+            close_capture_after_paste: app.close_capture_after_paste,
             notifications: app.due_notifications,
             calendar_events: app.calendar_events_enabled,
             calendar_hidden: app.calendar_hidden.clone(),
@@ -9630,6 +9633,57 @@ impl FlowlistApp {
                         "hjkl motions, counts, operators and pane focus. ⌘ shortcuts stay available.",
                     ),
             );
+        let close_capture = matches!(
+            &self.modal,
+            Some(Modal::Settings {
+                close_capture_after_paste: true,
+                ..
+            })
+        );
+        let capture_card = self.settings_card(
+            "Quick capture",
+            Some("⌘⇧V files a pasted outline as a task tree."),
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .text_sm()
+                        .child("Close after pasting an outline"),
+                )
+                .child({
+                    let boxes = self.settings_toggle_boxes.clone();
+                    div()
+                        .on_children_prepainted(move |bounds, _, _| {
+                            if let Some(bounds) = bounds.first() {
+                                boxes.borrow_mut().insert(
+                                    "settings-capture-close".to_string(),
+                                    [
+                                        f32::from(bounds.origin.x),
+                                        f32::from(bounds.origin.y),
+                                        f32::from(bounds.size.width),
+                                        f32::from(bounds.size.height),
+                                    ],
+                                );
+                            }
+                        })
+                        .id("modal-capture-close")
+                        .child(widgets::switch(theme, close_capture))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(Modal::Settings {
+                                close_capture_after_paste,
+                                ..
+                            }) = &mut this.modal
+                            {
+                                *close_capture_after_paste = !*close_capture_after_paste;
+                            }
+                            cx.notify();
+                        }))
+                }),
+        );
         let keep_subtasks = matches!(
             &self.modal,
             Some(Modal::Settings {
@@ -9966,6 +10020,7 @@ impl FlowlistApp {
             .flex_col()
             .gap_3()
             .child(self.settings_card("Keyboard", None, keyboard))
+            .child(capture_card)
             .child(subtasks_card)
             .child(forecast_card)
             .child(archive_card)

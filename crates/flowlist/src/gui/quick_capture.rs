@@ -63,6 +63,8 @@ pub struct QuickCapture {
     focus_handle: FocusHandle,
     error: Option<String>,
     flash: Option<String>,
+    /// Close the panel after ⌘⇧V files an outline, per the device preference.
+    close_after_paste: bool,
     last_captured: Option<String>,
     test_state_path: Option<PathBuf>,
     test_state_last: Option<String>,
@@ -74,7 +76,13 @@ pub struct QuickCapture {
 }
 
 impl QuickCapture {
-    fn new(store: Store, theme: Theme, previous_app: Option<i32>, cx: &mut Context<Self>) -> Self {
+    fn new(
+        store: Store,
+        theme: Theme,
+        previous_app: Option<i32>,
+        close_after_paste: bool,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut buffer = TextBuffer::empty();
         if let Ok(text) = std::env::var("FLOWLIST_TEST_CAPTURE_TEXT") {
             buffer.set(text);
@@ -87,6 +95,7 @@ impl QuickCapture {
             focus_handle: cx.focus_handle(),
             error: None,
             flash: None,
+            close_after_paste,
             last_captured: None,
             test_state_path: std::env::var_os("FLOWLIST_TEST_STATE")
                 .map(PathBuf::from)
@@ -104,10 +113,12 @@ impl QuickCapture {
         &mut self,
         theme: Theme,
         previous_app: Option<i32>,
+        close_after_paste: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.theme = theme;
+        self.close_after_paste = close_after_paste;
         self.previous_app = previous_app;
         self.closing = false;
         self.error = None;
@@ -194,6 +205,43 @@ impl QuickCapture {
             Err(error) => {
                 self.error = Some(error.to_string());
                 Commit::Failed
+            }
+        }
+    }
+
+    /// File a pasted outline as a tree of Inbox tasks and keep the panel open
+    /// with the count, so a bulk paste leaves visible proof it worked.
+    fn paste_outline(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
+            return;
+        };
+        let tasks = flowlist_core::outline::new_tasks(&text);
+        if tasks.is_empty() {
+            self.error = Some("No tasks in that text".to_string());
+            cx.notify();
+            return;
+        }
+        match self.store.execute(Command::CreateTasks(tasks)) {
+            Ok(outcome) => {
+                let added = outcome.created.len();
+                self.error = None;
+                self.buffer.clear();
+                if self.close_after_paste {
+                    // The owner asked for the old, quicker exit.
+                    self.dismiss(window, cx, true);
+                    return;
+                }
+                // Otherwise stay open with the count showing: a paste that
+                // closed the panel would leave no sign that it worked.
+                self.flash = Some(format!(
+                    "Added {added} {} to Inbox",
+                    if added == 1 { "task" } else { "tasks" }
+                ));
+                cx.notify();
+            }
+            Err(error) => {
+                self.error = Some(error.to_string());
+                cx.notify();
             }
         }
     }
@@ -304,6 +352,12 @@ impl QuickCapture {
         }
         if stroke.key == "escape" {
             self.dismiss(window, cx, true);
+            return;
+        }
+        // A whole outline lands at once: one task per line, indentation as
+        // subtasks. Plain ⌘V still pastes text into the one-line field.
+        if mods.platform && mods.shift && stroke.key == "v" {
+            self.paste_outline(window, cx);
             return;
         }
 
@@ -602,6 +656,14 @@ impl QuickCapture {
                             .gap_1()
                             .child(key_hint(theme, "⌘⏎"))
                             .child(label(theme, "Add & open")),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(key_hint(theme, "⌘⇧V"))
+                            .child(label(theme, "Paste outline")),
                     ),
             )
     }
@@ -702,13 +764,14 @@ pub fn show(
     // Remember who was in front before Flowlist takes over, so a plain capture
     // or Esc can put them back exactly where they were.
     let previous_app = frontmost_app();
+    let close_after_paste = stored_close_after_paste(&paths);
     // One panel at a time. Reusing it keeps the glass, and the theme, warm.
     for any in cx.windows() {
         if let Some(handle) = any.downcast::<QuickCapture>() {
             activate_app();
             cx.activate(true);
             let updated = handle.update(cx, |view, window, cx| {
-                view.reopen(theme, previous_app, window, cx);
+                view.reopen(theme, previous_app, close_after_paste, window, cx);
                 window.activate_window();
             });
             if updated.is_ok() {
@@ -739,7 +802,9 @@ pub fn show(
             ..Default::default()
         },
         move |window, cx| {
-            let view = cx.new(|cx| QuickCapture::new(store, theme, previous_app, cx));
+            let view = cx.new(|cx| {
+                QuickCapture::new(store, theme, previous_app, close_after_paste, cx)
+            });
             let handle = view.read(cx).focus_handle.clone();
             window.focus(&handle);
             // A global shortcut fires while another app owns the menu bar.
@@ -757,6 +822,15 @@ pub fn show(
     activate_app();
     cx.activate(true);
     Ok(())
+}
+
+/// The device preference for closing the panel after a pasted outline.
+fn stored_close_after_paste(paths: &DataPaths) -> bool {
+    std::fs::read_to_string(paths.session())
+        .ok()
+        .and_then(|text| serde_json::from_str::<Session>(&text).ok())
+        .and_then(|session| session.close_capture_after_paste)
+        .unwrap_or(false)
 }
 
 /// The palette the main window would use even when it is closed.

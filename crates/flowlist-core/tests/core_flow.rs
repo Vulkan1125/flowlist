@@ -85,6 +85,27 @@ fn add_tag_in(store: &mut Store, name: &str, parent: Option<&TagId>) -> TagId {
 }
 
 #[test]
+fn a_batch_creates_a_tree_in_one_undo_step() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths).unwrap();
+    let parent = TaskId::new();
+    let child = TaskId::new();
+    let mut first = NewTask::new("Parent");
+    first.id = Some(parent.clone());
+    let mut second = NewTask::new("Child");
+    second.id = Some(child.clone());
+    second.parent = Some(parent.clone());
+    let outcome = store
+        .execute(Command::CreateTasks(vec![first, second]))
+        .unwrap();
+    assert_eq!(outcome.created.len(), 2);
+    assert_eq!(store.db().task(&child).unwrap().parent, Some(parent.clone()));
+    assert_eq!(store.db().task(&parent).unwrap().parent, None);
+    store.undo().unwrap();
+    assert!(store.db().tasks.is_empty());
+}
+
+#[test]
 fn create_complete_undo_redo() {
     let (_dir, paths) = setup();
     let mut store = Store::open(paths).unwrap();

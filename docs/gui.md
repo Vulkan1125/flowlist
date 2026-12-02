@@ -116,10 +116,23 @@ into Today or Forecast, so a scheduled task leaves the Inbox.
 | `Enter` | File the task and close the panel |
 | `⇧Enter` | File the task and stay open, ready for the next thought |
 | `⌘Enter` | File the task, close the panel and select it in the main window |
+| `⌘⇧V` | Paste an indented outline as a task tree; the panel stays open with the count (Settings → Workflow can close it instead) |
 | `Esc` or `⌘W` | Close without filing and hand focus back to the previous app |
 
 Every capture goes through the same command and store layer as `flowlist add`,
-so one `⌘Z` in the main window reverses it. A plain `Enter` and `Esc` hand focus
+so one `⌘Z` in the main window reverses it.
+
+**Pasting an outline.** `⌘⇧V` in the task list or the capture panel turns
+indented text into a tree: a tab or two to four spaces opens a level, a leading
+bullet or number is dropped, a blank line starts a new tree, and text after a
+tab is treated as another column (OmniOutliner's copy works as-is). The whole
+paste is one undo step and lands like a capture: roots go to the current
+project or the Inbox, children under their parent. A plain `⌘V` stays an
+ordinary paste. In the capture panel the paste keeps the panel open with a
+green **Added N tasks to Inbox** line; in the task list the new tasks paint,
+the first is selected, and the toast names where they landed (the project, or
+the Inbox). **Settings → Workflow → Quick capture** can close the panel straight
+after the paste for the quicker, quieter flow. A plain `Enter` and `Esc` hand focus
 back to the app that was in front before capture; `⌘Enter` keeps Flowlist in
 front because it reveals the new task. Reopening the hotkey reuses the same
 panel and selects any text left in the field.

@@ -211,6 +211,9 @@ integrations are tracked separately and are not part of this phase.
       assigned/completion choices.
 - [ ] **Capture integrations** — Mail Drop, Mac clippings, Mac share, and
       OmniOutliner or plain-text outline paste with hierarchy preserved.
+      Outline paste landed (2026-12-02): `⌘⇧V` in the task list and the
+      capture panel builds a parent/child tree in one undo step. The `.eml`
+      import is next; a share extension still needs Developer ID signing.
 - [ ] **Nearby map** — map view alongside the distance-sorted list.
 - [ ] **Review calendar** — a calendar of upcoming review dates beside the
       review list.

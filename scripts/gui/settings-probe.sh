@@ -517,4 +517,19 @@ assert session.get("shared_layout_enabled") is False, session.get("shared_layout
 print("  shared layout off; per-view layout restored")
 PY
 
+echo "10. The quick-capture paste preference saves with the sheet"
+open_settings
+"$helpers/flowctl" key 20 cmd
+wait_value settings_section workflow
+wait_map settings_toggle_rows "settings-capture-close"
+click_map settings_toggle_rows "settings-capture-close"
+"$helpers/flowctl" key 36
+wait_value modal ""
+python3 - "$lib/session.json" <<'PY'
+import json, sys
+session = json.load(open(sys.argv[1]))
+assert session.get("close_capture_after_paste") is True, session.get("close_capture_after_paste")
+print("  saved close_capture_after_paste=true")
+PY
+
 echo "ALL SETTINGS CHECKS PASSED"

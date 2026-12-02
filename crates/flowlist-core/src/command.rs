@@ -327,6 +327,9 @@ pub enum ImportMode {
 #[serde(rename_all = "snake_case")]
 pub enum Command {
     CreateTask(NewTask),
+    /// Create several tasks as one undoable step. A task may name an id from
+    /// earlier in the batch so a pasted outline keeps its tree.
+    CreateTasks(Vec<NewTask>),
     UpdateTask {
         id: TaskId,
         patch: TaskPatch,
@@ -529,6 +532,90 @@ pub enum Command {
     },
 }
 
+/// Create one task from a `NewTask`. Shared by the single and batch
+/// commands so both obey the same validation.
+fn create_task(db: &mut Db, mut new_task: NewTask, at: DateTime<Utc>) -> Result<TaskId> {
+    let title = new_task.title.trim();
+    if title.is_empty() {
+        return Err(Error::invalid("task title cannot be empty"));
+    }
+    if let Some(path) = new_task.project_path.clone() {
+        new_task.project = Some(db.ensure_project_path(&path)?);
+    }
+    if !new_task.tag_paths.is_empty() {
+        for path in new_task.tag_paths.clone() {
+            let tag = db.ensure_tag_path(&path, true)?;
+            if !new_task.tags.contains(&tag) {
+                new_task.tags.push(tag);
+            }
+        }
+    }
+    if new_task.project.is_some() && new_task.parent.is_some() {
+        return Err(Error::invalid(
+            "a task cannot have both a project and a parent",
+        ));
+    }
+    let (project, parent) = match (&new_task.parent, &new_task.project) {
+        (Some(parent), _) => {
+            let parent_task = db.task(parent)?;
+            (parent_task.project.clone(), Some(parent.clone()))
+        }
+        (None, Some(project)) => {
+            db.project(project)?;
+            (Some(project.clone()), None)
+        }
+        (None, None) => (None, None),
+    };
+    let mut task = Task::new(title);
+    if let Some(id) = new_task.id.clone() {
+        if db.tasks.contains_key(&id) {
+            return Err(Error::invalid(format!("task {id} already exists")));
+        }
+        task.id = id;
+    }
+    task.notes = new_task.notes;
+    task.project = project;
+    task.parent = parent;
+    task.tags = new_task.tags.into_iter().collect();
+    task.due = new_task.due;
+    task.defer = new_task.defer;
+    task.planned = new_task.planned;
+    ensure_dates_in_order(task.due, task.defer)?;
+    task.estimate_min = new_task.estimate_min;
+    task.flagged = new_task.flagged;
+    task.fullscreen_reminder = new_task.fullscreen_reminder;
+    task.reminder_at = new_task.reminder_at;
+    task.reminder_match_due = new_task.reminder_match_due;
+    task.fullscreen_notifications = new_task.fullscreen_notifications;
+    task.alerts = new_task.alerts;
+    task.removed_notifications = new_task.removed_notifications;
+    task.custom_notifications = new_task.custom_notifications;
+    task.priority = new_task.priority;
+    task.attachments = new_task.attachments;
+    if let Some(rule) = &new_task.repeat {
+        ensure_repeat_ranges(rule)?;
+    }
+    task.repeat = new_task.repeat;
+    if task.repeat.is_some() {
+        task.repeat_series = Some(task.id.clone());
+    }
+    ensure_repeat_has_clock(task.repeat.as_ref(), task.due, task.defer)?;
+    task.sequential = new_task.sequential;
+    task.modified_at = at;
+    let id = task.id.clone();
+    db.tasks.insert(id.clone(), task);
+    let key = match &db.tasks[&id].parent {
+        Some(parent) => OrderKey::Parent(parent.clone()),
+        None => match &db.tasks[&id].project {
+            Some(project) => OrderKey::Project(project.clone()),
+            None => OrderKey::Inbox,
+        },
+    };
+    db.insert_task_at(key, id.clone(), new_task.position);
+    db.touch();
+    Ok(id)
+}
+
 impl Command {
     pub fn label(&self) -> String {
         self.label_with(None)
@@ -561,6 +648,7 @@ impl Command {
 
         match self {
             Command::CreateTask(task) => format!("Add task “{}”", task.title),
+            Command::CreateTasks(tasks) => format!("Add {}", task_count(tasks.len())),
             Command::UpdateTask { id, .. } => match task_name(id) {
                 Some(name) => format!("Edit task “{name}”"),
                 None => "Edit task".to_string(),
@@ -711,87 +799,25 @@ impl Command {
         let label = self.label_with(Some(&*db));
         let mut outcome = Outcome::new(label);
         match self {
-            Command::CreateTask(mut new_task) => {
-                let title = new_task.title.trim();
-                if title.is_empty() {
-                    return Err(Error::invalid("task title cannot be empty"));
-                }
-                if let Some(path) = new_task.project_path.clone() {
-                    new_task.project = Some(db.ensure_project_path(&path)?);
-                }
-                if !new_task.tag_paths.is_empty() {
-                    for path in new_task.tag_paths.clone() {
-                        let tag = db.ensure_tag_path(&path, true)?;
-                        if !new_task.tags.contains(&tag) {
-                            new_task.tags.push(tag);
-                        }
-                    }
-                }
-                if new_task.project.is_some() && new_task.parent.is_some() {
-                    return Err(Error::invalid(
-                        "a task cannot have both a project and a parent",
-                    ));
-                }
-                let (project, parent) = match (&new_task.parent, &new_task.project) {
-                    (Some(parent), _) => {
-                        let parent_task = db.task(parent)?;
-                        (parent_task.project.clone(), Some(parent.clone()))
-                    }
-                    (None, Some(project)) => {
-                        db.project(project)?;
-                        (Some(project.clone()), None)
-                    }
-                    (None, None) => (None, None),
-                };
-                let mut task = Task::new(title);
-                if let Some(id) = new_task.id.clone() {
-                    if db.tasks.contains_key(&id) {
-                        return Err(Error::invalid(format!("task {id} already exists")));
-                    }
-                    task.id = id;
-                }
-                task.notes = new_task.notes;
-                task.project = project;
-                task.parent = parent;
-                task.tags = new_task.tags.into_iter().collect();
-                task.due = new_task.due;
-                task.defer = new_task.defer;
-                task.planned = new_task.planned;
-                ensure_dates_in_order(task.due, task.defer)?;
-                task.estimate_min = new_task.estimate_min;
-                task.flagged = new_task.flagged;
-                task.fullscreen_reminder = new_task.fullscreen_reminder;
-                task.reminder_at = new_task.reminder_at;
-                task.reminder_match_due = new_task.reminder_match_due;
-                task.fullscreen_notifications = new_task.fullscreen_notifications;
-                task.alerts = new_task.alerts;
-                task.removed_notifications = new_task.removed_notifications;
-                task.custom_notifications = new_task.custom_notifications;
-                task.priority = new_task.priority;
-                task.attachments = new_task.attachments;
-                if let Some(rule) = &new_task.repeat {
-                    ensure_repeat_ranges(rule)?;
-                }
-                task.repeat = new_task.repeat;
-                if task.repeat.is_some() {
-                    task.repeat_series = Some(task.id.clone());
-                }
-                ensure_repeat_has_clock(task.repeat.as_ref(), task.due, task.defer)?;
-                task.sequential = new_task.sequential;
-                task.modified_at = at;
-                let id = task.id.clone();
-                db.tasks.insert(id.clone(), task);
-                let key = match &db.tasks[&id].parent {
-                    Some(parent) => OrderKey::Parent(parent.clone()),
-                    None => match &db.tasks[&id].project {
-                        Some(project) => OrderKey::Project(project.clone()),
-                        None => OrderKey::Inbox,
-                    },
-                };
-                db.insert_task_at(key, id.clone(), new_task.position);
-                db.touch();
+            Command::CreateTask(new_task) => {
+                let id = create_task(db, new_task, at)?;
                 outcome.created.push(id.to_string());
-                outcome.message = Some(format!("Task “{title}” added"));
+                outcome.message = Some(format!(
+                    "Task “{}” added",
+                    db.tasks
+                        .get(&id)
+                        .map(|task| task.title.clone())
+                        .unwrap_or_default()
+                ));
+            }
+            Command::CreateTasks(tasks) => {
+                if tasks.is_empty() {
+                    return Ok(outcome);
+                }
+                for task in tasks {
+                    outcome.created.push(create_task(db, task, at)?.to_string());
+                }
+                outcome.message = Some(format!("Added {}", task_count(outcome.created.len())));
             }
             Command::UpdateTaskAdjusted { id, patch } => {
                 Command::UpdateTask {
