@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.13.3 — 2026-12-02
+
+### What's new
+
+- **Capture an outline.** `⌘⇧V` in the task list or the capture panel turns
+  indented text into a parent/child task tree in one undo step. Tabs or two to
+  four spaces open a level, bullets and numbers are dropped, a blank line starts
+  a new tree, and OmniOutliner's tab-separated copy keeps its first column. The
+  capture panel reports the count and stays open unless Settings → Workflow is
+  set to close it.
+- **Capture an email.** Drop an `.eml` on the task list, open one with Flowlist,
+  or run `flowlist import message.eml`. A sheet previews the message with an
+  editable title and notes, Project type-ahead, Due, Priority and per-attachment
+  keep/remove; confirming files it with the attachments copied into the library.
+  Mail and Thunderbird drags both work. Image links and repeated headers are
+  stripped from the note.
+- **The sidebar pins its current section.** A heading that scrolls above the
+  rail's viewport is repeated as a sticky label, so rows never look like they
+  belong to the section above.
+- **The Notes reader remembers Read or Edit.** A note opens the way you last
+  read it; an empty note always opens the editor.
+- **Settings cards say what they group.** "Visibility and counts",
+  "Notifications" and "Event defaults" replace cards that only repeated the page
+  name.
+
+### Bug fixes
+
+- The Notes reader's overlay scrollbar is measured after the first layout, so it
+  is correct as soon as the reader opens.
+- The capture panel can close itself after a pasted outline, per Settings →
+  Workflow → Quick capture.
+
 ## 0.13.2 — 2026-12-01
 
 ### What's new
