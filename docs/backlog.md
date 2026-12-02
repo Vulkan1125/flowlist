@@ -221,6 +221,25 @@ integrations are tracked separately and are not part of this phase.
       database, a clean-up policy for completed rows, and warnings before
       deleting containers that hide completed children.
 
+### CLI polish (filed 2026-12-02)
+
+Tracked as subtasks of **CLI output formats and workflow polish** in the
+Flowlist/CLI & MCP project; start after the capture integrations work. The
+command layer already shares every operation with the GUI and MCP, so this is
+about how results read and compose.
+
+- [ ] `--format text|table|tsv|json` with `--tidy` as an alias for `table`.
+      TTY-aware, `COLUMNS`-aware, Unicode widths, ellipsized titles, no box
+      drawing, group headings rendered as headings.
+- [ ] Scriptable output: `--ids-only`, `-q/--quiet`, `--count`, `NO_COLOR`,
+      `--color=auto|always|never`.
+- [ ] `flowlist paste` / `add --stdin`: the `⌘⇧V` outline tree from a pipe.
+- [ ] `flowlist log`: the change history with the current undo position.
+- [ ] `flowlist agenda`: overdue, due today and planned today in one view.
+- [ ] Shell completions generated from clap.
+- [ ] Exit codes: 2 for usage/validation, 1 for runtime.
+- [ ] `stats`: compact bars per project and due bucket.
+
 ### Phase 6 — Android parity and reminder polish
 
 - [x] **Reminder staleness on an idle phone** — the alarm and the reminder
