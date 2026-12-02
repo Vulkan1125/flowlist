@@ -1456,7 +1456,59 @@ impl FlowlistApp {
             }
         }
 
-        rail = rail.child(lower);
+        // A heading that scrolled past the top of the scrolling area is
+        // repeated as a sticky label, so its rows never read as belonging to
+        // the section above. The measurement lands one frame after layout; the
+        // viewport top itself never moves, so only the label can lag a frame.
+        let viewport_top = self.sidebar_viewport_top.clone();
+        let mut shell = div()
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .on_children_prepainted(move |bounds, _, _| {
+                if let Some(bounds) = bounds.first() {
+                    viewport_top.set(f32::from(bounds.origin.y));
+                }
+            })
+            .child(lower);
+        let sticky = {
+            let top = self.sidebar_viewport_top.get();
+            let boxes = self.sidebar_section_boxes.borrow();
+            let measured: Vec<(&'static str, f32)> = [("saved", "SAVED"), ("library", "LIBRARY"), ("tags", "TAGS")]
+                .into_iter()
+                .filter_map(|(key, label)| boxes.get(key).map(|bounds| (label, bounds[1])))
+                .collect();
+            pinned_section(&measured, top)
+        };
+        self.sidebar_sticky_label.set(sticky);
+        if let Some(label) = sticky {
+            // An opaque band, a shade above the rail tint, with a hairline
+            // under it: the rows scroll behind it instead of through it.
+            shell = shell.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .bg(theme.sticky_fill)
+                    .border_b_1()
+                    .border_color(theme.border)
+                    .child(
+                        div()
+                            .mx_2()
+                            .px_1()
+                            .pt_3()
+                            .pb_1()
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme.text_faint)
+                            .child(label),
+                    ),
+            );
+        }
+        rail = rail.child(shell);
         // Two explicit rows keep the four creation actions aligned instead
         // of letting wrap count decide the layout at different rail widths.
         let foot_row = |left: gpui::AnyElement, right: gpui::AnyElement| {
@@ -2496,6 +2548,16 @@ impl FlowlistApp {
     }
 }
 
+/// The heading to pin at the top of the scrolling rail: the lowest section
+/// whose heading has scrolled above `top`. `None` while the rail rests.
+fn pinned_section(sections: &[(&'static str, f32)], top: f32) -> Option<&'static str> {
+    sections
+        .iter()
+        .filter(|(_, y)| *y < top)
+        .max_by(|(_, a), (_, b)| a.total_cmp(b))
+        .map(|(label, _)| *label)
+}
+
 /// Inbox, Today and Trash are never hidden, not even with the section toggle.
 fn anchors_rail(perspective: BuiltinPerspective) -> bool {
     matches!(
@@ -2551,7 +2613,7 @@ pub(super) fn priority_color(theme: super::theme::Theme, priority: Priority) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::{ProjectBadge, anchors_rail, project_badge};
+    use super::{ProjectBadge, anchors_rail, pinned_section, project_badge};
     use flowlist_core::model::{ProjectKind, ProjectStatus};
     use flowlist_core::model::BuiltinPerspective;
 
@@ -2586,6 +2648,18 @@ mod tests {
             project_badge(0, 12, ProjectKind::SingleActions, ProjectStatus::Active),
             ProjectBadge::Count(0)
         );
+    }
+
+    #[test]
+    fn the_pinned_heading_tracks_the_section_at_the_top() {
+        // Positions as the rail paints them, unscrolled.
+        let sections = [("SAVED", 565.0), ("LIBRARY", 628.0), ("TAGS", 699.0)];
+        assert_eq!(pinned_section(&sections, 565.0), None);
+        assert_eq!(pinned_section(&sections, 566.0), Some("SAVED"));
+        assert_eq!(pinned_section(&sections, 640.0), Some("LIBRARY"));
+        assert_eq!(pinned_section(&sections, 700.0), Some("TAGS"));
+        // Missing sections (all hidden) pin nothing.
+        assert_eq!(pinned_section(&[], 565.0), None);
     }
 
     #[test]

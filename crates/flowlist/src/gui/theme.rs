@@ -406,6 +406,9 @@ pub struct Theme {
     /// vibrancy instead of using one flat colour, and that is what keeps a
     /// large pane from reading as grey.
     pub glass_top: Hsla,
+    /// Opaque fill for a pinned section heading: the rail tint lifted toward a
+    /// raised surface so the band reads as its own strip over scrolling rows.
+    pub sticky_fill: Hsla,
     /// Bottom stop: the tint settled back toward the reading surface.
     pub glass_bottom: Hsla,
     /// Cards, menus, toasts and the drag ghost.
@@ -497,6 +500,12 @@ impl Colors {
             bg: rgb(self.bg).into(),
             glass: rgba(self.glass).into(),
             glass_top: rgba(glass_top).into(),
+            sticky_fill: rgba(
+                (tint_toward(tint_toward(self.glass, self.raised, 0.55), self.text, 0.03)
+                    & 0xFFFF_FF00)
+                    | 0xFF,
+            )
+            .into(),
             glass_bottom: rgba(glass_bottom).into(),
             raised: rgba(self.raised).into(),
             field: rgba(self.field).into(),

@@ -781,6 +781,11 @@ pub struct FlowlistApp {
     focus_eye_anchor: Rc<Cell<Option<Bounds<gpui::Pixels>>>>,
     /// Collapsible sidebar headings, measured so a probe can fold a section.
     sidebar_section_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
+    /// Top of the sidebar's scrolling area, so a heading that scrolled past
+    /// it can be repeated as a sticky label.
+    sidebar_viewport_top: Rc<Cell<f32>>,
+    /// The section label currently pinned at the top of that area.
+    sidebar_sticky_label: Rc<Cell<Option<&'static str>>>,
     /// Sidebar count badges keyed by row, so a probe can see which numbers a
     /// given Settings choice actually paints.
     sidebar_count_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
@@ -1443,6 +1448,8 @@ impl FlowlistApp {
             focus_banner_anchor: Rc::new(Cell::new(None)),
             focus_eye_anchor: Rc::new(Cell::new(None)),
             sidebar_section_boxes: Rc::new(RefCell::new(BTreeMap::new())),
+            sidebar_viewport_top: Rc::new(Cell::new(0.0)),
+            sidebar_sticky_label: Rc::new(Cell::new(None)),
             sidebar_count_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             sidebar_count_values: Rc::new(RefCell::new(BTreeMap::new())),
             view_history: vec![initial_view],
@@ -10949,6 +10956,8 @@ impl FlowlistApp {
         state["settings_toggle_rows"] =
             serde_json::json!(self.settings_toggle_boxes.borrow().clone());
         state["sidebar_sections"] = serde_json::json!(self.sidebar_section_boxes.borrow().clone());
+        state["sidebar_sticky"] = serde_json::json!(self.sidebar_sticky_label.get());
+        state["sidebar_viewport_top"] = serde_json::json!(self.sidebar_viewport_top.get());
         state["sidebar_counts"] = serde_json::json!(self.sidebar_count_boxes.borrow().clone());
         state["sidebar_count_values"] =
             serde_json::json!(self.sidebar_count_values.borrow().clone());
@@ -11069,6 +11078,10 @@ impl FlowlistApp {
             }
             _ => None,
         });
+        state["sidebar_scroll"] = serde_json::json!([
+            (-f32::from(self.sidebar_scroll.offset().y)).max(0.0),
+            f32::from(self.sidebar_scroll.max_offset().height).max(0.0),
+        ]);
         state["sidebar_rows"] = serde_json::json!(self.sidebar_row_boxes.borrow().clone());
         state["sidebar_toggles"] = serde_json::json!(self.sidebar_toggle_boxes.borrow().clone());
         state["sidebar_menu_boxes"] = serde_json::json!(self.sidebar_menu_boxes.borrow().clone());
