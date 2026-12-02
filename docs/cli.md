@@ -93,6 +93,18 @@ Choose a view or filter:
 | `--group <GROUP>` | `none`, `project`, `folder`, `tag`, `tags_combined`, `due`, `defer`, `planned`, `completed`, `dropped`, `added`, `changed`, `review`, `flagged`, `estimate` |
 | `--limit <N>` | maximum rows |
 | `--include-completed` | include completed tasks |
+| `--format text\|table\|tsv\|json` | output shape; the default is the text list |
+| `--tidy` | alias for `--format table` |
+| `--columns <LIST>` | table/tsv columns: `id`, `task`, `project`, `tags`, `due`, `defer`, `planned`, `est`, `priority`, `flag`, or the presets `default`, `minimal`, `all` |
+
+The table is a boxed grid, one row per task, with group headings merged across
+the width. It uses `COLUMNS`, or the terminal's own width, and 100 when neither
+is available. Column widths come from the content in the current listing, so a
+view with no dates does not reserve a date column, and the table stays packed
+instead of stretching to the window. Long cells end in `…`; at narrow widths a
+wide Tags column is squeezed first, then the task column, and only then are
+columns dropped. `--format tsv` prints a headed, tab-separated table for
+`column -t`; `--json` is unchanged.
 
 ### `done`, `remove`, `edit`
 

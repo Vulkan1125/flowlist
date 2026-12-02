@@ -29,6 +29,8 @@ serde_json.workspace = true
 gpui = { workspace = true, optional = true }
 image.workspace = true
 ureq.workspace = true
+unicode-width.workspace = true
+terminal_size.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block = "0.1"

@@ -240,6 +240,18 @@ pub struct ListArgs {
     /// List the tasks of finished and dropped projects.
     #[arg(long)]
     pub archive: bool,
+    /// Output shape: text | table | tsv | json. Defaults to table on a
+    /// terminal and text when piped.
+    #[arg(long)]
+    pub format: Option<String>,
+    /// Alias for --format table.
+    #[arg(long)]
+    pub tidy: bool,
+    /// Columns for the table or tsv output: a comma list, or `default`,
+    /// `minimal`, `all`. Read from FLOWLIST_TABLE_COLUMNS when omitted.
+    /// `--columns help` prints the available names.
+    #[arg(long, long_help = "Columns for the table or tsv output, in paint order: id, task, project, tags, due, defer, planned, est, priority, flag. Presets: default, minimal, all. `task` is required. `--columns help` lists them; FLOWLIST_TABLE_COLUMNS supplies a default. Passing --columns implies --format table.")]
+    pub columns: Option<String>,
     /// low | medium | high.
     #[arg(long)]
     pub priority: Option<String>,
@@ -1226,7 +1238,34 @@ fn cmd_add(cli: &Cli, args: AddArgs, paint: &Paint) -> Result<()> {
     Ok(())
 }
 
+fn print_column_help() {
+    println!("Columns, painted in the order you list them (task is required):");
+    for (name, description) in [
+        ("id", "short task id"),
+        ("task", "status, indent and title"),
+        ("project", "project path"),
+        ("tags", "#tag paths"),
+        ("due", "due date"),
+        ("defer", "defer date"),
+        ("planned", "planned date"),
+        ("est", "estimate"),
+        ("priority", "low, medium or high"),
+        ("flag", "! when flagged"),
+    ] {
+        println!("  {name:<9} {description}");
+    }
+    println!();
+    println!("Presets: default, minimal, all");
+    println!("Default: export FLOWLIST_TABLE_COLUMNS=task,due,est");
+}
+
 fn cmd_list(cli: &Cli, args: ListArgs, paint: &Paint) -> Result<()> {
+    if let Some(spec) = &args.columns
+        && matches!(spec.trim().to_lowercase().as_str(), "help" | "columns")
+    {
+        print_column_help();
+        return Ok(());
+    }
     let mut store = open_store(cli)?;
     store.refresh()?;
     let at = now();
@@ -1377,11 +1416,20 @@ fn cmd_list(cli: &Cli, args: ListArgs, paint: &Paint) -> Result<()> {
             .collect();
     }
 
-    if cli.json {
+    let format = list_format(&args)?;
+    if cli.json || format == ListFormat::Json {
         println!(
             "{}",
             serde_json::to_string_pretty(&render::groups_value(db, &groups))?
         );
+        return Ok(());
+    }
+    if format == ListFormat::Table {
+        print_table(db, &groups, at, paint, &requested_columns(&args)?);
+        return Ok(());
+    }
+    if format == ListFormat::Tsv {
+        print_tsv(db, &groups, &requested_columns(&args)?);
         return Ok(());
     }
 
@@ -1403,6 +1451,519 @@ fn cmd_list(cli: &Cli, args: ListArgs, paint: &Paint) -> Result<()> {
         println!("{}", paint.dim("No tasks."));
     }
     Ok(())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ListFormat {
+    Text,
+    Table,
+    Tsv,
+    Json,
+}
+
+fn list_format(args: &ListArgs) -> Result<ListFormat> {
+    let requested = if args.tidy {
+        Some("table".to_string())
+    } else {
+        args.format.as_ref().map(|value| value.to_lowercase())
+    };
+    match requested.as_deref() {
+        Some("json") => Ok(ListFormat::Json),
+        Some("tsv") => Ok(ListFormat::Tsv),
+        Some("text") => {
+            if args.columns.is_some() {
+                bail!("--columns needs a table; use --format table or --format tsv");
+            }
+            Ok(ListFormat::Text)
+        }
+        Some("table" | "tidy") => Ok(ListFormat::Table),
+        Some(other) => bail!("unknown format: {other} (text, table, tsv or json)"),
+        None if args.columns.is_some() => Ok(ListFormat::Table),
+        None => Ok(ListFormat::Text),
+    }
+}
+
+/// Terminal width for the table, from COLUMNS or a sensible default.
+fn table_width() -> usize {
+    if let Ok(value) = std::env::var("COLUMNS")
+        && let Ok(columns) = value.parse::<usize>()
+        && columns >= 40
+    {
+        return columns;
+    }
+    terminal_size::terminal_size()
+        .map(|(width, _)| width.0 as usize)
+        .filter(|width| *width >= 40)
+        .unwrap_or(100)
+}
+
+fn display_width(text: &str) -> usize {
+    use unicode_width::UnicodeWidthStr as _;
+    text.width()
+}
+
+/// Cut a cell to a column width, ending in an ellipsis when it must.
+fn fit_cell(text: &str, width: usize) -> String {
+    use unicode_width::UnicodeWidthChar as _;
+    if display_width(text) <= width {
+        return text.to_string();
+    }
+    let mut out = String::new();
+    let mut used = 0;
+    for ch in text.chars() {
+        let size = ch.width().unwrap_or(0);
+        if used + size + 1 > width {
+            break;
+        }
+        out.push(ch);
+        used += size;
+    }
+    out.push('…');
+    out
+}
+
+fn pad_cell(text: &str, width: usize) -> String {
+    let mut out = text.to_string();
+    let used = display_width(text);
+    if used < width {
+        out.push_str(&" ".repeat(width - used));
+    }
+    out
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TableColumn {
+    Id,
+    Task,
+    Project,
+    Tags,
+    Due,
+    Defer,
+    Planned,
+    Estimate,
+    Priority,
+    Flag,
+}
+
+impl TableColumn {
+    fn label(self) -> &'static str {
+        match self {
+            TableColumn::Id => "ID",
+            TableColumn::Task => "TASK",
+            TableColumn::Project => "PROJECT",
+            TableColumn::Tags => "TAGS",
+            TableColumn::Due => "DUE",
+            TableColumn::Defer => "DEFER",
+            TableColumn::Planned => "PLANNED",
+            TableColumn::Estimate => "EST",
+            TableColumn::Priority => "PRIORITY",
+            TableColumn::Flag => "FLAG",
+        }
+    }
+
+    fn range(self) -> (usize, usize) {
+        match self {
+            TableColumn::Id => (8, 8),
+            TableColumn::Task => (20, 60),
+            TableColumn::Project => (8, 26),
+            TableColumn::Tags => (6, 30),
+            TableColumn::Due | TableColumn::Defer | TableColumn::Planned => (8, 26),
+            TableColumn::Estimate => (4, 8),
+            TableColumn::Priority => (8, 10),
+            TableColumn::Flag => (3, 3),
+        }
+    }
+
+    fn right(self) -> bool {
+        self == TableColumn::Estimate
+    }
+}
+
+fn parse_columns(spec: &str) -> Result<Vec<TableColumn>> {
+    let spec = spec.trim();
+    if spec.is_empty() {
+        bail!("empty column list");
+    }
+    match spec.to_lowercase().as_str() {
+        "default" => Ok(vec![
+            TableColumn::Id,
+            TableColumn::Task,
+            TableColumn::Due,
+            TableColumn::Estimate,
+            TableColumn::Priority,
+            TableColumn::Tags,
+        ]),
+        "minimal" => Ok(vec![TableColumn::Task, TableColumn::Due]),
+        "all" => Ok(vec![
+            TableColumn::Id,
+            TableColumn::Task,
+            TableColumn::Project,
+            TableColumn::Tags,
+            TableColumn::Due,
+            TableColumn::Defer,
+            TableColumn::Planned,
+            TableColumn::Estimate,
+            TableColumn::Priority,
+            TableColumn::Flag,
+        ]),
+        _ => {
+            let mut columns = Vec::new();
+            for name in spec.split(',') {
+                let column = match name.trim().to_lowercase().as_str() {
+                    "id" => TableColumn::Id,
+                    "task" | "title" => TableColumn::Task,
+                    "project" => TableColumn::Project,
+                    "tag" | "tags" => TableColumn::Tags,
+                    "due" => TableColumn::Due,
+                    "defer" => TableColumn::Defer,
+                    "planned" | "plan" => TableColumn::Planned,
+                    "est" | "estimate" => TableColumn::Estimate,
+                    "priority" => TableColumn::Priority,
+                    "flag" | "flagged" => TableColumn::Flag,
+                    other => bail!(
+                        "unknown column: {other} (id, task, project, tags, due, defer, planned, est, priority, flag)"
+                    ),
+                };
+                if !columns.contains(&column) {
+                    columns.push(column);
+                }
+            }
+            Ok(columns)
+        }
+    }
+}
+
+/// The columns for the table or tsv output, from the flag or the environment.
+fn requested_columns(args: &ListArgs) -> Result<Vec<TableColumn>> {
+    let spec = args
+        .columns
+        .clone()
+        .or_else(|| std::env::var("FLOWLIST_TABLE_COLUMNS").ok());
+    let columns = match spec {
+        Some(spec) => parse_columns(&spec)?,
+        None => parse_columns("default")?,
+    };
+    if !columns.contains(&TableColumn::Task) {
+        bail!("the table needs a task column; add `task` to --columns");
+    }
+    Ok(columns)
+}
+
+struct TableRow {
+    id: String,
+    title: String,
+    completed: bool,
+    project: String,
+    tags: String,
+    due: String,
+    defer: String,
+    planned: String,
+    estimate: String,
+    priority: String,
+    flag: String,
+}
+
+impl TableRow {
+    fn value(&self, column: TableColumn) -> &str {
+        match column {
+            TableColumn::Id => &self.id,
+            TableColumn::Task => &self.title,
+            TableColumn::Project => &self.project,
+            TableColumn::Tags => &self.tags,
+            TableColumn::Due => &self.due,
+            TableColumn::Defer => &self.defer,
+            TableColumn::Planned => &self.planned,
+            TableColumn::Estimate => &self.estimate,
+            TableColumn::Priority => &self.priority,
+            TableColumn::Flag => &self.flag,
+        }
+    }
+}
+
+fn print_table(
+    db: &Db,
+    groups: &[Group],
+    at: chrono::DateTime<Utc>,
+    paint: &Paint,
+    columns: &[TableColumn],
+) {
+    let width = table_width();
+    let mut sections: Vec<(String, Vec<TableRow>)> = Vec::new();
+    for group in groups {
+        let tasks: Vec<TableRow> = group
+            .rows
+            .iter()
+            .filter_map(|row| {
+                let task = db.tasks.get(&row.id)?;
+                let marker = if task.completed {
+                    "✓"
+                } else {
+                    match row.availability {
+                        Availability::Available => "○",
+                        Availability::Deferred(_) | Availability::ProjectDeferred(_, _) => "◷",
+                        _ => "⊘",
+                    }
+                };
+                Some(TableRow {
+                    id: task.id.short().to_string(),
+                    title: format!(
+                        "{} {}{}{}",
+                        marker,
+                        "  ".repeat(row.depth as usize),
+                        task.title,
+                        if task.flagged { " !" } else { "" }
+                    ),
+                    completed: task.completed,
+                    project: row
+                        .project
+                        .as_ref()
+                        .map(|id| db.project_path(id))
+                        .unwrap_or_default(),
+                    tags: task
+                        .tags
+                        .iter()
+                        .filter_map(|tag| {
+                            db.tags
+                                .get(tag)
+                                .map(|tag| format!("#{}", db.tag_path(&tag.id)))
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                    due: task.due.map(|due| due.label(at)).unwrap_or_default(),
+                    defer: task
+                        .defer
+                        .map(|stamp| stamp.label(at))
+                        .unwrap_or_default(),
+                    planned: task
+                        .planned
+                        .map(|stamp| stamp.label(at))
+                        .unwrap_or_default(),
+                    estimate: task
+                        .estimate_min
+                        .map(flowlist_core::time::format_duration)
+                        .unwrap_or_default(),
+                    priority: task
+                        .priority
+                        .map(|value| value.label().to_string())
+                        .unwrap_or_default(),
+                    flag: if task.flagged { "!".to_string() } else { String::new() },
+                })
+            })
+            .collect();
+        if !tasks.is_empty() {
+            sections.push((group.title.clone(), tasks));
+        }
+    }
+    if sections.is_empty() {
+        println!("{}", paint.dim("No tasks."));
+        return;
+    }
+    let all: Vec<&TableRow> = sections.iter().flat_map(|(_, tasks)| tasks).collect();
+    let mut widths: Vec<(TableColumn, usize)> = columns
+        .iter()
+        .map(|column| {
+            let (minimum, maximum) = column.range();
+            let natural = all
+                .iter()
+                .map(|task| display_width(task.value(*column)))
+                .max()
+                .unwrap_or(0);
+            (*column, natural.clamp(minimum, maximum))
+        })
+        .collect();
+    let table_width_for = |widths: &[(TableColumn, usize)]| {
+        widths.iter().map(|(_, width)| width + 2).sum::<usize>() + widths.len() + 1
+    };
+    while table_width_for(&widths) > width {
+        let overflow = table_width_for(&widths) - width;
+        if let Some((_, tags)) = widths
+            .iter_mut()
+            .find(|(column, _)| *column == TableColumn::Tags)
+            && *tags > 12
+        {
+            *tags = tags.saturating_sub(overflow).max(12);
+            continue;
+        }
+        if let Some((_, task)) = widths
+            .iter_mut()
+            .find(|(column, _)| *column == TableColumn::Task)
+            && *task > 20
+        {
+            *task = task.saturating_sub(overflow).max(20);
+            continue;
+        }
+        if widths.len() > 1 {
+            widths.pop();
+            continue;
+        }
+        break;
+    }
+    let column_widths: Vec<usize> = widths.iter().map(|(_, width)| *width).collect();
+    let total = table_width_for(&widths);
+    let bar = |value: &str| {
+        if paint.is_enabled() {
+            paint.dim(value)
+        } else {
+            value.to_string()
+        }
+    };
+    let border = |left: &str, mid: &str, right: &str| {
+        let mut line = String::new();
+        line.push_str(left);
+        for (index, width) in column_widths.iter().enumerate() {
+            line.push_str(&"─".repeat(width + 2));
+            if index + 1 < column_widths.len() {
+                line.push_str(mid);
+            }
+        }
+        line.push_str(right);
+        bar(&line)
+    };
+    let header: Vec<String> = widths
+        .iter()
+        .map(|(column, width)| {
+            let text = if column.right() {
+                format!("{:>width$}", column.label(), width = *width)
+            } else {
+                pad_cell(column.label(), *width)
+            };
+            paint.bold(&text)
+        })
+        .collect();
+    println!("{}", border("┌", "┬", "┐"));
+    println!("{}", table_row(&header, &column_widths, &bar));
+    for (title, tasks) in sections.into_iter() {
+        println!("{}", border("├", "┴", "┤"));
+        let inner = total - 4;
+        let mut heading = fit_cell(&format!("{} · {}", title, tasks.len()), inner);
+        if display_width(&heading) < inner {
+            heading.push_str(&" ".repeat(inner - display_width(&heading)));
+        }
+        let mut line = String::new();
+        line.push_str(&bar("│"));
+        line.push(' ');
+        line.push_str(&paint.bold(&heading));
+        line.push(' ');
+        line.push_str(&bar("│"));
+        println!("{}", line);
+        println!("{}", border("├", "┬", "┤"));
+        for task in tasks {
+            let mut cells = Vec::with_capacity(widths.len());
+            for (column, width) in &widths {
+                let fitted = fit_cell(task.value(*column), *width);
+                let text = if column.right() {
+                    format!("{fitted:>width$}", width = *width)
+                } else {
+                    pad_cell(&fitted, *width)
+                };
+                cells.push(if *column == TableColumn::Task && task.completed {
+                    paint.dim(&text)
+                } else {
+                    text
+                });
+            }
+            println!("{}", table_row(&cells, &column_widths, &bar));
+        }
+    }
+    println!("{}", border("└", "┴", "┘"));
+}
+
+fn table_row(cells: &[String], widths: &[usize], bar: &dyn Fn(&str) -> String) -> String {
+    let mut line = String::new();
+    for (index, cell) in cells.iter().enumerate() {
+        let width = widths.get(index).copied().unwrap_or(0);
+        line.push_str(&bar("│"));
+        line.push(' ');
+        line.push_str(cell);
+        let used = display_width(&strip_ansi(cell));
+        if used < width {
+            line.push_str(&" ".repeat(width - used));
+        }
+        line.push(' ');
+    }
+    line.push_str(&bar("│"));
+    line
+}
+
+/// Display width of a cell that may carry colour escapes.
+fn strip_ansi(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\u{1b}' {
+            for next in chars.by_ref() {
+                if next == 'm' {
+                    break;
+                }
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+fn print_tsv(db: &Db, groups: &[Group], columns: &[TableColumn]) {
+    let labels: Vec<&str> = columns.iter().map(|column| column.label()).collect();
+    println!("{}", labels.join("\t"));
+    for group in groups {
+        if group.rows.is_empty() {
+            continue;
+        }
+        println!("## {}", group.title);
+        for row in &group.rows {
+            let Some(task) = db.tasks.get(&row.id) else {
+                continue;
+            };
+            let at = now();
+            let values: Vec<String> = columns
+                .iter()
+                .map(|column| match column {
+                    TableColumn::Id => task.id.short().to_string(),
+                    TableColumn::Task => format!(
+                        "{}{}{}",
+                        "  ".repeat(row.depth as usize),
+                        task.title,
+                        if task.flagged { " !" } else { "" }
+                    ),
+                    TableColumn::Project => row
+                        .project
+                        .as_ref()
+                        .map(|id| db.project_path(id))
+                        .unwrap_or_default(),
+                    TableColumn::Tags => task
+                        .tags
+                        .iter()
+                        .filter_map(|tag| {
+                            db.tags
+                                .get(tag)
+                                .map(|tag| format!("#{}", db.tag_path(&tag.id)))
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                    TableColumn::Due => task.due.map(|due| due.label(at)).unwrap_or_default(),
+                    TableColumn::Defer => {
+                        task.defer.map(|stamp| stamp.label(at)).unwrap_or_default()
+                    }
+                    TableColumn::Planned => {
+                        task.planned.map(|stamp| stamp.label(at)).unwrap_or_default()
+                    }
+                    TableColumn::Estimate => task
+                        .estimate_min
+                        .map(flowlist_core::time::format_duration)
+                        .unwrap_or_default(),
+                    TableColumn::Priority => task
+                        .priority
+                        .map(|value| value.label().to_string())
+                        .unwrap_or_default(),
+                    TableColumn::Flag => {
+                        if task.flagged { "!".to_string() } else { String::new() }
+                    }
+                })
+                .collect();
+            println!("{}", values.join("\t"));
+        }
+    }
 }
 
 fn format_task_line(
@@ -3629,6 +4190,10 @@ impl Paint {
 
     pub fn dim(&self, text: &str) -> String {
         self.wrap(text, "2")
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
     }
 
     pub fn red(&self, text: &str) -> String {
