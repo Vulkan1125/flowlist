@@ -1083,6 +1083,10 @@ pub struct FlowlistApp {
     notes_inline_scroll: ScrollHandle,
     /// Show the live Markdown preview beside the expanded editor.
     notes_read_mode: bool,
+    /// The read/edit choice carried to the next reader. `notes_read_mode` is
+    /// the live state; an empty note always opens in edit without erasing the
+    /// preference.
+    notes_read_preference: bool,
     notes_preview_scroll: ScrollHandle,
     /// Show the live preview while editing in the expanded notes editor.
     notes_edit_preview: bool,
@@ -1593,6 +1597,7 @@ impl FlowlistApp {
             notes_expanded_scroll: ScrollHandle::new(),
             notes_inline_scroll: ScrollHandle::new(),
             notes_read_mode: false,
+            notes_read_preference: session.notes_read_mode.unwrap_or(false),
             notes_preview_scroll: ScrollHandle::new(),
             notes_edit_preview: session.notes_edit_preview.unwrap_or(false),
             notes_font_size: session
@@ -2122,6 +2127,7 @@ impl FlowlistApp {
             keep_completed_subtasks: Some(self.keep_completed_subtasks),
             hide_empty_views: Some(self.hide_empty_views),
             vim_mode: Some(self.vim_mode),
+            notes_read_mode: Some(self.notes_read_preference),
             notifications: Some(self.due_notifications),
             calendar_events: Some(self.calendar_events_enabled),
             calendar_hidden: self.calendar_hidden.clone(),
@@ -9358,6 +9364,13 @@ impl FlowlistApp {
     }
 
     fn expand_notes(&mut self, cx: &mut Context<Self>) {
+        // Reading only makes sense when there is something to read. The
+        // remembered choice still applies the next time a note has content.
+        let has_note = self
+            .selected_one()
+            .and_then(|id| self.store.db().tasks.get(&id).map(|task| task.notes.clone()))
+            .is_some_and(|notes| !notes.trim().is_empty());
+        self.notes_read_mode = has_note && self.notes_read_preference;
         if self.editing != Some(EditField::Notes) {
             self.begin_edit(EditField::Notes, cx);
         }
@@ -11112,6 +11125,14 @@ impl FlowlistApp {
         state["inspector_priority_anchor"] =
             serde_json::json!(anchor(self.inspector_priority_anchor.get()));
         state["notes_expanded"] = serde_json::json!(self.notes_expanded);
+        state["notes_inline"] = serde_json::json!(
+            self.editing == Some(EditField::Notes) && !self.notes_expanded
+        );
+        state["notes_section_open"] = serde_json::json!(self
+            .selected_one()
+            .and_then(|id| self.store.db().tasks.get(&id))
+            .map(|task| self.inspector_section_open("task:notes", !task.notes.trim().is_empty()))
+            .unwrap_or(false));
         state["notes_read_mode"] = serde_json::json!(self.notes_read_mode);
         let notes_scrolled = (-f32::from(self.notes_preview_scroll.offset().y)).max(0.0);
         let notes_max = f32::from(self.notes_preview_scroll.max_offset().height).max(0.0);

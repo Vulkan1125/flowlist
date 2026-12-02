@@ -39,6 +39,8 @@ swiftc -O "$root/scripts/gui/window.swift" -o "$helpers/window"
 "$bin" --data-dir "$lib" project add 'Entertainment' --folder 'Personal' >/dev/null
 task=$("$bin" --data-dir "$lib" add 'Notes probe' --note $'# Plan\nA **bold** line with *italics*.\n\n- first\n- second' --json |
 	python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+empty=$("$bin" --data-dir "$lib" add 'Empty note' --json |
+	python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
 
 python3 - "$lib/session.json" "$task" <<'PY'
 import json, sys
@@ -516,5 +518,133 @@ assert height <= 181, height
 print(f"  inline notes stay capped at {height:.0f}px")
 PY
 "$helpers/flowctl" key 53
+
+relaunch() {
+	kill "$pid" 2>/dev/null || true
+	wait "$pid" 2>/dev/null || true
+	rm -f "$state"
+	FLOWLIST_TEST_STATE="$state" "$bin" --data-dir "$lib" gui >"$tmp/out2.log" 2>"$tmp/err2.log" &
+	pid=$!
+	for _ in $(seq 1 100); do [ -s "$state" ] && break; sleep 0.2; done
+	for _ in $(seq 1 30); do
+		window=$("$helpers/window" "$pid" move 40 20 || true)
+		wx=$(printf '%s' "$window" | cut -f2)
+		wy=$(printf '%s' "$window" | cut -f3)
+		WX=${wx%.*}; WX=${WX%,*}; WY=${wy%.*}; WY=${WY%,*}
+		[ "$WX" -ge 0 ] && [ "$WY" -ge 0 ] && break
+		sleep 0.3
+	done
+	sleep 1
+}
+click_task_row() {
+	for _ in $(seq 1 60); do
+		point=$(python3 - "$state" "$1" <<'PY'
+import json, sys
+box = (json.load(open(sys.argv[1])).get("content_row_boxes") or {}).get(sys.argv[2])
+print("" if box is None else f"{int(box[0] + box[2] / 2)} {int(box[1] + box[3] / 2)}")
+PY
+)
+		[ -n "$point" ] && break
+		sleep 0.1
+	done
+	"$helpers/flowctl" mouse $((WX + ${point% *})) $((WY + ${point#* }))
+	sleep 0.5
+}
+click_box_top() {
+	point=$(python3 - "$state" "$1" <<'PY'
+import json, sys
+x, y, w, _h = json.load(open(sys.argv[1]))["notes_boxes"][sys.argv[2]]
+print(int(x + w / 2), int(y + 8))
+PY
+)
+	"$helpers/flowctl" mouse $((WX + ${point% *})) $((WY + ${point#* }))
+	sleep 0.6
+}
+click_section() {
+	point=$(python3 - "$state" "$1" <<'PY'
+import json, sys
+x, y, w, h = json.load(open(sys.argv[1]))["inspector_section_boxes"][sys.argv[2]]
+print(int(x + w / 2), int(y + 8))
+PY
+)
+	"$helpers/flowctl" mouse $((WX + ${point% *})) $((WY + ${point#* }))
+	sleep 0.4
+}
+open_full_view() {
+	# A task without a note starts with the section folded, so open it first.
+	# The probe boxes are never cleared, so ask the app state instead.
+	if [ "$(value notes_section_open)" != "True" ]; then
+		click_section task:notes
+		wait_value notes_section_open True
+	fi
+	if [ "$(value notes_inline)" != "True" ]; then
+		click_box_top open
+		wait_value notes_inline True
+	fi
+	click_box full-view
+	wait_value notes_expanded True
+}
+wait_selected() {
+	for _ in $(seq 1 60); do
+		if python3 - "$state" "$1" <<'PY'
+import json, sys
+sys.exit(0 if sys.argv[2] in (json.load(open(sys.argv[1])).get("selected_ids") or []) else 1)
+PY
+		then return 0; fi
+		sleep 0.1
+	done
+	echo "FAIL: task $1 was never selected" >&2
+	exit 1
+}
+
+echo "13. The reader remembers the read/edit choice"
+click_task_row "$empty"
+wait_selected "$empty"
+open_full_view
+wait_value notes_read_mode False
+echo "  an empty note always opens in edit"
+"$helpers/flowctl" key 53
+wait_value notes_expanded False
+
+click_task_row "$task"
+wait_selected "$task"
+open_full_view
+wait_value notes_read_mode False
+wait_box mode-read
+click_box mode-read
+wait_value notes_read_mode True
+"$helpers/flowctl" key 53
+wait_value notes_expanded False
+open_full_view
+wait_value notes_read_mode True
+echo "  read mode is reused on the next open"
+"$helpers/flowctl" key 53
+wait_value notes_expanded False
+
+relaunch
+open_full_view
+wait_value notes_read_mode True
+python3 - "$lib/session.json" <<'PY'
+import json, sys
+assert json.load(open(sys.argv[1])).get("notes_read_mode") is True
+PY
+echo "  read mode survives a relaunch"
+"$helpers/flowctl" key 53
+wait_value notes_expanded False
+
+wait_box open
+click_box open
+wait_box full-view
+click_box full-view
+wait_value notes_expanded True
+wait_box mode-edit
+click_box mode-edit
+wait_value notes_read_mode False
+"$helpers/flowctl" key 53
+wait_value notes_expanded False
+relaunch
+open_full_view
+wait_value notes_read_mode False
+echo "  edit mode survives a relaunch too"
 
 echo "notes probe: PASS"

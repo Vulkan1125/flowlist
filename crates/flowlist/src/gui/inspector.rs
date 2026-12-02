@@ -482,7 +482,7 @@ fn inherited_date_suffix(
 }
 
 impl FlowlistApp {
-    fn inspector_section_open(&self, key: &str, default_open: bool) -> bool {
+    pub(super) fn inspector_section_open(&self, key: &str, default_open: bool) -> bool {
         self.inspector_sections
             .get(key)
             .map(|collapsed| !*collapsed)
@@ -4912,6 +4912,8 @@ impl FlowlistApp {
                                     ))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.notes_read_mode = false;
+                                        this.notes_read_preference = false;
+                                        this.save_session();
                                         cx.notify();
                                         this.settle_notes_layout(cx);
                                     })),
@@ -4958,6 +4960,8 @@ impl FlowlistApp {
                                     ))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.notes_read_mode = true;
+                                        this.notes_read_preference = true;
+                                        this.save_session();
                                         cx.notify();
                                         this.settle_notes_layout(cx);
                                     })),

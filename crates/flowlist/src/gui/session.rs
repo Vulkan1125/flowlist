@@ -447,6 +447,10 @@ pub struct Session {
     pub hide_empty_views: Option<bool>,
     #[serde(default)]
     pub vim_mode: Option<bool>,
+    /// Whether the expanded Notes reader opens in read mode. Per device, so a
+    /// note you only read keeps opening as a document.
+    #[serde(default)]
+    pub notes_read_mode: Option<bool>,
     /// Due-date reminders on this Mac. Per device, not per library.
     #[serde(default)]
     pub notifications: Option<bool>,
