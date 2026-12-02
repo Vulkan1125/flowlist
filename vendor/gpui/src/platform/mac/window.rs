@@ -44,6 +44,7 @@ use std::{
     ffi::{CStr, c_void},
     mem,
     ops::Range,
+    os::raw::c_char,
     path::PathBuf,
     ptr::{self, NonNull},
     rc::Rc,
@@ -667,11 +668,23 @@ impl MacWindow {
                 target_screen,
             );
             assert!(!native_window.is_null());
-            let () = msg_send![
-                native_window,
-                registerForDraggedTypes:
-                    NSArray::arrayWithObject(nil, NSFilenamesPboardType)
-            ];
+            // Finder drags carry file names. Mail and Thunderbird offer the
+            // message as a file promise, and some apps only put a file URL on
+            // the pasteboard, so accept all three and resolve them below.
+            // The promise types are read from the system rather than guessed:
+            // one of them is a per-machine dynamic UTI.
+            let dragged_types: id = msg_send![class!(NSMutableArray), array];
+            let _: () = msg_send![dragged_types, addObject: NSFilenamesPboardType];
+            let _: () =
+                msg_send![dragged_types, addObject: ns_string("public.file-url")];
+            let promise_types: id =
+                msg_send![class!(NSFilePromiseReceiver), readableDraggedTypes];
+            if promise_types != nil {
+                for kind in promise_types.iter() {
+                    let _: () = msg_send![dragged_types, addObject: kind];
+                }
+            }
+            let () = msg_send![native_window, registerForDraggedTypes: dragged_types];
             let () = msg_send![
                 native_window,
                 setReleasedWhenClosed: NO
@@ -2362,14 +2375,38 @@ fn screen_point_to_gpui_point(this: &Object, position: NSPoint) -> Point<Pixels>
     point(px(window_x as f32), px(window_y as f32))
 }
 
+fn drag_log(message: &str) {
+    use std::io::Write;
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(std::env::temp_dir().join("flowlist-drag.log"))
+    {
+        let _ = writeln!(file, "{message}");
+    }
+}
+
 extern "C" fn dragging_entered(this: &Object, _: Sel, dragging_info: id) -> NSDragOperation {
     let window_state = unsafe { get_window_state(this) };
     let position = drag_event_position(&window_state, dragging_info);
     let paths = external_paths_from_event(dragging_info);
+    drag_log(&format!(
+        "enter paths={} promise={} types={:?}",
+        paths.is_some(),
+        unsafe { has_file_promise(dragging_info) },
+        unsafe { pasteboard_types(dragging_info) }
+    ));
     if let Some(event) =
         paths.map(|paths| PlatformInput::FileDrop(FileDropEvent::Entered { position, paths }))
         && send_new_event(&window_state, event)
     {
+        window_state.lock().external_files_dragged = true;
+        return NSDragOperationCopy;
+    }
+    // A file promise (Mail, Thunderbird, other mail clients) is accepted
+    // here and resolved in performDragOperation, so the drag never stalls
+    // while the sender copies the message.
+    if unsafe { has_file_promise(dragging_info) } {
         window_state.lock().external_files_dragged = true;
         return NSDragOperationCopy;
     }
@@ -2379,10 +2416,12 @@ extern "C" fn dragging_entered(this: &Object, _: Sel, dragging_info: id) -> NSDr
 extern "C" fn dragging_updated(this: &Object, _: Sel, dragging_info: id) -> NSDragOperation {
     let window_state = unsafe { get_window_state(this) };
     let position = drag_event_position(&window_state, dragging_info);
-    if send_new_event(
+    let accepted = send_new_event(
         &window_state,
         PlatformInput::FileDrop(FileDropEvent::Pending { position }),
-    ) {
+    );
+    drag_log(&format!("updated accepted={accepted}"));
+    if accepted {
         NSDragOperationCopy
     } else {
         NSDragOperationNone
@@ -2401,28 +2440,262 @@ extern "C" fn dragging_exited(this: &Object, _: Sel, _: id) {
 extern "C" fn perform_drag_operation(this: &Object, _: Sel, dragging_info: id) -> BOOL {
     let window_state = unsafe { get_window_state(this) };
     let position = drag_event_position(&window_state, dragging_info);
-    send_new_event(
-        &window_state,
-        PlatformInput::FileDrop(FileDropEvent::Submit { position }),
-    )
-    .to_objc()
+    if let Some(paths) = external_paths_from_event(dragging_info) {
+        let _ = send_new_event(
+            &window_state,
+            PlatformInput::FileDrop(FileDropEvent::Entered { position, paths }),
+        );
+        return send_new_event(
+            &window_state,
+            PlatformInput::FileDrop(FileDropEvent::Submit { position }),
+        )
+        .to_objc();
+    }
+    // The sender writes promised files only after the drag concludes, so
+    // accept now and deliver the drop once the files exist.
+    if let Some(dir) = unsafe { start_promises(dragging_info) } {
+        let state = window_state.clone();
+        std::thread::spawn(move || {
+            let files = collect_promised(&dir);
+            drag_log(&format!("promise: collected {} files", files.len()));
+            if files.is_empty() {
+                return;
+            }
+            let paths = ExternalPaths(files.into_iter().collect());
+            let _ = send_new_event(
+                &state,
+                PlatformInput::FileDrop(FileDropEvent::Entered { position, paths }),
+            );
+            let _ = send_new_event(
+                &state,
+                PlatformInput::FileDrop(FileDropEvent::Submit { position }),
+            );
+            let _ = send_new_event(&state, PlatformInput::FileDrop(FileDropEvent::Exited));
+        });
+        return YES;
+    }
+    NO
 }
 
 fn external_paths_from_event(dragging_info: *mut Object) -> Option<ExternalPaths> {
     let mut paths = SmallVec::new();
     let pasteboard: id = unsafe { msg_send![dragging_info, draggingPasteboard] };
     let filenames = unsafe { NSPasteboard::propertyListForType(pasteboard, NSFilenamesPboardType) };
-    if filenames == nil {
-        return None;
+    if filenames != nil {
+        for file in unsafe { filenames.iter() } {
+            let path = unsafe {
+                let f = NSString::UTF8String(file);
+                CStr::from_ptr(f).to_string_lossy().into_owned()
+            };
+            paths.push(PathBuf::from(path))
+        }
     }
-    for file in unsafe { filenames.iter() } {
-        let path = unsafe {
-            let f = NSString::UTF8String(file);
-            CStr::from_ptr(f).to_string_lossy().into_owned()
+    if !paths.is_empty() {
+        return Some(ExternalPaths(paths));
+    }
+
+    // A plain file URL on the drag pasteboard.
+    unsafe {
+        let classes = NSArray::arrayWithObject(nil, class!(NSURL) as *const Class as id);
+        let urls: id = msg_send![pasteboard, readObjectsForClasses: classes options: nil];
+        if urls != nil {
+            for url in urls.iter() {
+                let path: *mut c_char = msg_send![url, fileSystemRepresentation];
+                if !path.is_null() {
+                    let path = String::from_utf8_lossy(CStr::from_ptr(path).to_bytes());
+                    if !path.is_empty() {
+                        paths.push(PathBuf::from(path.to_string()));
+                    }
+                }
+            }
+        }
+    }
+    if !paths.is_empty() {
+        return Some(ExternalPaths(paths));
+    }
+
+    None
+}
+
+/// Resolve file promises (Mail, Thunderbird and other apps that hand over a
+/// message rather than a path) into a temporary folder. The drag is accepted
+/// while the sender writes the files; the drop reads the paths from the drag
+/// state captured here.
+/// Whether the dragging pasteboard carries a file promise.
+fn pasteboard_types(dragging_info: *mut Object) -> Vec<String> {
+    unsafe {
+        let pasteboard: id = msg_send![dragging_info, draggingPasteboard];
+        let types: id = msg_send![pasteboard, types];
+        if types == nil {
+            return Vec::new();
+        }
+        types
+            .iter()
+            .map(|kind| {
+                let raw = NSString::UTF8String(kind);
+                String::from_utf8_lossy(CStr::from_ptr(raw).to_bytes()).to_string()
+            })
+            .collect()
+    }
+}
+
+fn has_file_promise(dragging_info: *mut Object) -> bool {
+    unsafe {
+        let pasteboard: id = msg_send![dragging_info, draggingPasteboard];
+        let types: id = msg_send![pasteboard, types];
+        let promises: id = msg_send![class!(NSFilePromiseReceiver), readableDraggedTypes];
+        if types == nil || promises == nil {
+            return false;
+        }
+        for kind in types.iter() {
+            for promise in promises.iter() {
+                let same: BOOL = msg_send![kind, isEqualToString: promise];
+                if same == YES {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+}
+
+/// Ask the sender to write its promised files into a temporary folder and
+/// return that folder. The files arrive after the drop completes, so the
+/// caller polls rather than blocking the drop.
+unsafe fn start_promises(dragging_info: *mut Object) -> Option<PathBuf> {
+    unsafe {
+        let pasteboard: id = msg_send![dragging_info, draggingPasteboard];
+        let receivers: id = msg_send![
+            pasteboard,
+            readObjectsForClasses:
+                NSArray::arrayWithObject(
+                    nil,
+                    class!(NSFilePromiseReceiver) as *const Class as id
+                )
+            options: nil
+        ];
+        let count: NSUInteger = if receivers == nil {
+            0
+        } else {
+            msg_send![receivers, count]
         };
-        paths.push(PathBuf::from(path))
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|time| time.as_millis())
+            .unwrap_or_default();
+        let dir = std::env::temp_dir().join(format!("flowlist-drop-{stamp}"));
+        std::fs::create_dir_all(&dir).ok()?;
+        let destination: id = msg_send![
+            class!(NSURL),
+            fileURLWithPath: ns_string(dir.to_str()?)
+        ];
+        let queue: id = msg_send![class!(NSOperationQueue), new];
+        let mut started = false;
+        if count > 0 {
+            for receiver in receivers.iter() {
+                let reader = ConcreteBlock::new(|_url: id, _error: id| {}).copy();
+                let _: () = msg_send![
+                    receiver,
+                    receivePromisedFilesAtDestination: destination
+                    options: nil
+                    operationQueue: queue
+                    reader: reader
+                ];
+            }
+            started = true;
+        }
+        if !started {
+            // Older senders only implement the legacy dragging-info API.
+            let responds: BOOL = msg_send![
+                dragging_info,
+                respondsToSelector: sel!(namesOfPromisedFilesDroppedAtDestination:)
+            ];
+            let mut named = 0;
+            if responds == YES {
+                let names: id = msg_send![
+                    dragging_info,
+                    namesOfPromisedFilesDroppedAtDestination: destination
+                ];
+                named = if names == nil { 0 } else { msg_send![names, count] };
+                started = names != nil;
+            }
+            drag_log(&format!(
+                "promise: legacy responds={responds} names={named}"
+            ));
+        }
+        if !started {
+            // Some clients (Thunderbird among them) put the message text on
+            // the pasteboard instead of a resolvable promise. Hand the text
+            // over as a file so the app can still offer it as a task.
+            let text: id = msg_send![
+                pasteboard,
+                stringForType: ns_string("public.utf8-plain-text")
+            ];
+            if text != nil {
+                let raw = NSString::UTF8String(text);
+                let body = String::from_utf8_lossy(CStr::from_ptr(raw).to_bytes()).to_string();
+                let mut content = String::new();
+                let name: id = msg_send![
+                    pasteboard,
+                    stringForType: ns_string("public.url-name")
+                ];
+                if name != nil {
+                    let raw = NSString::UTF8String(name);
+                    content.push_str(&String::from_utf8_lossy(CStr::from_ptr(raw).to_bytes()));
+                    content.push('\n');
+                }
+                content.push_str(&body);
+                if std::fs::write(dir.join("dropped-message.txt"), content).is_ok() {
+                    started = true;
+                    drag_log("promise: using pasted text");
+                }
+            }
+        }
+        drag_log(&format!("promise: started={started} count={count}"));
+        started.then_some(dir)
     }
-    Some(ExternalPaths(paths))
+}
+
+/// Poll a promise folder until the files stop arriving or the deadline passes.
+fn collect_promised(dir: &std::path::Path) -> Vec<PathBuf> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    let mut last_change = std::time::Instant::now();
+    let mut last_shape = (0usize, 0u64);
+    loop {
+        let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
+            .ok()
+            .map(|entries| {
+                entries
+                    .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+                    .filter(|path| path.is_file())
+                    .collect()
+            })
+            .unwrap_or_default();
+        found.sort();
+        // A promised file is created before its bytes land, so the size has
+        // to be part of the stability check.
+        let shape = (
+            found.len(),
+            found
+                .iter()
+                .filter_map(|path| std::fs::metadata(path).ok().map(|meta| meta.len()))
+                .sum::<u64>(),
+        );
+        if shape != last_shape {
+            last_shape = shape;
+            last_change = std::time::Instant::now();
+        }
+        if shape.0 > 0
+            && shape.1 > 0
+            && last_change.elapsed() > std::time::Duration::from_millis(250)
+        {
+            return found;
+        }
+        if std::time::Instant::now() > deadline {
+            return found;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
 }
 
 extern "C" fn conclude_drag_operation(this: &Object, _: Sel, _: id) {

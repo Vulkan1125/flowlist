@@ -122,6 +122,17 @@ into Today or Forecast, so a scheduled task leaves the Inbox.
 Every capture goes through the same command and store layer as `flowlist add`,
 so one `⌘Z` in the main window reverses it.
 
+**Dropping an email.** Drag a message from Mail, Thunderbird, Finder or the
+Desktop onto the task list, or open an `.eml` with Flowlist. A sheet shows the
+sender and lets you edit the task before it exists: the subject is a title
+field, the body an editable notes box, and Project, Due and Priority sit below
+it so the task is filed without opening the inspector afterwards. Each
+attachment is listed with its type and size and an × to leave it out; kept
+files are copied into the library and attached. **Add task** (or Enter) files
+it, **Esc** or Cancel discards it. Several messages open one sheet after
+another. Mail promises, file drops and plain message text are all accepted;
+text drops become a task with no attachments.
+
 **Pasting an outline.** `⌘⇧V` in the task list or the capture panel turns
 indented text into a tree: a tab or two to four spaces opens a level, a leading
 bullet or number is dropped, a blank line starts a new tree, and text after a

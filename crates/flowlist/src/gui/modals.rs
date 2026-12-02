@@ -7,8 +7,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationExt, AnyElement, Bounds, Context, CursorStyle, IntoElement, ObjectFit,
-    Window, div, img, point, prelude::*, px, rgb, rgba, size,
+    Animation, AnimationExt, AnyElement, Bounds, Context, CursorStyle, IntoElement, MouseButton,
+    ObjectFit, Window, div, img, point, prelude::*, px, rgb, rgba, size,
 };
 
 use flowlist_core::command::Command;
@@ -37,7 +37,7 @@ use super::text::TextBuffer;
 use super::theme::{self, Appearance, PLAIN_ACCENTS, Theme, ThemeKind};
 use super::widgets::TipExt;
 use super::session::RowLayout;
-use super::{FlowlistApp, icons, widgets};
+use super::{FlowlistApp, FocusArea, icons, widgets};
 use crate::app_icon::{self, AppIcon};
 
 /// The smallest thumb Zed's regular scrollbar uses.
@@ -195,6 +195,21 @@ pub enum Modal {
         target: AttachmentTarget,
         path: String,
         name: String,
+    },
+    /// A dragged or opened email, shown before it becomes a task. The subject
+    /// and body are editable and the quick fields file it without a second
+    /// trip to the inspector.
+    EmailImport {
+        email: flowlist_core::email::Email,
+        title: TextBuffer,
+        notes: TextBuffer,
+        project: TextBuffer,
+        due: TextBuffer,
+        priority: Option<Priority>,
+        keep: Vec<bool>,
+        project_menu: bool,
+        project_backup: String,
+        project_highlight: usize,
     },
     /// Remove the app and its command. The sheet chooses whether the library
     /// stays; confirming schedules a cleanup helper and quits.
@@ -618,6 +633,25 @@ impl Modal {
         }
     }
 
+    /// A dragged or opened message, ready to edit before it is filed.
+    pub fn email_import(email: flowlist_core::email::Email) -> Self {
+        let title = TextBuffer::new(email.subject.clone());
+        let notes = TextBuffer::new(email.body.clone());
+        let keep = vec![true; email.attachments.len()];
+        Modal::EmailImport {
+            email,
+            title,
+            notes,
+            project: TextBuffer::empty(),
+            due: TextBuffer::empty(),
+            priority: None,
+            keep,
+            project_menu: false,
+            project_backup: String::new(),
+            project_highlight: 0,
+        }
+    }
+
     pub fn priority_scope(app: &FlowlistApp, id: TaskId, priority: Option<Priority>) -> Self {
         let occurrences = app.store.db().series_task_ids(&id).len().max(1);
         Modal::PriorityScope {
@@ -876,6 +910,7 @@ impl Modal {
             Modal::Location { .. } => "Set location",
             Modal::TagLocation { .. } => "Tag location",
             Modal::Help => "Keyboard & mouse",
+            Modal::EmailImport { .. } => "Create task from email",
         }
     }
 
@@ -937,6 +972,7 @@ impl Modal {
             Modal::Location { .. } => "Ranks tagged tasks by distance from here.",
             Modal::TagLocation { .. } => "Latitude and longitude.",
             Modal::Help => "",
+            Modal::EmailImport { .. } => "",
         }
     }
 
@@ -966,6 +1002,7 @@ impl Modal {
             },
             Modal::AttachLink { replace, .. } if replace.is_some() => "Rename",
             Modal::AttachLink { .. } => "Attach",
+            Modal::EmailImport { .. } => "Add task",
             _ => "Save",
         }
     }
@@ -1001,11 +1038,25 @@ impl Modal {
             Modal::Settings { .. } => 8,
             Modal::Location { .. } | Modal::TagLocation { .. } => 2,
             Modal::Help => 0,
+            Modal::EmailImport { .. } => 4,
         }
     }
 
     pub fn field(&self, index: usize) -> Option<&TextBuffer> {
         match self {
+            Modal::EmailImport {
+                title,
+                notes,
+                project,
+                due,
+                ..
+            } => match index {
+                0 => Some(title),
+                1 => Some(notes),
+                2 => Some(project),
+                3 => Some(due),
+                _ => None,
+            },
             Modal::Rename { name, .. } => (index == 0).then_some(name),
             Modal::ReviewInterval {
                 days, next_review, ..
@@ -1097,6 +1148,19 @@ impl Modal {
 
     pub fn field_mut(&mut self, index: usize) -> Option<&mut TextBuffer> {
         match self {
+            Modal::EmailImport {
+                title,
+                notes,
+                project,
+                due,
+                ..
+            } => match index {
+                0 => Some(title),
+                1 => Some(notes),
+                2 => Some(project),
+                3 => Some(due),
+                _ => None,
+            },
             Modal::Rename { name, .. } => (index == 0).then_some(name),
             Modal::ReviewInterval {
                 days, next_review, ..
@@ -1235,6 +1299,13 @@ impl Modal {
                 _ => "",
             },
             Modal::Import { .. } => "Library text",
+            Modal::EmailImport { .. } => match index {
+                0 => "Task title",
+                1 => "Notes",
+                2 => "Project",
+                3 => "Due",
+                _ => "",
+            },
             Modal::Settings { .. } => match index {
                 0 => "Default review days",
                 1 => "Completed history (days)",
@@ -1257,16 +1328,22 @@ impl Modal {
                 _ => "",
             },
             Modal::Help => "",
+            Modal::EmailImport { .. } => "",
         }
     }
 
-    fn multiline(&self, index: usize) -> bool {
-        matches!(self, Modal::Import { .. }) && index == 0
+    pub fn multiline(&self, index: usize) -> bool {
+        match self {
+            Modal::Import { .. } => index == 0,
+            Modal::EmailImport { .. } => index == 1,
+            _ => false,
+        }
     }
 
     fn width(&self) -> f32 {
         match self {
             Modal::Import { .. } | Modal::Help => 620.0,
+            Modal::EmailImport { .. } => 620.0,
             Modal::DeleteTask { .. } => 500.0,
             Modal::HideSubtasks { .. } => 560.0,
             Modal::PriorityScope { .. } => 520.0,
@@ -1313,6 +1390,161 @@ enum OpacityTarget {
 }
 
 impl FlowlistApp {
+    /// The projects that match what is typed in the sheet's Project field.
+    pub(super) fn email_project_choices(&self) -> Vec<(String, String)> {
+        let needle = match self.modal.as_ref() {
+            Some(Modal::EmailImport { project, .. }) => {
+                project.text().trim().to_lowercase()
+            }
+            _ => return Vec::new(),
+        };
+        let db = self.store.db();
+        let mut choices = Vec::new();
+        if needle.is_empty() || "inbox".contains(&needle) {
+            choices.push(("Inbox".to_string(), String::new()));
+        }
+        for row in db.flatten_containers() {
+            if let ContainerId::Project(id) = row.container {
+                let path = db.project_path(&id);
+                if needle.is_empty() || path.to_lowercase().contains(&needle) {
+                    choices.push((path.clone(), path));
+                }
+            }
+        }
+        choices
+    }
+
+    /// File the highlighted project from the sheet's search.
+    pub(super) fn choose_email_project(&mut self, value: String, cx: &mut Context<Self>) {
+        if let Some(Modal::EmailImport {
+            project,
+            project_menu,
+            project_backup,
+            project_highlight,
+            ..
+        }) = &mut self.modal
+        {
+            project.set(value.clone());
+            *project_backup = value;
+            *project_menu = false;
+            *project_highlight = 0;
+        }
+        self.email_menu_anchor.set(None);
+        cx.notify();
+    }
+
+    /// The floating project search for the email sheet: a backdrop, a search
+    /// field and the filtered project paths.
+    pub(super) fn render_email_project_menu(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let theme = self.theme;
+        let anchor = self.email_menu_anchor.get()?;
+        let project = match self.modal.as_ref()? {
+            Modal::EmailImport {
+                project_menu: true,
+                project,
+                ..
+            } => project,
+            _ => return None,
+        };
+        let viewport = self.window_size.unwrap_or((1254.0, 1000.0));
+        let width = f32::from(anchor.size.width).max(220.0);
+        let (x, y) = super::menu_position(anchor, viewport, width, 300.0);
+        let choices = self.email_project_choices();
+        if choices.is_empty() {
+            return None;
+        }
+        let highlight = match self.modal.as_ref() {
+            Some(Modal::EmailImport {
+                project_highlight, ..
+            }) => (*project_highlight).min(choices.len().saturating_sub(1)),
+            _ => 0,
+        };
+        let highlight_fill: gpui::Hsla = match theme.appearance() {
+            super::theme::Appearance::Dark => gpui::rgb(0x383A47).into(),
+            super::theme::Appearance::Light => gpui::rgb(0xF2F2F2).into(),
+        };
+        let mut list = div()
+            .id("email-project-results")
+            .flex()
+            .flex_col()
+            .gap_0p5()
+            .max_h(px(190.))
+            .overflow_y_scroll();
+        for (index, (label, value)) in choices.into_iter().enumerate() {
+            list = list.child(
+                div()
+                    .id(super::sid(format!("email-project-choice:{label}")))
+                    .when(index == highlight, |this| this.bg(highlight_fill))
+                    .px_2()
+                    .py_1()
+                    .rounded_sm()
+                    .text_xs()
+                    .text_color(theme.text)
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.hover))
+                    .child(label)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.choose_email_project(value.clone(), cx);
+                        this.focus = FocusArea::Modal;
+                        this.modal_focus = 2;
+                    })),
+            );
+        }
+        let panel = div()
+            .id("email-project-menu-panel")
+            .absolute()
+            .left(px(x))
+            .top(px(y))
+            .w(px(width))
+            .p_2()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.raised)
+            .shadow_lg()
+            .occlude()
+            .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.stop_propagation()))
+            .child(list);
+        Some(
+            div()
+                .id("email-project-layer")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .child(
+                    div()
+                        .id("email-project-backdrop")
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(Modal::EmailImport {
+                                project,
+                                project_menu,
+                                project_backup,
+                                ..
+                            }) = &mut this.modal
+                            {
+                                project.set(project_backup.clone());
+                                *project_menu = false;
+                            }
+                            this.email_menu_anchor.set(None);
+                            cx.notify();
+                        })),
+                )
+                .child(panel)
+                .into_any_element(),
+        )
+    }
+
     pub(super) fn render_modal(
         &mut self,
         window: &mut Window,
@@ -1331,6 +1563,7 @@ impl FlowlistApp {
         let is_perspective = matches!(modal, Modal::Perspective { .. });
         let is_icon_picker = matches!(modal, Modal::IconPicker { .. });
         let is_import = matches!(modal, Modal::Import { .. });
+        let is_email = matches!(modal, Modal::EmailImport { .. });
         let is_settings = matches!(modal, Modal::Settings { .. });
         let is_new_project = matches!(modal, Modal::NewProject { .. });
         let is_uninstall = matches!(modal, Modal::Uninstall { .. });
@@ -1363,9 +1596,15 @@ impl FlowlistApp {
             header = header.child(
                 div()
                     .id("modal-close")
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(24.))
+                    .rounded_full()
+                    .when(is_email, |this| this.mr(px(4.)))
                     .cursor_pointer()
                     .text_color(theme.text_faint)
-                    .hover(|style| style.text_color(theme.text))
+                    .hover(|style| style.bg(theme.hover).text_color(theme.text))
                     .flow_tip(self, cx, theme, "Close (Esc)")
                     .child(icons::icon(icons::Icon::Close, 14.0, theme.text_faint))
                     .on_click(cx.listener(|this, _, _, cx| this.close_modal(cx))),
@@ -1405,7 +1644,543 @@ impl FlowlistApp {
                 .track_scroll(&self.modal_scroll);
         }
 
-        if is_help {
+        if is_email {
+            if let Modal::EmailImport {
+                email,
+                title,
+                notes,
+                project,
+                due,
+                priority,
+                keep,
+                project_menu,
+                ..
+            } = modal
+            {
+                let title_focused = self.focus == FocusArea::Modal && self.modal_focus == 0;
+                let notes_focused = self.focus == FocusArea::Modal && self.modal_focus == 1;
+                let project_focused = self.focus == FocusArea::Modal && self.modal_focus == 2;
+                let due_focused = self.focus == FocusArea::Modal && self.modal_focus == 3;
+                let (name, address) = sender_parts(&email.from);
+                let initial = name
+                    .chars()
+                    .next()
+                    .map(|ch| ch.to_uppercase().to_string())
+                    .unwrap_or_else(|| "?".to_string());
+                let mut card = div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .p_4()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(theme.text.opacity(0.08))
+                    .bg(theme.field);
+                card = card.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .size(px(30.))
+                                .rounded_full()
+                                .bg(theme.accent_soft)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .text_sm()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(theme.accent)
+                                .child(initial),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_0p5()
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .text_color(theme.text)
+                                        .child(if name.is_empty() {
+                                            "Unknown sender".to_string()
+                                        } else {
+                                            name.clone()
+                                        }),
+                                )
+                                .when(!address.is_empty(), |this| {
+                                    this.child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(theme.text_faint)
+                                            .truncate()
+                                            .child(address.clone()),
+                                    )
+                                }),
+                        ),
+                );
+                card = card.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(theme.text_faint)
+                                .child("Task title"),
+                        )
+                        .child(
+                            div()
+                                .on_children_prepainted(
+                                    self.theme_probe("email-title".to_string()),
+                                )
+                                .id("email-title")
+                                .cursor_text()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.focus = FocusArea::Modal;
+                                    this.modal_focus = 0;
+                                    cx.notify();
+                                }))
+                                .child(widgets::text_field_with_cursor(
+                                    theme,
+                                    title,
+                                    "Task title",
+                                    title_focused,
+                                    cx.listener(|this, hit: &widgets::TextHit, _, cx| {
+                                        this.set_modal_cursor(
+                                            0,
+                                            hit.index,
+                                            hit.extend,
+                                            hit.click_count,
+                                            cx,
+                                        );
+                                    }),
+                                )),
+                        ),
+                );
+                card = card.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(theme.text_faint)
+                                .child("Notes"),
+                        )
+                        .child(
+                            div()
+                                .on_children_prepainted(
+                                    self.theme_probe("email-notes".to_string()),
+                                )
+                                .id("email-notes")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.focus = FocusArea::Modal;
+                                    this.modal_focus = 1;
+                                    cx.notify();
+                                }))
+                                .child({
+                                    let offset =
+                                        (-f32::from(self.email_notes_scroll.offset().y)).max(0.0);
+                                    let maximum = f32::from(
+                                        self.email_notes_scroll.max_offset().height,
+                                    )
+                                    .max(0.0);
+                                    let more = maximum > 1.0 && offset < maximum - 1.0;
+                                    div()
+                                        .relative()
+                                        .h(px(96.))
+                                        .rounded_md()
+                                        .border_1()
+                                        .border_color(if notes_focused {
+                                            theme.accent
+                                        } else {
+                                            theme.border
+                                        })
+                                        .bg(theme.field)
+                                        .child(
+                                            div()
+                                                .id("email-notes-scroll")
+                                                .size_full()
+                                                .overflow_y_scroll()
+                                                .track_scroll(&self.email_notes_scroll)
+                                                .child(widgets::text_area_with_size_and_cursor_plain(
+                                            theme,
+                                            notes,
+                                            "Notes",
+                                            notes_focused,
+                                            72.0,
+                                            13.0,
+                                            18.0,
+                                            cx.listener(|this, hit: &widgets::TextHit, _, cx| {
+                                                this.set_modal_cursor(
+                                                    1,
+                                                    hit.index,
+                                                    hit.extend,
+                                                    hit.click_count,
+                                                    cx,
+                                                );
+                                            }),
+                                        )),
+                                        )
+                                        .when(more, |this| {
+                                            this.child(
+                                                div()
+                                                    .absolute()
+                                                    .left(px(1.))
+                                                    .right(px(1.))
+                                                    .bottom(px(1.))
+                                                    .h(px(18.))
+                                                    .bg(gpui::linear_gradient(
+                                                        180.0,
+                                                        gpui::linear_color_stop(
+                                                            theme.field.opacity(0.0),
+                                                            0.0,
+                                                        ),
+                                                        gpui::linear_color_stop(theme.field, 1.0),
+                                                    )),
+                                            )
+                                        })
+                                }),
+                        ),
+                );
+                card = card.child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .flex_1()
+                                .min_w_0()
+                                .child(field_label(theme, "Project"))
+                                .child(
+                                    div()
+                                        .on_children_prepainted(
+                                            self.theme_probe("email-project".to_string()),
+                                        )
+                                        .id("email-project")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.focus = FocusArea::Modal;
+                                            this.modal_focus = 2;
+                                            cx.notify();
+                                        }))
+                                        .child(
+                                            div()
+                                                .relative()
+                                                .child(widgets::text_field_with_cursor(
+                                                    theme,
+                                                    project,
+                                                    "Inbox",
+                                                    project_focused,
+                                                    cx.listener(|this, hit: &widgets::TextHit, _, cx| {
+                                                        this.set_modal_cursor(
+                                                            2,
+                                                            hit.index,
+                                                            hit.extend,
+                                                            hit.click_count,
+                                                            cx,
+                                                        );
+                                                    }),
+                                                ))
+                                                .child(
+                                                    div()
+                                                        .on_children_prepainted(
+                                                            self.theme_probe(
+                                                                "email-project-menu".to_string(),
+                                                            ),
+                                                        )
+                                                        .id("email-project-menu")
+                                                        .absolute()
+                                                        .right(px(6.))
+                                                        .top_0()
+                                                        .bottom_0()
+                                                        .px_1()
+                                                        .flex()
+                                                        .items_center()
+                                                        .rounded_sm()
+                                                        .cursor_pointer()
+                                                        .hover(|style| style.bg(theme.hover))
+                                                        .child(icons::icon(
+                                                            Icon::ChevronDown,
+                                                            11.0,
+                                                            theme.text_faint,
+                                                        ))
+                                                        .on_click(cx.listener(|this, _, _, cx| {
+                                                            cx.stop_propagation();
+                                                            this.close_date_picker(cx);
+                                                            let anchor = this
+                                                                .theme_boxes
+                                                                .borrow()
+                                                                .get("email-project")
+                                                                .map(|[x, y, w, h]| gpui::Bounds {
+                                                                    origin: gpui::point(px(*x), px(*y)),
+                                                                    size: gpui::size(px(*w), px(*h)),
+                                                                });
+                                                            let mut open = false;
+                                                            if let Some(Modal::EmailImport {
+                                                                project_menu,
+                                                                project,
+                                                                project_backup,
+                                                                ..
+                                                            }) = &mut this.modal
+                                                            {
+                                                                *project_menu = !*project_menu;
+                                                                open = *project_menu;
+                                                                if open {
+                                                                    *project_backup =
+                                                                        project.text().to_string();
+                                                                    project.select_all();
+                                                                    if let Some(Modal::EmailImport {
+                                                                        project_highlight,
+                                                                        ..
+                                                                    }) = &mut this.modal
+                                                                    {
+                                                                        *project_highlight = 0;
+                                                                    }
+                                                                } else {
+                                                                    project.set(project_backup.clone());
+                                                                }
+                                                            }
+                                                            this.email_menu_anchor.set(if open {
+                                                                anchor
+                                                            } else {
+                                                                None
+                                                            });
+                                                            if open {
+                                                                this.focus = FocusArea::Modal;
+                                                                this.modal_focus = 2;
+                                                            }
+                                                            cx.notify();
+                                                        })),
+                                                ),
+                                        ),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .flex_1()
+                                .min_w_0()
+                                .child(field_label(theme, "Due"))
+                                .child(
+                                    div()
+                                        .on_children_prepainted(
+                                            self.theme_probe("email-due".to_string()),
+                                        )
+                                        .id("email-due")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.focus = FocusArea::Modal;
+                                            this.modal_focus = 3;
+                                            cx.notify();
+                                        }))
+                                        .child(
+                                            div()
+                                                .relative()
+                                                .child(widgets::text_field_with_cursor(
+                                                    theme,
+                                                    due,
+                                                    "tomorrow, friday 9am",
+                                                    due_focused,
+                                                    cx.listener(|this, hit: &widgets::TextHit, _, cx| {
+                                                        this.set_modal_cursor(
+                                                            3,
+                                                            hit.index,
+                                                            hit.extend,
+                                                            hit.click_count,
+                                                            cx,
+                                                        );
+                                                    }),
+                                                ))
+                                                .child(
+                                                    div()
+                                                        .on_children_prepainted(
+                                                            self.theme_probe(
+                                                                "email-due-menu".to_string(),
+                                                            ),
+                                                        )
+                                                        .id("email-due-menu")
+                                                        .absolute()
+                                                        .right(px(6.))
+                                                        .top_0()
+                                                        .bottom_0()
+                                                        .px_1()
+                                                        .flex()
+                                                        .items_center()
+                                                        .rounded_sm()
+                                                        .cursor_pointer()
+                                                        .hover(|style| style.bg(theme.hover))
+                                                        .child(icons::icon(
+                                                            Icon::Calendar,
+                                                            12.0,
+                                                            theme.text_faint,
+                                                        ))
+                                                        .on_click(cx.listener(|this, _, _, cx| {
+                                                            cx.stop_propagation();
+                                                            if this.date_picker.is_some() {
+                                                                this.close_date_picker(cx);
+                                                                return;
+                                                            }
+                                                            let boxes = this.theme_boxes.borrow();
+                                                            let field =
+                                                                boxes.get("email-due").map(
+                                                                    |[x, y, w, h]| gpui::Bounds {
+                                                                        origin: gpui::point(
+                                                                            px(*x),
+                                                                            px(*y),
+                                                                        ),
+                                                                        size: gpui::size(
+                                                                            px(*w),
+                                                                            px(*h),
+                                                                        ),
+                                                                    },
+                                                                );
+                                                            let caret = boxes
+                                                                .get("email-due-menu")
+                                                                .map(|[x, _, w, _]| x + w / 2.0);
+                                                            drop(boxes);
+                                                            if let (Some(field), Some(caret)) =
+                                                                (field, caret)
+                                                            {
+                                                                this.open_modal_date_picker(
+                                                                    field, caret, cx,
+                                                                );
+                                                            }
+                                                        })),
+                                                ),
+                                        ),
+                                ),
+                        ),
+                );
+                let mut priorities = div()
+                    .flex()
+                    .items_center()
+                    .gap_0p5()
+                    .p(px(2.))
+                    .rounded_md()
+                    .bg(theme.raised);
+                for (value, label) in [
+                    (None, "None"),
+                    (Some(Priority::Low), "Low"),
+                    (Some(Priority::Medium), "Medium"),
+                    (Some(Priority::High), "High"),
+                ] {
+                    let active = *priority == value;
+                    priorities = priorities.child(
+                        div()
+                            .id(super::sid(format!("email-priority-{label}")))
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .text_xs()
+                            .cursor_pointer()
+                            .bg(if active { theme.selection } else { theme.clear })
+                            .text_color(if active { theme.accent } else { theme.text_dim })
+                            .hover(|style| style.bg(theme.hover))
+                            .child(label)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(Modal::EmailImport { priority, .. }) = &mut this.modal {
+                                    *priority = value;
+                                }
+                                cx.notify();
+                            })),
+                    );
+                }
+                card = card.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(field_label(theme, "Priority"))
+                        .child(priorities),
+                );
+                if !email.attachments.is_empty() {
+                    let mut files = div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .p_2()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(theme.text.opacity(0.08))
+                        .bg(theme.raised);
+                    for (index, attachment) in email.attachments.iter().enumerate() {
+                        let kept = keep.get(index).copied().unwrap_or(true);
+                        files = files.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .opacity(if kept { 1.0 } else { 0.45 })
+                                .child(file_badge(theme, &attachment.name))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_xs()
+                                        .text_color(theme.text_dim)
+                                        .child(attachment.name.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.text_faint)
+                                        .child(human_size(attachment.data.len())),
+                                )
+                                .child(
+                                    div()
+                                        .on_children_prepainted(
+                                            self.theme_probe(format!("email-attachment-{index}")),
+                                        )
+                                        .id(super::sid(format!("email-attachment-{index}")))
+                                        .p(px(3.))
+                                        .rounded_sm()
+                                        .cursor_pointer()
+                                        .hover(|style| style.bg(theme.hover))
+                                        .child(icons::icon(Icon::Close, 11.0, theme.text_faint))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            if let Some(Modal::EmailImport { keep, .. }) =
+                                                &mut this.modal
+                                                && let Some(slot) = keep.get_mut(index)
+                                            {
+                                                *slot = !*slot;
+                                            }
+                                            cx.notify();
+                                        })),
+                                ),
+                        );
+                    }
+                    card = card.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(field_label(
+                                theme,
+                                &format!(
+                                    "Attachments ({})",
+                                    email.attachments.len()
+                                ),
+                            ))
+                            .child(files),
+                    );
+                }
+                body = body.child(card);
+            }
+        } else if is_help {
             body = body.child(help_body(theme));
         } else {
             // Theme and appearance are the first thing people open Settings
@@ -1964,6 +2739,9 @@ impl FlowlistApp {
             .border_1()
             .border_color(theme.border)
             .bg(if is_settings { theme.bg } else { theme.raised })
+            .when(is_email, |this| {
+                this.border_color(theme.text.opacity(0.14))
+            })
             .shadow_2xl()
             .overflow_hidden()
             .child(header)
@@ -2035,13 +2813,27 @@ impl FlowlistApp {
         };
 
         if !is_help {
+            let mut footer = div()
+                .flex()
+                .items_center()
+                .justify_end()
+                .gap_2()
+                .pt_1();
+            if is_email {
+                footer = footer
+                    .mt(px(4.))
+                    .pt_3()
+                    .border_t_1()
+                    .border_color(theme.border)
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.text_faint)
+                            .child("⌘↵ to add"),
+                    );
+            }
             card = card.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .gap_2()
-                    .pt_1()
+                footer
                     .child(
                         div()
                             .on_children_prepainted(self.view_probe("modal-cancel".to_string()))
@@ -11126,6 +11918,98 @@ fn help_body(theme: super::theme::Theme) -> impl IntoElement {
             .text_color(theme.text_faint)
             .child("Shared by the GUI, CLI and MCP."),
     )
+}
+
+fn field_label(theme: super::theme::Theme, label: &str) -> impl IntoElement {
+    div()
+        .text_xs()
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(theme.text_faint)
+        .child(label.to_string())
+}
+
+/// A small file-type badge so PDFs and images are scannable at a glance.
+fn file_badge(theme: super::theme::Theme, name: &str) -> impl IntoElement {
+    let extension = name
+        .rsplit('.')
+        .next()
+        .unwrap_or("")
+        .to_ascii_uppercase();
+    let label: String = if extension.is_empty() {
+        "FILE".to_string()
+    } else {
+        extension.chars().take(4).collect()
+    };
+    let colour = match label.as_str() {
+        "PDF" => theme.danger,
+        "PNG" | "JPG" | "JPEG" | "GIF" | "WEBP" | "HEIC" | "SVG" => theme.accent,
+        _ => theme.text_faint,
+    };
+    div()
+        .w(px(32.))
+        .h(px(18.))
+        .flex_shrink_0()
+        .rounded_sm()
+        .bg(colour.opacity(0.16))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(9.))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(colour)
+        .child(label)
+}
+
+/// Split `Name <address>` into its parts for the sheet.
+fn sender_parts(from: &str) -> (String, String) {
+    if let Some(start) = from.rfind('<') {
+        let name = from[..start].trim().trim_matches('"').to_string();
+        let address = from[start + 1..].trim_end_matches('>').trim().to_string();
+        if name.is_empty() {
+            (address, String::new())
+        } else {
+            (name, address)
+        }
+    } else {
+        (from.trim().to_string(), String::new())
+    }
+}
+
+/// A long URL reads as noise in a preview; its host is enough there. The note
+/// keeps the full link.
+fn shorten_links(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(index) = rest.find("http") {
+        out.push_str(&rest[..index]);
+        let after = &rest[index..];
+        let end = after
+            .find(|ch: char| ch.is_whitespace() || matches!(ch, ')' | ']'))
+            .unwrap_or(after.len());
+        let url = &after[..end];
+        let host = url
+            .split("://")
+            .nth(1)
+            .unwrap_or(url)
+            .split(['/', '?', '#'])
+            .next()
+            .unwrap_or(url);
+        out.push_str(host);
+        rest = &after[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Bytes as a short human label for the email preview.
+fn human_size(bytes: usize) -> String {
+    if bytes >= 1024 * 1024 {
+        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+    } else if bytes >= 1024 {
+        format!("{:.0} KB", bytes as f64 / 1024.0)
+    } else {
+        format!("{bytes} B")
+    }
 }
 
 fn task_status_label(status: TaskStatus) -> &'static str {

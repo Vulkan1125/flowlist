@@ -885,6 +885,14 @@ pub struct FlowlistApp {
     /// the arrow keys point at. `date_picker_time` is the time that will be
     /// written with the day, or None for an all-day date.
     date_picker: Option<DateField>,
+    /// The email sheet's project field, so its search menu can float below it.
+    email_menu_anchor: Rc<Cell<Option<Bounds<gpui::Pixels>>>>,
+    /// The email sheet's notes viewport, so its overflow fade knows where it is.
+    email_notes_scroll: ScrollHandle,
+    /// A date picker opened from the sheet: position it at the field edge and
+    /// point the caret at the calendar button.
+    modal_date_anchor: Rc<Cell<Option<Bounds<gpui::Pixels>>>>,
+    modal_date_caret: Rc<Cell<Option<f32>>>,
     date_picker_month: chrono::NaiveDate,
     date_picker_cursor: chrono::NaiveDate,
     date_picker_time: Option<chrono::NaiveTime>,
@@ -1089,6 +1097,8 @@ pub struct FlowlistApp {
     notes_read_preference: bool,
     /// Whether ⌘⇧V in the capture panel closes it after filing the outline.
     close_capture_after_paste: bool,
+    /// Parsed emails waiting for the confirmation sheet.
+    pending_emails: Vec<flowlist_core::email::Email>,
     notes_preview_scroll: ScrollHandle,
     /// Show the live preview while editing in the expanded notes editor.
     notes_edit_preview: bool,
@@ -1499,6 +1509,10 @@ impl FlowlistApp {
             repeat_end_anchor: Rc::new(Cell::new(None)),
             rule_date_anchors: Rc::new(RefCell::new(BTreeMap::new())),
             date_picker: None,
+            email_menu_anchor: Rc::new(Cell::new(None)),
+            email_notes_scroll: ScrollHandle::new(),
+            modal_date_anchor: Rc::new(Cell::new(None)),
+            modal_date_caret: Rc::new(Cell::new(None)),
             date_picker_month: forecast_month,
             date_picker_cursor: today,
             date_picker_time: None,
@@ -1601,6 +1615,7 @@ impl FlowlistApp {
             notes_read_mode: false,
             notes_read_preference: session.notes_read_mode.unwrap_or(false),
             close_capture_after_paste: session.close_capture_after_paste.unwrap_or(false),
+            pending_emails: Vec::new(),
             notes_preview_scroll: ScrollHandle::new(),
             notes_edit_preview: session.notes_edit_preview.unwrap_or(false),
             notes_font_size: session
@@ -4982,6 +4997,8 @@ impl FlowlistApp {
             .map(|stamp| stamp.local_date())
             .unwrap_or_else(|| local_date(now()));
         self.inline_date_anchor.set(None);
+        self.modal_date_anchor.set(None);
+        self.modal_date_caret.set(None);
         self.date_picker = Some(field);
         self.date_picker_cursor = cursor;
         self.date_picker_month = first_of_month(cursor);
@@ -5002,8 +5019,81 @@ impl FlowlistApp {
         cx.notify();
     }
 
+    /// The email sheet's Due field opens the shared picker, anchored to its
+    /// calendar button. The chosen stamp is written back to the field.
+    /// Typing in the email sheet's Project field opens its results, the way a
+    /// combobox should, without a trip to the chevron.
+    fn sync_email_project_menu(&mut self) {
+        if self.modal_focus != 2
+            || !matches!(self.modal, Some(modals::Modal::EmailImport { .. }))
+        {
+            return;
+        }
+        if let Some(modals::Modal::EmailImport {
+            project_menu,
+            project_highlight,
+            ..
+        }) = &mut self.modal
+        {
+            *project_menu = true;
+            *project_highlight = 0;
+        }
+        if self.email_menu_anchor.get().is_none() {
+            let anchor = self
+                .theme_boxes
+                .borrow()
+                .get("email-project")
+                .map(|[x, y, w, h]| gpui::Bounds {
+                    origin: point(px(*x), px(*y)),
+                    size: size(px(*w), px(*h)),
+                });
+            self.email_menu_anchor.set(anchor);
+        }
+    }
+
+    fn open_modal_date_picker(
+        &mut self,
+        anchor: Bounds<gpui::Pixels>,
+        caret: f32,
+        cx: &mut Context<Self>,
+    ) {
+        let parsed = self.modal.as_ref().and_then(|modal| match modal {
+            modals::Modal::EmailImport { due, .. } => {
+                let text = due.text().trim().to_string();
+                if text.is_empty() {
+                    None
+                } else {
+                    flowlist_core::parse::parse_stamp(&text, now()).ok()
+                }
+            }
+            _ => None,
+        });
+        let date = parsed
+            .map(|stamp| stamp.local_date())
+            .unwrap_or_else(|| local_date(now()));
+        self.date_picker = Some(DateField::Due);
+        self.date_picker_cursor = date;
+        self.date_picker_month = first_of_month(date);
+        self.date_picker_step = DatePickerStep::Calendar;
+        self.date_picker_unit = ClockUnit::Hour;
+        self.date_picker_time = parsed
+            .filter(|stamp| stamp.has_time)
+            .map(|stamp| stamp.local_time());
+        self.date_picker_boxes.borrow_mut().clear();
+        self.inline_date_anchor.set(None);
+        self.modal_date_anchor.set(Some(anchor));
+        self.modal_date_caret.set(Some(caret));
+        if let Some(modals::Modal::EmailImport { project_menu, .. }) = &mut self.modal {
+            *project_menu = false;
+        }
+        self.email_menu_anchor.set(None);
+        cx.notify();
+    }
+
     fn close_date_picker(&mut self, cx: &mut Context<Self>) {
         self.inline_date_anchor.set(None);
+        self.modal_date_anchor.set(None);
+        self.modal_date_caret.set(None);
         if self.date_picker.take().is_some() {
             cx.notify();
         }
@@ -5364,6 +5454,24 @@ impl FlowlistApp {
             && let Some((_, message)) = self.clock_error()
         {
             self.toast = Some(message.to_string());
+            cx.notify();
+            return;
+        }
+        // A picker opened from the email sheet writes into its Due field
+        // instead of patching a task.
+        if matches!(self.modal, Some(modals::Modal::EmailImport { .. })) {
+            let stamp = picker_stamp(date, self.date_picker_time);
+            if let Some(modals::Modal::EmailImport { due, .. }) = &mut self.modal {
+                due.set(stamp.to_input_string());
+            }
+            self.date_picker = None;
+            self.inline_date_anchor.set(None);
+            self.modal_date_anchor.set(None);
+            self.modal_date_caret.set(None);
+            self.date_picker_time = None;
+            self.date_picker_step = DatePickerStep::Calendar;
+            self.date_picker_unit = ClockUnit::Hour;
+            self.focus = FocusArea::Modal;
             cx.notify();
             return;
         }
@@ -6809,6 +6917,10 @@ impl FlowlistApp {
         self.modal_focus = 0;
         self.pending_modal = None;
         self.modal_error = None;
+        self.pending_emails.clear();
+        self.email_menu_anchor.set(None);
+        self.modal_date_anchor.set(None);
+        self.modal_date_caret.set(None);
         self.date_picker = None;
         self.date_picker_time = None;
         self.date_picker_step = DatePickerStep::Calendar;
@@ -7693,6 +7805,58 @@ impl FlowlistApp {
                 });
             }
             modals::Modal::Help => {}
+            modals::Modal::EmailImport {
+                email,
+                title,
+                notes,
+                project,
+                due,
+                priority,
+                keep,
+                ..
+            } => {
+                let title = title.text().trim().to_string();
+                if title.is_empty() {
+                    return Err("Give the task a title".to_string());
+                }
+                let due_text = due.text().trim().to_string();
+                let due = if due_text.is_empty() {
+                    None
+                } else {
+                    Some(
+                        flowlist_core::parse::parse_stamp(&due_text, flowlist_core::time::now())
+                            .map_err(|error| error.to_string())?,
+                    )
+                };
+                let dir = self.store.paths().root.join("attachments");
+                let id = TaskId::new();
+                let mut task =
+                    flowlist_core::email::task_from_email_keeping(email.clone(), &id, &dir, keep)
+                        .map_err(|error| error.to_string())?;
+                task.title = title;
+                task.notes = notes.text().to_string();
+                task.priority = *priority;
+                task.due = due;
+                let project = project.text().trim().to_string();
+                if !project.is_empty() {
+                    task.project_path = Some(project);
+                }
+                if let Some(outcome) = self.execute(Command::CreateTask(task)) {
+                    self.toast = Some("Added task from email".to_string());
+                    if let Some(first) = outcome
+                        .created
+                        .first()
+                        .and_then(|raw| self.store.db().resolve_task(raw).ok())
+                    {
+                        self.select_only(first);
+                    }
+                }
+                // The next dropped message opens its own sheet.
+                if !self.pending_emails.is_empty() {
+                    let next = self.pending_emails.remove(0);
+                    self.pending_modal = Some(modals::Modal::email_import(next));
+                }
+            }
         }
         Ok(())
     }
@@ -7842,6 +8006,96 @@ impl FlowlistApp {
         }
 
         if self.focus == FocusArea::Modal {
+            // Enter belongs to the multi-line notes; it inserts a line break
+            // there instead of filing the sheet.
+            if !mods.platform
+                && matches!(stroke.key.as_str(), "enter" | "return")
+                && self
+                    .modal
+                    .as_ref()
+                    .is_some_and(|modal| modal.multiline(self.modal_focus))
+            {
+                if let Some(buffer) = self.active_buffer_mut() {
+                    buffer.insert('\n');
+                }
+                cx.notify();
+                return;
+            }
+            // The project search owns the arrows, Enter, Tab and Escape while
+            // its results are showing.
+            if matches!(
+                &self.modal,
+                Some(modals::Modal::EmailImport {
+                    project_menu: true,
+                    ..
+                })
+            ) {
+                let choices = self.email_project_choices();
+                let len = choices.len();
+                let current = match &self.modal {
+                    Some(modals::Modal::EmailImport {
+                        project_highlight, ..
+                    }) => *project_highlight,
+                    _ => 0,
+                };
+                match stroke.key.as_str() {
+                    "escape" => {
+                        if let Some(modals::Modal::EmailImport {
+                            project,
+                            project_menu,
+                            project_backup,
+                            ..
+                        }) = &mut self.modal
+                        {
+                            project.set(project_backup.clone());
+                            *project_menu = false;
+                        }
+                        self.email_menu_anchor.set(None);
+                        cx.notify();
+                        return;
+                    }
+                    "down" if len > 0 => {
+                        if let Some(modals::Modal::EmailImport {
+                            project_highlight,
+                            ..
+                        }) = &mut self.modal
+                        {
+                            *project_highlight = (current + 1).min(len - 1);
+                        }
+                        cx.notify();
+                        return;
+                    }
+                    "up" if len > 0 => {
+                        if let Some(modals::Modal::EmailImport {
+                            project_highlight,
+                            ..
+                        }) = &mut self.modal
+                        {
+                            *project_highlight = current.saturating_sub(1);
+                        }
+                        cx.notify();
+                        return;
+                    }
+                    "enter" | "return" if !mods.platform && len > 0 => {
+                        let value = choices[current.min(len - 1)].1.clone();
+                        self.choose_email_project(value, cx);
+                        return;
+                    }
+                    "tab" if len > 0 => {
+                        let value = choices[current.min(len - 1)].1.clone();
+                        self.choose_email_project(value, cx);
+                        self.modal_focus = 3;
+                        cx.notify();
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+            // Enter belongs to the multi-line notes; the command chord saves.
+            if mods.platform && matches!(stroke.key.as_str(), "enter" | "return") {
+                self.commit_modal(cx);
+                return;
+            }
             if mods.platform {
                 // Settings sections are one keystroke away. The digits do not
                 // collide with the sheet's fields because a field would have
@@ -8190,6 +8444,7 @@ impl FlowlistApp {
             if let Some(buffer) = self.active_buffer_mut() {
                 match handle_buffer_key(buffer, stroke, paste.as_deref()) {
                     BufferKey::Changed => {
+                        self.sync_email_project_menu();
                         cx.notify();
                         return;
                     }
@@ -9135,6 +9390,75 @@ impl FlowlistApp {
     /// files into that project, a tag view adds the tag, the Flagged view
     /// flags it, a priority view sets that priority, and Forecast gives it
     /// today's due date.
+    /// Drop `.eml` messages: one task each, subject as title, body as notes,
+    /// attachments copied beside the library. Anything else in the drop is
+    /// ignored so the note and attachment targets keep working.
+    fn import_email_paths(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
+        fn drag_log(message: &str) {
+            use std::io::Write;
+            if let Ok(mut file) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(std::env::temp_dir().join("flowlist-drag.log"))
+            {
+                let _ = writeln!(file, "{message}");
+            }
+        }
+        let messages: Vec<&String> = paths
+            .iter()
+            .filter(|path| {
+                let lower = path.to_ascii_lowercase();
+                lower.ends_with(".eml") || lower.ends_with(".txt")
+            })
+            .collect();
+        if messages.is_empty() {
+            return;
+        }
+        let mut emails = Vec::with_capacity(messages.len());
+        for message in messages {
+            let path = std::path::Path::new(message);
+            let size = std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
+            drag_log(&format!("parse {message} size={size}"));
+            let bytes = match std::fs::read(path) {
+                Ok(bytes) => bytes,
+                Err(_) => continue,
+            };
+            match flowlist_core::email::parse(&bytes) {
+                Ok(email) => emails.push(email),
+                Err(error) => {
+                    drag_log(&format!("parse failed: {error}"));
+                    // A dropped text file is still a reasonable task: first
+                    // line as the title, the rest as the note.
+                    if message.to_ascii_lowercase().ends_with(".txt") {
+                        let text = String::from_utf8_lossy(&bytes);
+                        let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+                        let subject = lines
+                            .next()
+                            .map(|line| line.chars().take(120).collect::<String>())
+                            .unwrap_or_else(|| "(No subject)".to_string());
+                        let body = lines.collect::<Vec<_>>().join("\n");
+                        emails.push(flowlist_core::email::Email {
+                            from: String::new(),
+                            subject,
+                            body,
+                            attachments: Vec::new(),
+                        });
+                    }
+                }
+            }
+        }
+        if emails.is_empty() {
+            self.toast = Some("Could not read that message".to_string());
+            cx.notify();
+            return;
+        }
+        self.pending_emails = emails;
+        self.email_notes_scroll.set_offset(point(px(0.), px(0.)));
+        let first = self.pending_emails.remove(0);
+        self.open_modal(modals::Modal::email_import(first), cx);
+        cx.notify();
+    }
+
     /// Paste an indented outline as a tree of tasks, one undo step, filed like
     /// a capture into the current view. Empty text says so instead of doing
     /// nothing.
@@ -12235,8 +12559,9 @@ impl Render for FlowlistApp {
         if let Some(layer) = self.render_view_menu_layer(cx) {
             root = root.child(layer);
         }
+        let modal_anchor = self.modal_date_anchor.get();
         if let Some(field) = self.date_picker
-            && let Some(anchor) = match field {
+            && let Some(anchor) = modal_anchor.or_else(|| match field {
                 DateField::RuleDate { rule, second } => self
                     .rule_date_anchors
                     .borrow()
@@ -12246,15 +12571,22 @@ impl Render for FlowlistApp {
                     .inline_date_anchor
                     .get()
                     .or_else(|| self.date_anchor(field).get()),
-            }
+            })
         {
-            let (x, y) = if self.inline_date_anchor.get().is_some() {
+            let (x, y) = if modal_anchor.is_some() {
+                date_picker_position(anchor, viewport, DATE_PICKER_WIDTH, DATE_PICKER_HEIGHT)
+            } else if self.inline_date_anchor.get().is_some() {
                 inline_date_picker_position(anchor, viewport, DATE_PICKER_WIDTH, DATE_PICKER_HEIGHT)
             } else {
                 date_picker_position(anchor, viewport, DATE_PICKER_WIDTH, DATE_PICKER_HEIGHT)
             };
-            let caret_x = (f32::from(anchor.origin.x) + f32::from(anchor.size.width) / 2.0
-                - x)
+            let caret_x = self
+                .modal_date_caret
+                .get()
+                .map(|caret| caret - x)
+                .unwrap_or_else(|| {
+                    f32::from(anchor.origin.x) + f32::from(anchor.size.width) / 2.0 - x
+                })
                 .clamp(12.0, DATE_PICKER_WIDTH - 12.0);
             root = root.child(fade_in(
                 "date-picker-fade",
@@ -12267,6 +12599,9 @@ impl Render for FlowlistApp {
                     .child(date_picker_caret(self.theme, caret_x))
                     .child(self.render_date_picker(cx)),
             ));
+        }
+        if let Some(layer) = self.render_email_project_menu(cx) {
+            root = root.child(layer);
         }
         // Written after the body renders, so measurements taken during this
         // frame (such as the title slot width) are current in the file.
@@ -12478,6 +12813,13 @@ pub fn run(paths: DataPaths) -> Result<()> {
     // `FLOWLIST_TEST_FLOAT`.
     let test_float = std::env::var_os("FLOWLIST_TEST_FLOAT").is_some();
     let app = Application::new().with_assets(icons::Assets);
+    // Opening an .eml with Flowlist arrives on the platform's open-URLs
+    // callback, which has no app context. Hand the files to a stream the main
+    // window drains once it exists.
+    let (open_tx, mut open_rx) = futures::channel::mpsc::unbounded::<Vec<String>>();
+    app.on_open_urls(move |urls| {
+        let _ = open_tx.unbounded_send(urls);
+    });
     // Closing the red button leaves the process alive with no window. Clicking
     // the Dock icon asks macOS to reopen; build the window again instead of
     // leaving a windowless app behind.
@@ -12501,6 +12843,28 @@ pub fn run(paths: DataPaths) -> Result<()> {
                 return;
             }
         };
+        // A file opened with Flowlist lands here, after the window exists.
+        cx.spawn(async move |cx| {
+            use futures::StreamExt as _;
+            while let Some(urls) = open_rx.next().await {
+                let files: Vec<String> = urls.iter().filter_map(|url| file_url_path(url)).collect();
+                if files.is_empty() {
+                    continue;
+                }
+                let _ = cx.update(|cx| {
+                    for window in cx.windows() {
+                        if let Some(handle) = window.downcast::<FlowlistApp>() {
+                            let files = files.clone();
+                            let _ = handle.update(cx, |app, _, cx| {
+                                app.focus = FocusArea::Content;
+                                app.import_email_paths(files, cx);
+                            });
+                        }
+                    }
+                });
+            }
+        })
+        .detach();
         // A Carbon hotkey wakes the app even while another app is in
         // front. The callback only signals this foreground stream, which
         // opens (or re-focuses) the small floating capture panel.
@@ -12536,6 +12900,30 @@ pub fn run(paths: DataPaths) -> Result<()> {
 
 /// Open the main window. Kept separate from `run` so the same setup runs when
 /// macOS reopens the app from the Dock after its last window was closed.
+/// `file://` URL from macOS to a local path. Percent escapes are decoded;
+/// anything else is left alone.
+fn file_url_path(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("file://")?;
+    let bytes = rest.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            let hex = &rest[index + 1..index + 3];
+            if let Ok(byte) = u8::from_str_radix(hex, 16) {
+                out.push(byte);
+                index += 3;
+                continue;
+            }
+        }
+        out.push(bytes[index]);
+        index += 1;
+    }
+    let path = String::from_utf8_lossy(&out).to_string();
+    let path = path.strip_prefix("localhost").unwrap_or(&path).to_string();
+    (!path.is_empty()).then_some(path)
+}
+
 fn open_main_window(
     cx: &mut App,
     paths: DataPaths,

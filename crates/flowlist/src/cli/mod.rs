@@ -842,7 +842,7 @@ pub struct ExportArgs {
 pub struct ImportArgs {
     #[arg(value_name = "FILE")]
     pub file: String,
-    /// auto | json | taskpaper
+    /// auto | json | taskpaper | eml
     #[arg(long, default_value = "auto")]
     pub format: String,
     /// Merge into the current library instead of replacing it.
@@ -3101,6 +3101,41 @@ fn cmd_export(cli: &Cli, args: ExportArgs) -> Result<()> {
 
 fn cmd_import(cli: &Cli, args: ImportArgs, paint: &Paint) -> Result<()> {
     let mut store = open_store(cli)?;
+    let normalised = args.format.to_lowercase();
+    let eml = normalised == "eml"
+        || (normalised == "auto" && args.file.to_ascii_lowercase().ends_with(".eml"));
+    if eml {
+        let bytes = if args.file == "-" {
+            let mut buffer = Vec::new();
+            std::io::Read::read_to_end(&mut std::io::stdin(), &mut buffer)?;
+            buffer
+        } else {
+            std::fs::read(&args.file).with_context(|| format!("reading {}", args.file))?
+        };
+        let parsed = flowlist_core::email::parse(&bytes)?;
+        let id = TaskId::new();
+        let dir = store.paths().root.join("attachments");
+        let task = flowlist_core::email::task_from_email(parsed, &id, &dir)?;
+        let count = task.attachments.len();
+        let outcome = store.execute(CoreCommand::CreateTask(task))?;
+        if cli.json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({
+                    "label": outcome.label,
+                    "created": outcome.created,
+                    "attachments": count,
+                }))?
+            );
+        } else {
+            println!(
+                "{} {}",
+                paint.green("Imported"),
+                outcome.message.unwrap_or(outcome.label)
+            );
+        }
+        return Ok(());
+    }
     let text = if args.file == "-" {
         let mut buffer = String::new();
         std::io::stdin().read_to_string(&mut buffer)?;
@@ -3108,7 +3143,6 @@ fn cmd_import(cli: &Cli, args: ImportArgs, paint: &Paint) -> Result<()> {
     } else {
         std::fs::read_to_string(&args.file).with_context(|| format!("reading {}", args.file))?
     };
-    let normalised = args.format.to_lowercase();
     let format = match normalised.as_str() {
         "auto" => {
             if text.trim_start().starts_with('{') {

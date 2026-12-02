@@ -330,13 +330,18 @@ flowlist undo --json
 
 ```sh
 flowlist export [--format taskpaper|json] [-o FILE] [--backup]
-flowlist import <FILE> [--format auto|json|taskpaper] [--merge]
+flowlist import <FILE> [--format auto|json|taskpaper|eml] [--merge]
 flowlist doctor [--fix]
 ```
 
 - `export` defaults to TaskPaper on stdout.
 - `--backup` writes a timestamped copy of `data.json` into `backups/`.
 - `import` replaces the library unless `--merge` is passed.
+- `import message.eml` adds one task: the subject becomes the title, the
+  plain-text body the note (an HTML-only body is reduced to text), and every
+  MIME attachment is copied into `attachments/` and attached. `.eml` is
+  detected by extension under `--format auto`; `-` reads the message from
+  stdin (`flowlist import - --format eml < message.eml`).
 - `doctor` reports dangling ids and order arrays; `--fix` repairs them.
 
 JSON output from `export --format json` is a complete, portable library and can

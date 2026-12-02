@@ -434,6 +434,19 @@ impl FlowlistApp {
                     cx.notify();
                 }),
             )
+            // A message dragged from Mail, Thunderbird or Finder becomes a
+            // task with its attachments. Other files are left to their own
+            // drop targets.
+            .on_drop::<gpui::ExternalPaths>(cx.listener(
+                |this, paths: &gpui::ExternalPaths, _, cx| {
+                    let files: Vec<String> = paths
+                        .paths()
+                        .iter()
+                        .map(|path| path.to_string_lossy().to_string())
+                        .collect();
+                    this.import_email_paths(files, cx);
+                },
+            ))
             .child(self.render_content_header(&groups, window, cx))
             .when(self.view.shows_capture(), |this| {
                 this.child(self.render_capture_bar(cx))
