@@ -223,8 +223,8 @@ integrations are tracked separately and are not part of this phase.
 
 ### CLI polish (filed 2026-12-02)
 
-Tracked as subtasks of **CLI output formats and workflow polish** in the
-Flowlist/CLI & MCP project; start after the capture integrations work. The
+Tracked as nine tasks in the Flowlist/CLI & MCP project; start after the
+capture integrations work. The
 command layer already shares every operation with the GUI and MCP, so this is
 about how results read and compose.
 
