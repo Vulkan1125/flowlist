@@ -222,6 +222,7 @@ pub fn settings_value(db: &Db) -> Value {
         "default_defer_time": time(settings.default_defer_time),
         "current_location": settings.current_location,
         "current_location_name": settings.current_location_name,
+        "home_tag": settings.home_tag,
         "nearby_radius_km": settings.nearby_radius_km,
         "trash_retention_days": settings.trash_retention_days,
         "forecast_due_counts": settings.forecast_due_counts,

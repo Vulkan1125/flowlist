@@ -403,13 +403,15 @@ flowlist settings set trash_retention_days=30 forecast_flagged=true \
 
 Supported keys are `default_review_days`, `show_completed_days`, `changed_days`,
 `week_starts_on`, `due_soon_days`, `default_due_time`, `default_defer_time`,
-`current_location`, `nearby_radius_km`, `trash_retention_days`,
+`current_location`, `current_location_name`, `home_tag`,
+`nearby_radius_km`, `trash_retention_days`,
 `forecast_due_counts`, `forecast_tag`, `forecast_flagged`,
 `default_defer_notification`, `default_planned_notification`,
 `default_latest_start_notification`, `default_due_notification`,
 `default_custom_notification_time`, `auto_archive_closed_projects`,
 `column_header_align` and `column_value_align`. Times use `HH:MM`; `none`
-clears an optional time, tag or location. Alignment keys take `left`, `center`
+clears an optional time, tag, home tag or location. `home_tag` takes a tag path
+or id and makes that tag's location the centre Nearby measures from. Alignment keys take `left`, `center`
 (or `centre`) or `right`.
 
 ## Search, stats and location

@@ -1207,6 +1207,33 @@ impl Db {
         out
     }
 
+    /// The home tag's location, when one is set and located.
+    pub fn home_location(&self) -> Option<crate::model::Geo> {
+        self.settings
+            .home_tag
+            .as_ref()
+            .and_then(|id| self.tags.get(id))
+            .and_then(|tag| tag.location)
+    }
+
+    /// Where Nearby measures from: the home tag, otherwise the chosen place.
+    pub fn nearby_origin(&self) -> Option<crate::model::Geo> {
+        self.home_location().or(self.settings.current_location)
+    }
+
+    /// The name shown beside the distance: the home tag path, otherwise the
+    /// chosen place's name.
+    pub fn nearby_origin_name(&self) -> Option<String> {
+        let home = self
+            .settings
+            .home_tag
+            .as_ref()
+            .and_then(|id| self.tags.get(id))
+            .filter(|tag| tag.location.is_some())
+            .map(|tag| self.tag_path(&tag.id));
+        home.or_else(|| self.settings.current_location_name.clone())
+    }
+
     pub fn tag_path(&self, tag: &TagId) -> String {
         let mut parts = Vec::new();
         let mut current = Some(tag.clone());

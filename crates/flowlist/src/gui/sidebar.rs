@@ -1148,6 +1148,48 @@ impl FlowlistApp {
                         this.open_modal(modal, cx);
                     },
                 ));
+                let home_id = id.clone();
+                let home_name = name.clone();
+                let is_home = db.settings.home_tag.as_ref() == Some(&id);
+                let has_location = db.tags.get(&id).and_then(|tag| tag.location).is_some();
+                items.push(self.sidebar_menu_item(
+                    "menu-home-tag".to_string(),
+                    if is_home {
+                        "Clear home".to_string()
+                    } else {
+                        "Set as home".to_string()
+                    },
+                    false,
+                    false,
+                    cx,
+                    move |this, cx| {
+                        if is_home {
+                            this.execute(flowlist_core::command::Command::UpdateSettings(
+                                flowlist_core::command::SettingsPatch {
+                                    home_tag: Some(None),
+                                    ..Default::default()
+                                },
+                            ));
+                            this.toast = Some("Home tag cleared".to_string());
+                        } else {
+                            this.execute(flowlist_core::command::Command::UpdateSettings(
+                                flowlist_core::command::SettingsPatch {
+                                    home_tag: Some(Some(home_id.clone())),
+                                    ..Default::default()
+                                },
+                            ));
+                            if has_location {
+                                this.toast =
+                                    Some(format!("Home set to #{home_name}"));
+                            } else {
+                                let modal =
+                                    modals::Modal::tag_place_search(this, home_id.clone());
+                                this.open_modal(modal, cx);
+                            }
+                        }
+                        cx.notify();
+                    },
+                ));
                 items.push(self.sidebar_menu_item(
                     "menu-new-subtag".to_string(),
                     "New subtag…",
@@ -2417,7 +2459,11 @@ impl FlowlistApp {
             let children = !db.tag_children(&tag).is_empty();
             let usage = self.focus_tag_usage(&tag);
             let show_count = !sidebar.is_count_hidden(&key);
-            let name = entity.name.clone();
+            let name = if db.settings.home_tag.as_ref() == Some(&tag) {
+                format!("⌂ {}", entity.name)
+            } else {
+                entity.name.clone()
+            };
             let located = entity.location.is_some();
             let status = entity.status;
             let view_id = tag.clone();

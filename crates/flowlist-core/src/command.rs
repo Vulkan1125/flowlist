@@ -278,6 +278,8 @@ pub struct SettingsPatch {
     pub current_location: Option<Option<Geo>>,
     #[serde(deserialize_with = "deserialize_double_option")]
     pub current_location_name: Option<Option<String>>,
+    #[serde(deserialize_with = "deserialize_double_option")]
+    pub home_tag: Option<Option<TagId>>,
     pub nearby_radius_km: Option<f64>,
     pub trash_retention_days: Option<u32>,
     pub changed_days: Option<u32>,
@@ -2329,6 +2331,9 @@ impl Command {
                 }
                 if let Some(value) = patch.current_location_name {
                     settings.current_location_name = value;
+                }
+                if let Some(value) = patch.home_tag {
+                    settings.home_tag = value;
                 }
                 if let Some(value) = patch.nearby_radius_km {
                     settings.nearby_radius_km = value.max(0.1);

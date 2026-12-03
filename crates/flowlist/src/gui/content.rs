@@ -5278,7 +5278,7 @@ impl FlowlistApp {
         let theme = self.theme;
         let db = self.store.db();
         let at = now();
-        if db.settings.current_location.is_none() {
+        if db.nearby_origin().is_none() {
             let mut empty = div()
                 .flex()
                 .flex_col()
@@ -5287,8 +5287,8 @@ impl FlowlistApp {
                 .gap_3()
                 .p_8()
                 .child(self.render_empty(
-                    "Set your location",
-                    "Search for a city, address or place. Flowlist does not read your device location.",
+                    "Set where Nearby measures from",
+                    "Find a place, or create a geotag. Flowlist does not read your device location.",
                 ));
             empty = empty.child(
                 div()
@@ -5301,6 +5301,14 @@ impl FlowlistApp {
                             .child(widgets::button(theme, "Find a place", true))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.open_modal(super::modals::Modal::place_search(this), cx)
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id("new-geotag")
+                            .child(widgets::button(theme, "New geotag", false))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_modal(super::modals::Modal::new_tag(this), cx)
                             })),
                     )
                     .child(
@@ -5335,7 +5343,7 @@ impl FlowlistApp {
         if !places.is_empty() {
             let center = self
                 .nearby_center
-                .or(db.settings.current_location)
+                .or(db.nearby_origin())
                 .unwrap_or(Geo { lat: 0.0, lon: 0.0 });
             let key = nearby_map::MapKey {
                 center,
@@ -5367,7 +5375,7 @@ impl FlowlistApp {
             .w_full()
             .pb_2()
             .child(
-                div().text_sm().text_color(theme.text_dim).child(match &db.settings.current_location_name {
+                div().text_sm().text_color(theme.text_dim).child(match &db.nearby_origin_name() {
                     Some(name) => format!(
                         "{} place{} · {} task{} within {} km of {}",
                         places.len(),
@@ -5395,7 +5403,12 @@ impl FlowlistApp {
                     .cursor_pointer()
                     .child("Change location")
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.open_modal(super::modals::Modal::place_search(this), cx)
+                        let home = this.store.db().settings.home_tag.clone();
+                        let modal = match home {
+                            Some(tag) => super::modals::Modal::tag_place_search(this, tag),
+                            None => super::modals::Modal::place_search(this),
+                        };
+                        this.open_modal(modal, cx)
                     })),
             );
 
@@ -5603,7 +5616,7 @@ impl FlowlistApp {
         let radius = self.store.db().settings.nearby_radius_km;
         let center = self
             .nearby_center
-            .or(self.store.db().settings.current_location)
+            .or(self.store.db().nearby_origin())
             .unwrap_or(Geo { lat: 0.0, lon: 0.0 });
         let span_km = nearby_span(center, places, radius, self.nearby_map.borrow().zoom);
         let selected = self.nearby_tag.clone().or_else(|| {

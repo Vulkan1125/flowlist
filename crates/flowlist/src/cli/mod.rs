@@ -4694,6 +4694,20 @@ fn settings_patch_from_pairs(db: &Db, values: &[String]) -> Result<SettingsPatch
                     })
                 });
             }
+            "home_tag" => {
+                patch.home_tag = Some(if value.eq_ignore_ascii_case("none") {
+                    None
+                } else {
+                    Some(resolve_tag(db, value)?)
+                });
+            }
+            "current_location_name" => {
+                patch.current_location_name = Some(if value.eq_ignore_ascii_case("none") {
+                    None
+                } else {
+                    Some(value.to_string())
+                });
+            }
             "forecast_tag" => {
                 patch.forecast_tag = Some(if value.eq_ignore_ascii_case("none") {
                     None

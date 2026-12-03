@@ -7591,13 +7591,17 @@ impl FlowlistApp {
                     View::Tag(id) => Some(id.clone()),
                     _ => None,
                 };
-                self.execute(Command::CreateTag {
+                let outcome = self.execute(Command::CreateTag {
                     name,
                     parent,
                     status: TagStatus::Available,
                     location: None,
                     position: Position::End,
                 });
+                if let Some(created) = outcome.and_then(|outcome| outcome.created.first().cloned()) {
+                    let id = flowlist_core::ids::TagId::from_string(created);
+                    self.pending_modal = Some(modals::Modal::tag_place_search(self, id));
+                }
             }
             modals::Modal::RemoveAttachment { target, path, .. } => match target {
                 modals::AttachmentTarget::Task(id) => {

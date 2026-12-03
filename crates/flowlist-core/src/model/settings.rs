@@ -68,6 +68,9 @@ pub struct Settings {
     /// The place name behind `current_location`, when it came from a search.
     #[serde(default)]
     pub current_location_name: Option<String>,
+    /// A located tag that anchors Nearby instead of `current_location`.
+    #[serde(default)]
+    pub home_tag: Option<TagId>,
     #[serde(default = "default_nearby_radius")]
     pub nearby_radius_km: f64,
     /// Days a trashed task is kept before automatic permanent deletion.
@@ -269,6 +272,7 @@ impl Default for Settings {
             default_defer_time: None,
             current_location: None,
             current_location_name: None,
+            home_tag: None,
             nearby_radius_km: default_nearby_radius(),
             trash_retention_days: default_trash_days(),
             sidebar: SidebarOptions::default(),

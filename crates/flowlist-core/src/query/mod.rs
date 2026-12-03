@@ -1116,7 +1116,7 @@ pub fn nearby_places(db: &Db, at: DateTime<Utc>) -> Vec<NearbyPlace> {
 
 /// Tasks tagged with a located context within the configured radius.
 pub fn nearby(db: &Db, at: DateTime<Utc>) -> Vec<NearbyHit> {
-    let Some(current) = db.settings.current_location else {
+    let Some(current) = db.nearby_origin() else {
         return Vec::new();
     };
     let radius = db.settings.nearby_radius_km.max(0.1);
