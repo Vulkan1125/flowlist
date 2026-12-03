@@ -894,7 +894,7 @@ pub(super) fn frontmost_app() -> Option<i32> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn frontmost_app() -> Option<i32> {
+pub(super) fn frontmost_app() -> Option<i32> {
     None
 }
 
@@ -921,7 +921,7 @@ pub(super) fn restore_app(pid: i32) {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn restore_app(_pid: i32) {}
+pub(super) fn restore_app(_pid: i32) {}
 
 /// Give the panel square corners and keep it above the work behind it. GPUI
 /// opens a titled window even when the titlebar is hidden, and macOS rounds
