@@ -224,24 +224,26 @@ integrations are tracked separately and are not part of this phase.
       database, a clean-up policy for completed rows, and warnings before
       deleting containers that hide completed children.
 
-### CLI polish (filed 2026-12-02)
+### CLI polish (filed 2026-12-02, completed 2026-12-03)
 
-Tracked as nine tasks in the Flowlist/CLI & MCP project; start after the
-capture integrations work. The
-command layer already shares every operation with the GUI and MCP, so this is
+Tracked as eleven tasks in Flowlist/CLI & MCP (closed after the last one). The
+command layer already shares every operation with the GUI and MCP, so this was
 about how results read and compose.
 
-- [ ] `--format text|table|tsv|json` with `--tidy` as an alias for `table`.
-      TTY-aware, `COLUMNS`-aware, Unicode widths, ellipsized titles, no box
-      drawing, group headings rendered as headings.
-- [ ] Scriptable output: `--ids-only`, `-q/--quiet`, `--count`, `NO_COLOR`,
+- [x] `--format text|table|tsv|json` with `--tidy`, `--columns` and presets:
+      TTY/`COLUMNS`-aware, content-sized boxed grid, ellipsized cells.
+- [x] Scriptable output: `--ids-only`, `-q/--quiet`, `--count`, `NO_COLOR`,
       `--color=auto|always|never`.
-- [ ] `flowlist paste` / `add --stdin`: the `⌘⇧V` outline tree from a pipe.
-- [ ] `flowlist log`: the change history with the current undo position.
-- [ ] `flowlist agenda`: overdue, due today and planned today in one view.
-- [ ] Shell completions generated from clap.
-- [ ] Exit codes: 2 for usage/validation, 1 for runtime.
-- [ ] `stats`: compact bars per project and due bucket.
+- [x] `flowlist paste` / `add --stdin`: the `⌘⇧V` outline tree from a pipe.
+- [x] `flowlist log`: the change history with the current undo position and
+      revisions.
+- [x] `flowlist agenda`: overdue, due today and planned today in one view.
+- [x] `flowlist calendar`: multi-month grid with `@ ! ~ * .` markers and JSON.
+- [x] Shell completions generated from clap, plus `completions --install`.
+- [x] Exit codes: 2 for usage/validation, 1 for runtime.
+- [x] `stats`: compact bars per project and due bucket.
+- [x] Group headings render as headings in text, table and TSV.
+- [x] A closed pipe (`| head`) ends with SIGPIPE instead of a panic.
 
 ### Phase 6 — Android parity and reminder polish
 
