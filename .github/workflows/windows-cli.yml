@@ -67,7 +67,8 @@ jobs:
           $log = Join-Path $env:RUNNER_TEMP "flowlist-gui.log"
           Remove-Item $lib, $state, $log -Recurse -Force -ErrorAction SilentlyContinue
           $env:FLOWLIST_TEST_STATE = $state
-          $exe = (Resolve-Path .	arget\debuglowlist.exe).Path
+          $exe = (Resolve-Path .	arget\debug
+lowlist.exe).Path
           $proc = Start-Process -FilePath $exe -ArgumentList @("--data-dir", $lib, "gui") -PassThru -RedirectStandardError $log
           $ready = $false
           for ($i = 0; $i -lt 60; $i++) {
