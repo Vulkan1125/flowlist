@@ -1042,7 +1042,7 @@ impl Modal {
                 PlaceTarget::Current => {
                     "Search a city, address or place. No location permission is used."
                 }
-                PlaceTarget::View => "Look around from a place without changing a tag.",
+                PlaceTarget::View => "",
                 PlaceTarget::Tag(_) => "Set this tag's spot for Nearby.",
             },
             Modal::TagLocation { .. } => "Latitude and longitude.",

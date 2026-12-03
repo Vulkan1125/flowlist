@@ -463,7 +463,10 @@ working domain and GUI. This page tracks what is implemented and verified.
       centres the map, clicking a row does the same, and Recenter returns to
       the library location. The map auto-fits the pins within the radius, has
       zoom controls, drag-to-pan over an overscanned snapshot, follows light
-      and dark appearance, and falls back to distance rings when offline. All
+      and dark appearance, and falls back to distance rings when offline. The
+      map fills the pane with a floating place search bar and a status panel
+      carrying the counts, Geotags and Change location; Full map lives in the
+      view header and the map's right edge keeps only zoom. All
       geotags drops the radius, lists every located task and fits one map
       across continents; a zoom burst waits for one snapshot, painted views are
       cached, and fast snapshots earn a wider preload margin. No location

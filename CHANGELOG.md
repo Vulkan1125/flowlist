@@ -27,12 +27,19 @@
   request, recently painted views are reused instantly, and the map preloads
   more area when snapshots come back quickly. The map is taller, and Full map
   reaches closer to the bottom of the window.
+- **Nearby floats its controls.** The map now fills the pane with a search bar
+  and a glass status panel floating over it. The panel carries the place and
+  task counts plus Geotags and Change location; Full map moved to the view
+  header, and the map's right edge keeps only + and −. The place search opens
+  the same live search sheet. When nothing is nearby the map fills the view and
+  the list steps out of the way; with places, the list stays below.
 - **Sheets look the part.** New tag and Find a place now share one pill
   segmented control (Geotag carries its pin), taller rounded fields with a
   leading place pin, a soft accent glow on the focused field, a guiding Name
   placeholder, pill saved-place chips, softer 16pt sheet corners with a natural
   elevation shadow, and rounded footer buttons. The map pin and search glyph
-  carry through, and the same styles follow light and dark themes.
+  carry through, and the same styles follow light and dark themes. Find a place
+  also drops its extra "Look around…" explanation line.
 
 ## 0.13.3 — 2026-12-02
 

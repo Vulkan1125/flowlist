@@ -1725,6 +1725,7 @@ impl FlowlistApp {
             None
         };
         let is_trash = matches!(self.view, View::Builtin(BuiltinPerspective::Trash));
+        let is_nearby = matches!(self.view, View::Builtin(BuiltinPerspective::Nearby));
         // A Priority perspective is already the filter; repeating the
         // dropdown beside View would only offer the same choice back.
         let show_priority_chip = !matches!(self.view, View::Priority(_));
@@ -1748,6 +1749,22 @@ impl FlowlistApp {
                             .min_w_0()
                             .items_center()
                             .gap_2()
+                            .when(is_nearby, |this| {
+                                this.child(
+                                    div()
+                                        .id("nearby-full-map")
+                                        .flex_shrink_0()
+                                        .child(widgets::toggle_chip(
+                                            theme,
+                                            "Full map",
+                                            self.nearby_map_full,
+                                        ))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.nearby_map_full = !this.nearby_map_full;
+                                            cx.notify();
+                                        })),
+                                )
+                            })
                             .when(
                                 matches!(self.view, View::Builtin(BuiltinPerspective::Today)),
                                 |this| {
@@ -5372,8 +5389,9 @@ impl FlowlistApp {
         let pane = self.content_pane_width();
         let map_width = (pane - 32.0).max(240.0);
         let full = self.nearby_map_full;
-        let map_height = if full {
-            (self.window_size.map_or(760.0, |(_, height)| height) - 130.0).clamp(360.0, 1280.0)
+        let fills = full || places.is_empty();
+        let map_height = if fills {
+            (self.window_size.map_or(760.0, |(_, height)| height) - 170.0).clamp(360.0, 1280.0)
         } else {
             (self.window_size.map_or(760.0, |(_, height)| height) * 0.46).clamp(300.0, 640.0)
         };
@@ -5421,106 +5439,29 @@ impl FlowlistApp {
             );
         }
 
-        let header = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .w_full()
-            .pb_2()
-            .child(
-                div().text_sm().text_color(theme.text_dim).child({
-                    let counts = format!(
-                        "{} place{} · {} task{}",
-                        places.len(),
-                        if places.len() == 1 { "" } else { "s" },
-                        task_count,
-                        if task_count == 1 { "" } else { "s" }
-                    );
-                    if all {
-                        format!("All geotags · {counts}")
-                    } else {
-                    match (&view, &home_name) {
-                        (Some((_, name)), Some(home_name)) if home.is_some() => {
-                            format!("{counts} · viewing {name} · home {home_name}")
-                        }
-                        (Some((_, name)), _) => format!("{counts} · viewing {name}"),
-                        (None, Some(name)) => {
-                            format!("{counts} within {} km of {name}", db.settings.nearby_radius_km)
-                        }
-                        (None, None) => {
-                            format!("{counts} within {} km", db.settings.nearby_radius_km)
-                        }
-                    }
-                    }
-                }),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child({
-                        let sink = self.nearby_action_boxes.clone();
-                        div()
-                            .on_children_prepainted(move |bounds, _, _| {
-                                if let Some(bounds) = bounds.first() {
-                                    sink.borrow_mut().insert(
-                                        "all".to_string(),
-                                        [
-                                            f32::from(bounds.origin.x),
-                                            f32::from(bounds.origin.y),
-                                            f32::from(bounds.size.width),
-                                            f32::from(bounds.size.height),
-                                        ],
-                                    );
-                                }
-                            })
-                            .id("nearby-all")
-                            .child(widgets::toggle_chip(theme, "All geotags", all))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.nearby_all = !this.nearby_all;
-                                this.nearby_center = None;
-                                this.nearby_tag = None;
-                                this.nearby_map.borrow_mut().zoom = 1.0;
-                                cx.notify();
-                            }))
-                    })
-                    .when(!all && view.is_some(), |this| {
-                        this.child(
-                            div()
-                                .id("nearby-home")
-                                .text_xs()
-                                .text_color(theme.text_faint)
-                                .cursor_pointer()
-                                .child("Back to home")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.nearby_view = None;
-                                    this.nearby_center = None;
-                                    this.nearby_tag = None;
-                                    cx.notify();
-                                })),
-                        )
-                    })
-                    .when(!all, |this| {
-                        this.child(
-                            div()
-                                .id("set-location")
-                                .text_xs()
-                                .text_color(theme.accent)
-                                .cursor_pointer()
-                                .child("Change location")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let modal = if this.store.db().settings.home_tag.is_some() {
-                                        super::modals::Modal::view_place_search(this)
-                                    } else {
-                                        super::modals::Modal::place_search(this)
-                                    };
-                                    this.open_modal(modal, cx)
-                                })),
-                        )
-                    }),
-            );
+        let counts = format!(
+            "{} place{} · {} task{}",
+            places.len(),
+            if places.len() == 1 { "" } else { "s" },
+            task_count,
+            if task_count == 1 { "" } else { "s" }
+        );
+        let status = if all {
+            format!("All geotags · {counts}")
+        } else {
+            match (&view, &home_name) {
+                (Some((_, name)), Some(home_name)) if home.is_some() => {
+                    format!("{counts} · viewing {name} · home {home_name}")
+                }
+                (Some((_, name)), _) => format!("{counts} · viewing {name}"),
+                (None, Some(name)) => {
+                    format!("{counts} within {} km of {name}", db.settings.nearby_radius_km)
+                }
+                (None, None) => {
+                    format!("{counts} within {} km", db.settings.nearby_radius_km)
+                }
+            }
+        };
 
         let mut rows = div()
             .id("nearby-scroll")
@@ -5531,20 +5472,6 @@ impl FlowlistApp {
             .w_full()
             .overflow_y_scroll()
             .track_scroll(&self.scroll);
-        if places.is_empty() {
-            rows = rows.child(self.render_empty(
-                if all {
-                    "No geotagged tasks"
-                } else {
-                    "Nothing nearby"
-                },
-                if all {
-                    "Tag an open task with a located tag to see it here."
-                } else {
-                    "No located tags within your radius."
-                },
-            ));
-        }
         for place in &places {
             let selected_tag = self.nearby_tag.as_ref() == Some(&place.tag);
             let key_tag = place.tag.clone();
@@ -5613,25 +5540,135 @@ impl FlowlistApp {
             }
         }
 
-        let list = div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .w_full()
-            .h_full()
-            .child(header)
-            .child(rows);
-
         let map = self.render_nearby_map(&places, map_center, map_span, map_width, map_height, cx);
-        if full {
+
+        let search_bar = div()
+            .id("nearby-search")
+            .absolute()
+            .left(px(12.))
+            .top(px(12.))
+            .w(px((map_width - 90.0).clamp(220.0, 380.0)))
+            .h(px(40.))
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .rounded(px(12.))
+            .bg(theme.raised.opacity(0.96))
+            .border_1()
+            .border_color(theme.border_soft)
+            .shadow_md()
+            .cursor_pointer()
+            .hover(|style| style.border_color(theme.accent))
+            .child(icons::icon(Icon::Search, 15.0, theme.text_dim))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme.text_faint)
+                    .child("Search for a place or address"),
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.nearby_all = false;
+                this.nearby_center = None;
+                this.nearby_tag = None;
+                let modal = if this.store.db().settings.home_tag.is_some() {
+                    super::modals::Modal::view_place_search(this)
+                } else {
+                    super::modals::Modal::place_search(this)
+                };
+                this.open_modal(modal, cx);
+            }));
+
+        let geotags = div()
+            .id("nearby-geotags")
+            .child(widgets::dialog_button(theme, "Geotags", all))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.nearby_all = !this.nearby_all;
+                this.nearby_center = None;
+                this.nearby_tag = None;
+                this.nearby_map.borrow_mut().zoom = 1.0;
+                cx.notify();
+            }));
+
+        let bottom = div()
+            .absolute()
+            .left(px(10.))
+            .right(px(10.))
+            .bottom(px(10.))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .pl_4()
+            .pr_2()
+            .py(px(7.))
+            .rounded(px(14.))
+            .bg(theme.raised.opacity(0.95))
+            .border_1()
+            .border_color(theme.border_soft)
+            .shadow_lg()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_xs()
+                    .text_color(theme.text_dim)
+                    .child(status),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_2()
+                    .child(geotags)
+                    .when(!all, |this| {
+                        this.child(
+                            div()
+                                .id("set-location")
+                                .child(widgets::dialog_button(theme, "Change location", false))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let modal = if this.store.db().settings.home_tag.is_some() {
+                                        super::modals::Modal::view_place_search(this)
+                                    } else {
+                                        super::modals::Modal::place_search(this)
+                                    };
+                                    this.open_modal(modal, cx)
+                                })),
+                        )
+                    })
+                    .when(!all && view.is_some(), |this| {
+                        this.child(
+                            div()
+                                .id("nearby-home")
+                                .child(widgets::dialog_button(theme, "Back to home", false))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.nearby_view = None;
+                                    this.nearby_center = None;
+                                    this.nearby_tag = None;
+                                    cx.notify();
+                                })),
+                        )
+                    }),
+            );
+
+        let map_stack = div()
+            .relative()
+            .w_full()
+            .child(map)
+            .child(search_bar)
+            .child(bottom);
+
+        if full || places.is_empty() {
             div()
                 .flex()
                 .flex_col()
                 .p_4()
                 .w_full()
                 .h_full()
-                .child(map)
+                .child(map_stack)
                 .into_any_element()
         } else {
             div()
@@ -5641,8 +5678,8 @@ impl FlowlistApp {
                 .p_4()
                 .w_full()
                 .h_full()
-                .child(map)
-                .child(list)
+                .child(map_stack)
+                .child(rows)
                 .into_any_element()
         }
     }
@@ -5795,6 +5832,17 @@ impl FlowlistApp {
                     })
             } else {
                 nearby_map::project(center, place.location, span_km, width, height)
+            };
+            // A fitted view on a tall pane can place the furthest pins a few
+            // pixels outside the snapshot. Keep them on the map in All
+            // geotags, where the promise is that every place is visible.
+            let (x, y) = if self.nearby_all {
+                (
+                    x.clamp(16.0, width - 16.0),
+                    y.clamp(20.0, height - 78.0),
+                )
+            } else {
+                (x, y)
             };
             if x.is_finite()
                 && y.is_finite()
@@ -5961,38 +6009,6 @@ impl FlowlistApp {
             );
         }
 
-        let full = self.nearby_map_full;
-        map = map.child(
-            div()
-                .id("nearby-expand")
-                .absolute()
-                .left(px(8.))
-                .top(px(8.))
-                .px_2()
-                .py_1()
-                .rounded_md()
-                .bg(theme.raised)
-                .border_1()
-                .border_color(theme.border)
-                .text_xs()
-                .text_color(theme.text)
-                .cursor_pointer()
-                .flow_tip(
-                    self,
-                    cx,
-                    theme,
-                    if full {
-                        "Show the nearby list"
-                    } else {
-                        "Let the map fill the pane"
-                    },
-                )
-                .child(if full { "Show list" } else { "Full map" })
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.nearby_map_full = !this.nearby_map_full;
-                    cx.notify();
-                })),
-        );
         if pending && image.is_none() {
             map = map.child(
                 div()
@@ -6023,42 +6039,13 @@ impl FlowlistApp {
                     .child("Map needs a connection"),
             );
         }
-        if self.nearby_center.is_some() || self.nearby_tag.is_some() {
-            map = map.child(
-                div()
-                    .id("nearby-recenter")
-                    .absolute()
-                    .right(px(8.))
-                    .top(px(8.))
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .bg(theme.raised)
-                    .border_1()
-                    .border_color(theme.border)
-                    .text_xs()
-                    .text_color(theme.text)
-                    .cursor_pointer()
-                    .flow_tip(self, cx, theme, "Back to the library location")
-                    .child("Recenter")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.nearby_center = None;
-                        this.nearby_tag = None;
-                        cx.notify();
-                    })),
-            );
-        }
         let zoom_in = self.nearby_map.clone();
         let zoom_out = self.nearby_map.clone();
         map = map.child(
             div()
                 .absolute()
                 .right(px(8.))
-                .top(px(if self.nearby_center.is_some() || self.nearby_tag.is_some() {
-                    44.
-                } else {
-                    8.
-                }))
+                .top(px(8.))
                 .flex()
                 .flex_col()
                 .gap_1()
@@ -6148,8 +6135,8 @@ impl FlowlistApp {
         map = map.child(
             div()
                 .absolute()
-                .right(px(6.))
-                .bottom(px(3.))
+                .right(px(10.))
+                .bottom(px(74.))
                 .text_xs()
                 .text_color(theme.text_faint)
                 .child(if image.is_some() {
@@ -6242,8 +6229,8 @@ fn fit_spans(
         360.0 - gap
     };
     let center_lat = (min_lat + max_lat) / 2.0;
-    let mut lat = ((max_lat - min_lat) * 1.25).max(0.004);
-    let mut lon = (arc_width * 1.25).max(0.004);
+    let mut lat = ((max_lat - min_lat) * 1.4).max(0.004);
+    let mut lon = (arc_width * 1.4).max(0.004);
     let ground_aspect =
         (f64::from(width) / f64::from(height.max(1.0))) / center_lat.to_radians().cos().abs().max(0.15);
     if lon < lat * ground_aspect {
@@ -6251,7 +6238,7 @@ fn fit_spans(
     } else {
         lat = lon / ground_aspect;
     }
-    Some((lat.min(150.0), lon.min(340.0)))
+    Some((lat.min(165.0), lon.min(340.0)))
 }
 
 /// Centre and diameter that hold every pin with a little breathing room.
