@@ -454,6 +454,13 @@ working domain and GUI. This page tracks what is implemented and verified.
       tag location, new child items and Empty Trash
 - [x] Tag locations from the sidebar (`⌖`) or `⇧L`, with validation and clear
 - [x] Nearby ranks tasks by the distance between the library and tag locations
+      and shows them on a MapKit snapshot beside the list. One pin per located
+      tag carries its nearby-task count; clicking a pin selects the tag and
+      centres the map, clicking a row does the same, and Recenter returns to
+      the library location. The map auto-fits the pins within the radius, has
+      zoom controls, drag-to-pan over an overscanned snapshot, follows light
+      and dark appearance, and falls back to distance rings when offline. No
+      location permission is requested; the location stays manual.
 - [x] Delete folder/tag/perspective/project from the sidebar (`⌘⌫` or `dd`);
       projects and tags ask first, deleting a project moves its tasks to Trash,
       and every delete is undoable

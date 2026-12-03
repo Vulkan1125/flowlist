@@ -16,6 +16,7 @@ mod icons;
 mod inspector;
 mod media;
 mod modals;
+mod nearby_map;
 mod notifications;
 mod perspective;
 mod preview;
@@ -61,7 +62,7 @@ use flowlist_core::db::{ContainerPosition, DateConflict, Db, OrderKey, Position}
 use flowlist_core::ids::{ChecklistId, ContainerId, FolderId, ProjectId, TagId, TaskId};
 use flowlist_core::model::{
     BuiltinPerspective, GroupBy, Priority, ProjectKind, ProjectStatus, RepeatEnd, SortBy, TagStatus,
-    TaskAlert,
+    TaskAlert, tag::Geo,
 };
 use flowlist_core::parse::{parse_duration, parse_quick, parse_stamp};
 use flowlist_core::paths::DataPaths;
@@ -824,6 +825,14 @@ pub struct FlowlistApp {
     favicon_requests: Rc<RefCell<BTreeSet<String>>>,
     /// Hosts that answered without a usable icon; never retried this session.
     favicon_misses: Rc<RefCell<BTreeSet<String>>>,
+    /// The Nearby map snapshot, pins and in-flight request.
+    nearby_map: Rc<RefCell<nearby_map::MapState>>,
+    /// The located tag selected in Nearby, and the centre the map was asked
+    /// to focus. `None` follows the library location.
+    nearby_tag: Option<TagId>,
+    nearby_center: Option<Geo>,
+    /// Pin boxes keyed by tag, measured for the GUI probe.
+    nearby_pin_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
     /// Subtask disclosure chevrons, measured so the GUI probe can click them.
     task_disclosures: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
     /// Fluid rows: the flag and the metadata line, for layout probes.
@@ -1481,6 +1490,10 @@ impl FlowlistApp {
             favicons: Rc::new(RefCell::new(BTreeMap::new())),
             favicon_requests: Rc::new(RefCell::new(BTreeSet::new())),
             favicon_misses: Rc::new(RefCell::new(BTreeSet::new())),
+            nearby_map: Rc::new(RefCell::new(nearby_map::MapState::default())),
+            nearby_tag: None,
+            nearby_center: None,
+            nearby_pin_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             task_disclosures: Rc::new(RefCell::new(BTreeMap::new())),
             task_flag_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             task_meta_boxes: Rc::new(RefCell::new(BTreeMap::new())),
@@ -10960,6 +10973,15 @@ impl FlowlistApp {
             let (start, end) = self.field.selection();
             [start, end]
         };
+        let nearby_map = {
+            let map = self.nearby_map.borrow();
+            serde_json::json!({
+                "loaded": map.image.is_some(),
+                "pending": map.pending.is_some(),
+                "failed": map.failed,
+                "pins": map.image.as_ref().map_or(0, |image| image.pins.len()),
+            })
+        };
         let mut state = serde_json::json!({
             "view": self.view.key(),
             "focus_targets": self
@@ -11014,6 +11036,13 @@ impl FlowlistApp {
             "selected_ids": self.selected.iter().map(|id| id.to_string()).collect::<Vec<_>>(),
             "draft": self.draft_task.is_some(),
             "suggestions": self.project_suggestions().len(),
+            "nearby_tag": self.nearby_tag.as_ref().map(|tag| tag.to_string()),
+            "nearby_center": self.nearby_center.map(|geo| serde_json::json!({
+                "lat": geo.lat,
+                "lon": geo.lon,
+            })),
+            "nearby_map": nearby_map,
+            "nearby_pins": self.nearby_pin_boxes.borrow().clone(),
             "window": self.window_size,
             "theme": self.theme.kind().slug(),
             "appearance": self.theme.appearance().slug(),

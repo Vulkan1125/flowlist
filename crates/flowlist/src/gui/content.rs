@@ -12,7 +12,8 @@ use gpui::{
 
 use flowlist_core::command::{Command, ProjectPatch};
 use flowlist_core::db::Db;
-use flowlist_core::ids::{ProjectId, TaskId};
+use flowlist_core::ids::{ProjectId, TagId, TaskId};
+use flowlist_core::model::tag::Geo;
 use flowlist_core::model::{
     BuiltinPerspective, GroupBy, Priority, ProjectStatus, RepeatRule, SortBy,
 };
@@ -26,8 +27,8 @@ use super::drag::{
 use super::icons::{self, Icon};
 use super::widgets::TipExt;
 use super::{
-    DateField, EditField, FlowlistApp, FocusArea, View, calendar, group_label, group_slug, session,
-    sort_label, sort_slug, widgets,
+    DateField, EditField, FlowlistApp, FocusArea, View, calendar, group_label, group_slug,
+    nearby_map, session, sort_label, sort_slug, widgets,
 };
 
 /// The fluid metadata fields the Layout menu can hide. These are the only
@@ -464,6 +465,18 @@ impl FlowlistApp {
 
         if let View::Project(id) = self.view.clone() {
             column = column.child(self.render_project_banner(&id, cx));
+        }
+
+        // Nearby is a split view with its own scrolling list; wrapping it in
+        // the shared scroll area would let the map scroll away.
+        if matches!(self.view, View::Builtin(BuiltinPerspective::Nearby)) {
+            return column.child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(self.render_nearby(cx)),
+            );
         }
 
         // The Columns header lives outside the scroll area so it stays put
@@ -5261,7 +5274,7 @@ impl FlowlistApp {
         list
     }
 
-    fn render_nearby(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_nearby(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let db = self.store.db();
         let at = now();
@@ -5285,50 +5298,130 @@ impl FlowlistApp {
                         this.open_modal(super::modals::Modal::location(this), cx)
                     })),
             );
-            return empty;
+            return empty.into_any_element();
         }
+
         let mut hits = query::nearby(db, at);
         hits.retain(|hit| self.focus_allows_task(&hit.task));
-        let mut list = div().flex().flex_col().p_4().gap_1();
-        list = list.child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .pb_2()
-                .child(div().text_sm().text_color(theme.text_dim).child(format!(
-                    "{} place-based task(s) within {} km",
-                    hits.len(),
-                    db.settings.nearby_radius_km
-                )))
-                .child(
-                    div()
-                        .id("set-location")
-                        .text_xs()
-                        .text_color(theme.accent)
-                        .cursor_pointer()
-                        .child("Change location")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.open_modal(super::modals::Modal::location(this), cx)
-                        })),
+        let mut places = query::nearby_places(db, at);
+        for place in &mut places {
+            place.tasks.retain(|id| self.focus_allows_task(id));
+        }
+        places.retain(|place| !place.tasks.is_empty());
+
+        let pane = self.content_pane_width();
+        let wide = pane >= 880.0;
+        let map_width = if wide {
+            (pane * 0.42).clamp(340.0, 680.0)
+        } else {
+            (pane - 32.0).max(240.0)
+        };
+        let map_height = if wide {
+            (self
+                .window_size
+                .map_or(760.0, |(_, height)| height)
+                - 210.0)
+                .clamp(300.0, 600.0)
+        } else {
+            240.0
+        };
+
+        if !places.is_empty() {
+            let center = self
+                .nearby_center
+                .or(db.settings.current_location)
+                .unwrap_or(Geo { lat: 0.0, lon: 0.0 });
+            let key = nearby_map::MapKey {
+                center,
+                span_km: nearby_span(
+                    center,
+                    &places,
+                    db.settings.nearby_radius_km,
+                    self.nearby_map.borrow().zoom,
                 ),
-        );
+                width: map_width.round(),
+                height: map_height.round(),
+                dark: matches!(theme.appearance, super::theme::Appearance::Dark),
+                places: places_fingerprint(&places),
+            };
+            self.ensure_nearby_map(
+                key,
+                places
+                    .iter()
+                    .map(|place| (place.tag.clone(), place.location))
+                    .collect(),
+                cx,
+            );
+        }
+
+        let header = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .pb_2()
+            .child(
+                div().text_sm().text_color(theme.text_dim).child(format!(
+                    "{} place{} · {} task{} within {} km",
+                    places.len(),
+                    if places.len() == 1 { "" } else { "s" },
+                    hits.len(),
+                    if hits.len() == 1 { "" } else { "s" },
+                    db.settings.nearby_radius_km
+                )),
+            )
+            .child(
+                div()
+                    .id("set-location")
+                    .text_xs()
+                    .text_color(theme.accent)
+                    .cursor_pointer()
+                    .child("Change location")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.open_modal(super::modals::Modal::location(this), cx)
+                    })),
+            );
+
+        let mut rows = div()
+            .id("nearby-scroll")
+            .flex()
+            .flex_col()
+            .gap_1()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll);
         if hits.is_empty() {
-            list = list
-                .child(self.render_empty("Nothing nearby", "No located tags within your radius."));
-            return list;
+            rows = rows.child(self.render_empty(
+                "Nothing nearby",
+                "No located tags within your radius.",
+            ));
         }
         for hit in hits {
             let row = query::row_for(db, &hit.task, at);
             let tag = db.tag_path(&hit.via_tag);
-            list = list.child(
+            let selected_tag = self.nearby_tag.as_ref() == Some(&hit.via_tag);
+            let key_tag = hit.via_tag.clone();
+            rows = rows.child(
                 div()
                     .id(super::sid(format!("nearby:{}", hit.task)))
                     .flex()
                     .items_center()
                     .gap_2()
+                    .rounded_md()
+                    .when(selected_tag, |row| row.bg(theme.selection))
                     .border_b_1()
                     .border_color(theme.border_soft)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.nearby_tag = Some(key_tag.clone());
+                        this.nearby_center = this
+                            .store
+                            .db()
+                            .tags
+                            .get(&key_tag)
+                            .and_then(|tag| tag.location);
+                        cx.notify();
+                    }))
                     .child(
                         div()
                             .flex()
@@ -5341,15 +5434,540 @@ impl FlowlistApp {
                             .child(div().text_color(theme.text_faint).child(tag)),
                     )
                     .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(self.render_task_row(&row, false, &self.column_requirements, cx)),
+                        div().flex_1().min_w_0().child(self.render_task_row(
+                            &row,
+                            false,
+                            &self.column_requirements,
+                            cx,
+                        )),
                     ),
             );
         }
-        list
+
+        let list = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(header)
+            .child(rows);
+
+        if places.is_empty() {
+            return div()
+                .flex()
+                .flex_col()
+                .p_4()
+                .w_full()
+                .h_full()
+                .child(list)
+                .into_any_element();
+        }
+
+        let map = self.render_nearby_map(&places, map_width, map_height, cx);
+        if wide {
+            div()
+                .flex()
+                .flex_row()
+                .items_start()
+                .gap_4()
+                .p_4()
+                .w_full()
+                .h_full()
+                .child(list)
+                .child(map)
+                .into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .p_4()
+                .w_full()
+                .h_full()
+                .child(map)
+                .child(list)
+                .into_any_element()
+        }
     }
+
+    fn ensure_nearby_map(
+        &self,
+        key: nearby_map::MapKey,
+        pins: Vec<(TagId, Geo)>,
+        cx: &mut Context<Self>,
+    ) {
+        let state = self.nearby_map.clone();
+        let mut current = state.borrow_mut();
+        if current.key == Some(key) || current.pending == Some(key) {
+            return;
+        }
+        if current.snapshotter != 0 {
+            nearby_map::cancel(current.snapshotter);
+            current.snapshotter = 0;
+        }
+        current.request += 1;
+        let request = current.request;
+        current.pending = Some(key);
+        current.failed = false;
+        drop(current);
+
+        let Some((snapshotter, receiver)) = nearby_map::start(key, pins) else {
+            let mut current = state.borrow_mut();
+            current.pending = None;
+            current.failed = true;
+            return;
+        };
+        state.borrow_mut().snapshotter = snapshotter;
+
+        cx.spawn(async move |this, cx| {
+            let payload = receiver.await.ok().flatten();
+            nearby_map::release(snapshotter);
+            this.update(cx, |_app, cx| {
+                let mut current = state.borrow_mut();
+                if current.request != request {
+                    return;
+                }
+                current.pending = None;
+                current.snapshotter = 0;
+                match payload {
+                    Some(payload) => {
+                        current.image = Some(std::sync::Arc::new(nearby_map::MapImage {
+                            image: std::sync::Arc::new(nearby_map::image(payload.bytes)),
+                            width: payload.width,
+                            height: payload.height,
+                            pins: payload.pins,
+                            center: key.center,
+                            span_km: key.span_km,
+                        }));
+                        current.key = Some(key);
+                        current.offset = None;
+                        current.drag_start = None;
+                    }
+                    None => current.failed = true,
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn render_nearby_map(
+        &self,
+        places: &[query::NearbyPlace],
+        width: f32,
+        height: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = self.theme;
+        let (image, pending, failed, stored_offset) = {
+            let state = self.nearby_map.borrow();
+            (
+                state.image.clone(),
+                state.pending.is_some(),
+                state.failed,
+                state.offset,
+            )
+        };
+        let display_w = width * nearby_map::OVERSCAN;
+        let display_h = height * nearby_map::OVERSCAN;
+        let centered = ((width - display_w) / 2.0, (height - display_h) / 2.0);
+        let offset = stored_offset.unwrap_or(centered);
+        let radius = self.store.db().settings.nearby_radius_km;
+        let center = self
+            .nearby_center
+            .or(self.store.db().settings.current_location)
+            .unwrap_or(Geo { lat: 0.0, lon: 0.0 });
+        let span_km = nearby_span(center, places, radius, self.nearby_map.borrow().zoom);
+        let selected = self.nearby_tag.clone().or_else(|| {
+            places
+                .iter()
+                .find(|place| place.tasks.iter().any(|id| self.selected.contains(id)))
+                .map(|place| place.tag.clone())
+        });
+
+        let mut placed = Vec::new();
+        for place in places {
+            let (x, y) = if let Some(image) = &image {
+                image
+                    .pins
+                    .iter()
+                    .find(|pin| pin.tag == place.tag)
+                    .map(|pin| {
+                        (
+                            pin.x * display_w / image.width.max(1.0) + offset.0,
+                            pin.y * display_h / image.height.max(1.0) + offset.1,
+                        )
+                    })
+                    .unwrap_or_else(|| {
+                        nearby_map::project(center, place.location, span_km, width, height)
+                    })
+            } else {
+                nearby_map::project(center, place.location, span_km, width, height)
+            };
+            if x.is_finite()
+                && y.is_finite()
+                && x > -24.0
+                && y > -24.0
+                && x < width + 24.0
+                && y < height + 24.0
+            {
+                placed.push((place, x, y));
+            }
+        }
+
+        let mut map = div()
+            .id("nearby-map")
+            .relative()
+            .w(px(width))
+            .h(px(height))
+            .rounded_lg()
+            .overflow_hidden()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.field)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &gpui::MouseDownEvent, _, _| {
+                    let mut state = this.nearby_map.borrow_mut();
+                    if state.image.is_none() {
+                        return;
+                    }
+                    let offset = state.offset.unwrap_or(centered);
+                    state.offset = Some(offset);
+                    state.drag_start = Some((
+                        f32::from(event.position.x),
+                        f32::from(event.position.y),
+                        offset.0,
+                        offset.1,
+                    ));
+                }),
+            )
+            .on_mouse_move(cx.listener(move |this, event: &gpui::MouseMoveEvent, _, cx| {
+                let mut state = this.nearby_map.borrow_mut();
+                let Some((start_x, start_y, origin_x, origin_y)) = state.drag_start else {
+                    return;
+                };
+                if state.image.is_none() {
+                    return;
+                }
+                let dx = f32::from(event.position.x) - start_x;
+                let dy = f32::from(event.position.y) - start_y;
+                let next = (
+                    (origin_x + dx).clamp(width - display_w, 0.0),
+                    (origin_y + dy).clamp(height - display_h, 0.0),
+                );
+                if state.offset != Some(next) {
+                    state.offset = Some(next);
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    let mut state = this.nearby_map.borrow_mut();
+                    if state.drag_start.take().is_none() {
+                        return;
+                    }
+                    let Some(offset) = state.offset else {
+                        return;
+                    };
+                    let Some(image) = state.image.clone() else {
+                        state.offset = None;
+                        return;
+                    };
+                    let dx = offset.0 - centered.0;
+                    let dy = offset.1 - centered.1;
+                    if dx.abs() < 4.0 && dy.abs() < 4.0 {
+                        state.offset = None;
+                        return;
+                    }
+                    let span = image.span_km * nearby_map::OVERSCAN as f64;
+                    let lon_km = 111.32 * image.center.lat.to_radians().cos().max(0.1);
+                    let lon = image.center.lon
+                        + (centered.0 - offset.0) as f64 / display_w as f64 * span / lon_km;
+                    let lat = image.center.lat
+                        - (centered.1 - offset.1) as f64 / display_h as f64 * span / 110.57;
+                    state.offset = None;
+                    drop(state);
+                    this.nearby_center = Some(Geo { lat, lon });
+                    this.nearby_tag = None;
+                    cx.notify();
+                }),
+            );
+        if let Some(image) = &image {
+            map = map.child(
+                gpui::img(image.image.clone())
+                    .absolute()
+                    .left(px(offset.0))
+                    .top(px(offset.1))
+                    .w(px(display_w))
+                    .h(px(display_h)),
+            );
+        } else {
+            map = map.child(self.render_map_rings(width, height));
+        }
+
+        for (place, x, y) in placed {
+            let count = place.tasks.len();
+            let is_selected = selected.as_ref() == Some(&place.tag);
+            let tag = place.tag.clone();
+            let location = place.location;
+            let pin_sink = self.nearby_pin_boxes.clone();
+            let pin_key = format!("{}", place.tag);
+            let pin = div()
+                    .id(super::sid(format!("nearby-pin:{}", place.tag)))
+                    .w(px(28.))
+                    .h(px(28.))
+                    .rounded_full()
+                    .border_2()
+                    .border_color(if is_selected { theme.text } else { theme.border })
+                    .bg(if is_selected { theme.accent } else { theme.raised })
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_xs()
+                    .text_color(if is_selected { theme.bg } else { theme.text })
+                    .cursor_pointer()
+                    .flow_tip(
+                        self,
+                        cx,
+                        theme,
+                        format!(
+                            "{} · {} nearby task{}",
+                            place.name,
+                            count,
+                            if count == 1 { "" } else { "s" }
+                        ),
+                    )
+                    .child(count.to_string())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.nearby_tag = Some(tag.clone());
+                        this.nearby_center = Some(location);
+                        cx.notify();
+                    }));
+            map = map.child(
+                div()
+                    .absolute()
+                    .left(px(x - 14.0))
+                    .top(px(y - 28.0))
+                    .w(px(28.))
+                    .h(px(28.))
+                    .on_children_prepainted(move |bounds, _, _| {
+                        if let Some(bounds) = bounds.first() {
+                            pin_sink.borrow_mut().insert(
+                                pin_key.clone(),
+                                [
+                                    f32::from(bounds.origin.x),
+                                    f32::from(bounds.origin.y),
+                                    f32::from(bounds.size.width),
+                                    f32::from(bounds.size.height),
+                                ],
+                            );
+                        }
+                    })
+                    .child(pin),
+            );
+        }
+
+        if pending && image.is_none() {
+            map = map.child(
+                div()
+                    .absolute()
+                    .top(px(8.))
+                    .left(px(8.))
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .bg(theme.raised)
+                    .text_xs()
+                    .text_color(theme.text_dim)
+                    .child("Loading map…"),
+            );
+        }
+        if failed && image.is_none() {
+            map = map.child(
+                div()
+                    .absolute()
+                    .bottom(px(8.))
+                    .left(px(8.))
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .bg(theme.raised)
+                    .text_xs()
+                    .text_color(theme.warning)
+                    .child("Map needs a connection"),
+            );
+        }
+        if self.nearby_center.is_some() || self.nearby_tag.is_some() {
+            map = map.child(
+                div()
+                    .id("nearby-recenter")
+                    .absolute()
+                    .right(px(8.))
+                    .top(px(8.))
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .bg(theme.raised)
+                    .border_1()
+                    .border_color(theme.border)
+                    .text_xs()
+                    .text_color(theme.text)
+                    .cursor_pointer()
+                    .flow_tip(self, cx, theme, "Back to the library location")
+                    .child("Recenter")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.nearby_center = None;
+                        this.nearby_tag = None;
+                        cx.notify();
+                    })),
+            );
+        }
+        let zoom_in = self.nearby_map.clone();
+        let zoom_out = self.nearby_map.clone();
+        map = map.child(
+            div()
+                .absolute()
+                .right(px(8.))
+                .top(px(if self.nearby_center.is_some() || self.nearby_tag.is_some() {
+                    44.
+                } else {
+                    8.
+                }))
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .id("nearby-zoom-in")
+                        .px_2()
+                        .py_1()
+                        .rounded_md()
+                        .bg(theme.raised)
+                        .border_1()
+                        .border_color(theme.border)
+                        .text_xs()
+                        .text_color(theme.text)
+                        .cursor_pointer()
+                        .flow_tip(self, cx, theme, "Zoom in")
+                        .child("+")
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            let mut map = zoom_in.borrow_mut();
+                            map.zoom = (map.zoom * 0.5).max(0.125);
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    div()
+                        .id("nearby-zoom-out")
+                        .px_2()
+                        .py_1()
+                        .rounded_md()
+                        .bg(theme.raised)
+                        .border_1()
+                        .border_color(theme.border)
+                        .text_xs()
+                        .text_color(theme.text)
+                        .cursor_pointer()
+                        .flow_tip(self, cx, theme, "Zoom out")
+                        .child("−")
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            let mut map = zoom_out.borrow_mut();
+                            map.zoom = (map.zoom * 2.0).min(8.0);
+                            cx.notify();
+                        })),
+                ),
+        );
+        map = map.child(
+            div()
+                .absolute()
+                .right(px(6.))
+                .bottom(px(3.))
+                .text_xs()
+                .text_color(theme.text_faint)
+                .child(if image.is_some() {
+                    "© Apple Maps"
+                } else {
+                    "Distance view"
+                }),
+        );
+        map.into_any_element()
+    }
+
+    fn render_map_rings(&self, width: f32, height: f32) -> AnyElement {
+        let theme = self.theme;
+        let mut rings = div()
+            .absolute()
+            .left(px(0.))
+            .top(px(0.))
+            .w(px(width))
+            .h(px(height));
+        let side = width.min(height);
+        for (index, fraction) in [0.35_f32, 0.65, 0.95].into_iter().enumerate() {
+            let size = side * fraction;
+            rings = rings.child(
+                div()
+                    .absolute()
+                    .left(px((width - size) / 2.0))
+                    .top(px((height - size) / 2.0))
+                    .w(px(size))
+                    .h(px(size))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(if index == 2 {
+                        theme.border
+                    } else {
+                        theme.border_soft
+                    }),
+            );
+        }
+        rings
+            .child(
+                div()
+                    .absolute()
+                    .left(px(width / 2.0 - 3.0))
+                    .top(px(height / 2.0 - 3.0))
+                    .w(px(6.))
+                    .h(px(6.))
+                    .rounded_full()
+                    .bg(theme.accent),
+            )
+            .into_any_element()
+    }
+
+}
+
+/// Diameter of the map view: fit the pins, never exceed the radius setting,
+/// then apply the zoom control.
+fn nearby_span(
+    center: Geo,
+    places: &[query::NearbyPlace],
+    radius_km: f64,
+    zoom: f32,
+) -> f64 {
+    let farthest = places
+        .iter()
+        .map(|place| center.distance_km(place.location))
+        .fold(0.0_f64, f64::max);
+    (farthest * 2.6)
+        .max(1.0)
+        .min(radius_km * 2.0)
+        * zoom.max(0.125) as f64
+}
+
+/// A cheap identity for the pins the map should show.
+fn places_fingerprint(places: &[query::NearbyPlace]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for place in places {
+        format!("{:?}", place.tag).hash(&mut hasher);
+        place.location.lat.to_bits().hash(&mut hasher);
+        place.location.lon.to_bits().hash(&mut hasher);
+    }
+    hasher.finish()
 }
 
 /// The content pane's width in logical pixels. The Forecast calendar uses it

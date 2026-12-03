@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### What's new
+
+- **Nearby has a map.** The distance-sorted list now sits beside a MapKit
+  snapshot with one pin per located tag, badged with its nearby-task count.
+  Selecting a pin highlights the tag's rows and centres the map; selecting a
+  row does the same, and Recenter returns to the library location. The view
+  auto-fits the pins within the radius, zooms with +/-, pans by dragging over
+  an overscanned snapshot, follows light and dark appearance, and falls back to
+  distance rings offline. No location permission is requested.
+
 ## 0.13.3 — 2026-12-02
 
 ### What's new
