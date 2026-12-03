@@ -6968,15 +6968,34 @@ impl FlowlistApp {
         name: String,
         cx: &mut Context<Self>,
     ) {
-        self.execute(Command::UpdateSettings(SettingsPatch {
-            current_location: Some(Some(geo)),
-            current_location_name: Some(Some(name.clone())),
-            ..Default::default()
-        }));
-        self.nearby_center = None;
-        self.nearby_tag = None;
+        let target = match &self.modal {
+            Some(modals::Modal::PlaceSearch { target, .. }) => target.clone(),
+            _ => return,
+        };
+        match target {
+            modals::PlaceTarget::Current => {
+                self.execute(Command::UpdateSettings(SettingsPatch {
+                    current_location: Some(Some(geo)),
+                    current_location_name: Some(Some(name.clone())),
+                    ..Default::default()
+                }));
+                self.nearby_center = None;
+                self.nearby_tag = None;
+                self.toast = Some(format!("Location set to {name}"));
+            }
+            modals::PlaceTarget::Tag(tag) => {
+                let tag_name = self.store.db().tag_path(&tag);
+                self.execute(Command::UpdateTag {
+                    id: tag,
+                    patch: TagPatch {
+                        location: Some(Some(geo)),
+                        ..Default::default()
+                    },
+                });
+                self.toast = Some(format!("Geotag set for #{tag_name}"));
+            }
+        }
         self.close_modal(cx);
-        self.toast = Some(format!("Location set to {name}"));
         cx.notify();
     }
 
@@ -9427,7 +9446,7 @@ impl FlowlistApp {
         if self.focus == FocusArea::Sidebar {
             match self.sidebar_cursor.clone() {
                 Some(sidebar::SidebarTarget::Tag(id)) => {
-                    let modal = modals::Modal::tag_location(self, id);
+                    let modal = modals::Modal::tag_place_search(self, id);
                     self.open_modal(modal, cx);
                     return;
                 }
@@ -9440,7 +9459,7 @@ impl FlowlistApp {
             }
         }
         if let View::Tag(id) = self.view.clone() {
-            let modal = modals::Modal::tag_location(self, id);
+            let modal = modals::Modal::tag_place_search(self, id);
             self.open_modal(modal, cx);
             return;
         }

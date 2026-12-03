@@ -1144,7 +1144,7 @@ impl FlowlistApp {
                     false,
                     cx,
                     move |this, cx| {
-                        let modal = modals::Modal::tag_location(this, location_id.clone());
+                        let modal = modals::Modal::tag_place_search(this, location_id.clone());
                         this.open_modal(modal, cx);
                     },
                 ));

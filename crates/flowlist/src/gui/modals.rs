@@ -84,6 +84,12 @@ impl SidebarGroup {
     }
 }
 
+#[derive(Clone, Debug)]
+pub(super) enum PlaceTarget {
+    Current,
+    Tag(flowlist_core::ids::TagId),
+}
+
 pub enum Modal {
     Rename {
         entity: EntityRef,
@@ -335,6 +341,7 @@ pub enum Modal {
     },
     /// Search for a place to rank Nearby from. No location permission.
     PlaceSearch {
+        target: PlaceTarget,
         query: TextBuffer,
         results: Vec<super::place_search::PlaceResult>,
         highlight: usize,
@@ -833,8 +840,17 @@ impl Modal {
         }
     }
 
-    pub fn place_search(_app: &FlowlistApp) -> Self {
+    pub fn place_search(app: &FlowlistApp) -> Self {
+        Modal::place_search_for(app, PlaceTarget::Current)
+    }
+
+    pub fn tag_place_search(app: &FlowlistApp, tag: flowlist_core::ids::TagId) -> Self {
+        Modal::place_search_for(app, PlaceTarget::Tag(tag))
+    }
+
+    fn place_search_for(_app: &FlowlistApp, target: PlaceTarget) -> Self {
         Modal::PlaceSearch {
+            target,
             query: TextBuffer::empty(),
             results: Vec::new(),
             highlight: 0,
@@ -992,9 +1008,12 @@ impl Modal {
             // Settings is a hub of sections; the pane describes itself.
             Modal::Settings { .. } => "",
             Modal::Location { .. } => "Latitude and longitude.",
-            Modal::PlaceSearch { .. } => {
-                "Search a city, address or place. No location permission is used."
-            }
+            Modal::PlaceSearch { target, .. } => match target {
+                PlaceTarget::Current => {
+                    "Search a city, address or place. No location permission is used."
+                }
+                PlaceTarget::Tag(_) => "Set this tag's spot for Nearby.",
+            },
             Modal::TagLocation { .. } => "Latitude and longitude.",
             Modal::Help => "",
             Modal::EmailImport { .. } => "",
@@ -10992,6 +11011,13 @@ impl FlowlistApp {
             );
         }
 
+        let advanced_tag = match &self.modal {
+            Some(Modal::PlaceSearch {
+                target: PlaceTarget::Tag(tag),
+                ..
+            }) => Some(tag.clone()),
+            _ => None,
+        };
         body = body.child(
             div()
                 .flex()
@@ -11010,8 +11036,12 @@ impl FlowlistApp {
                         .text_color(theme.accent)
                         .cursor_pointer()
                         .child("Advanced coordinates")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.open_modal(Modal::location(this), cx)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let modal = match &advanced_tag {
+                                Some(tag) => Modal::tag_location(this, tag.clone()),
+                                None => Modal::location(this),
+                            };
+                            this.open_modal(modal, cx)
                         })),
                 ),
         );

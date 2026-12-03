@@ -12,7 +12,9 @@
   an overscanned snapshot, follows light and dark appearance, and falls back to
   distance rings offline. No location permission is requested.
 - **Choose a place.** Nearby's empty state now opens a place search: type a
-  city, address or place, press Enter, and pick a result. The chosen name and
+  city, address or place, press Enter, and pick a result. The same search sets
+  a tag's geotag from the sidebar (`⇧L` or Set location…), so a place on the
+  map can become a Nearby place without typing coordinates. The chosen name and
   coordinates are saved, so the header says "within 10 km of Guntur". Located
   tags appear as one-click saved places, and manual coordinates stay under
   Advanced. Flowlist does not read the Mac's device location and asks for no

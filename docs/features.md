@@ -452,7 +452,8 @@ working domain and GUI. This page tracks what is implemented and verified.
       right-click menu); the menu also carries delete, status and location
 - [x] Right-click any sidebar row for open/rename/delete, project status,
       tag location, new child items and Empty Trash
-- [x] Tag locations from the sidebar (`⌖`) or `⇧L`, with validation and clear
+- [x] Tag locations from the sidebar (`⌖`) or `⇧L`: search for a city, address
+      or place, or enter coordinates under Advanced, with validation and clear
 - [x] Nearby ranks tasks by the distance between the library and tag locations
       and shows them on a MapKit snapshot beside the list. One pin per located
       tag carries its nearby-task count; clicking a pin selects the tag and
