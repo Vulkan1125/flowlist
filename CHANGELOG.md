@@ -1,16 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.14.0 — 2026-12-03
 
 ### What's new
 
 - **Nearby has a map.** The distance-sorted list now sits beside a MapKit
   snapshot with one pin per located tag, badged with its nearby-task count.
   Selecting a pin highlights the tag's rows and centres the map; selecting a
-  row does the same, and Recenter returns to the library location. The view
-  auto-fits the pins within the radius, zooms with +/-, pans by dragging over
-  an overscanned snapshot, follows light and dark appearance, and falls back to
-  distance rings offline. No location permission is requested.
+  row does the same. The view auto-fits the pins within the radius, zooms with
+  +/-, pans by dragging over an overscanned snapshot, follows light and dark
+  appearance, and falls back to distance rings offline. No location permission
+  is requested.
 - **Choose a place.** Nearby's empty state now opens a place search: type a
   city, address or place, press Enter, and pick a result. The same search sets
   a tag's geotag from the sidebar (`⇧L` or Set location…), so a place on the
@@ -19,29 +19,23 @@
   tags appear as one-click saved places, and manual coordinates stay under
   Advanced. Flowlist does not read the Mac's device location and asks for no
   location permission.
-- **All geotags.** Nearby has an All geotags switch beside Change location. It
-  drops the radius, lists every open task with a located tag, and fits the pins
-  on one map — including places on different continents, where the fit follows
-  the shortest path around the globe. Nearby still opens on the radius view.
+- **All places.** Nearby's All places button drops the radius, lists every open
+  task with a located tag, orders places nearest first, and fits them on one
+  map — including places on different continents, where the fit follows the
+  shortest path around the globe. Nearby still opens on the radius view.
 - **A steadier map.** A burst of zoom clicks now settles into one snapshot
   request, recently painted views are reused instantly, and the map preloads
   more area when snapshots come back quickly. The map is taller, and Full map
   reaches closer to the bottom of the window.
-- **Nearby floats its controls.** The map now fills the pane with a search bar
-  and a glass status panel floating over it. The panel carries the place and
-  task counts plus All places; Full map moved to the view header, and the map's
-  right edge keeps only + and −. The search bar opens the live search sheet and
-  steps out of sight while it is open. The map keeps its usual height; the list
-  stays below, including its empty state. All places groups its rows nearest
-  first.
-- **Map fit near the poles.** A tall fitted view now shifts its centre instead
-  of asking MapKit for a region that crosses a pole, which MapKit rejects.
+- **Nearby floats its controls.** The map carries a search bar and a glass
+  status panel over it. The panel holds the counts plus All places; Full map
+  lives in the view header, and the map's right edge keeps only + and −. The
+  search bar opens the live search sheet and steps out of sight while it is
+  open. The map keeps its usual height; the list stays below, including its
+  empty state.
 - **A scrollbar for the task list.** Long lists now show a thin overlay bar
   after any scroll, with a draggable thumb and click-to-jump. It retires by
   itself after a moment, so it never crowds the columns.
-- **The flag sits in the middle.** The Flag column no longer inherits the
-  inline disclosure gap, so its glyph is centred whether or not the row has a
-  chevron.
 - **Sheets look the part.** New tag and Find a place now share one pill
   segmented control (Geotag carries its pin), taller rounded fields with a
   leading place pin, an accent border on the focused field, a guiding Name
@@ -49,6 +43,14 @@
   elevation shadow, and compact footer buttons in the house style. The map pin
   and search glyph carry through, and the same styles follow light and dark themes. Find a place
   also drops its extra "Look around…" explanation line.
+
+### Bug fixes
+
+- **Map fit near the poles.** A tall fitted view now shifts its centre instead
+  of asking MapKit for a region that crosses a pole, which MapKit rejects.
+- **The flag sits in the middle.** The Flag column no longer inherits the
+  inline disclosure gap, so its glyph is centred whether or not the row has a
+  chevron.
 
 ## 0.13.3 — 2026-12-02
 
