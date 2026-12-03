@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Bug fixes
+
+- **Nearby keeps less memory.** Leaving Nearby now drops its map snapshots and
+  cancels any pending request. Large panes preload at most 1.2x instead of
+  2.2x, world and full-map snapshots are not cached, and only three small local
+  views are kept for instant zoom. A map visit adds about 85 MB; leaving the
+  view returns the app to its baseline.
+
 ## 0.14.0 — 2026-12-03
 
 ### What's new

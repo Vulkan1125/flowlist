@@ -399,6 +399,19 @@ impl FlowlistApp {
         self.content_rows.borrow_mut().clear();
         self.empty_note.borrow_mut().take();
 
+        // Map snapshots are large. Keep the pane cheap when Nearby is not the
+        // current view; returning to Nearby paints a fresh one.
+        let has_map = {
+            let map = self.nearby_map.borrow();
+            map.image.is_some()
+                || !map.cache.is_empty()
+                || map.pending.is_some()
+                || map.snapshotter != 0
+        };
+        if has_map && !matches!(self.view, View::Builtin(BuiltinPerspective::Nearby)) {
+            self.release_nearby_map();
+        }
+
         let mut column = div()
             .flex()
             .flex_col()
@@ -5848,6 +5861,24 @@ impl FlowlistApp {
         }
     }
 
+    /// Drop the painted snapshots and any pending request. The next Nearby
+    /// visit asks MapKit for a fresh view.
+    fn release_nearby_map(&mut self) {
+        let mut map = self.nearby_map.borrow_mut();
+        map.request = map.request.wrapping_add(1);
+        if map.snapshotter != 0 {
+            nearby_map::cancel(map.snapshotter);
+            map.snapshotter = 0;
+        }
+        map.pending = None;
+        map.image = None;
+        map.key = None;
+        map.cache.clear();
+        map.offset = None;
+        map.drag_start = None;
+        map.zoom = 1.0;
+    }
+
     fn ensure_nearby_map(
         &self,
         key: nearby_map::MapKey,
@@ -5888,11 +5919,14 @@ impl FlowlistApp {
 
         let started = std::time::Instant::now();
         state.borrow_mut().requests += 1;
-        let overscan = if key.span_deg.is_some() {
+        let base_overscan = if key.span_deg.is_some() {
             1.0
         } else {
             state.borrow().overscan
         };
+        // A full-width pane turns 2.2x overscan into a 30 MB snapshot before
+        // the GPU copy. Keep big panes near 1.2x instead.
+        let overscan = snapshot_overscan(key.width * key.height, base_overscan);
         let Some((snapshotter, receiver)) = nearby_map::start(key, pins, overscan) else {
             let mut current = state.borrow_mut();
             current.pending = None;
@@ -5932,11 +5966,17 @@ impl FlowlistApp {
                         current.key = Some(key);
                         current.offset = None;
                         current.drag_start = None;
-                        let painted = current.image.clone().expect("the image was just set");
-                        current.cache.retain(|(cached, _)| *cached != key);
-                        current.cache.push((key, painted));
-                        if current.cache.len() > 8 {
-                            current.cache.remove(0);
+                        let cacheable = key.span_deg.is_none()
+                            && key.span_km < 1500.0
+                            && key.width * key.height <= 1_000_000.0;
+                        if cacheable {
+                            let painted =
+                                current.image.clone().expect("the image was just set");
+                            current.cache.retain(|(cached, _)| *cached != key);
+                            current.cache.push((key, painted));
+                            if current.cache.len() > 3 {
+                                current.cache.remove(0);
+                            }
                         }
                     }
                     None => current.failed = true,
@@ -6439,6 +6479,19 @@ fn places_fit(locations: &[Geo]) -> Option<(Geo, f64)> {
         bounds.center,
         (lat_km.max(lon_km) * 1.35).max(2.0),
     ))
+}
+
+/// Cap the preload margin once a snapshot gets large. Zooming back into a
+/// full-width map is not worth a 30 MB texture.
+fn snapshot_overscan(area: f32, base: f32) -> f32 {
+    let cap = if area > 1_200_000.0 {
+        1.2
+    } else if area > 800_000.0 {
+        1.4
+    } else {
+        base
+    };
+    base.min(cap)
 }
 
 /// Diameter of the map view: fit the pins, never exceed the radius setting,
@@ -7047,6 +7100,14 @@ mod tests {
             add_months(november, 0),
             NaiveDate::from_ymd_opt(2026, 11, 1).unwrap()
         );
+    }
+
+    #[test]
+    fn big_map_panes_do_not_preload_a_second_copy() {
+        assert_eq!(snapshot_overscan(600_000.0, 2.2), 2.2);
+        assert_eq!(snapshot_overscan(900_000.0, 2.2), 1.4);
+        assert_eq!(snapshot_overscan(2_000_000.0, 2.2), 1.2);
+        assert_eq!(snapshot_overscan(600_000.0, 1.1), 1.1);
     }
 
     #[test]
