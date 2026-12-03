@@ -407,6 +407,18 @@ Piping into something that quits early (`flowlist list | head`) ends the command
 with `SIGPIPE` (status 141), the usual Unix behaviour, instead of a panic and a
 stack trace. The library is saved before any output is written.
 
+### Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | the command did what was asked |
+| `1` | the library or the machine failed: I/O, a lock timeout, a corrupt or too-new file, an install failure |
+| `2` | the request was wrong: unknown command or flag, empty title, bad date, unknown id, incompatible flags |
+
+An error is one `error: …` line on stderr; `RUST_BACKTRACE` does not add a
+backtrace, and `--quiet` silences only success output. Clap's own argument
+errors also exit 2.
+
 A script can therefore read a task, edit it, and undo the change without
 touching the data file:
 

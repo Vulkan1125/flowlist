@@ -964,6 +964,33 @@ static QUIET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new
 /// 0 auto, 1 always, 2 never; set once from --color so run() can paint errors.
 static COLOR: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
+/// Marks a failure that is not the caller's fault: a broken library, a failed
+/// install, an internal invariant. The default for plain CLI messages is usage.
+#[derive(Debug)]
+struct Runtime(anyhow::Error);
+
+impl std::fmt::Display for Runtime {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{:#}", self.0)
+    }
+}
+
+impl std::error::Error for Runtime {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.0.source()
+    }
+}
+
+fn runtime_error(error: anyhow::Error) -> anyhow::Error {
+    Runtime(error).into()
+}
+
+macro_rules! runtime {
+    ($($arg:tt)*) => {
+        return Err(runtime_error(anyhow!($($arg)*)))
+    };
+}
+
 /// Print unless `--quiet` was given. Errors go to stderr and are unaffected.
 macro_rules! inform {
     ($($arg:tt)*) => {{
@@ -1013,9 +1040,25 @@ pub fn run() -> i32 {
             } else {
                 eprintln!("error: {error:#}");
             }
-            1
+            exit_code(&error)
         }
     }
+}
+
+/// 2 when the request was wrong, 1 when the library or the machine failed.
+fn exit_code(error: &anyhow::Error) -> i32 {
+    if error.chain().any(|cause| cause.is::<Runtime>()) {
+        return 1;
+    }
+    for cause in error.chain() {
+        if let Some(core) = cause.downcast_ref::<flowlist_core::Error>() {
+            return if core.is_usage() { 2 } else { 1 };
+        }
+        if cause.is::<std::io::Error>() || cause.is::<serde_json::Error>() {
+            return 1;
+        }
+    }
+    2
 }
 
 fn try_run() -> Result<()> {
@@ -1101,7 +1144,7 @@ fn cmd_install_cli(paint: &Paint) -> Result<()> {
                 paint.dim("Shell completions: flowlist completions --install")
             );
         }
-        Err(error) => bail!("{error}"),
+        Err(error) => runtime!("{error}"),
     }
     Ok(())
 }
@@ -1219,7 +1262,8 @@ fn print_serve_status(paths: &DataPaths, paint: &Paint) -> Result<()> {
 }
 
 fn cmd_uninstall_cli(paint: &Paint) -> Result<()> {
-    let removed = crate::cli_install::remove().map_err(|error| anyhow!("{error}"))?;
+    let removed = crate::cli_install::remove()
+        .map_err(|error| runtime_error(anyhow!("{error}")))?;
     if removed.is_empty() {
         inform!("{}", paint.dim("No flowlist command was installed."));
     } else {
@@ -1256,7 +1300,7 @@ fn cmd_uninstall(cli: &Cli, args: UninstallArgs, paint: &Paint) -> Result<()> {
             bail!("cancelled");
         }
     }
-    crate::uninstall::schedule(&plan).map_err(|error| anyhow!("{error}"))?;
+    crate::uninstall::schedule(&plan).map_err(|error| runtime_error(anyhow!("{error}")))?;
     inform!(
         "{}",
         paint.green("Flowlist is closing and the selected files will be removed.")
@@ -1393,7 +1437,7 @@ fn cmd_add(cli: &Cli, args: AddArgs, paint: &Paint) -> Result<()> {
         .created
         .first()
         .cloned()
-        .ok_or_else(|| anyhow!("the task was not created"))?;
+        .ok_or_else(|| runtime_error(anyhow!("the task was not created")))?;
     let id = store.db().resolve_task(&created)?;
 
     if cli.json {

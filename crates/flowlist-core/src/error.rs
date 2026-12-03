@@ -51,4 +51,14 @@ impl Error {
     pub fn invalid(message: impl Into<String>) -> Self {
         Self::Invalid(message.into())
     }
+
+    /// True when the request itself is wrong — a mistyped id, an impossible
+    /// date, an invalid operation — so a script should treat the failure as
+    /// usage rather than a broken library.
+    pub fn is_usage(&self) -> bool {
+        matches!(
+            self,
+            Error::NotFound { .. } | Error::Invalid(_) | Error::Ambiguous { .. } | Error::Date(_)
+        )
+    }
 }
