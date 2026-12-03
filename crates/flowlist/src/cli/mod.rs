@@ -5,7 +5,7 @@ use std::io::{IsTerminal, Read};
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, anyhow, bail};
-use chrono::Utc;
+use chrono::{Datelike, Duration, Months, NaiveDate, Utc};
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use serde_json::json;
 
@@ -29,10 +29,12 @@ use flowlist_core::paths::DataPaths;
 use flowlist_core::persist;
 use flowlist_core::query::{self, Availability, Group};
 use flowlist_core::store::Store;
-use flowlist_core::time::{Stamp, now};
+use flowlist_core::time::{Stamp, local_date, now};
 use flowlist_core::{export, search, stats, taskpaper};
 
 use crate::render;
+
+mod calendar;
 
 #[derive(Parser, Debug, Clone)]
 #[command(
@@ -72,6 +74,9 @@ pub enum CliCommand {
     Paste(PasteArgs),
     /// Show overdue, due-today and planned-today work.
     Agenda(AgendaArgs),
+    /// Show a terminal calendar of due and planned work.
+    #[command(alias = "cal")]
+    Calendar(CalendarArgs),
     /// Show the change history, newest first.
     Log(LogArgs),
     /// Print a shell completion script, or install it for this shell.
@@ -255,6 +260,22 @@ pub struct PasteArgs {
     /// Print the tree without writing anything.
     #[arg(long)]
     pub dry_run: bool,
+}
+
+#[derive(Args, Debug, Clone, Default)]
+pub struct CalendarArgs {
+    /// First month to show, as YYYY-MM (default: this month).
+    #[arg(value_name = "MONTH")]
+    pub month: Option<String>,
+    /// How many months to show (default: four, or fewer if the window is narrow).
+    #[arg(long)]
+    pub months: Option<usize>,
+    /// Show ISO week numbers.
+    #[arg(long)]
+    pub weeks: bool,
+    /// Restrict the calendar to a project (path or name).
+    #[arg(long, short = 'p')]
+    pub project: Option<String>,
 }
 
 #[derive(Args, Debug, Clone, Default)]
@@ -1106,6 +1127,7 @@ fn try_run() -> Result<()> {
         CliCommand::Add(args) => cmd_add(&cli, args, &paint),
         CliCommand::Paste(args) => cmd_paste(&cli, args, &paint),
         CliCommand::Agenda(args) => cmd_agenda(&cli, args, &paint),
+        CliCommand::Calendar(args) => cmd_calendar(&cli, args, &paint),
         CliCommand::Log(args) => cmd_log(&cli, args, &paint),
         CliCommand::Completions(args) => cmd_completions(args, &paint),
         CliCommand::List(args) => cmd_list(&cli, args, &paint),
@@ -4188,6 +4210,101 @@ fn cmd_search(cli: &Cli, args: SearchArgs, paint: &Paint) -> Result<()> {
     Ok(())
 }
 
+fn parse_month(spec: &str) -> Result<(i32, u32)> {
+    let (year, month) = spec
+        .split_once('-')
+        .ok_or_else(|| anyhow!("month must be YYYY-MM"))?;
+    let year: i32 = year
+        .parse()
+        .map_err(|_| anyhow!("month must be YYYY-MM"))?;
+    let month: u32 = month
+        .parse()
+        .map_err(|_| anyhow!("month must be YYYY-MM"))?;
+    if !(1..=12).contains(&month) {
+        bail!("month must be between 01 and 12");
+    }
+    Ok((year, month))
+}
+
+fn cmd_calendar(cli: &Cli, args: CalendarArgs, paint: &Paint) -> Result<()> {
+    let mut store = open_store(cli)?;
+    store.refresh()?;
+    let db = store.db();
+    let today = local_date(now());
+    let (year, month) = match args.month.as_deref() {
+        Some(spec) => parse_month(spec)?,
+        None => (today.year(), today.month()),
+    };
+    if args.months == Some(0) {
+        bail!("--months must be at least 1");
+    }
+    if args.months.is_some_and(|months| months > 24) {
+        bail!("--months must be 24 or fewer");
+    }
+    let months = calendar::fit_months(
+        table_width(),
+        args.weeks,
+        args.months.unwrap_or(4),
+        args.months.is_none(),
+    );
+    let start = NaiveDate::from_ymd_opt(year, month, 1)
+        .ok_or_else(|| anyhow!("month must be YYYY-MM"))?;
+    let project = match &args.project {
+        Some(path) => Some(
+            db.find_project_by_path(path)
+                .or_else(|| db.find_project_by_name(path))
+                .ok_or_else(|| anyhow!("project not found: {path}"))?,
+        ),
+        None => None,
+    };
+    let counts = calendar::day_counts(db, today, project.as_ref());
+
+    if cli.json {
+        let mut days = Vec::new();
+        let end = start + Months::new(months as u32);
+        let mut date = start;
+        while date < end {
+            let day = counts.get(&date).copied().unwrap_or_default();
+            let marker = calendar::marker_for(date, today, db.settings.due_soon_days, day);
+            days.push(json!({
+                "date": date.to_string(),
+                "today": date == today,
+                "overdue": day.overdue,
+                "due": day.due,
+                "planned": day.planned,
+                "marker": marker.map(|marker| marker.slug()),
+            }));
+            date += Duration::days(1);
+        }
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "start": start.to_string(),
+                "months": months,
+                "today": today.to_string(),
+                "days": days,
+            }))?
+        );
+        return Ok(());
+    }
+
+    println!(
+        "\n{}",
+        calendar::render(&calendar::View {
+            counts: &counts,
+            today,
+            soon_days: db.settings.due_soon_days,
+            start,
+            months,
+            weeks: args.weeks,
+            week_start: db.settings.week_start(),
+            width: table_width(),
+            paint,
+        })
+    );
+    Ok(())
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StatsFormat {
     Text,
@@ -5150,12 +5267,20 @@ impl Paint {
         self.wrap(text, "31")
     }
 
-    pub fn green(&self, text: &str) -> String {
-        self.wrap(text, "32")
-    }
-
     pub fn yellow(&self, text: &str) -> String {
         self.wrap(text, "33")
+    }
+
+    pub fn blue(&self, text: &str) -> String {
+        self.wrap(text, "34")
+    }
+
+    pub fn reverse(&self, text: &str) -> String {
+        self.wrap(text, "7")
+    }
+
+    pub fn green(&self, text: &str) -> String {
+        self.wrap(text, "32")
     }
 
     pub fn cyan(&self, text: &str) -> String {

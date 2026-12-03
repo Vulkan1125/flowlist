@@ -114,6 +114,36 @@ across the groups in that order.
 It composes the same filters as `list`, so `--format table`, `--format tsv`,
 `--format json`, `--tidy` and `--columns` behave exactly as they do there.
 
+### `calendar`
+
+```sh
+flowlist calendar [MONTH] [--months N] [--weeks] [--project PATH]
+```
+
+A multi-month terminal calendar for due and planned work. It starts at this
+month and shows four, reduced to what fits the terminal; `MONTH` (`2027-01`)
+moves the start, and an explicit `--months` wraps onto further rows instead of
+dropping months (up to 24).
+
+Each day is a two-digit number plus one marker, so the information survives a
+pipe:
+
+| Marker | Meaning |
+| --- | --- |
+| `@` | today |
+| `!` | overdue |
+| `~` | due within `due_soon_days` |
+| `*` | due later |
+| `.` | planned |
+
+One marker per day, in that order of precedence. On a terminal the marker also
+carries colour — today reversed, overdue red, due soon yellow, due bold,
+planned blue and weekend numbers dim — while `--color never` keeps the glyphs.
+Days from the neighbouring months are left blank, so the grid only shows the
+month named above it. `--weeks` adds ISO week numbers following the week-start
+setting. `--json` lists every day with `overdue`, `due` and `planned` counts
+plus the marker.
+
 ### `list`
 
 ```sh
