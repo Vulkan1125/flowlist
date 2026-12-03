@@ -1252,9 +1252,9 @@ fn random_token() -> String {
 
 fn random_bytes(count: usize) -> Vec<u8> {
     let mut bytes = vec![0u8; count];
-    if let Ok(mut file) = std::fs::File::open("/dev/urandom") {
-        let _ = file.read_exact(&mut bytes);
-    }
+    // /dev/urandom does not exist on Windows; getrandom uses the platform
+    // source on every target (BCryptGenRandom, arc4random, getrandom(2)).
+    getrandom::fill(&mut bytes).expect("the operating system random source");
     bytes
 }
 
