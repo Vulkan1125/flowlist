@@ -11,7 +11,7 @@ use std::time::Duration;
 use gpui::{
     AnyView, App, Context, CursorStyle, Div, FontWeight, HighlightStyle, IntoElement, MouseButton,
     Pixels, Point, Render, SharedString, Stateful, StyledText, TextLayout, TextStyle, Window, div,
-    prelude::*, px,
+    point, prelude::*, px,
 };
 
 use super::FlowlistApp;
@@ -106,7 +106,31 @@ pub fn text_field_with_trailer(
     focused: bool,
     trailer: f32,
 ) -> impl IntoElement {
-    text_field_inner(theme, buffer, placeholder, focused, trailer, None, true)
+    text_field_inner(theme, buffer, placeholder, focused, trailer, None, true, false, None)
+}
+
+/// A roomier field for sheet forms: taller, softer corners, a leading icon
+/// and a soft accent glow while focused. The base field keeps the compact
+/// toolbar height used everywhere else.
+pub fn dialog_text_field_with_cursor(
+    theme: Theme,
+    buffer: &TextBuffer,
+    placeholder: &str,
+    focused: bool,
+    leading: Option<Icon>,
+    on_cursor: impl Fn(&TextHit, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    text_field_inner(
+        theme,
+        buffer,
+        placeholder,
+        focused,
+        0.0,
+        Some(Rc::new(on_cursor)),
+        true,
+        true,
+        leading,
+    )
 }
 
 /// A character offset from a click or drag inside a text field.
@@ -138,6 +162,8 @@ pub fn text_field_with_cursor(
         0.0,
         Some(Rc::new(on_cursor)),
         true,
+        false,
+        None,
     )
 }
 
@@ -158,6 +184,8 @@ pub fn inline_text_field_with_cursor(
         0.0,
         Some(Rc::new(on_cursor)),
         false,
+        false,
+        None,
     )
 }
 
@@ -169,6 +197,8 @@ fn text_field_inner(
     trailer: f32,
     on_cursor: Option<CursorHandler>,
     chrome: bool,
+    dialog: bool,
+    leading: Option<Icon>,
 ) -> impl IntoElement {
     let chars: Vec<char> = buffer.text().chars().collect();
     let (start, end) = buffer.selection();
@@ -213,18 +243,49 @@ fn text_field_inner(
 
     let cursor_down = on_cursor.clone();
     let cursor_move = on_cursor.clone();
+    let height = if dialog { 38.0 } else { 28.0 };
+    let text_inset = if leading.is_some() { 29.0 } else { 8.0 };
+    let text_top = (height - 28.0) / 2.0;
 
     div()
         .flex()
         .items_center()
-        .h(px(28.))
+        .gap(px(if leading.is_some() { 6.0 } else { 0.0 }))
+        .h(px(height))
         .pl_2()
         .pr(px(8.0 + trailer))
         .when(chrome, |this| {
-            this.rounded_md()
+            this.rounded(px(if dialog { 10.0 } else { 6.0 }))
                 .border_1()
-                .border_color(if focused { theme.accent } else { theme.border })
-                .bg(if focused { theme.raised } else { theme.field })
+                .border_color(if focused {
+                    theme.accent
+                } else if dialog {
+                    theme.border_soft
+                } else {
+                    theme.border
+                })
+                .bg(if focused {
+                    theme.raised
+                } else if dialog {
+                    theme.bg
+                } else {
+                    theme.field
+                })
+                .when(dialog && focused, |this| {
+                    this.shadow(vec![gpui::BoxShadow {
+                        color: theme.accent.opacity(0.26),
+                        offset: point(px(0.), px(0.)),
+                        blur_radius: px(9.),
+                        spread_radius: px(1.),
+                    }])
+                })
+        })
+        .when_some(leading, |this, icon| {
+            this.child(icons::icon(
+                icon,
+                15.0,
+                if focused { theme.accent } else { theme.text_dim },
+            ))
         })
         .text_sm()
         .cursor(CursorStyle::IBeam)
@@ -254,9 +315,9 @@ fn text_field_inner(
             this.child(
                 div()
                     .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left(px(8.0))
+                    .top(px(text_top))
+                    .h(px(28.))
+                    .left(px(text_inset))
                     .right(px(8.0 + trailer))
                     .opacity(0.0)
                     .child(measure),
@@ -766,6 +827,67 @@ pub fn button(theme: Theme, label: impl Into<String>, primary: bool) -> impl Int
             } else {
                 style.bg(theme.hover)
             }
+        })
+        .child(label)
+}
+
+/// A roomier footer button for sheets. The primary action is a filled pill;
+/// the secondary one is a quiet outline so it does not compete.
+pub fn dialog_button(theme: Theme, label: impl Into<String>, primary: bool) -> impl IntoElement {
+    let label = label.into();
+    div()
+        .h(px(34.))
+        .px(px(22.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .border_1()
+        .border_color(if primary { theme.accent } else { theme.border })
+        .bg(if primary { theme.accent } else { theme.raised })
+        .text_color(if primary { theme.raised } else { theme.text })
+        .text_sm()
+        .cursor_pointer()
+        .when(primary, |this| this.shadow_sm())
+        .hover(move |style| {
+            if primary {
+                style.opacity(0.92)
+            } else {
+                style.bg(theme.hover).border_color(theme.text_faint)
+            }
+        })
+        .child(label)
+}
+
+/// One half of a pill segmented control. The caller draws the track.
+pub fn segment(
+    theme: Theme,
+    label: impl Into<String>,
+    icon: Option<Icon>,
+    active: bool,
+) -> impl IntoElement {
+    let label = label.into();
+    let color = if active { theme.raised } else { theme.text_dim };
+    div()
+        .h(px(30.))
+        .px_3()
+        .flex()
+        .items_center()
+        .gap_1p5()
+        .rounded_full()
+        .when(active, |this| this.bg(theme.accent))
+        .text_xs()
+        .text_color(color)
+        .cursor_pointer()
+        .hover(move |style| {
+            if active {
+                style.opacity(0.94)
+            } else {
+                style.bg(theme.hover).text_color(theme.text)
+            }
+        })
+        .when_some(icon, |this, icon| {
+            this.child(icons::icon(icon, 13.0, color))
         })
         .child(label)
 }

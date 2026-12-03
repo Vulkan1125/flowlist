@@ -1466,6 +1466,7 @@ impl Modal {
             Modal::Settings { .. } => 880.0,
             Modal::Uninstall { .. } => 560.0,
             Modal::PlaceSearch { .. } => 560.0,
+            Modal::NewTag { .. } => 500.0,
             _ => 460.0,
         }
     }
@@ -1692,9 +1693,18 @@ impl FlowlistApp {
                 .gap_1()
                 .child(
                     div()
-                        .text_lg()
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child(title),
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_lg()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .child(title),
+                        )
+                        .when(is_place_search, |this| {
+                            this.child(icons::icon(Icon::Search, 18.0, theme.text_faint))
+                        }),
                 )
                 .when(!subtitle.is_empty(), |this| {
                     this.child(
@@ -2847,20 +2857,39 @@ impl FlowlistApp {
         } else {
             width
         };
+        let roomy = is_new_tag || is_place_search;
+        let shadow_alpha = if matches!(theme.appearance, Appearance::Dark) {
+            0.5
+        } else {
+            0.22
+        };
         let mut card = div()
             .flex()
             .flex_col()
             .gap_3()
             .w(px(card_width))
-            .p_4()
-            .rounded_xl()
+            .p(px(if roomy { 20.0 } else { 16.0 }))
+            .rounded(px(16.))
             .border_1()
             .border_color(theme.border)
             .bg(if is_settings { theme.bg } else { theme.raised })
             .when(is_email, |this| {
                 this.border_color(theme.text.opacity(0.14))
             })
-            .shadow_2xl()
+            .shadow(vec![
+                gpui::BoxShadow {
+                    color: gpui::hsla(0., 0., 0., shadow_alpha),
+                    offset: point(px(0.), px(20.)),
+                    blur_radius: px(52.),
+                    spread_radius: px(-8.),
+                },
+                gpui::BoxShadow {
+                    color: gpui::hsla(0., 0., 0., shadow_alpha * 0.45),
+                    offset: point(px(0.), px(2.)),
+                    blur_radius: px(6.),
+                    spread_radius: px(0.),
+                },
+            ])
             .overflow_hidden()
             .child(header)
             .child(body);
@@ -2961,7 +2990,7 @@ impl FlowlistApp {
                                         self.theme_probe("modal-cancel".to_string()),
                                     )
                                     .id("modal-cancel")
-                                    .child(widgets::button(theme, "Cancel", false))
+                                    .child(widgets::dialog_button(theme, "Cancel", false))
                                     .on_click(cx.listener(|this, _, _, cx| this.close_modal(cx))),
                             ),
                     )
@@ -2974,7 +3003,7 @@ impl FlowlistApp {
                                         self.theme_probe("modal-save".to_string()),
                                     )
                                     .id("modal-save")
-                                    .child(widgets::button(theme, confirm_label, true))
+                                    .child(widgets::dialog_button(theme, confirm_label, true))
                                     .on_click(cx.listener(|this, _, _, cx| this.commit_modal(cx))),
                             ),
                     ),
@@ -3285,6 +3314,18 @@ impl FlowlistApp {
     }
 
     fn render_modal_field(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
+        self.render_modal_field_with(index, "", false, None, cx)
+    }
+
+    /// A field with an optional placeholder and the roomier dialog chrome.
+    fn render_modal_field_with(
+        &self,
+        index: usize,
+        placeholder: &str,
+        dialog: bool,
+        leading: Option<Icon>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = self.theme;
         let Some(modal) = self.modal.as_ref() else {
             return div().into_any_element();
@@ -3302,6 +3343,18 @@ impl FlowlistApp {
                 "Paste JSON or TaskPaper here",
                 focused,
                 180.0,
+                cx.listener(move |this, hit: &widgets::TextHit, _, cx| {
+                    this.set_modal_cursor(index, hit.index, hit.extend, hit.click_count, cx);
+                }),
+            )
+            .into_any_element()
+        } else if dialog {
+            widgets::dialog_text_field_with_cursor(
+                theme,
+                buffer,
+                placeholder,
+                focused,
+                leading,
                 cx.listener(move |this, hit: &widgets::TextHit, _, cx| {
                     this.set_modal_cursor(index, hit.index, hit.extend, hit.click_count, cx);
                 }),
@@ -3325,7 +3378,7 @@ impl FlowlistApp {
             .id(super::sid(format!("modal-field:{index}")))
             .flex()
             .flex_col()
-            .gap_1()
+            .gap(px(if dialog { 6.0 } else { 4.0 }))
             .child(div().text_xs().text_color(theme.text_faint).child(label))
             .child(
                 div()
@@ -10967,15 +11020,12 @@ impl FlowlistApp {
         else {
             return div().into_any_element();
         };
-        let mut body = div().flex().flex_col().gap_2();
+        let mut body = div().flex().flex_col().gap(px(10.));
+        let general_active = *tab == TagFormTab::General;
+        let geotag_active = *tab == TagFormTab::Geotag;
         let general_tab = div()
             .id("tag-tab-general")
-            .child(widgets::toggle_chip(
-                theme,
-                "General",
-                *tab == TagFormTab::General,
-            ))
-            .cursor_pointer()
+            .child(widgets::segment(theme, "General", None, general_active))
             .on_click(cx.listener(|this, _, _, cx| {
                 if let Some(Modal::NewTag { tab, .. }) = &mut this.modal {
                     *tab = TagFormTab::General;
@@ -10985,12 +11035,12 @@ impl FlowlistApp {
             }));
         let geotag_tab = div()
             .id("tag-tab-geotag")
-            .child(widgets::toggle_chip(
+            .child(widgets::segment(
                 theme,
                 "Geotag",
-                *tab == TagFormTab::Geotag,
+                geotag_active.then_some(Icon::Nearby),
+                geotag_active,
             ))
-            .cursor_pointer()
             .on_click(cx.listener(|this, _, _, cx| {
                 if let Some(Modal::NewTag { tab, .. }) = &mut this.modal {
                     *tab = TagFormTab::Geotag;
@@ -10998,15 +11048,26 @@ impl FlowlistApp {
                 this.modal_focus = 1;
                 cx.notify();
             }));
-        body = body.child(
+        body = body.child(div().flex().items_center().child(
             div()
                 .flex()
                 .items_center()
                 .gap_1()
+                .p(px(3.))
+                .rounded_full()
+                .border_1()
+                .border_color(theme.border_soft)
+                .bg(theme.hover)
                 .child(general_tab)
                 .child(geotag_tab),
-        );
-        body = body.child(self.render_modal_field(0, cx));
+        ));
+        body = body.child(self.render_modal_field_with(
+            0,
+            "e.g., Favorite Coffee Shop",
+            true,
+            None,
+            cx,
+        ));
         if *tab == TagFormTab::Geotag {
             let focused = self.modal_focus == 1;
             body = body.child(
@@ -11020,23 +11081,31 @@ impl FlowlistApp {
                             .text_color(theme.text_faint)
                             .child("Place"),
                     )
-                    .child(widgets::text_field_with_cursor(
+                    .child(widgets::dialog_text_field_with_cursor(
                         theme,
                         query,
                         "City, address or place",
                         focused,
+                        Some(Icon::Nearby),
                         cx.listener(|this, hit: &widgets::TextHit, _, cx| {
                             this.set_modal_cursor(1, hit.index, hit.extend, hit.click_count, cx)
                         }),
                     ))
-                    .child(div().text_xs().text_color(theme.text_faint).child(
-                        if *loading {
-                            "Searching…".to_string()
-                        } else {
-                            "Results appear as you type. No location permission is used."
-                                .to_string()
-                        },
-                    )),
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(icons::icon(Icon::Info, 12.0, theme.text_faint))
+                            .child(div().text_xs().text_color(theme.text_faint).child(
+                                if *loading {
+                                    "Searching…".to_string()
+                                } else {
+                                    "Results appear as you type. No location permission is used."
+                                        .to_string()
+                                },
+                            )),
+                    ),
             );
             if let Some(place) = chosen {
                 body = body.child(
@@ -11045,12 +11114,17 @@ impl FlowlistApp {
                         .items_center()
                         .justify_between()
                         .gap_2()
-                        .px_2()
-                        .py_1()
-                        .rounded_md()
-                        .bg(theme.field)
+                        .px_3()
+                        .py_2()
+                        .rounded(px(10.))
+                        .border_1()
+                        .border_color(theme.border_soft)
+                        .bg(theme.bg)
+                        .child(icons::icon(Icon::Nearby, 16.0, theme.accent))
                         .child(
                             div()
+                                .flex_1()
+                                .min_w_0()
                                 .flex()
                                 .flex_col()
                                 .gap_1()
@@ -11138,23 +11212,32 @@ impl FlowlistApp {
         };
         let focused = self.modal_focus == 0;
         let mut body = div().flex().flex_col().gap_2().child(
-            widgets::text_field_with_cursor(
+            widgets::dialog_text_field_with_cursor(
                 theme,
                 query,
                 "City, address or place",
                 focused,
+                Some(Icon::Nearby),
                 cx.listener(|this, hit: &widgets::TextHit, _, cx| {
                     this.set_modal_cursor(0, hit.index, hit.extend, hit.click_count, cx)
                 }),
             ),
         );
-        body = body.child(div().text_xs().text_color(theme.text_faint).child(
-            if *loading {
-                "Searching…".to_string()
-            } else {
-                "Press Enter to search. Flowlist never reads your device location.".to_string()
-            },
-        ));
+        body = body.child(
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .child(icons::icon(Icon::Info, 12.0, theme.text_faint))
+                .child(div().text_xs().text_color(theme.text_faint).child(
+                    if *loading {
+                        "Searching…".to_string()
+                    } else {
+                        "Press Enter to search. Flowlist never reads your device location."
+                            .to_string()
+                    },
+                )),
+        );
 
         let db = self.store.db();
         let mut saved: Vec<(String, flowlist_core::model::tag::Geo)> = db
@@ -11171,14 +11254,21 @@ impl FlowlistApp {
                 chips = chips.child(
                     div()
                         .id(super::sid(format!("place-saved:{name}")))
-                        .px_2()
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
+                        .px_3()
                         .py_1()
-                        .rounded_md()
-                        .bg(theme.field)
+                        .rounded_full()
+                        .border_1()
+                        .border_color(theme.border_soft)
+                        .bg(theme.bg)
                         .text_xs()
                         .text_color(theme.text)
                         .cursor_pointer()
-                        .child(format!("◉ {tag}"))
+                        .hover(|style| style.bg(theme.hover))
+                        .child(icons::icon(Icon::Nearby, 12.0, theme.accent))
+                        .child(tag)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.choose_place(geo, label.clone(), cx)
                         })),
