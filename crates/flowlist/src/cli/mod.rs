@@ -124,8 +124,8 @@ per-command file (add the printed script to $PROFILE).")]
     Review(ReviewArgs),
     /// Search tasks, projects, folders, tags and perspectives.
     Search(SearchArgs),
-    /// Print library counters.
-    Stats,
+    /// Print library counters, with bars for due work and projects.
+    Stats(StatsArgs),
     /// Read or change library-wide settings.
     Settings(SettingsArgs),
     /// Export the library as JSON or TaskPaper.
@@ -255,6 +255,22 @@ pub struct PasteArgs {
     /// Print the tree without writing anything.
     #[arg(long)]
     pub dry_run: bool,
+}
+
+#[derive(Args, Debug, Clone, Default)]
+pub struct StatsArgs {
+    /// Output shape: text, table or json.
+    #[arg(long)]
+    pub format: Option<String>,
+    /// Draw bars even when output is piped.
+    #[arg(long)]
+    pub bars: bool,
+    /// Never draw bars.
+    #[arg(long)]
+    pub no_bars: bool,
+    /// Use # instead of block characters.
+    #[arg(long)]
+    pub ascii: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -1109,7 +1125,7 @@ fn try_run() -> Result<()> {
         CliCommand::Perspective(args) => cmd_perspective(&cli, args, &paint),
         CliCommand::Review(args) => cmd_review(&cli, args, &paint),
         CliCommand::Search(args) => cmd_search(&cli, args, &paint),
-        CliCommand::Stats => cmd_stats(&cli, &paint),
+        CliCommand::Stats(args) => cmd_stats(&cli, args, &paint),
         CliCommand::Settings(args) => cmd_settings(&cli, args, &paint),
         CliCommand::Export(args) => cmd_export(&cli, args),
         CliCommand::Import(args) => cmd_import(&cli, args, &paint),
@@ -2139,16 +2155,7 @@ fn print_table(
         }
     };
     let border = |left: &str, mid: &str, right: &str| {
-        let mut line = String::new();
-        line.push_str(left);
-        for (index, width) in column_widths.iter().enumerate() {
-            line.push_str(&"─".repeat(width + 2));
-            if index + 1 < column_widths.len() {
-                line.push_str(mid);
-            }
-        }
-        line.push_str(right);
-        bar(&line)
+        grid_border(&column_widths, left, mid, right, &bar)
     };
     let header: Vec<String> = widths
         .iter()
@@ -2197,6 +2204,25 @@ fn print_table(
         }
     }
     println!("{}", border("└", "┴", "┘"));
+}
+
+fn grid_border(
+    widths: &[usize],
+    left: &str,
+    mid: &str,
+    right: &str,
+    bar: &dyn Fn(&str) -> String,
+) -> String {
+    let mut line = String::new();
+    line.push_str(left);
+    for (index, width) in widths.iter().enumerate() {
+        line.push_str(&"─".repeat(width + 2));
+        if index + 1 < widths.len() {
+            line.push_str(mid);
+        }
+    }
+    line.push_str(right);
+    bar(&line)
 }
 
 fn table_row(cells: &[String], widths: &[usize], bar: &dyn Fn(&str) -> String) -> String {
@@ -4162,18 +4188,45 @@ fn cmd_search(cli: &Cli, args: SearchArgs, paint: &Paint) -> Result<()> {
     Ok(())
 }
 
-fn cmd_stats(cli: &Cli, paint: &Paint) -> Result<()> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StatsFormat {
+    Text,
+    Table,
+    Json,
+}
+
+fn cmd_stats(cli: &Cli, args: StatsArgs, paint: &Paint) -> Result<()> {
+    if args.bars && args.no_bars {
+        bail!("choose --bars or --no-bars, not both");
+    }
+    let format = match args.format.as_deref().map(str::to_lowercase).as_deref() {
+        None | Some("text") => StatsFormat::Text,
+        Some("table") => StatsFormat::Table,
+        Some("json") => StatsFormat::Json,
+        Some(other) => bail!("unknown format: {other} (text, table or json)"),
+    };
     let mut store = open_store(cli)?;
     store.refresh()?;
     let db = store.db();
     let counts = stats::compute(db, now());
-    if cli.json {
+    if cli.json || format == StatsFormat::Json {
         println!(
             "{}",
             serde_json::to_string_pretty(&render::stats_value(&counts))?
         );
         return Ok(());
     }
+
+    let is_terminal = std::io::stdout().is_terminal();
+    let bars = !args.no_bars && (args.bars || is_terminal);
+    let unicode = !args.ascii && locale_is_utf8();
+    let projects = stats::project_open_counts(db);
+
+    if format == StatsFormat::Table {
+        print_stats_table(&counts, &projects, paint, bars, unicode);
+        return Ok(());
+    }
+
     println!("{}", paint.bold("Flowlist"));
     println!("  Open tasks        {}", counts.open_tasks);
     println!("  Available         {}", counts.available);
@@ -4187,7 +4240,188 @@ fn cmd_stats(cli: &Cli, paint: &Paint) -> Result<()> {
         counts.active_projects, counts.on_hold_projects, counts.projects_due_review
     );
     println!("  Tags / folders    {} / {}", counts.tags, counts.folders);
+
+    if bars {
+        print_bars(
+            paint,
+            "Due",
+            &[
+                ("Overdue".to_string(), counts.overdue),
+                ("Today".to_string(), counts.due_today),
+            ],
+            unicode,
+        );
+        let shown = projects.len().min(10);
+        print_bars(paint, "Projects", &projects[..shown], unicode);
+        if projects.len() > shown {
+            println!(
+                "  {}",
+                paint.dim(&format!(
+                    "… and {} more project{}",
+                    projects.len() - shown,
+                    if projects.len() - shown == 1 { "" } else { "s" }
+                ))
+            );
+        }
+    }
     Ok(())
+}
+
+fn locale_is_utf8() -> bool {
+    ["LC_ALL", "LC_CTYPE", "LANG"]
+        .into_iter()
+        .find_map(|key| std::env::var(key).ok().filter(|value| !value.is_empty()))
+        .is_some_and(|value| {
+            let value = value.to_lowercase();
+            value.contains("utf-8") || value.contains("utf8")
+        })
+}
+
+fn print_bars(paint: &Paint, title: &str, rows: &[(String, usize)], unicode: bool) {
+    let rows: Vec<&(String, usize)> = rows.iter().filter(|(_, count)| *count > 0).collect();
+    if rows.is_empty() {
+        return;
+    }
+    let budget = table_width();
+    let max = rows.iter().map(|(_, count)| *count).max().unwrap_or(0);
+    let label_width = rows
+        .iter()
+        .map(|(label, _)| display_width(label))
+        .max()
+        .unwrap_or(0)
+        .min(24);
+    let count_width = rows
+        .iter()
+        .map(|(_, count)| count.to_string().len())
+        .max()
+        .unwrap_or(1);
+    let bar_width = budget
+        .saturating_sub(label_width + count_width + 6)
+        .clamp(1, 32);
+    println!();
+    println!("{}", paint.bold(title));
+    for (label, count) in rows {
+        let label = fit_cell(label, label_width);
+        let shown = if max == 0 {
+            0
+        } else {
+            (count * bar_width + max / 2) / max
+        };
+        let shown = if *count > 0 { shown.max(1) } else { 0 };
+        let glyph = if unicode { "█" } else { "#" };
+        let bar = format!("{:<bar_width$}", glyph.repeat(shown));
+        println!(
+            "  {label:<label_width$}  {}  {count:>count_width$}",
+            paint.cyan(&bar)
+        );
+    }
+}
+
+fn print_stats_table(
+    counts: &stats::Stats,
+    projects: &[(String, usize)],
+    paint: &Paint,
+    bars: bool,
+    unicode: bool,
+) {
+    let mut rows: Vec<(String, usize, bool)> = vec![
+        ("Open tasks".to_string(), counts.open_tasks, false),
+        ("Available".to_string(), counts.available, false),
+        ("Flagged".to_string(), counts.flagged, false),
+        ("Due today".to_string(), counts.due_today, bars),
+        ("Overdue".to_string(), counts.overdue, bars),
+        ("Inbox".to_string(), counts.inbox, false),
+        ("Completed today".to_string(), counts.completed_today, false),
+        ("Active projects".to_string(), counts.active_projects, false),
+        ("On hold".to_string(), counts.on_hold_projects, false),
+        ("Due for review".to_string(), counts.projects_due_review, false),
+        ("Tags".to_string(), counts.tags, false),
+        ("Folders".to_string(), counts.folders, false),
+    ];
+    if bars {
+        rows.extend(
+            projects
+                .iter()
+                .map(|(path, count)| (path.clone(), *count, true)),
+        );
+    }
+
+    let max = rows
+        .iter()
+        .filter(|(_, _, chart)| *chart)
+        .map(|(_, count, _)| *count)
+        .max()
+        .unwrap_or(0);
+    let budget = table_width();
+    let metric_width = rows
+        .iter()
+        .map(|(label, _, _)| display_width(label))
+        .max()
+        .unwrap_or(0)
+        .max(display_width("METRIC"))
+        .min(40);
+    let count_width = rows
+        .iter()
+        .map(|(_, count, _)| count.to_string().len())
+        .max()
+        .unwrap_or(1)
+        .max(display_width("COUNT"));
+    let mut widths = vec![metric_width, count_width];
+    if bars {
+        let bar_width = budget
+            .saturating_sub(metric_width + count_width + 10)
+            .clamp(2, 32);
+        widths.push(bar_width);
+    }
+    let right = [false, true, false];
+    let bar = |text: &str| {
+        if paint.is_enabled() {
+            paint.dim(text)
+        } else {
+            text.to_string()
+        }
+    };
+    let headers = if bars {
+        vec!["METRIC", "COUNT", "BAR"]
+    } else {
+        vec!["METRIC", "COUNT"]
+    };
+    let header: Vec<String> = headers
+        .iter()
+        .zip(&widths)
+        .enumerate()
+        .map(|(index, (label, width))| {
+            let text = if right[index] {
+                format!("{label:>width$}")
+            } else {
+                pad_cell(label, *width)
+            };
+            paint.bold(&text)
+        })
+        .collect();
+    println!("{}", grid_border(&widths, "┌", "┬", "┐", &bar));
+    println!("{}", table_row(&header, &widths, &bar));
+    println!("{}", grid_border(&widths, "├", "┼", "┤", &bar));
+    for (label, count, chart) in &rows {
+        let mut cells = vec![
+            pad_cell(&fit_cell(label, metric_width), metric_width),
+            format!("{count:>count_width$}"),
+        ];
+        if bars {
+            let bar_width = widths[2];
+            let shown = if !chart || max == 0 {
+                0
+            } else {
+                (count * bar_width + max / 2) / max
+            };
+            let shown = if *chart && *count > 0 { shown.max(1) } else { 0 };
+            let glyph = if unicode { "█" } else { "#" };
+            let cell = format!("{:<bar_width$}", glyph.repeat(shown));
+            cells.push(paint.cyan(&cell));
+        }
+        println!("{}", table_row(&cells, &widths, &bar));
+    }
+    println!("{}", grid_border(&widths, "└", "┴", "┘", &bar));
 }
 
 fn cmd_settings(cli: &Cli, args: SettingsArgs, paint: &Paint) -> Result<()> {

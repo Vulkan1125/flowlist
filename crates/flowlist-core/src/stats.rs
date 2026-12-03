@@ -105,3 +105,25 @@ pub fn compute(db: &Db, at: DateTime<Utc>) -> Stats {
 
     stats
 }
+
+/// Open tasks per project, largest first. Mirrors the default `list --project`
+/// filter: completed, trashed and archived work is left out.
+pub fn project_open_counts(db: &Db) -> Vec<(String, usize)> {
+    let mut counts: std::collections::BTreeMap<crate::ids::ProjectId, usize> =
+        std::collections::BTreeMap::new();
+    for task in db.tasks.values() {
+        if task.completed || task.is_trashed() || db.task_project_is_archived(&task.id) {
+            continue;
+        }
+        if let Some(project) = db.effective_project(&task.id) {
+            *counts.entry(project).or_default() += 1;
+        }
+    }
+    let mut rows: Vec<(String, usize)> = counts
+        .into_iter()
+        .filter(|(id, _)| db.projects.contains_key(id))
+        .map(|(id, count)| (db.project_path(&id), count))
+        .collect();
+    rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    rows
+}

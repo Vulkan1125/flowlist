@@ -380,13 +380,20 @@ clears an optional time, tag or location. Alignment keys take `left`, `center`
 
 ```sh
 flowlist search <QUERY> [--limit N]
-flowlist stats
+flowlist stats [--format text|table|json] [--bars|--no-bars] [--ascii]
 flowlist where
 ```
 
 `search` covers tasks (including checklist titles), projects, folders, tags and
 perspectives. `stats` prints open/available/flagged/due counts plus project,
 tag and folder totals.
+
+On a terminal it adds compact bars for the due buckets and for the busiest
+projects, scaled to the largest bucket and capped to the width budget. Bars use
+block characters when the locale is UTF-8 and `#` otherwise; `--ascii` forces
+`#`. A pipe gets the plain numbers, and `--bars` asks for the charts anyway;
+`--no-bars` hides them on a terminal. `--format table` draws the same counters
+and bars in the boxed grid the list uses. `--json` is unchanged.
 
 ## Output and automation
 
