@@ -348,7 +348,6 @@ mod unix {
 #[cfg(windows)]
 mod windows {
     use super::*;
-    use std::ffi::c_void;
     use winreg::RegKey;
     use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_EXPAND_SZ, REG_SZ};
     use winreg::RegValue;

@@ -5,7 +5,9 @@
 //! the paths a second later. Every path is passed as an argument, never
 //! interpolated into shell text.
 
+#[cfg(target_os = "macos")]
 use std::env;
+#[cfg(target_os = "macos")]
 use std::fs;
 use std::path::{Path, PathBuf};
 

@@ -1094,7 +1094,7 @@ fn install_broken_pipe_guard() {
 }
 
 #[cfg(windows)]
-fn panic_message(info: &std::panic::PanicHookInfo<'_>) -> &str {
+fn panic_message<'a>(info: &'a std::panic::PanicHookInfo<'a>) -> &'a str {
     if let Some(message) = info.payload().downcast_ref::<String>() {
         message
     } else if let Some(message) = info.payload().downcast_ref::<&str>() {
@@ -3297,7 +3297,7 @@ fn install_powershell_completions(paint: &Paint) -> Result<()> {
     inform!("{} {}", paint.green("Wrote"), script.display());
     inform!(
         "{}",
-        paint.dim(format!(
+        paint.dim(&format!(
             "Added it to {}; open a new PowerShell.",
             profile.display()
         ))
