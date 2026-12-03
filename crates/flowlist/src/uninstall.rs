@@ -34,6 +34,7 @@ pub fn plan(purge_data: bool, data_root: &Path) -> Plan {
 
 /// Paths outside the library that belong to the app: preferences, caches and
 /// saved window state. They are removed even when the library is kept.
+#[cfg(target_os = "macos")]
 pub fn extra_paths() -> Vec<PathBuf> {
     let Some(home) = env::var_os("HOME").map(PathBuf::from) else {
         return Vec::new();
@@ -57,6 +58,12 @@ pub fn extra_paths() -> Vec<PathBuf> {
     .collect()
 }
 
+#[cfg(not(target_os = "macos"))]
+pub fn extra_paths() -> Vec<PathBuf> {
+    Vec::new()
+}
+
+#[cfg(target_os = "macos")]
 pub fn app_bundle() -> Option<PathBuf> {
     let exe = env::current_exe().ok()?;
     let exe = fs::canonicalize(&exe).unwrap_or(exe);
@@ -90,8 +97,14 @@ pub fn describe(plan: &Plan) -> Vec<String> {
     lines
 }
 
+#[cfg(not(target_os = "macos"))]
+pub fn app_bundle() -> Option<PathBuf> {
+    None
+}
+
 /// Spawn the delayed cleanup helper. The caller must quit the app immediately
 /// after this returns successfully.
+#[cfg(target_os = "macos")]
 pub fn schedule(plan: &Plan) -> Result<(), String> {
     // Stop the login-time mobile server before its plist disappears.
     let _ = crate::serve::agent::remove();
@@ -128,6 +141,14 @@ done
         .spawn()
         .map_err(|error| format!("Could not start the uninstall helper: {error}"))?;
     Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn schedule(_plan: &Plan) -> Result<(), String> {
+    Err(
+        "Uninstall is not implemented on this platform yet. Use Settings > Apps to remove Flowlist; `flowlist uninstall-cli` removes the command."
+            .to_string(),
+    )
 }
 
 #[cfg(test)]

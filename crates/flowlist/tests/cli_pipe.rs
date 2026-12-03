@@ -1,7 +1,7 @@
 //! A reader that quits early must end the process quietly, not panic.
-#![cfg(unix)]
 
 use std::io::{BufRead, BufReader, Write};
+#[cfg(unix)]
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
@@ -9,6 +9,7 @@ use std::process::{Command, Output, Stdio};
 use flowlist_core::paths::DataPaths;
 use tempfile::TempDir;
 
+#[cfg(unix)]
 const SIGPIPE: i32 = 13;
 
 fn library() -> (TempDir, DataPaths) {
@@ -61,10 +62,18 @@ fn a_closed_reader_ends_the_process_quietly() {
     drop(reader);
 
     let output = child.wait_with_output().expect("wait for flowlist");
+    #[cfg(unix)]
     assert_eq!(
         output.status.signal(),
         Some(SIGPIPE),
         "a closed pipe ends the process with SIGPIPE, not a panic: {:?}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    #[cfg(windows)]
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "a closed pipe ends cleanly on Windows, not with a panic: {:?}",
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(

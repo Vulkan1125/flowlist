@@ -136,12 +136,35 @@ fn elvish_install_asks_for_use() {
     );
 }
 
+#[cfg(not(windows))]
 #[test]
 fn powershell_install_is_refused_with_guidance() {
     let output = run(&["completions", "powershell", "--install"], &[]);
     assert!(!output.status.success());
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(error.contains("$PROFILE"), "{error}");
+}
+
+#[cfg(windows)]
+#[test]
+fn powershell_install_writes_a_dot_sourced_snippet() {
+    let dir = tempfile::tempdir().unwrap();
+    let profile_root = dir.path().join("profile");
+    let local = dir.path().join("local");
+    let output = run(
+        &["completions", "powershell", "--install"],
+        &[
+            ("USERPROFILE", profile_root.to_str().unwrap()),
+            ("LOCALAPPDATA", local.to_str().unwrap()),
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let script = local.join("Flowlist/completions/flowlist.ps1");
+    assert!(text_at(&script).to_lowercase().contains("flowlist"));
+    let profile = profile_root
+        .join("Documents/PowerShell/Microsoft.PowerShell_profile.ps1");
+    assert!(text_at(&profile).contains("$env:LOCALAPPDATA"));
+    assert!(text_at(&profile).contains("flowlist.ps1"));
 }
 
 #[test]

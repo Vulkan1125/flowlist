@@ -7,7 +7,48 @@
 //! every other surface. The protocol is deliberately plain JSON over HTTP;
 //! there is no cloud and no account.
 
+#[cfg(target_os = "macos")]
 pub mod agent;
+
+#[cfg(not(target_os = "macos"))]
+pub mod agent {
+    //! The login-time server agent is a launchd job on macOS. The Windows
+    //! installer will own startup there; until then the server still runs
+    //! with `flowlist serve`, but it cannot register itself to start at login.
+
+    use std::path::PathBuf;
+
+    use anyhow::{Result, bail};
+    use flowlist_core::paths::DataPaths;
+
+    pub const LABEL: &str = "dev.flowlist.serve";
+
+    pub fn installed() -> bool {
+        false
+    }
+
+    pub fn loaded() -> bool {
+        false
+    }
+
+    pub fn healthy() -> bool {
+        false
+    }
+
+    pub fn installed_binary() -> Option<PathBuf> {
+        None
+    }
+
+    pub fn install(_paths: &DataPaths, _port: u16) -> Result<PathBuf> {
+        bail!(
+            "The login-time mobile server is macOS-only for now. Run `flowlist serve` to start it manually."
+        )
+    }
+
+    pub fn remove() -> Result<bool> {
+        Ok(false)
+    }
+}
 
 use std::collections::{BTreeMap, HashSet};
 use std::io::{Read, Write};

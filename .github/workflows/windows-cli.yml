@@ -1,0 +1,49 @@
+name: Windows CLI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-cli:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test the CLI and core
+        run: cargo test --locked --workspace --no-default-features
+
+      - name: Install the command into the user PATH
+        shell: pwsh
+        run: |
+          cargo build --locked --no-default-features
+          ./target/debug/flowlist.exe install-cli
+          $bin = Join-Path $env:LOCALAPPDATA "Flowlist\bin"
+          $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+          $found = $userPath -split ';' | Where-Object { $_ -and ($_.TrimEnd('\') -ieq $bin.TrimEnd('\')) }
+          if (-not $found) { throw "install-cli did not add $bin to the user PATH" }
+          $env:Path = "$env:Path;$bin"
+          $version = & flowlist --version
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch '^flowlist ') {
+            throw "the installed flowlist command did not run: $version"
+          }
+          Write-Host $version
+
+      - name: A closed PowerShell pipeline ends cleanly
+        shell: pwsh
+        run: |
+          $lib = Join-Path $env:RUNNER_TEMP "flowlist-pipe"
+          $outline = (1..3000 | ForEach-Object { "Task $_" }) -join "`n"
+          $outline | ./target/debug/flowlist.exe --data-dir $lib paste -q
+          if ($LASTEXITCODE -ne 0) { throw "paste failed" }
+          ./target/debug/flowlist.exe --data-dir $lib list | Select-Object -First 1 | Out-Null
+          if ($LASTEXITCODE -ne 0) {
+            throw "a closed pipe exited $LASTEXITCODE instead of 0"
+          }

@@ -525,6 +525,55 @@ flowlist doctor [--fix]
 JSON output from `export --format json` is a complete, portable library and can
 be re-imported into any Flowlist installation.
 
+
+## Windows and PowerShell
+
+The CLI is a normal Windows executable and needs no separate installer.
+
+### Install the command
+
+```powershell
+flowlist install-cli
+```
+
+This copies `flowlist.exe` to `%LOCALAPPDATA%\Flowlist\bin` and adds that
+folder to your user PATH. Open a new Windows Terminal afterwards.
+`flowlist uninstall-cli` removes the copy and its PATH entry. The Settings →
+Updates card does the same.
+
+### Completions
+
+```powershell
+flowlist completions powershell --install
+```
+
+This writes `%LOCALAPPDATA%\Flowlist\completions\flowlist.ps1` and
+dot-sources it from
+`Documents\PowerShell\Microsoft.PowerShell_profile.ps1` (or the Windows
+PowerShell profile when that is the one in use). Open a new PowerShell.
+
+### Pipes and colour
+
+`flowlist list | Select-Object -First 5` ends cleanly. Windows has no SIGPIPE;
+Flowlist treats a closed pipe as a normal stop and exits 0, with no panic or
+stack trace. Windows Terminal understands ANSI, and Flowlist switches on
+virtual-terminal processing for older consoles; `--color auto|always|never` and
+`NO_COLOR` behave as they do on macOS.
+
+```powershell
+$id = (flowlist add 'Ship it' --json | ConvertFrom-Json).id
+flowlist list --today --ids-only | ForEach-Object { flowlist done $_ }
+flowlist list --format table --columns task,due,flag
+$env:FLOWLIST_HOME = 'D:\Flowlist'
+```
+
+### Not yet on Windows
+
+The login-time mobile server (`serve --install-agent`) and the GUI uninstaller
+are still macOS-only. Start the server manually with `flowlist serve`; remove
+the app through Settings → Apps; `flowlist uninstall-cli` removes only the
+command. The Windows installer will own startup and uninstall.
+
 ## MCP server
 
 ```sh

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### What's new
+
+- **Windows command line.** `flowlist install-cli` copies `flowlist.exe` into
+  `%LOCALAPPDATA%\Flowlist\bin` and adds it to the user PATH;
+  `completions powershell --install` writes a profile dot-source; a closed pipe
+  ends cleanly instead of panicking; and ANSI colour is enabled for the console.
+  The login-time server and the full uninstall remain macOS-only until the
+  Windows installer lands.
+
 ### Bug fixes
 
 - **Nearby keeps less memory.** Leaving Nearby now drops its map snapshots and

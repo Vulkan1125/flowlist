@@ -1071,13 +1071,89 @@ fn restore_sigpipe() {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn restore_sigpipe() {
+    enable_ansi();
+    install_broken_pipe_guard();
+}
+
+#[cfg(not(any(unix, windows)))]
 fn restore_sigpipe() {}
+
+/// Windows has no SIGPIPE. Rust turns a closed stdout into a panic; catch that
+/// one panic and exit cleanly, the way a Unix tool dies at SIGPIPE.
+#[cfg(windows)]
+fn install_broken_pipe_guard() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if is_broken_pipe_message(panic_message(info)) {
+            std::process::exit(0);
+        }
+        previous(info);
+    }));
+}
+
+#[cfg(windows)]
+fn panic_message(info: &std::panic::PanicHookInfo<'_>) -> &str {
+    if let Some(message) = info.payload().downcast_ref::<String>() {
+        message
+    } else if let Some(message) = info.payload().downcast_ref::<&str>() {
+        message
+    } else {
+        ""
+    }
+}
+
+fn is_broken_pipe_message(message: &str) -> bool {
+    message.contains("failed printing to stdout")
+        && (message.contains("os error 232")
+            || message.to_ascii_lowercase().contains("pipe"))
+}
+
+/// A writer that returns ERROR_BROKEN_PIPE directly reaches the anyhow path
+/// instead of the panic path. Treat it as a clean stop too.
+fn broken_pipe_error(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        cause
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|error| error.kind() == std::io::ErrorKind::BrokenPipe)
+    })
+}
+
+/// Windows Terminal understands ANSI, but older consoles need virtual-terminal
+/// processing switched on. Pipes and redirected handles fail the call and are
+/// left alone.
+#[cfg(windows)]
+fn enable_ansi() {
+    use std::ffi::c_void;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetStdHandle(handle: u32) -> *mut c_void;
+        fn GetConsoleMode(handle: *mut c_void, mode: *mut u32) -> i32;
+        fn SetConsoleMode(handle: *mut c_void, mode: u32) -> i32;
+    }
+    const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
+    const STD_ERROR_HANDLE: u32 = -12i32 as u32;
+    const ENABLE_VIRTUAL_TERMINAL_PROCESSING: u32 = 0x0004;
+    unsafe {
+        for handle in [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+            let handle = GetStdHandle(handle);
+            let mut mode = 0;
+            if !handle.is_null()
+                && handle as isize != -1
+                && GetConsoleMode(handle, &mut mode) != 0
+            {
+                let _ = SetConsoleMode(handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+            }
+        }
+    }
+}
 
 pub fn run() -> i32 {
     restore_sigpipe();
     match try_run() {
         Ok(()) => 0,
+        Err(error) if broken_pipe_error(&error) => 0,
         Err(error) => {
             let mode = COLOR.load(std::sync::atomic::Ordering::Relaxed);
             let enabled = match mode {
@@ -1187,11 +1263,24 @@ fn cmd_install_cli(paint: &Paint) -> Result<()> {
             inform!("{} {}", paint.green("Installed"), installed.path.display());
             if !installed.on_path {
                 let dir = installed.path.parent().unwrap_or(std::path::Path::new(""));
-                inform!(
-                    "{}",
-                    paint.green(&format!("Add {} to PATH:", dir.display()))
-                );
-                inform!("  export PATH=\"{}:$PATH\"", dir.display());
+                #[cfg(windows)]
+                {
+                    inform!(
+                        "{}",
+                        paint.green(&format!("Add {} to your user PATH:", dir.display()))
+                    );
+                    inform!(
+                        "  Add it under Settings → System → Environment Variables, then open a new PowerShell."
+                    );
+                }
+                #[cfg(not(windows))]
+                {
+                    inform!(
+                        "{}",
+                        paint.green(&format!("Add {} to PATH:", dir.display()))
+                    );
+                    inform!("  export PATH=\"{}:$PATH\"", dir.display());
+                }
             }
             inform!(
                 "{}",
@@ -3089,6 +3178,10 @@ fn detected_shell() -> Result<clap_complete::Shell> {
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("");
+    #[cfg(windows)]
+    if name.is_empty() && std::env::var_os("PSModulePath").is_some() {
+        return Ok(Shell::PowerShell);
+    }
     match name {
         "bash" => Ok(Shell::Bash),
         "elvish" => Ok(Shell::Elvish),
@@ -3104,9 +3197,16 @@ fn detected_shell() -> Result<clap_complete::Shell> {
 fn install_completions(shell: clap_complete::Shell, paint: &Paint) -> Result<()> {
     use clap_complete::Shell;
     if shell == Shell::PowerShell {
-        bail!(
-            "PowerShell has no per-command completion file; add it to your profile with: flowlist completions powershell >> $PROFILE"
-        );
+        #[cfg(windows)]
+        {
+            return install_powershell_completions(paint);
+        }
+        #[cfg(not(windows))]
+        {
+            bail!(
+                "PowerShell has no per-command completion file; add it to your profile with: flowlist completions powershell >> $PROFILE"
+            );
+        }
     }
     let path = match shell {
         Shell::Fish => config_home()?.join("fish").join("completions").join("flowlist.fish"),
@@ -3150,6 +3250,75 @@ fn install_completions(shell: clap_complete::Shell, paint: &Paint) -> Result<()>
         _ => {}
     }
     Ok(())
+}
+
+/// PowerShell profiles are dot-sourced files, not a per-command completion
+/// folder. Keep the generated script in LocalAppData and add one line to the
+/// profile so updates only rewrite the script.
+#[cfg(windows)]
+fn install_powershell_completions(paint: &Paint) -> Result<()> {
+    let local = std::env::var_os("LOCALAPPDATA").context("LOCALAPPDATA is not set")?;
+    let script = PathBuf::from(local)
+        .join("Flowlist")
+        .join("completions")
+        .join("flowlist.ps1");
+    if let Some(parent) = script.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("could not create {}", parent.display()))?;
+    }
+    let mut completions = Vec::new();
+    clap_complete::generate(
+        clap_complete::Shell::PowerShell,
+        &mut Cli::command(),
+        "flowlist",
+        &mut completions,
+    );
+    std::fs::write(&script, completions)
+        .with_context(|| format!("could not write {}", script.display()))?;
+
+    let profile = powershell_profile()?;
+    if let Some(parent) = profile.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("could not create {}", parent.display()))?;
+    }
+    let line = r#". "$env:LOCALAPPDATA\Flowlist\completions\flowlist.ps1""#;
+    let existing = std::fs::read_to_string(&profile).unwrap_or_default();
+    if !existing.lines().any(|entry| entry.trim() == line) {
+        let mut text = existing;
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str("\n# Flowlist completions\n");
+        text.push_str(line);
+        text.push('\n');
+        std::fs::write(&profile, text)
+            .with_context(|| format!("could not write {}", profile.display()))?;
+    }
+    inform!("{} {}", paint.green("Wrote"), script.display());
+    inform!(
+        "{}",
+        paint.dim(format!(
+            "Added it to {}; open a new PowerShell.",
+            profile.display()
+        ))
+    );
+    Ok(())
+}
+
+#[cfg(windows)]
+fn powershell_profile() -> Result<PathBuf> {
+    let home = std::env::var_os("USERPROFILE").context("USERPROFILE is not set")?;
+    let documents = PathBuf::from(home).join("Documents");
+    let modern = documents.join("PowerShell");
+    let legacy = documents.join("WindowsPowerShell");
+    let directory = if modern.exists() {
+        modern
+    } else if legacy.exists() {
+        legacy
+    } else {
+        modern
+    };
+    Ok(directory.join("Microsoft.PowerShell_profile.ps1"))
 }
 
 fn agenda_groups(db: &Db, at: chrono::DateTime<Utc>, available: bool) -> Vec<Group> {
@@ -5357,5 +5526,24 @@ impl Paint {
 
     pub fn cyan(&self, text: &str) -> String {
         self.wrap(text, "36")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_broken_pipe_message;
+
+    #[test]
+    fn a_closed_stdout_is_recognised_as_a_clean_pipe() {
+        assert!(is_broken_pipe_message(
+            "failed printing to stdout: The pipe is being closed. (os error 232)"
+        ));
+        assert!(is_broken_pipe_message(
+            "failed printing to stdout: Broken pipe (os error 32)"
+        ));
+        assert!(!is_broken_pipe_message(
+            "failed printing to stdout: No space left on device (os error 28)"
+        ));
+        assert!(!is_broken_pipe_message("something else touched a pipe"));
     }
 }

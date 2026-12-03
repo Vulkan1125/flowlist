@@ -224,10 +224,10 @@ impl FlowlistApp {
                     .id("cli-path")
                     .child(widgets::button(theme, "Add to shell PATH", false))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        match crate::cli_install::add_to_zshrc(&dir) {
-                            Ok(rc) => {
+                        match crate::cli_install::add_to_path(&dir) {
+                            Ok(where_) => {
                                 this.toast =
-                                    Some(format!("Added to {}; open a new Terminal", rc.display()));
+                                    Some(format!("Added to {where_}; open a new shell"));
                             }
                             Err(error) => this.toast = Some(error),
                         }
