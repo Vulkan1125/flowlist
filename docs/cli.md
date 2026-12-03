@@ -411,6 +411,36 @@ flowlist done "$id" --json
 flowlist undo --json
 ```
 
+## Shell completions
+
+```sh
+flowlist completions --install          # detect $SHELL and write it
+flowlist completions zsh --install      # or name the shell
+```
+
+The script comes from the same clap definition as the parser, so new commands
+and flags appear without a second list to maintain. `--install` writes it to the
+shell's standard user location and says how to activate it:
+
+| Shell | Written to | Activates |
+| --- | --- | --- |
+| fish | `~/.config/fish/completions/flowlist.fish` | a new shell (automatic) |
+| bash | `~/.local/share/bash-completion/completions/flowlist` | a new shell with bash-completion 2.x |
+| zsh | `~/.zfunc/_flowlist` | `fpath=(~/.zfunc $fpath)` in `~/.zshrc`, then restart |
+| elvish | `~/.config/elvish/lib/flowlist.elv` | `use flowlist` in `rc.elv`, then restart |
+| powershell | — | refused with the `$PROFILE` line to run |
+
+`XDG_CONFIG_HOME` and `XDG_DATA_HOME` are honoured, and `HOME` is respected for
+zsh. Re-run `--install` after upgrading Flowlist so the script picks up new
+flags; it overwrites the previous generated file.
+
+To print instead of install — packaging, or a system-wide directory — use the
+plain form and redirect it yourself:
+
+```sh
+flowlist completions fish > /opt/homebrew/share/fish/vendor_completions.d/flowlist.fish
+```
+
 ## Import, export and repair
 
 ```sh

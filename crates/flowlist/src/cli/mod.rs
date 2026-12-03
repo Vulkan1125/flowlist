@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::Utc;
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, CommandFactory, Parser, Subcommand};
 use serde_json::json;
 
 use flowlist_core::command::{
@@ -74,6 +74,16 @@ pub enum CliCommand {
     Agenda(AgendaArgs),
     /// Show the change history, newest first.
     Log(LogArgs),
+    /// Print a shell completion script, or install it for this shell.
+    #[command(after_help = "Examples:
+  flowlist completions fish            print the script to stdout
+  flowlist completions --install       detect $SHELL and write it
+  flowlist completions zsh --install   write the zsh script
+
+fish and bash load the installed file in a new shell; zsh needs ~/.zfunc on
+$fpath, elvish needs `use flowlist` in rc.elv, and PowerShell has no
+per-command file (add the printed script to $PROFILE).")]
+    Completions(CompletionsArgs),
     /// List tasks from a perspective, project, tag or saved filter.
     #[command(alias = "ls")]
     List(ListArgs),
@@ -245,6 +255,16 @@ pub struct PasteArgs {
     /// Print the tree without writing anything.
     #[arg(long)]
     pub dry_run: bool,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct CompletionsArgs {
+    /// Shell to write for; with --install, defaults to $SHELL.
+    #[arg(value_enum)]
+    pub shell: Option<clap_complete::Shell>,
+    /// Write the script to the shell's standard user location.
+    #[arg(long)]
+    pub install: bool,
 }
 
 #[derive(Args, Debug, Clone, Default)]
@@ -1013,6 +1033,7 @@ fn try_run() -> Result<()> {
         CliCommand::Paste(args) => cmd_paste(&cli, args, &paint),
         CliCommand::Agenda(args) => cmd_agenda(&cli, args, &paint),
         CliCommand::Log(args) => cmd_log(&cli, args, &paint),
+        CliCommand::Completions(args) => cmd_completions(args, &paint),
         CliCommand::List(args) => cmd_list(&cli, args, &paint),
         CliCommand::Done(args) => cmd_done(&cli, args, &paint),
         CliCommand::Edit(args) => cmd_edit(&cli, args, &paint),
@@ -1060,6 +1081,10 @@ fn cmd_install_cli(paint: &Paint) -> Result<()> {
                 );
                 inform!("  export PATH=\"{}:$PATH\"", dir.display());
             }
+            inform!(
+                "{}",
+                paint.dim("Shell completions: flowlist completions --install")
+            );
         }
         Err(error) => bail!("{error}"),
     }
@@ -2878,6 +2903,115 @@ fn resolve_checklist(db: &Db, task_spec: &str, item_spec: &str) -> Result<(TaskI
         [item] => Ok((task_id, (*item).clone())),
         _ => bail!("checklist item id is ambiguous: {item_spec}"),
     }
+}
+
+fn cmd_completions(args: CompletionsArgs, paint: &Paint) -> Result<()> {
+    match (args.install, args.shell) {
+        (false, Some(shell)) => {
+            clap_complete::generate(
+                shell,
+                &mut Cli::command(),
+                "flowlist",
+                &mut std::io::stdout(),
+            );
+            Ok(())
+        }
+        (true, Some(shell)) => install_completions(shell, paint),
+        (true, None) => install_completions(detected_shell()?, paint),
+        (false, None) => bail!(
+            "pass a shell, or --install to detect it (bash, elvish, fish, powershell, zsh)"
+        ),
+    }
+}
+
+fn home_dir() -> Result<PathBuf> {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .context("HOME is not set")
+}
+
+fn config_home() -> Result<PathBuf> {
+    match std::env::var_os("XDG_CONFIG_HOME") {
+        Some(path) => Ok(PathBuf::from(path)),
+        None => Ok(home_dir()?.join(".config")),
+    }
+}
+
+fn data_home() -> Result<PathBuf> {
+    match std::env::var_os("XDG_DATA_HOME") {
+        Some(path) => Ok(PathBuf::from(path)),
+        None => Ok(home_dir()?.join(".local").join("share")),
+    }
+}
+
+fn detected_shell() -> Result<clap_complete::Shell> {
+    use clap_complete::Shell;
+    let shell = std::env::var("SHELL").unwrap_or_default();
+    let name = std::path::Path::new(&shell)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
+    match name {
+        "bash" => Ok(Shell::Bash),
+        "elvish" => Ok(Shell::Elvish),
+        "fish" => Ok(Shell::Fish),
+        "pwsh" | "powershell" => Ok(Shell::PowerShell),
+        "zsh" => Ok(Shell::Zsh),
+        _ => bail!(
+            "could not tell your shell from $SHELL; try `flowlist completions zsh --install`"
+        ),
+    }
+}
+
+fn install_completions(shell: clap_complete::Shell, paint: &Paint) -> Result<()> {
+    use clap_complete::Shell;
+    if shell == Shell::PowerShell {
+        bail!(
+            "PowerShell has no per-command completion file; add it to your profile with: flowlist completions powershell >> $PROFILE"
+        );
+    }
+    let path = match shell {
+        Shell::Fish => config_home()?.join("fish").join("completions").join("flowlist.fish"),
+        Shell::Bash => data_home()?
+            .join("bash-completion")
+            .join("completions")
+            .join("flowlist"),
+        Shell::Zsh => home_dir()?.join(".zfunc").join("_flowlist"),
+        Shell::Elvish => config_home()?.join("elvish").join("lib").join("flowlist.elv"),
+        _ => unreachable!("handled above"),
+    };
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("could not create {}", parent.display()))?;
+    }
+    let mut script = Vec::new();
+    clap_complete::generate(shell, &mut Cli::command(), "flowlist", &mut script);
+    std::fs::write(&path, script)
+        .with_context(|| format!("could not write {}", path.display()))?;
+    inform!("{} {}", paint.green("Wrote"), path.display());
+    match shell {
+        Shell::Fish => inform!("{}", paint.dim("Open a new shell to use it.")),
+        Shell::Bash => inform!(
+            "{}",
+            paint.dim("Open a new shell; bash-completion reads this folder automatically.")
+        ),
+        Shell::Zsh => {
+            inform!(
+                "{}",
+                paint.dim("If completions do not appear, add this to ~/.zshrc and restart zsh:")
+            );
+            inform!("  fpath=(~/.zfunc $fpath)");
+        }
+        Shell::Elvish => {
+            inform!(
+                "{}",
+                paint.dim("Add this to ~/.config/elvish/rc.elv and restart elvish:")
+            );
+            inform!("  use flowlist");
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 fn agenda_groups(db: &Db, at: chrono::DateTime<Utc>, available: bool) -> Vec<Group> {

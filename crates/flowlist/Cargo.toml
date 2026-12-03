@@ -21,6 +21,7 @@ flowlist-core = { path = "../flowlist-core" }
 anyhow.workspace = true
 chrono.workspace = true
 clap.workspace = true
+clap_complete.workspace = true
 futures.workspace = true
 qrcodegen.workspace = true
 schemars.workspace = true
