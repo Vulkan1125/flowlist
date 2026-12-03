@@ -5288,7 +5288,7 @@ impl FlowlistApp {
                 .p_8()
                 .child(self.render_empty(
                     "Set your location",
-                    "Set a latitude and longitude to rank tagged places by distance.",
+                    "Settings → Nearby stores a latitude and longitude; this view ranks located tags from there.",
                 ));
             empty = empty.child(
                 div()
@@ -5310,20 +5310,12 @@ impl FlowlistApp {
         places.retain(|place| !place.tasks.is_empty());
 
         let pane = self.content_pane_width();
-        let wide = pane >= 880.0;
-        let map_width = if wide {
-            (pane * 0.42).clamp(340.0, 680.0)
+        let map_width = (pane - 32.0).max(240.0);
+        let full = self.nearby_map_full;
+        let map_height = if full {
+            (self.window_size.map_or(760.0, |(_, height)| height) - 170.0).clamp(360.0, 1100.0)
         } else {
-            (pane - 32.0).max(240.0)
-        };
-        let map_height = if wide {
-            (self
-                .window_size
-                .map_or(760.0, |(_, height)| height)
-                - 210.0)
-                .clamp(300.0, 600.0)
-        } else {
-            240.0
+            (self.window_size.map_or(760.0, |(_, height)| height) * 0.38).clamp(240.0, 420.0)
         };
 
         if !places.is_empty() {
@@ -5358,6 +5350,7 @@ impl FlowlistApp {
             .flex()
             .items_center()
             .justify_between()
+            .w_full()
             .pb_2()
             .child(
                 div().text_sm().text_color(theme.text_dim).child(format!(
@@ -5385,41 +5378,37 @@ impl FlowlistApp {
             .id("nearby-scroll")
             .flex()
             .flex_col()
-            .gap_1()
             .flex_1()
             .min_h_0()
             .w_full()
             .overflow_y_scroll()
             .track_scroll(&self.scroll);
-        if hits.is_empty() {
+        if places.is_empty() {
             rows = rows.child(self.render_empty(
                 "Nothing nearby",
                 "No located tags within your radius.",
             ));
         }
-        for hit in hits {
-            let row = query::row_for(db, &hit.task, at);
-            let tag = db.tag_path(&hit.via_tag);
-            let selected_tag = self.nearby_tag.as_ref() == Some(&hit.via_tag);
-            let key_tag = hit.via_tag.clone();
+        for place in &places {
+            let selected_tag = self.nearby_tag.as_ref() == Some(&place.tag);
+            let key_tag = place.tag.clone();
+            let location = place.location;
             rows = rows.child(
                 div()
-                    .id(super::sid(format!("nearby:{}", hit.task)))
+                    .id(super::sid(format!("nearby-place:{}", place.tag)))
                     .flex()
                     .items_center()
+                    .justify_between()
                     .gap_2()
+                    .w_full()
+                    .px_1()
+                    .pt_2()
+                    .pb_1()
                     .rounded_md()
                     .when(selected_tag, |row| row.bg(theme.selection))
-                    .border_b_1()
-                    .border_color(theme.border_soft)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.nearby_tag = Some(key_tag.clone());
-                        this.nearby_center = this
-                            .store
-                            .db()
-                            .tags
-                            .get(&key_tag)
-                            .and_then(|tag| tag.location);
+                        this.nearby_center = Some(location);
                         cx.notify();
                     }))
                     .child(
@@ -5427,21 +5416,45 @@ impl FlowlistApp {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .w(px(110.))
-                            .text_xs()
-                            .text_color(theme.success)
-                            .child(format!("{:.1} km", hit.distance_km))
-                            .child(div().text_color(theme.text_faint).child(tag)),
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.success)
+                                    .child(format!("{:.1} km", place.distance_km)),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(theme.text)
+                                    .child(place.name.clone()),
+                            ),
                     )
                     .child(
-                        div().flex_1().min_w_0().child(self.render_task_row(
+                        div()
+                            .text_xs()
+                            .text_color(theme.text_faint)
+                            .child(format!(
+                                "{} task{}",
+                                place.tasks.len(),
+                                if place.tasks.len() == 1 { "" } else { "s" }
+                            )),
+                    ),
+            );
+            for id in &place.tasks {
+                let row = query::row_for(db, id, at);
+                rows = rows.child(
+                    div()
+                        .id(super::sid(format!("nearby:{}", id)))
+                        .w_full()
+                        .pl(px(12.))
+                        .child(self.render_task_row(
                             &row,
                             false,
                             &self.column_requirements,
                             cx,
                         )),
-                    ),
-            );
+                );
+            }
         }
 
         let list = div()
@@ -5449,6 +5462,7 @@ impl FlowlistApp {
             .flex_col()
             .flex_1()
             .min_w_0()
+            .w_full()
             .h_full()
             .child(header)
             .child(rows);
@@ -5465,16 +5479,13 @@ impl FlowlistApp {
         }
 
         let map = self.render_nearby_map(&places, map_width, map_height, cx);
-        if wide {
+        if full {
             div()
                 .flex()
-                .flex_row()
-                .items_start()
-                .gap_4()
+                .flex_col()
                 .p_4()
                 .w_full()
                 .h_full()
-                .child(list)
                 .child(map)
                 .into_any_element()
         } else {
@@ -5620,7 +5631,7 @@ impl FlowlistApp {
         let mut map = div()
             .id("nearby-map")
             .relative()
-            .w(px(width))
+            .w_full()
             .h(px(height))
             .rounded_lg()
             .overflow_hidden()
@@ -5771,12 +5782,44 @@ impl FlowlistApp {
             );
         }
 
+        let full = self.nearby_map_full;
+        map = map.child(
+            div()
+                .id("nearby-expand")
+                .absolute()
+                .left(px(8.))
+                .top(px(8.))
+                .px_2()
+                .py_1()
+                .rounded_md()
+                .bg(theme.raised)
+                .border_1()
+                .border_color(theme.border)
+                .text_xs()
+                .text_color(theme.text)
+                .cursor_pointer()
+                .flow_tip(
+                    self,
+                    cx,
+                    theme,
+                    if full {
+                        "Show the nearby list"
+                    } else {
+                        "Let the map fill the pane"
+                    },
+                )
+                .child(if full { "Show list" } else { "Full map" })
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.nearby_map_full = !this.nearby_map_full;
+                    cx.notify();
+                })),
+        );
         if pending && image.is_none() {
             map = map.child(
                 div()
                     .absolute()
                     .top(px(8.))
-                    .left(px(8.))
+                    .left(px(width / 2.0 - 40.0))
                     .px_2()
                     .py_1()
                     .rounded_md()

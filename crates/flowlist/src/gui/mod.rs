@@ -831,6 +831,8 @@ pub struct FlowlistApp {
     /// to focus. `None` follows the library location.
     nearby_tag: Option<TagId>,
     nearby_center: Option<Geo>,
+    /// Nearby's map fills the content pane instead of sharing it with the list.
+    nearby_map_full: bool,
     /// Pin boxes keyed by tag, measured for the GUI probe.
     nearby_pin_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
     /// Subtask disclosure chevrons, measured so the GUI probe can click them.
@@ -1493,6 +1495,7 @@ impl FlowlistApp {
             nearby_map: Rc::new(RefCell::new(nearby_map::MapState::default())),
             nearby_tag: None,
             nearby_center: None,
+            nearby_map_full: false,
             nearby_pin_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             task_disclosures: Rc::new(RefCell::new(BTreeMap::new())),
             task_flag_boxes: Rc::new(RefCell::new(BTreeMap::new())),
@@ -10980,6 +10983,9 @@ impl FlowlistApp {
                 "pending": map.pending.is_some(),
                 "failed": map.failed,
                 "pins": map.image.as_ref().map_or(0, |image| image.pins.len()),
+                "image": map.image.as_ref().map(|image| [image.width, image.height]),
+                "key": map.key.map(|key| [key.width, key.height]),
+                "offset": map.offset,
             })
         };
         let mut state = serde_json::json!({
@@ -11042,6 +11048,7 @@ impl FlowlistApp {
                 "lon": geo.lon,
             })),
             "nearby_map": nearby_map,
+            "nearby_map_full": self.nearby_map_full,
             "nearby_pins": self.nearby_pin_boxes.borrow().clone(),
             "window": self.window_size,
             "theme": self.theme.kind().slug(),
