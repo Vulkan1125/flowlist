@@ -775,6 +775,7 @@ fn pending_transaction_is_completed_on_open() {
     transaction.history.entries.push(flowlist_core::persist::HistoryEntry {
         label: "Add task B".to_string(),
         at: chrono::Utc::now(),
+        revision: transaction.data.revision,
         state: transaction.data.db.clone(),
     });
     transaction.history.cursor = transaction.history.entries.len() - 1;

@@ -74,7 +74,7 @@ impl Store {
             Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
                 let data = DataFile::new(Db::new());
                 persist::save_data(&paths, &data)?;
-                persist::save_history(&paths, &HistoryFile::new(&data.db))?;
+                persist::save_history(&paths, &HistoryFile::new(&data.db, data.revision))?;
                 (data, None)
             }
             Err(error) => return Err(error),
@@ -156,7 +156,7 @@ impl Store {
             );
         }
 
-        let history = persist::load_history(&paths, &data.db);
+        let history = persist::load_history(&paths, &data.db, data.revision);
         if recovered && history.entries.len() <= 1 {
             if let Some(message) = warning.as_mut() {
                 message.push_str(" Undo history starts fresh at the recovered state.");
@@ -207,9 +207,9 @@ impl Store {
         }
         let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
         let (mut data, warning) = self.load_latest_locked()?;
-        let mut history = persist::load_history(&self.paths, &data.db);
+        let mut history = persist::load_history(&self.paths, &data.db, data.revision);
         if history.current() != Some(&data.db) {
-            history = HistoryFile::new(&data.db);
+            history = HistoryFile::new(&data.db, data.revision);
         }
         if !rename_running_views(&mut data.db) {
             return Ok(());
@@ -383,6 +383,12 @@ impl Store {
         self.history.can_redo()
     }
 
+    /// Resolve old ULID-bearing history labels against the snapshots, so the
+    /// log and the GUI undo menu agree.
+    pub fn history_label(&self, label: &str) -> String {
+        self.humanize_history_label(label)
+    }
+
     pub fn undo_label(&self) -> Option<String> {
         self.history
             .label_for_undo()
@@ -475,7 +481,7 @@ impl Store {
             data.recovered_from = warning.clone();
         }
         self.data = data;
-        self.history = persist::load_history(&self.paths, &self.data.db);
+        self.history = persist::load_history(&self.paths, &self.data.db, self.data.revision);
         self.last_mtime = current;
         self.warning = warning;
         Ok(true)
@@ -502,9 +508,9 @@ impl Store {
         if warning.is_some() {
             data.recovered_from = warning.clone();
         }
-        let mut history = persist::load_history(&self.paths, &data.db);
+        let mut history = persist::load_history(&self.paths, &data.db, data.revision);
         if history.current() != Some(&data.db) {
-            history = HistoryFile::new(&data.db);
+            history = HistoryFile::new(&data.db, data.revision);
         }
 
         let at = now();
@@ -513,7 +519,7 @@ impl Store {
         data.db.validate()?;
         data.revision = data.revision.saturating_add(1);
         data.updated_at = now();
-        push_history(&mut history, outcome.label.clone(), data.db.clone());
+        push_history(&mut history, outcome.label.clone(), data.revision, data.db.clone());
 
         let transaction = persist::TransactionFile {
             schema_version: persist::SCHEMA_VERSION,
@@ -548,9 +554,9 @@ impl Store {
         if warning.is_some() {
             data.recovered_from = warning.clone();
         }
-        let mut history = persist::load_history(&self.paths, &data.db);
+        let mut history = persist::load_history(&self.paths, &data.db, data.revision);
         if history.current() != Some(&data.db) {
-            history = HistoryFile::new(&data.db);
+            history = HistoryFile::new(&data.db, data.revision);
         }
 
         let (label, target) = match direction {
@@ -653,11 +659,12 @@ enum Travel {
     Redo,
 }
 
-fn push_history(history: &mut HistoryFile, label: String, state: Db) {
+fn push_history(history: &mut HistoryFile, label: String, revision: u64, state: Db) {
     history.entries.truncate(history.cursor + 1);
     history.entries.push(HistoryEntry {
         label,
         at: now(),
+        revision,
         state,
     });
     history.cursor = history.entries.len() - 1;

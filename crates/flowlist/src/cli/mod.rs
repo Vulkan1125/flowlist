@@ -70,6 +70,8 @@ pub enum CliCommand {
     Add(AddArgs),
     /// Create a tree of tasks from an indented outline.
     Paste(PasteArgs),
+    /// Show the change history, newest first.
+    Log(LogArgs),
     /// List tasks from a perspective, project, tag or saved filter.
     #[command(alias = "ls")]
     List(ListArgs),
@@ -241,6 +243,13 @@ pub struct PasteArgs {
     /// Print the tree without writing anything.
     #[arg(long)]
     pub dry_run: bool,
+}
+
+#[derive(Args, Debug, Clone, Default)]
+pub struct LogArgs {
+    /// Show at most N entries, newest first; 0 shows all.
+    #[arg(long, default_value_t = 20)]
+    pub limit: usize,
 }
 
 #[derive(Args, Debug, Clone, Default)]
@@ -978,6 +987,7 @@ fn try_run() -> Result<()> {
     match command {
         CliCommand::Add(args) => cmd_add(&cli, args, &paint),
         CliCommand::Paste(args) => cmd_paste(&cli, args, &paint),
+        CliCommand::Log(args) => cmd_log(&cli, args, &paint),
         CliCommand::List(args) => cmd_list(&cli, args, &paint),
         CliCommand::Done(args) => cmd_done(&cli, args, &paint),
         CliCommand::Edit(args) => cmd_edit(&cli, args, &paint),
@@ -2837,6 +2847,122 @@ fn resolve_checklist(db: &Db, task_spec: &str, item_spec: &str) -> Result<(TaskI
     }
 }
 
+enum LogRow<'a> {
+    Entry(usize, &'a persist::HistoryEntry),
+    Gap,
+}
+
+fn cmd_log(cli: &Cli, args: LogArgs, paint: &Paint) -> Result<()> {
+    let mut store = open_store(cli)?;
+    store.refresh()?;
+    let history = store.history();
+    let total = history.entries.len();
+    let cursor = history.cursor;
+    let take = if args.limit == 0 {
+        total
+    } else {
+        args.limit.min(total)
+    };
+    let start = total.saturating_sub(take);
+    let mut rows: Vec<LogRow> = (start..total)
+        .rev()
+        .map(|index| LogRow::Entry(index, &history.entries[index]))
+        .collect();
+    if cursor < start {
+        rows.push(LogRow::Gap);
+        rows.push(LogRow::Entry(cursor, &history.entries[cursor]));
+    }
+
+    let label_of = |entry: &persist::HistoryEntry| store.history_label(&entry.label);
+    let revision_of = |entry: &persist::HistoryEntry| {
+        if entry.revision == 0 {
+            "-".to_string()
+        } else {
+            format!("#{}", entry.revision)
+        }
+    };
+    let time_of = |entry: &persist::HistoryEntry| {
+        entry
+            .at
+            .with_timezone(&chrono::Local)
+            .format("%Y-%m-%d %H:%M")
+            .to_string()
+    };
+
+    if cli.json {
+        let entries: Vec<serde_json::Value> = rows
+            .iter()
+            .filter_map(|row| match row {
+                LogRow::Entry(index, entry) => Some(json!({
+                    "revision": entry.revision,
+                    "at": entry.at,
+                    "label": label_of(entry),
+                    "current": *index == cursor,
+                    "redo": *index > cursor,
+                })),
+                LogRow::Gap => None,
+            })
+            .collect();
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "revision": store.revision(),
+                "cursor": cursor,
+                "undo": store.undo_label(),
+                "redo": store.redo_label(),
+                "entries": entries,
+            }))?
+        );
+        return Ok(());
+    }
+
+    let width = rows
+        .iter()
+        .filter_map(|row| match row {
+            LogRow::Entry(_, entry) => Some(revision_of(entry).len()),
+            LogRow::Gap => None,
+        })
+        .max()
+        .unwrap_or(1);
+    for row in rows {
+        match row {
+            LogRow::Gap => println!("  {}  {}", " ".repeat(width), paint.dim("…")),
+            LogRow::Entry(index, entry) => {
+                let marker = if index == cursor { "→" } else { " " };
+                let suffix = if index > cursor { "  (redo)" } else { "" };
+                let text = format!(
+                    "{marker} {:>width$}  {}  {}{suffix}",
+                    revision_of(entry),
+                    time_of(entry),
+                    label_of(entry),
+                    width = width
+                );
+                if index == cursor {
+                    println!("{}", paint.bold(&text));
+                } else if index > cursor {
+                    println!("{}", paint.dim(&text));
+                } else {
+                    println!("{text}");
+                }
+            }
+        }
+    }
+    let mut next = Vec::new();
+    if let Some(undo) = store.undo_label() {
+        next.push(undo);
+    }
+    if let Some(redo) = store.redo_label() {
+        next.push(redo);
+    }
+    println!();
+    if next.is_empty() {
+        println!("{}", paint.dim("Nothing to undo or redo."));
+    } else {
+        println!("{}", paint.dim(&next.join(" · ")));
+    }
+    Ok(())
+}
+
 fn cmd_undo(cli: &Cli, args: UndoArgs, redo: bool, paint: &Paint) -> Result<()> {
     let mut store = open_store(cli)?;
     let mut labels = Vec::new();
@@ -3974,11 +4100,12 @@ fn cmd_doctor(cli: &Cli, args: DoctorArgs, paint: &Paint) -> Result<()> {
             data.revision = data.revision.saturating_add(1);
             data.updated_at = now();
             persist::save_data(store.paths(), &data)?;
-            let mut history = persist::HistoryFile::new(&data.db);
+            let mut history = persist::HistoryFile::new(&data.db, data.revision);
             history.entries.clear();
             history.entries.push(persist::HistoryEntry {
                 label: "Repaired library".to_string(),
                 at: now(),
+                revision: data.revision,
                 state: data.db.clone(),
             });
             persist::save_history(store.paths(), &history)?;

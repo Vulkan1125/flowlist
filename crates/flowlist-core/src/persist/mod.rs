@@ -56,6 +56,10 @@ pub struct HistoryEntry {
     pub label: String,
     #[serde(default = "now")]
     pub at: DateTime<Utc>,
+    /// The library revision this entry produced. Zero for the initial
+    /// snapshot and for histories written before revisions were recorded.
+    #[serde(default)]
+    pub revision: u64,
     pub state: Db,
 }
 
@@ -70,12 +74,13 @@ pub struct HistoryFile {
 }
 
 impl HistoryFile {
-    pub fn new(db: &Db) -> Self {
+    pub fn new(db: &Db, revision: u64) -> Self {
         Self {
             schema_version: SCHEMA_VERSION,
             entries: vec![HistoryEntry {
                 label: "Initial state".to_string(),
                 at: now(),
+                revision,
                 state: db.clone(),
             }],
             cursor: 0,
@@ -205,7 +210,7 @@ pub fn save_data(paths: &DataPaths, file: &DataFile) -> Result<()> {
     atomic::write_json(&paths.data(), file)
 }
 
-pub fn load_history(paths: &DataPaths, current: &Db) -> HistoryFile {
+pub fn load_history(paths: &DataPaths, current: &Db, revision: u64) -> HistoryFile {
     let history_path = paths.history();
     let mut candidates = vec![history_path.clone()];
     candidates.extend(atomic::backup_candidates(&history_path));
@@ -223,7 +228,7 @@ pub fn load_history(paths: &DataPaths, current: &Db) -> HistoryFile {
             return history;
         }
     }
-    HistoryFile::new(current)
+    HistoryFile::new(current, revision)
 }
 
 pub fn save_history(paths: &DataPaths, history: &HistoryFile) -> Result<()> {

@@ -85,6 +85,20 @@ flowlist paste --file outline.txt --dry-run
 roots, and `--parent` nests the roots under an existing task. `--dry-run`
 prints the tree with two spaces per level and writes nothing.
 
+### `log`
+
+```sh
+flowlist log [--limit N] [--json]
+```
+
+The stored change history, newest first: the revision each change produced, its
+local time and its label. `→` marks the entry the library is currently at;
+entries above it were undone and carry `(redo)`. The footer repeats what `undo`
+and `redo` would do. `--limit` defaults to 20 and `--limit 0` shows everything.
+
+`--json` carries the same order, with `revision`, `at`, `label`, `current` and
+`redo` on each entry, plus the library `revision`, `cursor`, `undo` and `redo`.
+
 ### `list`
 
 ```sh
