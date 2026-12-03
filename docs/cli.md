@@ -403,6 +403,10 @@ command takes an `<ID>`.
 - Mutations return the affected entity or a small result object and are always
   recorded in the same undo history the GUI uses.
 
+Piping into something that quits early (`flowlist list | head`) ends the command
+with `SIGPIPE` (status 141), the usual Unix behaviour, instead of a panic and a
+stack trace. The library is saved before any output is written.
+
 A script can therefore read a task, edit it, and undo the change without
 touching the data file:
 

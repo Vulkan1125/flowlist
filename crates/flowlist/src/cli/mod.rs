@@ -980,7 +980,22 @@ pub enum ColorChoice {
     Never,
 }
 
+/// Rust starts with SIGPIPE ignored, so a reader that quits turns the next
+/// `println!` into a panic. Unix tools die quietly at that point instead.
+#[cfg(unix)]
+fn restore_sigpipe() {
+    // SAFETY: SIG_DFL is a valid disposition, and this runs before any
+    // threads or writers exist.
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
+}
+
+#[cfg(not(unix))]
+fn restore_sigpipe() {}
+
 pub fn run() -> i32 {
+    restore_sigpipe();
     match try_run() {
         Ok(()) => 0,
         Err(error) => {

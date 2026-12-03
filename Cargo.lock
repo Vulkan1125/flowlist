@@ -1827,6 +1827,7 @@ dependencies = [
  "futures",
  "gpui",
  "image",
+ "libc",
  "objc",
  "qrcodegen",
  "raw-window-handle",
