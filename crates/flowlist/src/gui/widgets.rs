@@ -11,7 +11,7 @@ use std::time::Duration;
 use gpui::{
     AnyView, App, Context, CursorStyle, Div, FontWeight, HighlightStyle, IntoElement, MouseButton,
     Pixels, Point, Render, SharedString, Stateful, StyledText, TextLayout, TextStyle, Window, div,
-    point, prelude::*, px,
+    prelude::*, px,
 };
 
 use super::FlowlistApp;
@@ -270,14 +270,6 @@ fn text_field_inner(
                     theme.bg
                 } else {
                     theme.field
-                })
-                .when(dialog && focused, |this| {
-                    this.shadow(vec![gpui::BoxShadow {
-                        color: theme.accent.opacity(0.26),
-                        offset: point(px(0.), px(0.)),
-                        blur_radius: px(9.),
-                        spread_radius: px(1.),
-                    }])
                 })
         })
         .when_some(leading, |this, icon| {
@@ -836,24 +828,23 @@ pub fn button(theme: Theme, label: impl Into<String>, primary: bool) -> impl Int
 pub fn dialog_button(theme: Theme, label: impl Into<String>, primary: bool) -> impl IntoElement {
     let label = label.into();
     div()
-        .h(px(34.))
-        .px(px(22.))
+        .h(px(26.))
+        .px_3()
         .flex()
         .items_center()
         .justify_center()
-        .rounded_full()
+        .rounded_md()
         .border_1()
         .border_color(if primary { theme.accent } else { theme.border })
         .bg(if primary { theme.accent } else { theme.raised })
         .text_color(if primary { theme.raised } else { theme.text })
         .text_sm()
         .cursor_pointer()
-        .when(primary, |this| this.shadow_sm())
         .hover(move |style| {
             if primary {
-                style.opacity(0.92)
+                style.opacity(0.9)
             } else {
-                style.bg(theme.hover).border_color(theme.text_faint)
+                style.bg(theme.hover)
             }
         })
         .child(label)

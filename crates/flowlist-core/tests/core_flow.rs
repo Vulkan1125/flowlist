@@ -1285,8 +1285,10 @@ fn located_places_ignores_the_radius_and_ranks_from_an_optional_origin() {
     let places =
         flowlist_core::query::located_places(store.db(), Some(seattle), Utc::now());
     assert_eq!(places.len(), 2);
-    assert!(places[0].distance_km > 1_000.0);
-    assert!(places[1].distance_km < 0.01);
+    assert_eq!(places[0].name, "Office", "the nearest place comes first");
+    assert!(places[0].distance_km < 0.01);
+    assert_eq!(places[1].name, "Edlapadu");
+    assert!(places[1].distance_km > 1_000.0);
 }
 
 #[test]

@@ -1163,11 +1163,16 @@ pub fn located_places(
         place.tasks.push(task.id.clone());
     }
     let mut places: Vec<NearbyPlace> = places.into_values().collect();
-    places.sort_by(|a, b| {
-        a.name
+    places.sort_by(|a, b| match origin {
+        Some(_) => a
+            .distance_km
+            .total_cmp(&b.distance_km)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
+        None => a
+            .name
             .to_lowercase()
             .cmp(&b.name.to_lowercase())
-            .then_with(|| a.distance_km.total_cmp(&b.distance_km))
+            .then_with(|| a.distance_km.total_cmp(&b.distance_km)),
     });
     places
 }

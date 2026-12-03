@@ -32,13 +32,14 @@
   task counts plus All places; Full map moved to the view header, and the map's
   right edge keeps only + and −. The search bar opens the live search sheet and
   steps out of sight while it is open. The map keeps its usual height; the list
-  stays below, including its empty state.
+  stays below, including its empty state. All places groups its rows nearest
+  first.
 - **Sheets look the part.** New tag and Find a place now share one pill
   segmented control (Geotag carries its pin), taller rounded fields with a
-  leading place pin, a soft accent glow on the focused field, a guiding Name
+  leading place pin, an accent border on the focused field, a guiding Name
   placeholder, pill saved-place chips, softer 16pt sheet corners with a natural
-  elevation shadow, and rounded footer buttons. The map pin and search glyph
-  carry through, and the same styles follow light and dark themes. Find a place
+  elevation shadow, and compact footer buttons in the house style. The map pin
+  and search glyph carry through, and the same styles follow light and dark themes. Find a place
   also drops its extra "Look around…" explanation line.
 
 ## 0.13.3 — 2026-12-02
