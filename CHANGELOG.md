@@ -11,13 +11,12 @@
   auto-fits the pins within the radius, zooms with +/-, pans by dragging over
   an overscanned snapshot, follows light and dark appearance, and falls back to
   distance rings offline. No location permission is requested.
-- **Use my location.** Nearby's empty state now offers one-click location
-  through CoreLocation, alongside the manual coordinates. The permission
-  prompt appears only when the button is pressed; denial leaves the manual
-  fields usable. Settings → Nearby has a Location access switch that stops all
-  requests, and explains that Nearby is the only part of Flowlist that reads
-  location. A build without the usage description refuses gracefully instead
-  of crashing.
+- **Choose a place.** Nearby's empty state now opens a place search: type a
+  city, address or place, press Enter, and pick a result. The chosen name and
+  coordinates are saved, so the header says "within 10 km of Guntur". Located
+  tags appear as one-click saved places, and manual coordinates stay under
+  Advanced. Flowlist does not read the Mac's device location and asks for no
+  location permission.
 
 ## 0.13.3 — 2026-12-02
 

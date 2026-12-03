@@ -250,8 +250,6 @@ pub enum Modal {
         radius: TextBuffer,
         trash_days: TextBuffer,
         vim_mode: bool,
-        /// Ask macOS for the current location from Nearby, per device.
-        location_enabled: bool,
         /// Close the capture panel after a pasted outline, per device.
         close_capture_after_paste: bool,
         /// Due-date reminders, per device.
@@ -334,6 +332,16 @@ pub enum Modal {
     Location {
         lat: TextBuffer,
         lon: TextBuffer,
+    },
+    /// Search for a place to rank Nearby from. No location permission.
+    PlaceSearch {
+        query: TextBuffer,
+        results: Vec<super::place_search::PlaceResult>,
+        highlight: usize,
+        /// The query the current results belong to.
+        searched: String,
+        loading: bool,
+        generation: u64,
     },
     TagLocation {
         tag: flowlist_core::ids::TagId,
@@ -751,7 +759,6 @@ impl Modal {
             radius: TextBuffer::new(settings.nearby_radius_km.to_string()),
             trash_days: TextBuffer::new(settings.trash_retention_days.to_string()),
             vim_mode: app.vim_mode,
-            location_enabled: app.location_enabled,
             close_capture_after_paste: app.close_capture_after_paste,
             notifications: app.due_notifications,
             calendar_events: app.calendar_events_enabled,
@@ -823,6 +830,17 @@ impl Modal {
             accent_note: None,
             section: SettingsSection::Appearance,
             sidebar_group: None,
+        }
+    }
+
+    pub fn place_search(_app: &FlowlistApp) -> Self {
+        Modal::PlaceSearch {
+            query: TextBuffer::empty(),
+            results: Vec::new(),
+            highlight: 0,
+            searched: String::new(),
+            loading: false,
+            generation: 0,
         }
     }
 
@@ -910,7 +928,8 @@ impl Modal {
             Modal::Perspective { .. } => "Perspective",
             Modal::Import { .. } => "Import library",
             Modal::Settings { .. } => "Settings",
-            Modal::Location { .. } => "Set location",
+            Modal::Location { .. } => "Enter coordinates",
+            Modal::PlaceSearch { .. } => "Find a place",
             Modal::TagLocation { .. } => "Tag location",
             Modal::Help => "Keyboard & mouse",
             Modal::EmailImport { .. } => "Create task from email",
@@ -972,7 +991,10 @@ impl Modal {
             Modal::Import { .. } => "Flowlist JSON or TaskPaper. Merge keeps existing items.",
             // Settings is a hub of sections; the pane describes itself.
             Modal::Settings { .. } => "",
-            Modal::Location { .. } => "Ranks tagged tasks by distance from here.",
+            Modal::Location { .. } => "Latitude and longitude.",
+            Modal::PlaceSearch { .. } => {
+                "Search a city, address or place. No location permission is used."
+            }
             Modal::TagLocation { .. } => "Latitude and longitude.",
             Modal::Help => "",
             Modal::EmailImport { .. } => "",
@@ -997,6 +1019,7 @@ impl Modal {
             Modal::RemoveAttachment { .. } => "Remove",
             Modal::Uninstall { .. } => "Uninstall",
             Modal::IconPicker { .. } => "Close",
+            Modal::PlaceSearch { .. } => "Search",
             Modal::AdjustDates { command, .. } => match command {
                 Command::MoveTasksAdjusted { .. } => "Adjust and move",
                 Command::UpdateTaskAdjusted { .. } => "Adjust and assign",
@@ -1040,6 +1063,7 @@ impl Modal {
             Modal::Import { .. } => 1,
             Modal::Settings { .. } => 8,
             Modal::Location { .. } | Modal::TagLocation { .. } => 2,
+            Modal::PlaceSearch { .. } => 1,
             Modal::Help => 0,
             Modal::EmailImport { .. } => 4,
         }
@@ -1145,6 +1169,7 @@ impl Modal {
                 1 => Some(lon),
                 _ => None,
             },
+            Modal::PlaceSearch { query, .. } => (index == 0).then_some(query),
             Modal::Help => None,
         }
     }
@@ -1249,6 +1274,7 @@ impl Modal {
                 1 => Some(lon),
                 _ => None,
             },
+            Modal::PlaceSearch { query, .. } => (index == 0).then_some(query),
             Modal::Help => None,
         }
     }
@@ -1325,6 +1351,9 @@ impl Modal {
                 1 => "Longitude",
                 _ => "",
             },
+            Modal::PlaceSearch { .. } => {
+                if index == 0 { "Search" } else { "" }
+            }
             Modal::TagLocation { .. } => match index {
                 0 => "Latitude",
                 1 => "Longitude",
@@ -1357,6 +1386,7 @@ impl Modal {
             Modal::CustomNotification { .. } | Modal::RelativeNotification { .. } => 520.0,
             Modal::Settings { .. } => 880.0,
             Modal::Uninstall { .. } => 560.0,
+            Modal::PlaceSearch { .. } => 560.0,
             _ => 460.0,
         }
     }
@@ -1574,6 +1604,7 @@ impl FlowlistApp {
         // second close control in the corner is redundant.
         let shows_close = modal.shows_close();
         let is_tag_location = matches!(modal, Modal::TagLocation { .. });
+        let is_place_search = matches!(modal, Modal::PlaceSearch { .. });
         let mut header = div().flex().items_start().justify_between().child(
             div()
                 .flex()
@@ -2579,6 +2610,8 @@ impl FlowlistApp {
                     }
                 } else if is_icon_picker {
                     // The picker card renders its own search field.
+                } else if is_place_search {
+                    body = body.child(self.render_place_search(cx));
                 } else {
                     for index in 0..field_count {
                         body = body.child(self.render_modal_field(index, cx));
@@ -10837,49 +10870,162 @@ impl FlowlistApp {
             .into_any_element()
     }
 
-    fn render_nearby_settings(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_place_search(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
-        let enabled = matches!(
-            &self.modal,
-            Some(Modal::Settings {
-                location_enabled: true,
-                ..
-            })
-        );
-        let access = self.settings_card(
-            "Location access",
-            Some(
-                "Only Nearby can ask macOS for your location. Nothing else in Flowlist reads it. Turning this off stops every location request; permission can also be revoked in System Settings → Privacy & Security → Location Services.",
+        let Some(Modal::PlaceSearch {
+            query,
+            results,
+            highlight,
+            searched,
+            loading,
+            ..
+        }) = &self.modal
+        else {
+            return div().into_any_element();
+        };
+        let focused = self.modal_focus == 0;
+        let mut body = div().flex().flex_col().gap_2().child(
+            widgets::text_field_with_cursor(
+                theme,
+                query,
+                "City, address or place",
+                focused,
+                cx.listener(|this, hit: &widgets::TextHit, _, cx| {
+                    this.set_modal_cursor(0, hit.index, hit.extend, hit.click_count, cx)
+                }),
             ),
+        );
+        body = body.child(div().text_xs().text_color(theme.text_faint).child(
+            if *loading {
+                "Searching…".to_string()
+            } else {
+                "Press Enter to search. Flowlist never reads your device location.".to_string()
+            },
+        ));
+
+        let db = self.store.db();
+        let mut saved: Vec<(String, flowlist_core::model::tag::Geo)> = db
+            .tags
+            .values()
+            .filter_map(|tag| tag.location.map(|geo| (db.tag_path(&tag.id), geo)))
+            .collect();
+        saved.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+        if !saved.is_empty() {
+            let mut chips = div().flex().flex_wrap().gap_1();
+            for (name, geo) in saved {
+                let label = name.clone();
+                let tag = name.clone();
+                chips = chips.child(
+                    div()
+                        .id(super::sid(format!("place-saved:{name}")))
+                        .px_2()
+                        .py_1()
+                        .rounded_md()
+                        .bg(theme.field)
+                        .text_xs()
+                        .text_color(theme.text)
+                        .cursor_pointer()
+                        .child(format!("◉ {tag}"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.choose_place(geo, label.clone(), cx)
+                        })),
+                );
+            }
+            body = body.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.text_faint)
+                            .child("Saved places"),
+                    )
+                    .child(chips),
+            );
+        }
+
+        let fresh = *searched == query.text();
+        if !results.is_empty() && fresh {
+            let mut list = div().flex().flex_col().gap_1();
+            for (index, result) in results.iter().enumerate() {
+                let active = index == *highlight;
+                let name = if result.subtitle.is_empty() {
+                    result.name.clone()
+                } else {
+                    format!("{}, {}", result.name, result.subtitle)
+                };
+                let geo = result.geo;
+                list = list.child(
+                    div()
+                        .id(super::sid(format!("place-result:{index}")))
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .px_2()
+                        .py_1()
+                        .rounded_md()
+                        .when(active, |this| this.bg(theme.selection))
+                        .cursor_pointer()
+                        .child(div().text_sm().text_color(theme.text).child(result.name.clone()))
+                        .when(!result.subtitle.is_empty(), |this| {
+                            this.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.text_faint)
+                                    .child(result.subtitle.clone()),
+                            )
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.choose_place(geo, name.clone(), cx)
+                        })),
+                );
+            }
+            body = body.child(list);
+        } else if !loading && !searched.is_empty() {
+            body = body.child(
+                div()
+                    .text_xs()
+                    .text_color(theme.text_faint)
+                    .child("No places found. Try a nearby city, or enter coordinates."),
+            );
+        }
+
+        body = body.child(
             div()
                 .flex()
                 .items_center()
                 .justify_between()
-                .gap_2()
-                .child(div().flex_1().text_sm().child("Use my location"))
                 .child(
                     div()
-                        .id("modal-location-access")
-                        .child(widgets::switch(theme, enabled))
+                        .text_xs()
+                        .text_color(theme.text_faint)
+                        .child("Only Nearby uses the place you choose."),
+                )
+                .child(
+                    div()
+                        .id("place-advanced")
+                        .text_xs()
+                        .text_color(theme.accent)
+                        .cursor_pointer()
+                        .child("Advanced coordinates")
                         .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(Modal::Settings {
-                                location_enabled, ..
-                            }) = &mut this.modal
-                            {
-                                *location_enabled = !*location_enabled;
-                            }
-                            cx.notify();
+                            this.open_modal(Modal::location(this), cx)
                         })),
                 ),
         );
+        body.into_any_element()
+    }
+
+    fn render_nearby_settings(&self, cx: &mut Context<Self>) -> AnyElement {
         div()
             .flex()
             .flex_col()
             .gap_3()
-            .child(access)
             .child(self.settings_card(
                 "Distance",
-                Some("Radius around the library location."),
+                Some("Radius around the library location. Set the location from Nearby → Change location."),
                 self.render_modal_field(3, cx),
             ))
             .into_any_element()

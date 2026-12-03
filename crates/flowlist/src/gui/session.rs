@@ -447,9 +447,6 @@ pub struct Session {
     pub hide_empty_views: Option<bool>,
     #[serde(default)]
     pub vim_mode: Option<bool>,
-    /// Ask macOS for the current location from Nearby, per device.
-    #[serde(default)]
-    pub location_enabled: Option<bool>,
     /// Whether the expanded Notes reader opens in read mode. Per device, so a
     /// note you only read keeps opening as a document.
     #[serde(default)]

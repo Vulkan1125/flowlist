@@ -14,12 +14,12 @@ mod favicon;
 mod hotkey;
 mod icons;
 mod inspector;
-mod location;
 mod media;
 mod modals;
 mod nearby_map;
 mod notifications;
 mod perspective;
+mod place_search;
 mod preview;
 mod richtext;
 mod quick_capture;
@@ -828,8 +828,6 @@ pub struct FlowlistApp {
     favicon_misses: Rc<RefCell<BTreeSet<String>>>,
     /// The Nearby map snapshot, pins and in-flight request.
     nearby_map: Rc<RefCell<nearby_map::MapState>>,
-    /// Ask macOS for the current location from Nearby, per device.
-    location_enabled: bool,
     /// The located tag selected in Nearby, and the centre the map was asked
     /// to focus. `None` follows the library location.
     nearby_tag: Option<TagId>,
@@ -1309,7 +1307,6 @@ impl FlowlistApp {
         // inspector visible. Later launches remember the last choice.
         let show_inspector = session.inspector.unwrap_or(true) || session.window.is_none();
         let vim_mode = session.vim_mode.unwrap_or(true);
-        let location_enabled = session.location_enabled.unwrap_or(true);
         let due_notifications = session.notifications.unwrap_or(false);
         let calendar_events_enabled = session.calendar_events.unwrap_or(false);
         let calendar_hidden = session.calendar_hidden.clone();
@@ -1576,7 +1573,6 @@ impl FlowlistApp {
             keep_completed_subtasks,
             hide_empty_views,
             vim_mode,
-            location_enabled,
             due_notifications,
             calendar_events_enabled,
             calendar_events: Vec::new(),
@@ -2166,7 +2162,6 @@ impl FlowlistApp {
             keep_completed_subtasks: Some(self.keep_completed_subtasks),
             hide_empty_views: Some(self.hide_empty_views),
             vim_mode: Some(self.vim_mode),
-            location_enabled: Some(self.location_enabled),
             notes_read_mode: Some(self.notes_read_preference),
             close_capture_after_paste: Some(self.close_capture_after_paste),
             notifications: Some(self.due_notifications),
@@ -6879,39 +6874,110 @@ impl FlowlistApp {
 
     // -------------------------------------------------------------- modals
 
-    /// Ask CoreLocation for one fix, then store it as the Nearby centre.
-    pub(super) fn use_current_location(&mut self, cx: &mut Context<Self>) {
-        if !self.location_enabled {
-            self.toast = Some("Location access is off. Enable it in Settings → Nearby.".to_string());
-            cx.notify();
-            return;
-        }
-        let Some(receiver) = location::request() else {
-            self.toast = Some("A location request is already running".to_string());
+    fn start_place_search(&mut self, cx: &mut Context<Self>) {
+        let center = self.store.db().settings.current_location;
+        let (query, generation) = match &mut self.modal {
+            Some(modals::Modal::PlaceSearch {
+                query,
+                generation,
+                loading,
+                ..
+            }) => {
+                let text = query.text().trim().to_string();
+                if text.is_empty() {
+                    return;
+                }
+                *generation += 1;
+                *loading = true;
+                (text, *generation)
+            }
+            _ => return,
+        };
+        cx.notify();
+        let Some(receiver) = place_search::search(&query, center) else {
+            if let Some(modals::Modal::PlaceSearch { loading, .. }) = &mut self.modal {
+                *loading = false;
+            }
             cx.notify();
             return;
         };
-        self.toast = Some("Finding your location…".to_string());
-        cx.notify();
         cx.spawn(async move |this, cx| {
-            let result = receiver.await.ok();
+            let results = receiver.await.unwrap_or_default();
             this.update(cx, |this, cx| {
-                match result {
-                    Some(Ok(geo)) => {
-                        this.execute(Command::UpdateSettings(SettingsPatch {
-                            current_location: Some(Some(geo)),
-                            ..Default::default()
-                        }));
-                        this.toast = Some("Location set".to_string());
+                if let Some(modals::Modal::PlaceSearch {
+                    generation: current,
+                    results: slot,
+                    searched,
+                    loading,
+                    highlight,
+                    ..
+                }) = &mut this.modal
+                {
+                    if *current == generation {
+                        *slot = results;
+                        *searched = query;
+                        *loading = false;
+                        *highlight = 0;
                     }
-                    Some(Err(message)) => this.toast = Some(message),
-                    None => this.toast = Some("Could not get your location".to_string()),
                 }
                 cx.notify();
             })
             .ok();
         })
         .detach();
+    }
+
+    fn choose_place_at(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(modals::Modal::PlaceSearch { results, .. }) = &self.modal else {
+            return;
+        };
+        let Some(result) = results.get(index).cloned() else {
+            return;
+        };
+        let name = if result.subtitle.is_empty() {
+            result.name
+        } else if result.subtitle.starts_with(&result.name) {
+            result.subtitle
+        } else {
+            format!("{}, {}", result.name, result.subtitle)
+        };
+        self.choose_place(result.geo, name, cx);
+    }
+
+    fn commit_place_search(&mut self, cx: &mut Context<Self>) {
+        let (len, current, fresh) = match &self.modal {
+            Some(modals::Modal::PlaceSearch {
+                results,
+                highlight,
+                searched,
+                query,
+                ..
+            }) => (results.len(), *highlight, *searched == query.text()),
+            _ => (0, 0, false),
+        };
+        if len > 0 && fresh {
+            self.choose_place_at(current, cx);
+        } else {
+            self.start_place_search(cx);
+        }
+    }
+
+    pub(super) fn choose_place(
+        &mut self,
+        geo: flowlist_core::model::tag::Geo,
+        name: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.execute(Command::UpdateSettings(SettingsPatch {
+            current_location: Some(Some(geo)),
+            current_location_name: Some(Some(name.clone())),
+            ..Default::default()
+        }));
+        self.nearby_center = None;
+        self.nearby_tag = None;
+        self.close_modal(cx);
+        self.toast = Some(format!("Location set to {name}"));
+        cx.notify();
     }
 
     fn open_modal(&mut self, modal: modals::Modal, cx: &mut Context<Self>) {
@@ -6993,6 +7059,11 @@ impl FlowlistApp {
         let Some(modal) = self.modal.take() else {
             return;
         };
+        if matches!(modal, modals::Modal::PlaceSearch { .. }) {
+            self.modal = Some(modal);
+            self.commit_place_search(cx);
+            return;
+        }
         let uninstall = matches!(modal, modals::Modal::Uninstall { .. });
         self.date_picker = None;
         self.date_picker_time = None;
@@ -7625,7 +7696,6 @@ impl FlowlistApp {
                 radius,
                 trash_days,
                 vim_mode,
-                location_enabled,
                 notifications,
                 calendar_events,
                 calendar_hidden,
@@ -7765,7 +7835,6 @@ impl FlowlistApp {
                     }
                 }
                 self.vim_mode = *vim_mode;
-                self.location_enabled = *location_enabled;
         self.close_capture_after_paste = *close_capture_after_paste;
                 self.due_notifications = *notifications;
                 self.forecast_due_only = *forecast_due_only;
@@ -7835,9 +7904,11 @@ impl FlowlistApp {
                     .map_err(|_| "Longitude must be a number".to_string())?;
                 self.execute(Command::UpdateSettings(SettingsPatch {
                     current_location: Some(Some(flowlist_core::model::Geo { lat, lon })),
+                    current_location_name: Some(None),
                     ..Default::default()
                 }));
             }
+            modals::Modal::PlaceSearch { .. } => {}
             modals::Modal::TagLocation { tag, lat, lon } => {
                 let lat = lat
                     .text()
@@ -8013,6 +8084,14 @@ impl FlowlistApp {
             self.handle_quick_open_key(event, cx);
             return;
         }
+        if mods.platform
+            && stroke.key == "l"
+            && self.modal.is_none()
+            && matches!(self.view, View::Builtin(BuiltinPerspective::Nearby))
+        {
+            self.open_modal(modals::Modal::place_search(self), cx);
+            return;
+        }
         if mods.platform && stroke.key == "o" && self.modal.is_none() {
             if mods.shift {
                 self.open_modal(
@@ -8150,6 +8229,50 @@ impl FlowlistApp {
                     _ => {}
                 }
             }
+            if matches!(&self.modal, Some(modals::Modal::PlaceSearch { .. })) {
+                let (len, current, fresh) = match &self.modal {
+                    Some(modals::Modal::PlaceSearch {
+                        results,
+                        highlight,
+                        searched,
+                        query,
+                        ..
+                    }) => (results.len(), *highlight, *searched == query.text()),
+                    _ => (0, 0, false),
+                };
+                match stroke.key.as_str() {
+                    "escape" => {
+                        self.close_modal(cx);
+                        return;
+                    }
+                    "down" if len > 0 => {
+                        if let Some(modals::Modal::PlaceSearch { highlight, .. }) = &mut self.modal
+                        {
+                            *highlight = (*highlight + 1).min(len - 1);
+                        }
+                        cx.notify();
+                        return;
+                    }
+                    "up" if len > 0 => {
+                        if let Some(modals::Modal::PlaceSearch { highlight, .. }) = &mut self.modal
+                        {
+                            *highlight = highlight.saturating_sub(1);
+                        }
+                        cx.notify();
+                        return;
+                    }
+                    "enter" | "return" if !mods.platform => {
+                        if len > 0 && fresh {
+                            self.choose_place_at(current, cx);
+                        } else {
+                            self.start_place_search(cx);
+                        }
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+
             // Enter belongs to the multi-line notes; the command chord saves.
             if mods.platform && matches!(stroke.key.as_str(), "enter" | "return") {
                 self.commit_modal(cx);

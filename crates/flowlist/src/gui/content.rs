@@ -5288,34 +5288,30 @@ impl FlowlistApp {
                 .p_8()
                 .child(self.render_empty(
                     "Set your location",
-                    if self.location_enabled {
-                        "Use your Mac's location, or enter coordinates."
-                    } else {
-                        "Location access is off. Turn it on in Settings → Nearby, or enter coordinates."
-                    },
+                    "Search for a city, address or place. Flowlist does not read your device location.",
                 ));
-            let mut buttons = div().flex().items_center().gap_2();
-            if self.location_enabled {
-                buttons = buttons.child(
-                    div()
-                        .id("use-location")
-                        .child(widgets::button(theme, "Use my location", true))
-                        .on_click(cx.listener(|this, _, _, cx| this.use_current_location(cx))),
-                );
-            }
-            buttons = buttons.child(
+            empty = empty.child(
                 div()
-                    .id("set-location")
-                    .child(widgets::button(
-                        theme,
-                        "Enter coordinates",
-                        !self.location_enabled,
-                    ))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.open_modal(super::modals::Modal::location(this), cx)
-                    })),
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .id("find-place")
+                            .child(widgets::button(theme, "Find a place", true))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_modal(super::modals::Modal::place_search(this), cx)
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id("set-location")
+                            .child(widgets::button(theme, "Advanced coordinates", false))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_modal(super::modals::Modal::location(this), cx)
+                            })),
+                    ),
             );
-            empty = empty.child(buttons);
             return empty.into_any_element();
         }
 
@@ -5371,14 +5367,25 @@ impl FlowlistApp {
             .w_full()
             .pb_2()
             .child(
-                div().text_sm().text_color(theme.text_dim).child(format!(
-                    "{} place{} · {} task{} within {} km",
-                    places.len(),
-                    if places.len() == 1 { "" } else { "s" },
-                    hits.len(),
-                    if hits.len() == 1 { "" } else { "s" },
-                    db.settings.nearby_radius_km
-                )),
+                div().text_sm().text_color(theme.text_dim).child(match &db.settings.current_location_name {
+                    Some(name) => format!(
+                        "{} place{} · {} task{} within {} km of {}",
+                        places.len(),
+                        if places.len() == 1 { "" } else { "s" },
+                        hits.len(),
+                        if hits.len() == 1 { "" } else { "s" },
+                        db.settings.nearby_radius_km,
+                        name
+                    ),
+                    None => format!(
+                        "{} place{} · {} task{} within {} km",
+                        places.len(),
+                        if places.len() == 1 { "" } else { "s" },
+                        hits.len(),
+                        if hits.len() == 1 { "" } else { "s" },
+                        db.settings.nearby_radius_km
+                    ),
+                }),
             )
             .child(
                 div()
@@ -5388,7 +5395,7 @@ impl FlowlistApp {
                     .cursor_pointer()
                     .child("Change location")
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.open_modal(super::modals::Modal::location(this), cx)
+                        this.open_modal(super::modals::Modal::place_search(this), cx)
                     })),
             );
 
