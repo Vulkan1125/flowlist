@@ -61,6 +61,30 @@ stores a reference to a local file path or an http(s) link). Alerts use `due` /
 notifications; `--remove-notification due` removes a default. Absolute custom
 notifications accept a date or date/time.
 
+`--stdin` reads the task from a pipe; multi-line text is refused with a pointer
+to `paste`, so a piped outline never becomes one oddly shaped task.
+
+### `paste`
+
+```sh
+flowlist paste [--file PATH] [--project PATH] [--tag TAG]... [--parent ID] [--dry-run]
+```
+
+Reads an indented outline and creates it as a parent/child tree in one undo
+step, using the same rules as the GUI's `⌘⇧V`: spaces and tabs indent, a deeper
+line is a child, a leading bullet or number is decoration, and a blank line
+starts a new root. A tab after the title is treated as another column and
+ignored.
+
+```sh
+cat outline.txt | flowlist paste --project Website
+flowlist paste --file outline.txt --dry-run
+```
+
+`--project` files every root (children inherit it), `--tag` applies to the
+roots, and `--parent` nests the roots under an existing task. `--dry-run`
+prints the tree with two spaces per level and writes nothing.
+
 ### `list`
 
 ```sh

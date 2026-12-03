@@ -68,6 +68,8 @@ pub enum CliCommand {
     /// Add a task using quick-entry syntax.
     #[command(alias = "capture", alias = "a")]
     Add(AddArgs),
+    /// Create a tree of tasks from an indented outline.
+    Paste(PasteArgs),
     /// List tasks from a perspective, project, tag or saved filter.
     #[command(alias = "ls")]
     List(ListArgs),
@@ -217,6 +219,28 @@ pub struct AddArgs {
     /// Add an absolute custom notification date/time.
     #[arg(long = "custom-notification")]
     pub custom_notifications: Vec<String>,
+    /// Read the task text from stdin (one task; use `paste` for outlines).
+    #[arg(long)]
+    pub stdin: bool,
+}
+
+#[derive(Args, Debug, Clone, Default)]
+pub struct PasteArgs {
+    /// Read the outline from this file instead of stdin (`-` is stdin).
+    #[arg(long, short = 'f', value_name = "PATH")]
+    pub file: Option<PathBuf>,
+    /// File the new roots into a project (a path like `Work/Website` is created).
+    #[arg(long, short = 'p')]
+    pub project: Option<String>,
+    /// Attach a tag to each new root; repeat for several tags.
+    #[arg(long = "tag", short = 't')]
+    pub tags: Vec<String>,
+    /// Make the outline's roots children of this task.
+    #[arg(long)]
+    pub parent: Option<String>,
+    /// Print the tree without writing anything.
+    #[arg(long)]
+    pub dry_run: bool,
 }
 
 #[derive(Args, Debug, Clone, Default)]
@@ -953,6 +977,7 @@ fn try_run() -> Result<()> {
 
     match command {
         CliCommand::Add(args) => cmd_add(&cli, args, &paint),
+        CliCommand::Paste(args) => cmd_paste(&cli, args, &paint),
         CliCommand::List(args) => cmd_list(&cli, args, &paint),
         CliCommand::Done(args) => cmd_done(&cli, args, &paint),
         CliCommand::Edit(args) => cmd_edit(&cli, args, &paint),
@@ -1193,10 +1218,20 @@ fn open_store(cli: &Cli) -> Result<Store> {
 fn cmd_add(cli: &Cli, args: AddArgs, paint: &Paint) -> Result<()> {
     let mut store = open_store(cli)?;
     let mut text = args.text.join(" ");
-    if text.trim().is_empty() && !std::io::stdin().is_terminal() {
+    if args.stdin {
+        if !text.trim().is_empty() {
+            bail!("choose a text argument or --stdin, not both");
+        }
+        if std::io::stdin().is_terminal() {
+            bail!("--stdin needs piped text");
+        }
         let mut buffer = String::new();
         std::io::stdin().read_to_string(&mut buffer)?;
-        text = buffer;
+        text = one_line(&buffer)?;
+    } else if text.trim().is_empty() && !std::io::stdin().is_terminal() {
+        let mut buffer = String::new();
+        std::io::stdin().read_to_string(&mut buffer)?;
+        text = one_line(&buffer)?;
     }
     if text.trim().is_empty() {
         bail!("no task text provided");
@@ -1298,6 +1333,97 @@ fn cmd_add(cli: &Cli, args: AddArgs, paint: &Paint) -> Result<()> {
             paint.green("Added"),
             paint.cyan(task.id.short()),
             paint.bold(&task.title)
+        );
+    }
+    Ok(())
+}
+
+/// One task's text from a pipe; a tree there is a `paste`, not an `add`.
+fn one_line(text: &str) -> Result<String> {
+    let lines: Vec<&str> = text.lines().filter(|line| !line.trim().is_empty()).collect();
+    if lines.len() > 1 {
+        bail!("that is an outline; use `flowlist paste` for a tree of tasks");
+    }
+    Ok(lines.first().map(|line| line.trim().to_string()).unwrap_or_default())
+}
+
+fn cmd_paste(cli: &Cli, args: PasteArgs, paint: &Paint) -> Result<()> {
+    let text = match args.file.as_deref() {
+        Some(path) if path != std::path::Path::new("-") => std::fs::read_to_string(path)
+            .with_context(|| format!("could not read {}", path.display()))?,
+        _ => {
+            if std::io::stdin().is_terminal() {
+                bail!("no outline on stdin; pipe one in or pass --file");
+            }
+            let mut buffer = String::new();
+            std::io::stdin().read_to_string(&mut buffer)?;
+            buffer
+        }
+    };
+    let items = flowlist_core::outline::parse_outline(&text);
+    if items.is_empty() {
+        bail!("no tasks in that text");
+    }
+    if args.dry_run {
+        for item in &items {
+            println!("{}{}", "  ".repeat(item.depth), item.title);
+        }
+        return Ok(());
+    }
+
+    let mut tasks = flowlist_core::outline::new_tasks(&text);
+    let mut store = open_store(cli)?;
+    let parent = match &args.parent {
+        Some(id) => Some(store.db().resolve_task(id)?),
+        None => None,
+    };
+    for task in &mut tasks {
+        if task.parent.is_some() {
+            continue;
+        }
+        task.parent = parent.clone();
+        if parent.is_none()
+            && let Some(project) = &args.project
+        {
+            task.project_path = Some(project.clone());
+        }
+        for tag in &args.tags {
+            if !task.tag_paths.contains(tag) {
+                task.tag_paths.push(tag.clone());
+            }
+        }
+    }
+    let outcome = store.execute(CoreCommand::CreateTasks(tasks))?;
+    let added = outcome.created.len();
+    if cli.json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "label": outcome.label,
+                "created": outcome.created,
+                "added": added,
+            }))?
+        );
+    } else {
+        let destination = match (&args.project, &parent) {
+            (Some(project), _) => format!(" to {project}"),
+            (None, None) => " to Inbox".to_string(),
+            (None, Some(id)) => format!(
+                " under {}",
+                store
+                    .db()
+                    .tasks
+                    .get(id)
+                    .map(|task| task.title.as_str())
+                    .unwrap_or("the parent task")
+            ),
+        };
+        inform!(
+            "{}",
+            paint.green(&format!(
+                "Added {added} {}{destination}",
+                if added == 1 { "task" } else { "tasks" }
+            ))
         );
     }
     Ok(())
