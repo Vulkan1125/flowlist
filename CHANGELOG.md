@@ -14,7 +14,10 @@
 - **Use my location.** Nearby's empty state now offers one-click location
   through CoreLocation, alongside the manual coordinates. The permission
   prompt appears only when the button is pressed; denial leaves the manual
-  fields usable.
+  fields usable. Settings → Nearby has a Location access switch that stops all
+  requests, and explains that Nearby is the only part of Flowlist that reads
+  location. A build without the usage description refuses gracefully instead
+  of crashing.
 
 ## 0.13.3 — 2026-12-02
 

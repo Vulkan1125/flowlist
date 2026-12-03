@@ -97,9 +97,29 @@ unsafe fn start() -> bool {
         ));
     }
 
-    extern "C" fn authorization_changed(manager: &Object, _: Sel) {
+    extern "C" fn authorization_changed(manager: &Object, _: Sel, _manager: *mut Object) {
         unsafe {
             let status: i64 = msg_send![manager, authorizationStatus];
+            match status {
+                3 | 4 => {
+                    let _: () = msg_send![manager, startUpdatingLocation];
+                }
+                1 | 2 => finish(Err(
+                    "Location access was denied. Enable Flowlist in System Settings → Privacy & Security → Location Services."
+                        .to_string(),
+                )),
+                _ => {}
+            }
+        }
+    }
+
+    extern "C" fn legacy_authorization(
+        manager: &Object,
+        _: Sel,
+        _manager: *mut Object,
+        status: i64,
+    ) {
+        unsafe {
             match status {
                 3 | 4 => {
                     let _: () = msg_send![manager, startUpdatingLocation];
@@ -118,6 +138,24 @@ unsafe fn start() -> bool {
     struct Coordinate {
         latitude: f64,
         longitude: f64,
+    }
+
+    let bundle: *mut Object = msg_send![class!(NSBundle), mainBundle];
+    let key: *mut Object = msg_send![
+        class!(NSString),
+        stringWithUTF8String: b"NSLocationWhenInUseUsageDescription\0".as_ptr()
+    ];
+    let description: *mut Object = if bundle.is_null() || key.is_null() {
+        std::ptr::null_mut()
+    } else {
+        msg_send![bundle, objectForInfoDictionaryKey: key]
+    };
+    if description.is_null() {
+        finish(Err(
+            "This build cannot ask for your location. Open the installed Flowlist app and try again."
+                .to_string(),
+        ));
+        return true;
     }
 
     let existing = MANAGER.lock().map(|value| *value).unwrap_or(0);
@@ -151,7 +189,11 @@ unsafe fn start() -> bool {
             );
             declaration.add_method(
                 sel!(locationManagerDidChangeAuthorization:),
-                authorization_changed as extern "C" fn(&Object, Sel),
+                authorization_changed as extern "C" fn(&Object, Sel, *mut Object),
+            );
+            declaration.add_method(
+                sel!(locationManager:didChangeAuthorizationStatus:),
+                legacy_authorization as extern "C" fn(&Object, Sel, *mut Object, i64),
             );
         }
         declaration.register();
@@ -193,4 +235,17 @@ unsafe fn start() -> bool {
         *value = delegate as usize;
     }
     true
+}
+
+
+#[cfg(test)]
+mod tests {
+    /// Outside an app bundle there is no usage description. The request must
+    /// fail with a message instead of letting TCC kill the process.
+    #[test]
+    fn a_bare_binary_refuses_instead_of_crashing() {
+        let receiver = super::request().expect("a receiver");
+        let result = futures::executor::block_on(receiver).expect("a reply");
+        assert!(result.is_err(), "a bare binary has no location permission");
+    }
 }

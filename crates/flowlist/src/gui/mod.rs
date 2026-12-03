@@ -828,6 +828,8 @@ pub struct FlowlistApp {
     favicon_misses: Rc<RefCell<BTreeSet<String>>>,
     /// The Nearby map snapshot, pins and in-flight request.
     nearby_map: Rc<RefCell<nearby_map::MapState>>,
+    /// Ask macOS for the current location from Nearby, per device.
+    location_enabled: bool,
     /// The located tag selected in Nearby, and the centre the map was asked
     /// to focus. `None` follows the library location.
     nearby_tag: Option<TagId>,
@@ -1307,6 +1309,7 @@ impl FlowlistApp {
         // inspector visible. Later launches remember the last choice.
         let show_inspector = session.inspector.unwrap_or(true) || session.window.is_none();
         let vim_mode = session.vim_mode.unwrap_or(true);
+        let location_enabled = session.location_enabled.unwrap_or(true);
         let due_notifications = session.notifications.unwrap_or(false);
         let calendar_events_enabled = session.calendar_events.unwrap_or(false);
         let calendar_hidden = session.calendar_hidden.clone();
@@ -1573,6 +1576,7 @@ impl FlowlistApp {
             keep_completed_subtasks,
             hide_empty_views,
             vim_mode,
+            location_enabled,
             due_notifications,
             calendar_events_enabled,
             calendar_events: Vec::new(),
@@ -2162,6 +2166,7 @@ impl FlowlistApp {
             keep_completed_subtasks: Some(self.keep_completed_subtasks),
             hide_empty_views: Some(self.hide_empty_views),
             vim_mode: Some(self.vim_mode),
+            location_enabled: Some(self.location_enabled),
             notes_read_mode: Some(self.notes_read_preference),
             close_capture_after_paste: Some(self.close_capture_after_paste),
             notifications: Some(self.due_notifications),
@@ -6876,6 +6881,11 @@ impl FlowlistApp {
 
     /// Ask CoreLocation for one fix, then store it as the Nearby centre.
     pub(super) fn use_current_location(&mut self, cx: &mut Context<Self>) {
+        if !self.location_enabled {
+            self.toast = Some("Location access is off. Enable it in Settings → Nearby.".to_string());
+            cx.notify();
+            return;
+        }
         let Some(receiver) = location::request() else {
             self.toast = Some("A location request is already running".to_string());
             cx.notify();
@@ -7615,6 +7625,7 @@ impl FlowlistApp {
                 radius,
                 trash_days,
                 vim_mode,
+                location_enabled,
                 notifications,
                 calendar_events,
                 calendar_hidden,
@@ -7754,6 +7765,7 @@ impl FlowlistApp {
                     }
                 }
                 self.vim_mode = *vim_mode;
+                self.location_enabled = *location_enabled;
         self.close_capture_after_paste = *close_capture_after_paste;
                 self.due_notifications = *notifications;
                 self.forecast_due_only = *forecast_due_only;

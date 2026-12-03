@@ -5288,30 +5288,34 @@ impl FlowlistApp {
                 .p_8()
                 .child(self.render_empty(
                     "Set your location",
-                    "Use your Mac's location, or enter coordinates from Settings → Nearby.",
+                    if self.location_enabled {
+                        "Use your Mac's location, or enter coordinates."
+                    } else {
+                        "Location access is off. Turn it on in Settings → Nearby, or enter coordinates."
+                    },
                 ));
-            empty = empty.child(
+            let mut buttons = div().flex().items_center().gap_2();
+            if self.location_enabled {
+                buttons = buttons.child(
+                    div()
+                        .id("use-location")
+                        .child(widgets::button(theme, "Use my location", true))
+                        .on_click(cx.listener(|this, _, _, cx| this.use_current_location(cx))),
+                );
+            }
+            buttons = buttons.child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .id("use-location")
-                            .child(widgets::button(theme, "Use my location", true))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.use_current_location(cx)
-                            })),
-                    )
-                    .child(
-                        div()
-                            .id("set-location")
-                            .child(widgets::button(theme, "Enter coordinates", false))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.open_modal(super::modals::Modal::location(this), cx)
-                            })),
-                    ),
+                    .id("set-location")
+                    .child(widgets::button(
+                        theme,
+                        "Enter coordinates",
+                        !self.location_enabled,
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.open_modal(super::modals::Modal::location(this), cx)
+                    })),
             );
+            empty = empty.child(buttons);
             return empty.into_any_element();
         }
 

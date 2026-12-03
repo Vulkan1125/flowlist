@@ -250,6 +250,8 @@ pub enum Modal {
         radius: TextBuffer,
         trash_days: TextBuffer,
         vim_mode: bool,
+        /// Ask macOS for the current location from Nearby, per device.
+        location_enabled: bool,
         /// Close the capture panel after a pasted outline, per device.
         close_capture_after_paste: bool,
         /// Due-date reminders, per device.
@@ -749,6 +751,7 @@ impl Modal {
             radius: TextBuffer::new(settings.nearby_radius_km.to_string()),
             trash_days: TextBuffer::new(settings.trash_retention_days.to_string()),
             vim_mode: app.vim_mode,
+            location_enabled: app.location_enabled,
             close_capture_after_paste: app.close_capture_after_paste,
             notifications: app.due_notifications,
             calendar_events: app.calendar_events_enabled,
@@ -10835,10 +10838,45 @@ impl FlowlistApp {
     }
 
     fn render_nearby_settings(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let enabled = matches!(
+            &self.modal,
+            Some(Modal::Settings {
+                location_enabled: true,
+                ..
+            })
+        );
+        let access = self.settings_card(
+            "Location access",
+            Some(
+                "Only Nearby can ask macOS for your location. Nothing else in Flowlist reads it. Turning this off stops every location request; permission can also be revoked in System Settings → Privacy & Security → Location Services.",
+            ),
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(div().flex_1().text_sm().child("Use my location"))
+                .child(
+                    div()
+                        .id("modal-location-access")
+                        .child(widgets::switch(theme, enabled))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(Modal::Settings {
+                                location_enabled, ..
+                            }) = &mut this.modal
+                            {
+                                *location_enabled = !*location_enabled;
+                            }
+                            cx.notify();
+                        })),
+                ),
+        );
         div()
             .flex()
             .flex_col()
             .gap_3()
+            .child(access)
             .child(self.settings_card(
                 "Distance",
                 Some("Radius around the library location."),
