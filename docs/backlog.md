@@ -217,7 +217,10 @@ integrations are tracked separately and are not part of this phase.
       subject, body and attachments into a task, and the GUI shows a
       confirmation sheet first. A share extension still needs Developer ID
       signing.
-- [ ] **Nearby map** — map view alongside the distance-sorted list.
+- [ ] **Nearby map** — map view alongside the distance-sorted list; wide
+      windows put the tasks on the left and the map on the right. MapKit
+      snapshot, one pin per located tag with task counts, selection sync and
+      an offline schematic fallback (`NFGS8RQE`, 5h).
 - [ ] **Review calendar** — a calendar of upcoming review dates beside the
       review list.
 - [ ] **Archive and resolved-item cleanup** — a true compacted archive
@@ -244,6 +247,18 @@ about how results read and compose.
 - [x] `stats`: compact bars per project and due bucket.
 - [x] Group headings render as headings in text, table and TSV.
 - [x] A closed pipe (`| head`) ends with SIGPIPE instead of a panic.
+
+### Windows port (filed 2026-12-03)
+
+Tracked as ten tasks in Flowlist/Windows: a cross-platform CI matrix, CLI on
+Windows/PowerShell, the first GUI build, notifications and full-screen
+reminders, quick capture, DWM vibrancy, installer/update/uninstall/startup,
+calendar events (ICS first), map strategy (schematic first, licensed tiles
+later) and cross-platform PDF previews.
+
+Guiding rules: everything stays local-first — the map and calendar are
+optional enrichment; MapKit imagery is never persisted to disk; GUI probes
+stay local while CI owns build and test.
 
 ### Phase 6 — Android parity and reminder polish
 
