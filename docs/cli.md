@@ -318,6 +318,7 @@ flowlist project edit <ID> [--name ...] [--note ...] [--folder <PATH>|none] \
   [--restore-notification TYPE]... [--custom-notification DATE]... \
   [--clear-custom-notifications]
 flowlist project status <ID> active|on-hold|done|dropped
+flowlist project move <ID> [--folder <PATH>|none] [--before <ID>|--after <ID>|--start]
 flowlist project archive <ID>... [--undo]
 flowlist project delete <ID>      # tasks move to Trash; undo restores both
 flowlist project review <ID> [--on DATE]
@@ -328,6 +329,11 @@ flowlist folder rename <ID> <NAME>
 flowlist folder archive <ID> [--undo]  # every project inside the folder
 flowlist folder remove <ID>      # nested folders and projects go too; tasks move to Trash
 ```
+
+`project move` reorders a project among its siblings or files it into another
+folder. With no `--folder`, it stays where it is; `none` moves it to the library
+root; `--before`, `--after` and `--start` choose the position, and the last wins
+in a fresh folder.
 
 Project icons: `project`, `folder`, `star`, `briefcase`, `home`, `heart`,
 `book`, `code`, `rocket`, `coffee`, and more, or one emoji such as `🏃`. Like task attachments, project attachments

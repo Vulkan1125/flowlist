@@ -10,8 +10,8 @@ use clap::{Args, CommandFactory, Parser, Subcommand};
 use serde_json::json;
 
 use flowlist_core::command::{
-    Command as CoreCommand, NewProject, ProjectPatch, SettingsPatch, TagPatch, TaskPatch,
-    TaskPlacement,
+    Command as CoreCommand, ContainerPlacement, NewProject, ProjectPatch, SettingsPatch, TagPatch,
+    TaskPatch, TaskPlacement,
 };
 use flowlist_core::db::{ContainerPosition, Db, Position};
 use flowlist_core::ids::{
@@ -705,6 +705,22 @@ pub enum ProjectCommand {
     },
     /// Edit project fields.
     Edit(ProjectEditArgs),
+    /// Move a project within its folder or to another folder.
+    Move {
+        id: String,
+        /// Destination folder (a path); `none` moves it to the library root.
+        #[arg(long)]
+        folder: Option<String>,
+        /// Place it before this project.
+        #[arg(long, conflicts_with_all = ["after", "start"])]
+        before: Option<String>,
+        /// Place it after this project.
+        #[arg(long, conflicts_with_all = ["start"])]
+        after: Option<String>,
+        /// Place it first in its folder.
+        #[arg(long)]
+        start: bool,
+    },
 }
 
 #[derive(Args, Debug, Clone)]
@@ -3690,6 +3706,48 @@ fn cmd_project(cli: &Cli, args: ProjectArgs, paint: &Paint) -> Result<()> {
                     paint.green("Reviewed"),
                     paint.cyan(id.short()),
                     project.next_review.format("%b %-d")
+                );
+            }
+        }
+        ProjectCommand::Move {
+            id,
+            folder,
+            before,
+            after,
+            start,
+        } => {
+            let id = resolve_project(store.db(), &id)?;
+            let parent = match &folder {
+                Some(path) if path.eq_ignore_ascii_case("none") => None,
+                Some(path) => Some(resolve_folder(store.db(), path)?),
+                None => store
+                    .db()
+                    .projects
+                    .get(&id)
+                    .and_then(|project| project.folder.clone()),
+            };
+            let position = if let Some(before) = before {
+                ContainerPosition::Before(ContainerId::Project(resolve_project(
+                    store.db(),
+                    &before,
+                )?))
+            } else if let Some(after) = after {
+                ContainerPosition::After(ContainerId::Project(resolve_project(store.db(), &after)?))
+            } else if start {
+                ContainerPosition::Start
+            } else {
+                ContainerPosition::End
+            };
+            store.execute(CoreCommand::MoveProject {
+                id: id.clone(),
+                placement: ContainerPlacement { parent, position },
+            })?;
+            if !cli.json {
+                inform!(
+                    "{} {}  {}",
+                    paint.green("Moved project"),
+                    paint.cyan(id.short()),
+                    store.db().project_path(&id)
                 );
             }
         }

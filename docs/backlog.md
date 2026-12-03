@@ -248,17 +248,24 @@ about how results read and compose.
 - [x] Group headings render as headings in text, table and TSV.
 - [x] A closed pipe (`| head`) ends with SIGPIPE instead of a panic.
 
-### Windows port (filed 2026-12-03)
+### Cross-platform port (filed 2026-12-03)
 
-Tracked as ten tasks in Flowlist/Windows: a cross-platform CI matrix, CLI on
-Windows/PowerShell, the first GUI build, notifications and full-screen
-reminders, quick capture, DWM vibrancy, installer/update/uninstall/startup,
-calendar events (ICS first), map strategy (schematic first, licensed tiles
-later) and cross-platform PDF previews.
+Shared work lives in **Flowlist/Cross-platform**: the CI matrix, platform
+capability traits, ICS calendar source, map provider and cache policy, and the
+cross-platform PDF renderer.
 
-Guiding rules: everything stays local-first — the map and calendar are
-optional enrichment; MapKit imagery is never persisted to disk; GUI probes
-stay local while CI owns build and test.
+**Flowlist/Windows** owns the CLI/PowerShell work, the first GUI build,
+notifications and full-screen reminders, quick capture, DWM vibrancy,
+installer/update/uninstall/startup, and optional Outlook calendars.
+
+**Flowlist/Linux** owns the CLI/packaging checks, the first GUI build,
+D-Bus notifications and full-screen reminders, quick capture and the X11 or
+portal hotkey, desktop integration and AppImage packaging, translucency,
+Evolution calendars and the schematic Nearby map.
+
+Guiding rules: everything stays local-first — map and calendar are optional
+enrichment; MapKit imagery is never persisted to disk; GUI probes stay local
+while CI owns build and test.
 
 ### Phase 6 — Android parity and reminder polish
 
