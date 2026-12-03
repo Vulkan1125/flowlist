@@ -25,6 +25,7 @@ use super::drag::{
     column_resize_ghost, content_scroll_ghost, ghost, resize_ghost,
 };
 use super::icons::{self, Icon};
+use super::platform_keys;
 use super::widgets::TipExt;
 use super::{
     DateField, EditField, FlowlistApp, FocusArea, View, calendar, group_label, group_slug,
@@ -2278,9 +2279,9 @@ impl FlowlistApp {
                                         cx,
                                         theme,
                                         if self.search_library {
-                                            "Whole library · ⌘⇧F for this view"
+                                            platform_keys("Whole library · ⌘⇧F for this view")
                                         } else {
-                                            "This view · ⌘⇧F for everything"
+                                            platform_keys("This view · ⌘⇧F for everything")
                                         },
                                     )
                                     .child(widgets::toggle_chip(
@@ -3049,12 +3050,12 @@ impl FlowlistApp {
                 let (title, detail) = if self.search_library {
                     (
                         "No matches",
-                        "No match in the library. ⌘⇧F limits search to this view.",
+                        platform_keys("No match in the library. ⌘⇧F limits search to this view."),
                     )
                 } else {
                     (
                         "No matches",
-                        "No match in this view. ⌘⇧F searches everything.",
+                        platform_keys("No match in this view. ⌘⇧F searches everything."),
                     )
                 };
                 return self.render_empty(title, detail).into_any_element();

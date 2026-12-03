@@ -22,6 +22,7 @@ use super::drag::{
     inspector_scroll_ghost, notes_scroll_ghost,
 };
 use super::icons::Icon;
+use super::platform_keys;
 use super::widgets::TipExt;
 use super::{
     BatchDraft, BatchField, ClockUnit, DateField, DatePickerStep, EditField, FlowlistApp,
@@ -4569,7 +4570,7 @@ impl FlowlistApp {
                     "Undo",
                 )
                 .opacity(if self.notes_undo.is_empty() { 0.4 } else { 1.0 })
-                .flow_tip(self, cx, theme, "Undo (⌘Z)")
+                .flow_tip(self, cx, theme, platform_keys("Undo (⌘Z)"))
                 .on_click(cx.listener(|this, _, _, cx| this.note_undo(cx))),
             )
             .child(
@@ -4579,7 +4580,7 @@ impl FlowlistApp {
                     "Redo",
                 )
                 .opacity(if self.notes_redo.is_empty() { 0.4 } else { 1.0 })
-                .flow_tip(self, cx, theme, "Redo (⌘⇧Z)")
+                .flow_tip(self, cx, theme, platform_keys("Redo (⌘⇧Z)"))
                 .on_click(cx.listener(|this, _, _, cx| this.note_redo(cx))),
             )
             .child(divider())
@@ -4613,14 +4614,14 @@ impl FlowlistApp {
                     div().child("B").font_weight(gpui::FontWeight::BOLD),
                     "Bold",
                 )
-                .flow_tip(self, cx, theme, "Bold (⌘B)")
+                .flow_tip(self, cx, theme, platform_keys("Bold (⌘B)"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.wrap_note_selection("**", "**", cx)
                 })),
             )
             .child(
                 titled("notes-italic", div().child("I").italic(), "Italic")
-                    .flow_tip(self, cx, theme, "Italic (⌘I)")
+                    .flow_tip(self, cx, theme, platform_keys("Italic (⌘I)"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.wrap_note_selection("*", "*", cx)
                     })),
@@ -4642,7 +4643,7 @@ impl FlowlistApp {
                     div().child("U").underline(),
                     "Underline",
                 )
-                .flow_tip(self, cx, theme, "Underline (⌘U)")
+                .flow_tip(self, cx, theme, platform_keys("Underline (⌘U)"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.wrap_note_selection("++", "++", cx)
                 })),
@@ -4653,7 +4654,7 @@ impl FlowlistApp {
                     div().child("`").font_family("Menlo"),
                     "Code",
                 )
-                .flow_tip(self, cx, theme, "Inline code (⌘`)")
+                .flow_tip(self, cx, theme, platform_keys("Inline code (⌘`)"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.wrap_note_selection("`", "`", cx)
                 })),
@@ -4661,17 +4662,17 @@ impl FlowlistApp {
             .child(divider())
             .child(
                 titled("notes-bullet", div().child("•"), "Bullet")
-                    .flow_tip(self, cx, theme, "Bullet list (⌘⇧8)")
+                    .flow_tip(self, cx, theme, platform_keys("Bullet list (⌘⇧8)"))
                     .on_click(cx.listener(|this, _, _, cx| this.set_note_block("- ", cx))),
             )
             .child(
                 titled("notes-numbered", div().child("1."), "Number")
-                    .flow_tip(self, cx, theme, "Numbered list (⌘⇧7)")
+                    .flow_tip(self, cx, theme, platform_keys("Numbered list (⌘⇧7)"))
                     .on_click(cx.listener(|this, _, _, cx| this.set_note_block("1. ", cx))),
             )
             .child(
                 titled("notes-quote", div().child("❝"), "Quote")
-                    .flow_tip(self, cx, theme, "Quote (⌘⇧9)")
+                    .flow_tip(self, cx, theme, platform_keys("Quote (⌘⇧9)"))
                     .on_click(cx.listener(|this, _, _, cx| this.set_note_block("> ", cx))),
             )
             .child(divider())
@@ -4679,7 +4680,7 @@ impl FlowlistApp {
             .child(divider())
             .child(
                 titled("notes-font-minus", div().child("A−"), "Smaller")
-                    .flow_tip(self, cx, theme, "Smaller text (⌘-)")
+                    .flow_tip(self, cx, theme, platform_keys("Smaller text (⌘-)"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.adjust_note_font(-1.0, cx)
                     })),
@@ -4703,7 +4704,7 @@ impl FlowlistApp {
             )
             .child(
                 titled("notes-font-plus", div().child("A+"), "Larger")
-                    .flow_tip(self, cx, theme, "Larger text (⌘=)")
+                    .flow_tip(self, cx, theme, platform_keys("Larger text (⌘=)"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.adjust_note_font(1.0, cx)
                     })),

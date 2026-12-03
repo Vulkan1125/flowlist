@@ -6,6 +6,7 @@
 //! Completing goes through the ordinary command layer, which keeps Undo
 //! working in the main window.
 
+use super::platform_keys;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -439,9 +440,11 @@ impl Render for Reminder {
                                         cx,
                                     )),
                             )
-                            .child(div().text_xs().text_color(theme.text_faint).child(format!(
-                                "{position} · Esc dismisses · S cycles snooze · Enter snoozes · ⌘Enter completes"
-                            ))),
+                            .child(div().text_xs().text_color(theme.text_faint).child(
+                                platform_keys(&format!(
+                                    "{position} · Esc dismisses · S cycles snooze · Enter snoozes · ⌘Enter completes"
+                                )),
+                            )),
                     ),
             )
     }

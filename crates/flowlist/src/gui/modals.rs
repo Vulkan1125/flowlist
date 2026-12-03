@@ -35,6 +35,7 @@ use super::perspective::{
 use super::screen_picker;
 use super::text::TextBuffer;
 use super::theme::{self, Appearance, PLAIN_ACCENTS, Theme, ThemeKind};
+use super::platform_keys;
 use super::widgets::TipExt;
 use super::session::RowLayout;
 use super::{FlowlistApp, FocusArea, icons, widgets};
@@ -42,6 +43,11 @@ use crate::app_icon::{self, AppIcon};
 
 /// The smallest thumb Zed's regular scrollbar uses.
 const SETTINGS_SCROLL_MIN_THUMB: f32 = 25.0;
+
+#[cfg(target_os = "macos")]
+const PASTE_OUTLINE_HINT: &str = "⌘⇧V files a pasted outline as a task tree.";
+#[cfg(not(target_os = "macos"))]
+const PASTE_OUTLINE_HINT: &str = "Ctrl+Shift+V files a pasted outline as a task tree.";
 
 /// What a rename sheet is editing. Keeping the typed id means a rename can
 /// never accidentally target the wrong entity kind.
@@ -2976,7 +2982,7 @@ impl FlowlistApp {
                         div()
                             .text_xs()
                             .text_color(theme.text_faint)
-                            .child("⌘↵ to add"),
+                            .child(platform_keys("⌘↵ to add")),
                     );
             }
             card = card.child(
@@ -8431,10 +8437,12 @@ impl FlowlistApp {
                         ),
                 )
                 .child(grid)
-                .child(div().text_xs().text_color(theme.text_faint).child(format!(
-                    "{} · {} · ⌘T light/dark · ⇧⌘T next family",
-                    selected.hint(),
-                    appearance.label(),
+                .child(div().text_xs().text_color(theme.text_faint).child(platform_keys(
+                    &format!(
+                        "{} · {} · ⌘T light/dark · ⇧⌘T next family",
+                        selected.hint(),
+                        appearance.label()
+                    ),
                 ))),
         );
 
@@ -10593,7 +10601,7 @@ impl FlowlistApp {
                     .whitespace_normal()
                     .text_color(theme.text_faint)
                     .child(
-                        "hjkl motions, counts, operators and pane focus. ⌘ shortcuts stay available.",
+                        platform_keys("hjkl motions, counts, operators and pane focus. ⌘ shortcuts stay available."),
                     ),
             );
         let close_capture = matches!(
@@ -10605,7 +10613,7 @@ impl FlowlistApp {
         );
         let capture_card = self.settings_card(
             "Quick capture",
-            Some("⌘⇧V files a pasted outline as a task tree."),
+            Some(PASTE_OUTLINE_HINT),
             div()
                 .flex()
                 .items_center()
@@ -12441,7 +12449,7 @@ fn help_body(theme: super::theme::Theme) -> impl IntoElement {
                     .gap_2()
                     .child(
                         div()
-                            .w(px(92.))
+                            .w(px(if cfg!(windows) { 112. } else { 92. }))
                             .px_2()
                             .py_0p5()
                             .rounded_sm()
@@ -12449,7 +12457,7 @@ fn help_body(theme: super::theme::Theme) -> impl IntoElement {
                             .border_color(theme.border)
                             .text_xs()
                             .text_color(theme.text_dim)
-                            .child(key),
+                            .child(platform_keys(key)),
                     )
                     .child(div().text_sm().text_color(theme.text_dim).child(label)),
             );

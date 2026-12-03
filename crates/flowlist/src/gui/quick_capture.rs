@@ -33,6 +33,8 @@ use gpui::{
     WindowBounds, WindowKind, WindowOptions, div, font, prelude::*, px, size,
 };
 
+use super::command_modifier;
+use super::platform_keys;
 use super::FlowlistApp;
 use super::icons::{self, Icon};
 use super::session::Session;
@@ -342,7 +344,7 @@ impl QuickCapture {
             self.dismiss(window, cx, true);
             return;
         }
-        if mods.platform && matches!(stroke.key.as_str(), "enter" | "return") {
+        if command_modifier(&mods) && matches!(stroke.key.as_str(), "enter" | "return") {
             self.capture(true, window, cx);
             return;
         }
@@ -356,34 +358,34 @@ impl QuickCapture {
         }
         // A whole outline lands at once: one task per line, indentation as
         // subtasks. Plain ⌘V still pastes text into the one-line field.
-        if mods.platform && mods.shift && stroke.key == "v" {
+        if command_modifier(&mods) && mods.shift && stroke.key == "v" {
             self.paste_outline(window, cx);
             return;
         }
 
-        let paste = if mods.platform && stroke.key == "v" {
+        let paste = if command_modifier(&mods) && stroke.key == "v" {
             cx.read_from_clipboard().and_then(|item| item.text())
         } else {
             None
         };
-        if mods.platform && stroke.key == "a" {
+        if command_modifier(&mods) && stroke.key == "a" {
             self.buffer.select_all();
             cx.notify();
             return;
         }
-        if mods.platform && stroke.key == "c" {
+        if command_modifier(&mods) && stroke.key == "c" {
             let text = self.buffer.selected_text();
             cx.write_to_clipboard(ClipboardItem::new_string(text));
             return;
         }
-        if mods.platform && stroke.key == "x" {
+        if command_modifier(&mods) && stroke.key == "x" {
             let text = self.buffer.selected_text();
             cx.write_to_clipboard(ClipboardItem::new_string(text));
             self.buffer.delete_selection();
             cx.notify();
             return;
         }
-        if mods.platform && stroke.key == "w" {
+        if command_modifier(&mods) && stroke.key == "w" {
             self.dismiss(window, cx, true);
             return;
         }
@@ -654,7 +656,7 @@ impl QuickCapture {
                             .flex()
                             .items_center()
                             .gap_1()
-                            .child(key_hint(theme, "⌘⏎"))
+                            .child(key_hint(theme, platform_keys("⌘⏎")))
                             .child(label(theme, "Add & open")),
                     )
                     .child(
@@ -662,7 +664,7 @@ impl QuickCapture {
                             .flex()
                             .items_center()
                             .gap_1()
-                            .child(key_hint(theme, "⌘⇧V"))
+                            .child(key_hint(theme, platform_keys("⌘⇧V")))
                             .child(label(theme, "Paste outline")),
                     ),
             )

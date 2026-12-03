@@ -78,6 +78,34 @@ use drag::{DragFolder, DragProject, DragTask};
 use icons::Icon;
 
 pub use session::{FocusTarget, Session, View};
+
+/// The command modifier for text-editing and app shortcuts. GPUI calls the
+/// Windows key `platform` on Windows, but Flowlist follows the native habit:
+/// Command on macOS, Control on Windows and Linux.
+pub(super) fn command_modifier(mods: &gpui::Modifiers) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        mods.platform
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        mods.control
+    }
+}
+
+/// Render shortcut notation for the host platform. The help sheet and tooltips
+/// use the macOS symbols internally; Windows and Linux show Ctrl/Shift/Alt.
+pub(super) fn platform_keys(text: &str) -> String {
+    if cfg!(target_os = "macos") {
+        return text.to_string();
+    }
+    text.replace('⌘', "Ctrl+")
+        .replace('⇧', "Shift+")
+        .replace('⌥', "Alt+")
+        .replace('↵', "Enter")
+        .replace('⌫', "Backspace")
+        .replace('⌦', "Delete")
+}
 use theme::{Appearance, Theme};
 use widgets::TipExt;
 
@@ -3230,7 +3258,7 @@ impl FlowlistApp {
     fn handle_quick_open_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let stroke = &event.keystroke;
         let mods = stroke.modifiers;
-        if mods.platform && stroke.key == "o" {
+        if command_modifier(&mods) && stroke.key == "o" {
             self.close_quick_open(cx);
             return;
         }
@@ -3264,19 +3292,19 @@ impl FlowlistApp {
             }
             _ => {}
         }
-        let paste = if mods.platform && stroke.key == "v" {
+        let paste = if command_modifier(&mods) && stroke.key == "v" {
             cx.read_from_clipboard().and_then(|item| item.text())
         } else {
             None
         };
-        if mods.platform && stroke.key == "a" {
+        if command_modifier(&mods) && stroke.key == "a" {
             if let Some(state) = &mut self.quick_open {
                 state.query.select_all();
             }
             cx.notify();
             return;
         }
-        if mods.platform && (stroke.key == "c" || stroke.key == "x") {
+        if command_modifier(&mods) && (stroke.key == "c" || stroke.key == "x") {
             if let Some(state) = &mut self.quick_open {
                 let text = state.query.selected_text();
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
@@ -4561,10 +4589,10 @@ impl FlowlistApp {
         } else {
             "Moved to Trash"
         };
-        self.toast = Some(format!(
+        self.toast = Some(platform_keys(&format!(
             "{verb} {} · ⌘Z to undo",
             plural(count, "task", "tasks")
-        ));
+        )));
         self.save_session();
         cx.notify();
     }
@@ -6758,7 +6786,7 @@ impl FlowlistApp {
 
     fn trash_subtask(&mut self, id: TaskId, cx: &mut Context<Self>) {
         self.execute(Command::DeleteTasks { ids: vec![id] });
-        self.toast = Some("Moved subtask to Trash · ⌘Z to undo".to_string());
+        self.toast = Some(platform_keys("Moved subtask to Trash · ⌘Z to undo"));
         cx.notify();
     }
 
@@ -7577,9 +7605,9 @@ impl FlowlistApp {
                 self.selected.clear();
                 self.anchor = None;
                 self.toast = Some(if *whole {
-                    "Moved the repeating series to Trash · ⌘Z to undo".to_string()
+                    platform_keys("Moved the repeating series to Trash · ⌘Z to undo")
                 } else {
-                    format!("Moved {} occurrence(s) to Trash · ⌘Z to undo", ids.len())
+                    platform_keys(&format!("Moved {} occurrence(s) to Trash · ⌘Z to undo", ids.len()))
                 });
             }
             modals::Modal::HideSubtasks { id, .. } => {
@@ -8161,7 +8189,7 @@ impl FlowlistApp {
 
         // GPUI does not install an application menu, so macOS never gets a
         // Quit item to bind ⌘Q to. Handle the standard chord here instead.
-        if mods.platform && !mods.shift && stroke.key == "q" {
+        if command_modifier(&mods) && !mods.shift && stroke.key == "q" {
             cx.quit();
             return;
         }
@@ -8176,19 +8204,19 @@ impl FlowlistApp {
                     .max(line);
                 match stroke.key.as_str() {
                     "escape" => self.close_notes_expanded(false, cx),
-                    "enter" | "return" if mods.platform => self.close_notes_expanded(true, cx),
+                    "enter" | "return" if command_modifier(&mods) => self.close_notes_expanded(true, cx),
                     "space" if mods.shift => self.scroll_notes_reader(-page, cx),
                     "space" => self.scroll_notes_reader(page, cx),
                     "pagedown" => self.scroll_notes_reader(page, cx),
                     "pageup" => self.scroll_notes_reader(-page, cx),
                     "down" => self.scroll_notes_reader(line, cx),
                     "up" => self.scroll_notes_reader(-line, cx),
-                    "j" if !mods.platform => self.scroll_notes_reader(line, cx),
-                    "k" if !mods.platform => self.scroll_notes_reader(-line, cx),
-                    "g" if !mods.platform && mods.shift => {
+                    "j" if !command_modifier(&mods) => self.scroll_notes_reader(line, cx),
+                    "k" if !command_modifier(&mods) => self.scroll_notes_reader(-line, cx),
+                    "g" if !command_modifier(&mods) && mods.shift => {
                         self.scroll_notes_reader(f32::INFINITY, cx)
                     }
-                    "g" if !mods.platform => self.scroll_notes_reader(f32::NEG_INFINITY, cx),
+                    "g" if !command_modifier(&mods) => self.scroll_notes_reader(f32::NEG_INFINITY, cx),
                     "home" => self.scroll_notes_reader(f32::NEG_INFINITY, cx),
                     "end" => self.scroll_notes_reader(f32::INFINITY, cx),
                     _ => {}
@@ -8199,7 +8227,7 @@ impl FlowlistApp {
             self.editing = Some(EditField::Notes);
             self.suggestion_engaged = false;
             self.suggestion_index = 0;
-            if mods.platform && stroke.key == "z" {
+            if command_modifier(&mods) && stroke.key == "z" {
                 if mods.shift {
                     self.note_redo(cx);
                 } else {
@@ -8207,28 +8235,28 @@ impl FlowlistApp {
                 }
                 return;
             }
-            if mods.platform && stroke.key == "y" {
+            if command_modifier(&mods) && stroke.key == "y" {
                 self.note_redo(cx);
                 return;
             }
-            let typing = !mods.platform
+            let typing = !command_modifier(&mods)
                 && (stroke.key_char.is_some()
                     || matches!(stroke.key.as_str(), "backspace" | "delete"));
-            let pasting = mods.platform && stroke.key == "v";
+            let pasting = command_modifier(&mods) && stroke.key == "v";
             if typing || pasting {
                 self.note_snapshot();
             }
             // Enter belongs to the note before any generic field or app
             // shortcut gets a chance to commit it. ⌘⏎ is the only save chord.
-            if mods.platform && (stroke.key == "enter" || stroke.key == "return") {
+            if command_modifier(&mods) && (stroke.key == "enter" || stroke.key == "return") {
                 self.close_notes_expanded(true, cx);
                 return;
             }
-            if !mods.platform && !mods.shift && (stroke.key == "enter" || stroke.key == "return") {
+            if !command_modifier(&mods) && !mods.shift && (stroke.key == "enter" || stroke.key == "return") {
                 self.notes_newline(cx);
                 return;
             }
-            if !mods.platform && stroke.key == "tab" {
+            if !command_modifier(&mods) && stroke.key == "tab" {
                 self.indent_note_lines(mods.shift, cx);
                 return;
             }
@@ -8238,7 +8266,7 @@ impl FlowlistApp {
             self.handle_quick_open_key(event, cx);
             return;
         }
-        if mods.platform
+        if command_modifier(&mods)
             && stroke.key == "l"
             && self.modal.is_none()
             && matches!(self.view, View::Builtin(BuiltinPerspective::Nearby))
@@ -8246,7 +8274,7 @@ impl FlowlistApp {
             self.open_modal(modals::Modal::place_search(self), cx);
             return;
         }
-        if mods.platform && stroke.key == "o" && self.modal.is_none() {
+        if command_modifier(&mods) && stroke.key == "o" && self.modal.is_none() {
             if mods.shift {
                 self.open_modal(
                     modals::Modal::Import {
@@ -8274,7 +8302,7 @@ impl FlowlistApp {
         if self.preview.is_some() {
             match stroke.key.as_str() {
                 "escape" => self.close_preview(cx),
-                "o" if !mods.platform && !mods.control && !mods.alt => {
+                "o" if !command_modifier(&mods) && !mods.control && !mods.alt => {
                     self.open_preview_external(cx);
                 }
                 "right" | "down" | "pagedown" | "j" => self.step_preview_page(1, cx),
@@ -8287,11 +8315,11 @@ impl FlowlistApp {
         }
 
         if self.notes_expanded {
-            if !mods.platform && stroke.key == "escape" {
+            if !command_modifier(&mods) && stroke.key == "escape" {
                 self.close_notes_expanded(false, cx);
                 return;
             }
-            if mods.platform && (stroke.key == "enter" || stroke.key == "return") {
+            if command_modifier(&mods) && (stroke.key == "enter" || stroke.key == "return") {
                 self.close_notes_expanded(true, cx);
                 return;
             }
@@ -8300,7 +8328,7 @@ impl FlowlistApp {
         if self.focus == FocusArea::Modal {
             // Enter belongs to the multi-line notes; it inserts a line break
             // there instead of filing the sheet.
-            if !mods.platform
+            if !command_modifier(&mods)
                 && matches!(stroke.key.as_str(), "enter" | "return")
                 && self
                     .modal
@@ -8368,7 +8396,7 @@ impl FlowlistApp {
                         cx.notify();
                         return;
                     }
-                    "enter" | "return" if !mods.platform && len > 0 => {
+                    "enter" | "return" if !command_modifier(&mods) && len > 0 => {
                         let value = choices[current.min(len - 1)].1.clone();
                         self.choose_email_project(value, cx);
                         return;
@@ -8415,7 +8443,7 @@ impl FlowlistApp {
                         cx.notify();
                         return;
                     }
-                    "enter" | "return" if !mods.platform => {
+                    "enter" | "return" if !command_modifier(&mods) => {
                         if len > 0 && fresh {
                             self.choose_place_at(current, cx);
                         } else {
@@ -8464,7 +8492,7 @@ impl FlowlistApp {
                         cx.notify();
                         return;
                     }
-                    "enter" | "return" if !mods.platform && len > 0 && fresh => {
+                    "enter" | "return" if !command_modifier(&mods) && len > 0 && fresh => {
                         let place = match &self.modal {
                             Some(modals::Modal::NewTag {
                                 results, highlight, ..
@@ -8481,11 +8509,11 @@ impl FlowlistApp {
             }
 
             // Enter belongs to the multi-line notes; the command chord saves.
-            if mods.platform && matches!(stroke.key.as_str(), "enter" | "return") {
+            if command_modifier(&mods) && matches!(stroke.key.as_str(), "enter" | "return") {
                 self.commit_modal(cx);
                 return;
             }
-            if mods.platform {
+            if command_modifier(&mods) {
                 // Settings sections are one keystroke away. The digits do not
                 // collide with the sheet's fields because a field would have
                 // to be an ⌘-chord to see them first.
@@ -8547,7 +8575,7 @@ impl FlowlistApp {
             }
             // Plain's accent presets are one digit away while Appearance is
             // open; no field is visible there, so the digits are free.
-            if !mods.platform
+            if !command_modifier(&mods)
                 && !mods.alt
                 && !mods.control
                 && !mods.shift
@@ -8573,7 +8601,7 @@ impl FlowlistApp {
             // `w` flips the window buttons while Appearance is open. No field
             // is visible in that section, so the letter cannot collide with
             // typing; it mirrors the digits that pick accent presets.
-            if !mods.platform
+            if !command_modifier(&mods)
                 && !mods.alt
                 && !mods.control
                 && !mods.shift
@@ -8631,13 +8659,13 @@ impl FlowlistApp {
                 }
                 return;
             }
-            let paste = if mods.platform && stroke.key == "v" {
+            let paste = if command_modifier(&mods) && stroke.key == "v" {
                 cx.read_from_clipboard().and_then(|item| item.text())
             } else {
                 None
             };
             if self.focus == FocusArea::Field && self.editing == Some(EditField::Notes) {
-                if mods.platform && stroke.key == "z" {
+                if command_modifier(&mods) && stroke.key == "z" {
                     if mods.shift {
                         self.note_redo(cx);
                     } else {
@@ -8645,29 +8673,29 @@ impl FlowlistApp {
                     }
                     return;
                 }
-                if mods.platform && stroke.key == "y" {
+                if command_modifier(&mods) && stroke.key == "y" {
                     self.note_redo(cx);
                     return;
                 }
-                let typing = !mods.platform
+                let typing = !command_modifier(&mods)
                     && (stroke.key_char.is_some()
                         || matches!(stroke.key.as_str(), "backspace" | "delete"));
-                let pasting = mods.platform && stroke.key == "v";
+                let pasting = command_modifier(&mods) && stroke.key == "v";
                 if typing || pasting {
                     self.note_snapshot();
                 }
-                if mods.platform
+                if command_modifier(&mods)
                     && (stroke.key == "enter" || stroke.key == "return")
                     && !self.notes_expanded
                 {
                     self.commit_field(cx);
                     return;
                 }
-                if mods.platform && matches!(stroke.key.as_str(), "-" | "=" | "+") {
+                if command_modifier(&mods) && matches!(stroke.key.as_str(), "-" | "=" | "+") {
                     self.adjust_note_font(if stroke.key == "-" { -1.0 } else { 1.0 }, cx);
                     return;
                 }
-                if mods.platform && mods.shift {
+                if command_modifier(&mods) && mods.shift {
                     match stroke.key.as_str() {
                         "7" | "&" => {
                             self.set_note_block("1. ", cx);
@@ -8684,7 +8712,7 @@ impl FlowlistApp {
                         _ => {}
                     }
                 }
-                if mods.platform && !mods.shift {
+                if command_modifier(&mods) && !mods.shift {
                     match stroke.key.as_str() {
                         "b" => {
                             self.wrap_note_selection("**", "**", cx);
@@ -8705,30 +8733,30 @@ impl FlowlistApp {
                         _ => {}
                     }
                 }
-                if !mods.platform && (stroke.key == "enter" || stroke.key == "return") && !mods.shift {
+                if !command_modifier(&mods) && (stroke.key == "enter" || stroke.key == "return") && !mods.shift {
                     self.notes_newline(cx);
                     return;
                 }
-                if !mods.platform && stroke.key == "tab" {
+                if !command_modifier(&mods) && stroke.key == "tab" {
                     self.indent_note_lines(mods.shift, cx);
                     return;
                 }
             }
-            if mods.platform && stroke.key == "a" {
+            if command_modifier(&mods) && stroke.key == "a" {
                 if let Some(buffer) = self.active_buffer_mut() {
                     buffer.select_all();
                 }
                 cx.notify();
                 return;
             }
-            if mods.platform && stroke.key == "c" {
+            if command_modifier(&mods) && stroke.key == "c" {
                 if let Some(buffer) = self.active_buffer_mut() {
                     let text = buffer.selected_text();
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
                 }
                 return;
             }
-            if mods.platform && stroke.key == "x" {
+            if command_modifier(&mods) && stroke.key == "x" {
                 if let Some(buffer) = self.active_buffer_mut() {
                     let text = buffer.selected_text();
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
@@ -8821,7 +8849,7 @@ impl FlowlistApp {
                         self.close_icon_picker(cx);
                         return;
                     }
-                    "enter" | "return" if !mods.platform => {
+                    "enter" | "return" if !command_modifier(&mods) => {
                         if let Some(spec) = self.first_icon_match(search_index) {
                             self.choose_icon(target, spec, cx);
                             return;
@@ -8902,7 +8930,7 @@ impl FlowlistApp {
         // The date popover owns the keyboard while it is open. The calendar
         // moves by day, the clock face by hour or minute, and every key is
         // swallowed so typing cannot edit the list behind the popover.
-        if self.date_picker.is_some() && !mods.platform {
+        if self.date_picker.is_some() && !command_modifier(&mods) {
             match self.date_picker_step {
                 DatePickerStep::Calendar => match stroke.key.as_str() {
                     "escape" => self.close_date_picker(cx),
@@ -8961,7 +8989,7 @@ impl FlowlistApp {
         ) {
             if self.focus == FocusArea::Field
                 && self.editing == Some(EditField::Notes)
-                && mods.platform
+                && command_modifier(&mods)
                 && stroke.key == "v"
                 && let Some(item) = cx.read_from_clipboard()
             {
@@ -8980,26 +9008,26 @@ impl FlowlistApp {
                     return;
                 }
             }
-            let paste = if mods.platform && stroke.key == "v" {
+            let paste = if command_modifier(&mods) && stroke.key == "v" {
                 cx.read_from_clipboard().and_then(|item| item.text())
             } else {
                 None
             };
-            if mods.platform && stroke.key == "a" {
+            if command_modifier(&mods) && stroke.key == "a" {
                 if let Some(buffer) = self.active_buffer_mut() {
                     buffer.select_all();
                 }
                 cx.notify();
                 return;
             }
-            if mods.platform && stroke.key == "c" {
+            if command_modifier(&mods) && stroke.key == "c" {
                 if let Some(buffer) = self.active_buffer_mut() {
                     let text = buffer.selected_text();
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
                 }
                 return;
             }
-            if mods.platform && stroke.key == "x" {
+            if command_modifier(&mods) && stroke.key == "x" {
                 if let Some(buffer) = self.active_buffer_mut() {
                     let text = buffer.selected_text();
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
@@ -9097,7 +9125,7 @@ impl FlowlistApp {
 
         // ⌘⇧V turns a pasted outline into a tree of tasks. A plain ⌘V stays
         // an ordinary paste everywhere, fields included.
-        if mods.platform && mods.shift && stroke.key == "v" && self.focus == FocusArea::Content {
+        if command_modifier(&mods) && mods.shift && stroke.key == "v" && self.focus == FocusArea::Content {
             self.paste_outline(cx);
             return;
         }
@@ -9107,7 +9135,7 @@ impl FlowlistApp {
             return;
         }
 
-        if mods.platform {
+        if command_modifier(&mods) {
             match stroke.key.as_str() {
                 "z" => {
                     if mods.shift {
@@ -10706,7 +10734,7 @@ pub(super) fn handle_buffer_key(
         buffer.insert_str(text);
         return BufferKey::Changed;
     }
-    if mods.platform || mods.control {
+    if command_modifier(&mods) || mods.control {
         return BufferKey::Ignored;
     }
     if mods.alt {
@@ -12060,7 +12088,7 @@ impl FlowlistApp {
         key: &'static str,
         icon: Icon,
         enabled: bool,
-        tip: &'static str,
+        tip: String,
         forward: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
@@ -12267,7 +12295,7 @@ impl FlowlistApp {
                                 "history-back",
                                 Icon::ArrowLeft,
                                 can_back,
-                                "Back (⌘[)",
+                                platform_keys("Back (⌘[)"),
                                 false,
                                 cx,
                             ))
@@ -12275,7 +12303,7 @@ impl FlowlistApp {
                                 "history-forward",
                                 Icon::ArrowRight,
                                 can_forward,
-                                "Forward (⌘])",
+                                platform_keys("Forward (⌘])"),
                                 true,
                                 cx,
                             )),
@@ -12372,7 +12400,7 @@ impl FlowlistApp {
                         div()
                             .id("undo")
                             .opacity(if self.store.can_undo() { 1.0 } else { 0.4 })
-                            .flow_tip(self, cx, theme, "Undo (⌘Z)")
+                            .flow_tip(self, cx, theme, platform_keys("Undo (⌘Z)"))
                             .child(self.with_header_label(
                                 widgets::icon_button(theme, Icon::Undo, false),
                                 "Undo",
@@ -12383,7 +12411,7 @@ impl FlowlistApp {
                         div()
                             .id("redo")
                             .opacity(if self.store.can_redo() { 1.0 } else { 0.4 })
-                            .flow_tip(self, cx, theme, "Redo (⇧⌘Z)")
+                            .flow_tip(self, cx, theme, platform_keys("Redo (⇧⌘Z)"))
                             .child(self.with_header_label(
                                 widgets::icon_button(theme, Icon::Redo, false),
                                 "Redo",
@@ -12405,7 +12433,7 @@ impl FlowlistApp {
                     .child(
                         div()
                             .id("settings")
-                            .flow_tip(self, cx, theme, "Settings (⌘,)")
+                            .flow_tip(self, cx, theme, platform_keys("Settings (⌘,)"))
                             .child(self.with_header_label(
                                 widgets::icon_button(theme, Icon::Settings, false),
                                 "Settings",
@@ -12423,9 +12451,9 @@ impl FlowlistApp {
                                 cx,
                                 theme,
                                 if dark {
-                                    "Switch to light mode (⌘T)"
+                                    platform_keys("Switch to light mode (⌘T)")
                                 } else {
-                                    "Switch to dark mode (⌘T)"
+                                    platform_keys("Switch to dark mode (⌘T)")
                                 },
                             )
                             .child(self.with_header_label(
@@ -12656,8 +12684,14 @@ impl FlowlistApp {
             ))
     }
 
-    fn render_empty(&self, title: &str, detail: &str) -> impl IntoElement {
+    fn render_empty(
+        &self,
+        title: impl Into<SharedString>,
+        detail: impl Into<SharedString>,
+    ) -> impl IntoElement {
         let theme = self.theme;
+        let title = title.into();
+        let detail = detail.into();
         // Recorded for the GUI probe, which cannot read text off the screen.
         *self.empty_note.borrow_mut() = Some(title.to_string());
         div()
@@ -12687,7 +12721,7 @@ impl FlowlistApp {
                     .text_base()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(theme.text_dim)
-                    .child(title.to_string()),
+                    .child(title),
             )
             .child(
                 div()
@@ -12695,7 +12729,7 @@ impl FlowlistApp {
                     .text_center()
                     .text_sm()
                     .text_color(theme.text_faint)
-                    .child(detail.to_string()),
+                    .child(detail),
             )
     }
 }
@@ -13257,7 +13291,10 @@ pub fn run(paths: DataPaths) -> Result<()> {
         }
     });
     app.run(move |cx: &mut App| {
+        #[cfg(target_os = "macos")]
         cx.bind_keys([gpui::KeyBinding::new("cmd-q", Quit, None)]);
+        #[cfg(not(target_os = "macos"))]
+        cx.bind_keys([gpui::KeyBinding::new("ctrl-q", Quit, None)]);
         cx.on_action(|_: &Quit, cx: &mut App| cx.quit());
         cx.set_menus(vec![gpui::Menu {
             name: "Flowlist".into(),
