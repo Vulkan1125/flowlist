@@ -5340,7 +5340,7 @@ impl FlowlistApp {
                     .child(
                         div()
                             .id("all-geotags-empty")
-                            .child(widgets::button(theme, "All geotags", false))
+                            .child(widgets::button(theme, "All places", false))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.nearby_all = true;
                                 this.nearby_center = None;
@@ -5389,7 +5389,7 @@ impl FlowlistApp {
         let pane = self.content_pane_width();
         let map_width = (pane - 32.0).max(240.0);
         let full = self.nearby_map_full;
-        let fills = full || places.is_empty();
+        let fills = full;
         let map_height = if fills {
             (self.window_size.map_or(760.0, |(_, height)| height) - 170.0).clamp(360.0, 1280.0)
         } else {
@@ -5447,7 +5447,7 @@ impl FlowlistApp {
             if task_count == 1 { "" } else { "s" }
         );
         let status = if all {
-            format!("All geotags · {counts}")
+            format!("All places · {counts}")
         } else {
             match (&view, &home_name) {
                 (Some((_, name)), Some(home_name)) if home.is_some() => {
@@ -5472,6 +5472,20 @@ impl FlowlistApp {
             .w_full()
             .overflow_y_scroll()
             .track_scroll(&self.scroll);
+        if places.is_empty() {
+            rows = rows.child(self.render_empty(
+                if all {
+                    "No geotagged tasks"
+                } else {
+                    "Nothing nearby"
+                },
+                if all {
+                    "Tag an open task with a located tag to see it here."
+                } else {
+                    "No located tags within your radius."
+                },
+            ));
+        }
         for place in &places {
             let selected_tag = self.nearby_tag.as_ref() == Some(&place.tag);
             let key_tag = place.tag.clone();
@@ -5541,6 +5555,10 @@ impl FlowlistApp {
         }
 
         let map = self.render_nearby_map(&places, map_center, map_span, map_width, map_height, cx);
+        let search_open = matches!(
+            self.modal,
+            Some(super::modals::Modal::PlaceSearch { .. })
+        );
 
         let search_bar = div()
             .id("nearby-search")
@@ -5580,8 +5598,24 @@ impl FlowlistApp {
             }));
 
         let geotags = div()
+            .on_children_prepainted({
+                let sink = self.nearby_action_boxes.clone();
+                move |bounds, _, _| {
+                    if let Some(bounds) = bounds.first() {
+                        sink.borrow_mut().insert(
+                            "all_places".to_string(),
+                            [
+                                f32::from(bounds.origin.x),
+                                f32::from(bounds.origin.y),
+                                f32::from(bounds.size.width),
+                                f32::from(bounds.size.height),
+                            ],
+                        );
+                    }
+                }
+            })
             .id("nearby-geotags")
-            .child(widgets::dialog_button(theme, "Geotags", all))
+            .child(widgets::dialog_button(theme, "All places", all))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.nearby_all = !this.nearby_all;
                 this.nearby_center = None;
@@ -5624,21 +5658,6 @@ impl FlowlistApp {
                     .items_center()
                     .gap_2()
                     .child(geotags)
-                    .when(!all, |this| {
-                        this.child(
-                            div()
-                                .id("set-location")
-                                .child(widgets::dialog_button(theme, "Change location", false))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let modal = if this.store.db().settings.home_tag.is_some() {
-                                        super::modals::Modal::view_place_search(this)
-                                    } else {
-                                        super::modals::Modal::place_search(this)
-                                    };
-                                    this.open_modal(modal, cx)
-                                })),
-                        )
-                    })
                     .when(!all && view.is_some(), |this| {
                         this.child(
                             div()
@@ -5654,14 +5673,13 @@ impl FlowlistApp {
                     }),
             );
 
-        let map_stack = div()
-            .relative()
-            .w_full()
-            .child(map)
-            .child(search_bar)
-            .child(bottom);
+        let mut map_stack = div().relative().w_full().child(map);
+        if !search_open {
+            map_stack = map_stack.child(search_bar);
+        }
+        map_stack = map_stack.child(bottom);
 
-        if full || places.is_empty() {
+        if full {
             div()
                 .flex()
                 .flex_col()
