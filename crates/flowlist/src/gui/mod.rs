@@ -828,6 +828,9 @@ pub struct FlowlistApp {
     favicon_misses: Rc<RefCell<BTreeSet<String>>>,
     /// The Nearby map snapshot, pins and in-flight request.
     nearby_map: Rc<RefCell<nearby_map::MapState>>,
+    /// A session-only place to look around Nearby from, without editing a tag
+    /// or the saved location.
+    nearby_view: Option<(Geo, String)>,
     /// The located tag selected in Nearby, and the centre the map was asked
     /// to focus. `None` follows the library location.
     nearby_tag: Option<TagId>,
@@ -1494,6 +1497,7 @@ impl FlowlistApp {
             favicon_requests: Rc::new(RefCell::new(BTreeSet::new())),
             favicon_misses: Rc::new(RefCell::new(BTreeSet::new())),
             nearby_map: Rc::new(RefCell::new(nearby_map::MapState::default())),
+            nearby_view: None,
             nearby_tag: None,
             nearby_center: None,
             nearby_map_full: false,
@@ -7055,18 +7059,29 @@ impl FlowlistApp {
             _ => return,
         };
         match target {
+            modals::PlaceTarget::View => {
+                self.nearby_view = Some((geo, name.clone()));
+                self.nearby_center = None;
+                self.nearby_tag = None;
+                self.toast = Some(format!("Viewing {name}"));
+            }
             modals::PlaceTarget::Current => {
                 self.execute(Command::UpdateSettings(SettingsPatch {
                     current_location: Some(Some(geo)),
                     current_location_name: Some(Some(name.clone())),
                     ..Default::default()
                 }));
+                self.nearby_view = None;
                 self.nearby_center = None;
                 self.nearby_tag = None;
                 self.toast = Some(format!("Location set to {name}"));
             }
             modals::PlaceTarget::Tag(tag) => {
                 let tag_name = self.store.db().tag_path(&tag);
+                if self.store.db().settings.home_tag.as_ref() == Some(&tag) {
+                    self.nearby_view = None;
+                    self.nearby_center = None;
+                }
                 self.execute(Command::UpdateTag {
                     id: tag,
                     patch: TagPatch {

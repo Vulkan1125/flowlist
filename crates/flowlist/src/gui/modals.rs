@@ -93,6 +93,7 @@ pub(super) enum TagFormTab {
 #[derive(Clone, Debug)]
 pub(super) enum PlaceTarget {
     Current,
+    View,
     Tag(flowlist_core::ids::TagId),
 }
 
@@ -866,6 +867,10 @@ impl Modal {
         Modal::place_search_for(app, PlaceTarget::Current)
     }
 
+    pub fn view_place_search(app: &FlowlistApp) -> Self {
+        Modal::place_search_for(app, PlaceTarget::View)
+    }
+
     pub fn tag_place_search(app: &FlowlistApp, tag: flowlist_core::ids::TagId) -> Self {
         Modal::place_search_for(app, PlaceTarget::Tag(tag))
     }
@@ -1037,6 +1042,7 @@ impl Modal {
                 PlaceTarget::Current => {
                     "Search a city, address or place. No location permission is used."
                 }
+                PlaceTarget::View => "Look around from a place without changing a tag.",
                 PlaceTarget::Tag(_) => "Set this tag's spot for Nearby.",
             },
             Modal::TagLocation { .. } => "Latitude and longitude.",
@@ -11239,12 +11245,16 @@ impl FlowlistApp {
             );
         }
 
-        let advanced_tag = match &self.modal {
+        let (advanced_tag, is_view) = match &self.modal {
             Some(Modal::PlaceSearch {
                 target: PlaceTarget::Tag(tag),
                 ..
-            }) => Some(tag.clone()),
-            _ => None,
+            }) => (Some(tag.clone()), false),
+            Some(Modal::PlaceSearch {
+                target: PlaceTarget::View,
+                ..
+            }) => (None, true),
+            _ => (None, false),
         };
         body = body.child(
             div()
@@ -11257,21 +11267,23 @@ impl FlowlistApp {
                         .text_color(theme.text_faint)
                         .child("Only Nearby uses the place you choose."),
                 )
-                .child(
-                    div()
-                        .id("place-advanced")
-                        .text_xs()
-                        .text_color(theme.accent)
-                        .cursor_pointer()
-                        .child("Advanced coordinates")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let modal = match &advanced_tag {
-                                Some(tag) => Modal::tag_location(this, tag.clone()),
-                                None => Modal::location(this),
-                            };
-                            this.open_modal(modal, cx)
-                        })),
-                ),
+                .when(!is_view, |this| {
+                    this.child(
+                        div()
+                            .id("place-advanced")
+                            .text_xs()
+                            .text_color(theme.accent)
+                            .cursor_pointer()
+                            .child("Advanced coordinates")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let modal = match &advanced_tag {
+                                    Some(tag) => Modal::tag_location(this, tag.clone()),
+                                    None => Modal::location(this),
+                                };
+                                this.open_modal(modal, cx)
+                            })),
+                    )
+                }),
         );
         body.into_any_element()
     }

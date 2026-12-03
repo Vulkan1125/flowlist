@@ -1091,8 +1091,19 @@ pub struct NearbyPlace {
 /// The located tags within the radius, each with the nearby tasks that route
 /// through it. The list stays task-oriented; the map needs one pin per place.
 pub fn nearby_places(db: &Db, at: DateTime<Utc>) -> Vec<NearbyPlace> {
+    match db.nearby_origin() {
+        Some(origin) => nearby_places_from(db, origin, at),
+        None => Vec::new(),
+    }
+}
+
+pub fn nearby_places_from(
+    db: &Db,
+    origin: crate::model::tag::Geo,
+    at: DateTime<Utc>,
+) -> Vec<NearbyPlace> {
     let mut places: BTreeMap<TagId, NearbyPlace> = BTreeMap::new();
-    for hit in nearby(db, at) {
+    for hit in nearby_from(db, origin, at) {
         let Some(location) = db.tags.get(&hit.via_tag).and_then(|tag| tag.location) else {
             continue;
         };
@@ -1116,9 +1127,17 @@ pub fn nearby_places(db: &Db, at: DateTime<Utc>) -> Vec<NearbyPlace> {
 
 /// Tasks tagged with a located context within the configured radius.
 pub fn nearby(db: &Db, at: DateTime<Utc>) -> Vec<NearbyHit> {
-    let Some(current) = db.nearby_origin() else {
-        return Vec::new();
-    };
+    match db.nearby_origin() {
+        Some(origin) => nearby_from(db, origin, at),
+        None => Vec::new(),
+    }
+}
+
+pub fn nearby_from(
+    db: &Db,
+    current: crate::model::tag::Geo,
+    at: DateTime<Utc>,
+) -> Vec<NearbyHit> {
     let radius = db.settings.nearby_radius_km.max(0.1);
     let mut hits: Vec<NearbyHit> = Vec::new();
     for task in db.tasks.values() {

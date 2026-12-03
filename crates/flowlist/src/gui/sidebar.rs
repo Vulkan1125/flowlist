@@ -1170,6 +1170,8 @@ impl FlowlistApp {
                                     ..Default::default()
                                 },
                             ));
+                            this.nearby_view = None;
+                            this.nearby_center = None;
                             this.toast = Some("Home tag cleared".to_string());
                         } else {
                             this.execute(flowlist_core::command::Command::UpdateSettings(
@@ -1178,6 +1180,8 @@ impl FlowlistApp {
                                     ..Default::default()
                                 },
                             ));
+                            this.nearby_view = None;
+                            this.nearby_center = None;
                             if has_location {
                                 this.toast =
                                     Some(format!("Home set to #{home_name}"));
