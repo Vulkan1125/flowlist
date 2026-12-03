@@ -2464,7 +2464,7 @@ impl FlowlistApp {
             let usage = self.focus_tag_usage(&tag);
             let show_count = !sidebar.is_count_hidden(&key);
             let name = if db.settings.home_tag.as_ref() == Some(&tag) {
-                format!("⌂ {}", entity.name)
+                format!("{} (home)", entity.name)
             } else {
                 entity.name.clone()
             };
