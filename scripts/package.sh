@@ -60,6 +60,10 @@ cat >"$app/Contents/Info.plist" <<PLIST
 	<string>flowlist</string>
 	<key>CFBundleIconFile</key>
 	<string>Flowlist</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Flowlist uses your location to sort nearby tagged places and centre the Nearby map.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>Flowlist uses your location to sort nearby tagged places and centre the Nearby map.</string>
 	<key>CFBundleIdentifier</key>
 	<string>$bundle_id</string>
 	<key>CFBundleInfoDictionaryVersion</key>

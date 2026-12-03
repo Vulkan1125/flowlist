@@ -14,6 +14,7 @@ mod favicon;
 mod hotkey;
 mod icons;
 mod inspector;
+mod location;
 mod media;
 mod modals;
 mod nearby_map;
@@ -6872,6 +6873,36 @@ impl FlowlistApp {
     }
 
     // -------------------------------------------------------------- modals
+
+    /// Ask CoreLocation for one fix, then store it as the Nearby centre.
+    pub(super) fn use_current_location(&mut self, cx: &mut Context<Self>) {
+        let Some(receiver) = location::request() else {
+            self.toast = Some("A location request is already running".to_string());
+            cx.notify();
+            return;
+        };
+        self.toast = Some("Finding your location…".to_string());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = receiver.await.ok();
+            this.update(cx, |this, cx| {
+                match result {
+                    Some(Ok(geo)) => {
+                        this.execute(Command::UpdateSettings(SettingsPatch {
+                            current_location: Some(Some(geo)),
+                            ..Default::default()
+                        }));
+                        this.toast = Some("Location set".to_string());
+                    }
+                    Some(Err(message)) => this.toast = Some(message),
+                    None => this.toast = Some("Could not get your location".to_string()),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
 
     fn open_modal(&mut self, modal: modals::Modal, cx: &mut Context<Self>) {
         self.pending_modal = None;

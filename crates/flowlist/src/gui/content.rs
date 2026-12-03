@@ -5288,15 +5288,29 @@ impl FlowlistApp {
                 .p_8()
                 .child(self.render_empty(
                     "Set your location",
-                    "Settings → Nearby stores a latitude and longitude; this view ranks located tags from there.",
+                    "Use your Mac's location, or enter coordinates from Settings → Nearby.",
                 ));
             empty = empty.child(
                 div()
-                    .id("set-location")
-                    .child(widgets::button(theme, "Set location", true))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.open_modal(super::modals::Modal::location(this), cx)
-                    })),
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .id("use-location")
+                            .child(widgets::button(theme, "Use my location", true))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.use_current_location(cx)
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id("set-location")
+                            .child(widgets::button(theme, "Enter coordinates", false))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_modal(super::modals::Modal::location(this), cx)
+                            })),
+                    ),
             );
             return empty.into_any_element();
         }
@@ -5426,18 +5440,8 @@ impl FlowlistApp {
                                 div()
                                     .text_sm()
                                     .text_color(theme.text)
-                                    .child(place.name.clone()),
+                                    .child(format!("{} ({})", place.name, place.tasks.len())),
                             ),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.text_faint)
-                            .child(format!(
-                                "{} task{}",
-                                place.tasks.len(),
-                                if place.tasks.len() == 1 { "" } else { "s" }
-                            )),
                     ),
             );
             for id in &place.tasks {

@@ -11,6 +11,10 @@
   auto-fits the pins within the radius, zooms with +/-, pans by dragging over
   an overscanned snapshot, follows light and dark appearance, and falls back to
   distance rings offline. No location permission is requested.
+- **Use my location.** Nearby's empty state now offers one-click location
+  through CoreLocation, alongside the manual coordinates. The permission
+  prompt appears only when the button is pressed; denial leaves the manual
+  fields usable.
 
 ## 0.13.3 — 2026-12-02
 
