@@ -195,8 +195,21 @@ pub struct DragInspectorScroll;
 #[derive(Clone, Copy, Debug)]
 pub struct DragNotesScroll;
 
+/// Dragging the task list's overlay scrollbar thumb.
+#[derive(Clone, Copy, Debug)]
+pub struct DragContentScroll;
+
 pub fn notes_scroll_ghost(
     _payload: &DragNotesScroll,
+    _position: Point<Pixels>,
+    _window: &mut Window,
+    cx: &mut App,
+) -> gpui::Entity<ResizeGhost> {
+    cx.new(|_| ResizeGhost)
+}
+
+pub fn content_scroll_ghost(
+    _payload: &DragContentScroll,
     _position: Point<Pixels>,
     _window: &mut Window,
     cx: &mut App,

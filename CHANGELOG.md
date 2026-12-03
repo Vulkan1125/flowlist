@@ -34,6 +34,12 @@
   steps out of sight while it is open. The map keeps its usual height; the list
   stays below, including its empty state. All places groups its rows nearest
   first.
+- **A scrollbar for the task list.** Long lists now show a thin overlay bar
+  after any scroll, with a draggable thumb and click-to-jump. It retires by
+  itself after a moment, so it never crowds the columns.
+- **The flag sits in the middle.** The Flag column no longer inherits the
+  inline disclosure gap, so its glyph is centred whether or not the row has a
+  chevron.
 - **Sheets look the part.** New tag and Find a place now share one pill
   segmented control (Geotag carries its pin), taller rounded fields with a
   leading place pin, an accent border on the focused field, a guiding Name

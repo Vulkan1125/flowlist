@@ -21,8 +21,8 @@ use flowlist_core::query::{self, Group, TaskRow};
 use flowlist_core::time::{Stamp, format_duration, human_date, local_date, now};
 
 use super::drag::{
-    DragColumn, DragColumnResize, DragForecastResize, DragTask, column_ghost,
-    column_resize_ghost, ghost, resize_ghost,
+    DragColumn, DragColumnResize, DragContentScroll, DragForecastResize, DragTask, column_ghost,
+    column_resize_ghost, content_scroll_ghost, ghost, resize_ghost,
 };
 use super::icons::{self, Icon};
 use super::widgets::TipExt;
@@ -492,6 +492,39 @@ impl FlowlistApp {
             column = column.child(self.render_column_header(&requirements, cx));
         }
 
+        let scrolled = f32::from(self.scroll.offset().y);
+        if (scrolled - self.content_scroll_last).abs() > 0.5 {
+            self.content_scroll_last = scrolled;
+            self.content_scroll_shown_at = Some(std::time::Instant::now());
+            if !self.content_scroll_timer {
+                self.content_scroll_timer = true;
+                cx.spawn(async move |this, cx| {
+                    loop {
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_millis(250))
+                            .await;
+                        let keep = this
+                            .update(cx, |this, cx| {
+                                let visible = this.content_scroll_shown_at.is_some_and(|at| {
+                                    at.elapsed()
+                                        < std::time::Duration::from_millis(1200)
+                                });
+                                if !visible {
+                                    this.content_scroll_timer = false;
+                                    cx.notify();
+                                }
+                                visible
+                            })
+                            .unwrap_or(false);
+                        if !keep {
+                            break;
+                        }
+                    }
+                })
+                .detach();
+            }
+        }
+
         let mut list = div()
             .id("content-scroll")
             .flex()
@@ -499,6 +532,7 @@ impl FlowlistApp {
             .flex_1()
             .min_h_0()
             .w_full()
+            .h_full()
             .overflow_y_scroll()
             .track_scroll(&self.scroll);
 
@@ -511,7 +545,117 @@ impl FlowlistApp {
             _ => self.render_groups(&groups, &requirements, cx).into_any_element(),
         };
         list = list.child(body);
-        column.child(list)
+
+        let stack = div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .on_drag_move::<DragContentScroll>(cx.listener(
+                |this, event: &DragMoveEvent<DragContentScroll>, _, cx| {
+                    let Some(grab_offset) = this.content_scroll_grab.get() else {
+                        return;
+                    };
+                    let bounds = this.scroll.bounds();
+                    let viewport = f32::from(bounds.size.height);
+                    let max_offset = f32::from(this.scroll.max_offset().height);
+                    if viewport <= 0.0 || max_offset <= 0.0 {
+                        return;
+                    }
+                    let thumb_height =
+                        (viewport * viewport / (viewport + max_offset)).clamp(24.0, viewport);
+                    let travel = (viewport - thumb_height).max(1.0);
+                    let pointer = f32::from(event.event.position.y - bounds.origin.y);
+                    let thumb_top = (pointer - grab_offset).clamp(0.0, travel);
+                    let scroll = (thumb_top / travel) * max_offset;
+                    this.scroll.set_offset(gpui::point(px(0.), px(-scroll)));
+                    this.content_scroll_shown_at = Some(std::time::Instant::now());
+                    cx.notify();
+                },
+            ))
+            .child(list)
+            .child(self.content_scrollbar(theme, cx));
+        column.child(stack)
+    }
+
+    /// A macOS-style overlay bar for the task list. It appears after any
+    /// scroll, jumps on a track click and drags by its thumb, then retires.
+    fn content_scrollbar(&self, theme: super::theme::Theme, cx: &mut Context<Self>) -> AnyElement {
+        const THUMB_WIDTH: f32 = 6.0;
+        const TRACK_WIDTH: f32 = 12.0;
+        const MIN_THUMB: f32 = 24.0;
+        const RETIRE: std::time::Duration = std::time::Duration::from_millis(1200);
+
+        if self
+            .content_scroll_shown_at
+            .is_none_or(|at| at.elapsed() >= RETIRE)
+        {
+            return div().into_any_element();
+        }
+        let handle = &self.scroll;
+        let bounds = handle.bounds();
+        let viewport = f32::from(bounds.size.height);
+        let max_offset = f32::from(handle.max_offset().height);
+        if viewport <= 0.0 || max_offset <= 1.0 {
+            return div().into_any_element();
+        }
+        let scrolled = (-f32::from(handle.offset().y)).clamp(0.0, max_offset);
+        let thumb_height =
+            (viewport * viewport / (viewport + max_offset)).clamp(MIN_THUMB, viewport);
+        let travel = (viewport - thumb_height).max(1.0);
+        let thumb_top = (scrolled / max_offset) * travel;
+        let thumb_top_window = f32::from(bounds.origin.y) + thumb_top;
+        let grab = self.content_scroll_grab.clone();
+        let thumb = div()
+            .id("content-scroll-thumb")
+            .absolute()
+            .top(px(thumb_top))
+            .right(px(3.))
+            .w(px(THUMB_WIDTH))
+            .h(px(thumb_height))
+            .rounded_full()
+            .bg(theme.text_faint.opacity(0.55))
+            .hover(|style| style.bg(theme.text_faint))
+            .child(div().size_full())
+            .on_drag(DragContentScroll, move |payload, position, window, cx| {
+                let within = (f32::from(position.y) - thumb_top_window).clamp(0.0, thumb_height);
+                grab.set(Some(within));
+                content_scroll_ghost(payload, position, window, cx)
+            });
+        div()
+            .id("content-scroll-track")
+            .absolute()
+            .top_0()
+            .right_0()
+            .h_full()
+            .w(px(TRACK_WIDTH))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
+                    let bounds = this.scroll.bounds();
+                    let viewport = f32::from(bounds.size.height);
+                    let max_offset = f32::from(this.scroll.max_offset().height);
+                    if viewport <= 0.0 || max_offset <= 0.0 {
+                        return;
+                    }
+                    let thumb_height =
+                        (viewport * viewport / (viewport + max_offset)).clamp(MIN_THUMB, viewport);
+                    let travel = (viewport - thumb_height).max(1.0);
+                    let pointer = f32::from(event.position.y - bounds.origin.y);
+                    if pointer >= thumb_top && pointer <= thumb_top + thumb_height {
+                        return;
+                    }
+                    let top = (pointer - thumb_height / 2.0).clamp(0.0, travel);
+                    let scroll = (top / travel) * max_offset;
+                    this.scroll.set_offset(gpui::point(px(0.), px(-scroll)));
+                    this.content_scroll_shown_at = Some(std::time::Instant::now());
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+            .child(div().size_full())
+            .child(thumb)
+            .into_any_element()
     }
 
     /// Open tasks with a due date, grouped by the local day they land on.
@@ -4304,9 +4448,6 @@ impl FlowlistApp {
             })
             .id(super::sid(format!("flag:{}", flag_id)))
             .w(px(12.))
-            // With a chevron, its hit area carries the one-circle gap. Without
-            // one, keep the same one-circle gap before the flag.
-            .when(!has_children, |this| this.ml(px(16.)))
             .text_color(flag_color)
             .opacity(if flagged { 1.0 } else { 0.0 })
             .cursor_pointer()
@@ -4442,7 +4583,11 @@ impl FlowlistApp {
             // Title and flag stay together on the left. The metadata is the
             // other end of the row: right-aligned when it fits, on its own
             // line under the title when the pane is too narrow.
-            let first_line = leading.when(show_flag, |this| this.child(flag));
+            let first_line = leading.when(show_flag, |this| {
+                // With a chevron, its hit area carries the one-circle gap.
+                // Without one, keep the same one-circle gap before the flag.
+                this.child(flag.when(!has_children, |this| this.ml(px(16.))))
+            });
             div()
                 .flex_1()
                 .min_w_0()

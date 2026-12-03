@@ -117,7 +117,9 @@ working domain and GUI. This page tracks what is implemented and verified.
       dates, are centered, the header stays fixed while the list scrolls, and
       clicking a header highlights its column. The Due, Defer, Planned and
       Flag cells edit in place, and the Subtasks cell opens the inspector's
-      Subtasks tab when the inspector is open.
+      Subtasks tab when the inspector is open. The Flag cell centres its glyph
+      with or without a chevron, and long lists show a thin overlay scrollbar
+      after any scroll that drags, jumps on a track click and retires itself.
 - [x] First Available filter (only the next actionable row)
 - [x] Per-perspective sort, grouping, completed and availability memory
 - [x] Separate light and dark main-window backgrounds with a shared opacity

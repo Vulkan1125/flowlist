@@ -1212,6 +1212,14 @@ pub struct FlowlistApp {
     /// calendar is opened from somewhere else.
     inline_date_anchor: Rc<Cell<Option<Bounds<gpui::Pixels>>>>,
     scroll: ScrollHandle,
+    /// Where the pointer grabbed the task list's scrollbar thumb.
+    content_scroll_grab: Rc<Cell<Option<f32>>>,
+    /// When the task list last scrolled; the overlay retires on its own.
+    content_scroll_shown_at: Option<Instant>,
+    /// A retire timer is already polling.
+    content_scroll_timer: bool,
+    /// Last offset seen in the task list, so any scroll reveals the overlay.
+    content_scroll_last: f32,
     sidebar_scroll: ScrollHandle,
     inspector_scroll: ScrollHandle,
     last_sync: Instant,
@@ -1717,6 +1725,10 @@ impl FlowlistApp {
             column_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             inline_date_anchor: Rc::new(Cell::new(None)),
             scroll: ScrollHandle::new(),
+            content_scroll_grab: Rc::new(Cell::new(None)),
+            content_scroll_shown_at: None,
+            content_scroll_timer: false,
+            content_scroll_last: 0.0,
             sidebar_scroll: ScrollHandle::new(),
             inspector_scroll: ScrollHandle::new(),
             last_sync: Instant::now(),
@@ -11426,6 +11438,9 @@ impl FlowlistApp {
             "nearby_all": self.nearby_all,
             "nearby_pins": self.nearby_pin_boxes.borrow().clone(),
             "nearby_actions": self.nearby_action_boxes.borrow().clone(),
+            "content_scroll": self.content_scroll_shown_at.is_some_and(|at| {
+                at.elapsed() < std::time::Duration::from_millis(1200)
+            }),
             "window": self.window_size,
             "theme": self.theme.kind().slug(),
             "appearance": self.theme.appearance().slug(),
