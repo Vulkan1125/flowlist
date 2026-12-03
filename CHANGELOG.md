@@ -44,6 +44,25 @@
   and search glyph carry through, and the same styles follow light and dark themes. Find a place
   also drops its extra "Look around…" explanation line.
 
+### Command line
+
+- **New terminal commands.** `flowlist agenda` answers "what should I do now"
+  with Overdue, Due today and Planned today groups; `flowlist log` shows the
+  undo history; `flowlist paste` turns an indented outline into a task tree in
+  one undo step; `flowlist calendar` draws a multi-month due/planned grid; and
+  `flowlist completions --install` writes fish, bash, zsh or elvish
+  completions. `flowlist project move <ID> --before/--after/--start` reorders
+  projects or files one into another folder.
+- **The list is scriptable.** `--format table|tsv|json`, `--columns` with
+  presets, `--ids-only`, `--count` and `--tidy` make `list` and `agenda` usable
+  in pipes. Tables follow the terminal width, drop columns gracefully, and keep
+  group headings readable without colour.
+- **Unix manners.** `flowlist list | head` now ends with SIGPIPE status 141
+  instead of a panic; exit codes are 0 for success, 1 for a library or machine
+  failure and 2 for a bad request; errors are one line on stderr; and `--quiet`
+  silences only success output. `stats` gains terminal bars with
+  `--bars`/`--no-bars`/`--ascii`.
+
 ### Bug fixes
 
 - **Map fit near the poles.** A tall fitted view now shifts its centre instead
