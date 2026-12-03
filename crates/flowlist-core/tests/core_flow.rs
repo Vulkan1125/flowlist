@@ -1292,6 +1292,144 @@ fn located_places_ignores_the_radius_and_ranks_from_an_optional_origin() {
 }
 
 #[test]
+fn nearby_uses_the_tag_that_is_inside_the_radius() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths).unwrap();
+    let here = flowlist_core::model::Geo {
+        lat: 16.170292,
+        lon: 80.227377,
+    };
+    let far = flowlist_core::model::Geo {
+        lat: 47.6062,
+        lon: -122.3321,
+    };
+    let add_tag = |store: &mut Store, name: &str, location| {
+        let id = store
+            .execute(Command::CreateTag {
+                name: name.into(),
+                parent: None,
+                status: TagStatus::Available,
+                location: Some(location),
+                position: Position::End,
+            })
+            .unwrap()
+            .created[0]
+            .clone();
+        store.db().resolve_tag(&id).unwrap()
+    };
+    let home = add_tag(&mut store, "Home", here);
+    let office = add_tag(&mut store, "Office", far);
+    let task = add(&mut store, "Both places");
+    let task = store.db().resolve_task(&task).unwrap();
+    store
+        .execute(Command::SetTaskTags {
+            ids: vec![task.clone()],
+            add: vec![home.clone(), office],
+            remove: Vec::new(),
+        })
+        .unwrap();
+    store
+        .execute(Command::UpdateSettings(
+            flowlist_core::command::SettingsPatch {
+                current_location: Some(Some(here)),
+                nearby_radius_km: Some(10.0),
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+    let hits = flowlist_core::query::nearby(store.db(), Utc::now());
+    assert_eq!(hits.len(), 1, "the task is inside via Home");
+    assert_eq!(hits[0].via_tag, home);
+    assert!(hits[0].distance_km < 0.01);
+}
+
+#[test]
+fn located_places_skips_finished_trashed_and_unlocated_tasks() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths).unwrap();
+
+    let here = flowlist_core::model::Geo {
+        lat: 16.170292,
+        lon: 80.227377,
+    };
+    let far = flowlist_core::model::Geo {
+        lat: 47.6062,
+        lon: -122.3321,
+    };
+    let create_tag = |store: &mut Store, name: &str, location: Option<flowlist_core::model::Geo>| {
+        let id = store
+            .execute(Command::CreateTag {
+                name: name.into(),
+                parent: None,
+                status: TagStatus::Available,
+                location,
+                position: Position::End,
+            })
+            .unwrap()
+            .created[0]
+            .clone();
+        store.db().resolve_tag(&id).unwrap()
+    };
+    let tag_task = |store: &mut Store, title: &str, tag: TagId| {
+        let task = add(store, title);
+        let task_id = store.db().resolve_task(&task).unwrap();
+        store
+            .execute(Command::SetTaskTags {
+                ids: vec![task_id.clone()],
+                add: vec![tag],
+                remove: Vec::new(),
+            })
+            .unwrap();
+        task_id
+    };
+
+    let home = create_tag(&mut store, "Home", Some(here));
+    let office = create_tag(&mut store, "Office", Some(far));
+    let plain = create_tag(&mut store, "Plain", None);
+
+    let open = tag_task(&mut store, "Open here", home.clone());
+    let done = tag_task(&mut store, "Done here", home.clone());
+    store
+        .execute(Command::CompleteTasks {
+            ids: vec![done.clone()],
+            completed: true,
+        })
+        .unwrap();
+    let trashed = tag_task(&mut store, "Trashed here", home.clone());
+    store
+        .execute(Command::DeleteTasks {
+            ids: vec![trashed.clone()],
+        })
+        .unwrap();
+    let unlocated = tag_task(&mut store, "No location", plain);
+    let both = add(&mut store, "Both tags");
+    let both = store.db().resolve_task(&both).unwrap();
+    store
+        .execute(Command::SetTaskTags {
+            ids: vec![both.clone()],
+            add: vec![home.clone(), office.clone()],
+            remove: Vec::new(),
+        })
+        .unwrap();
+
+    let places = flowlist_core::query::located_places(store.db(), Some(here), Utc::now());
+    assert_eq!(places.len(), 1, "only Home has a live task");
+    assert_eq!(places[0].name, "Home");
+    assert!(places[0].tasks.contains(&open));
+    assert!(
+        places[0].tasks.contains(&both),
+        "a task with two places routes to the nearest"
+    );
+    assert!(!places[0].tasks.contains(&done), "completed is excluded");
+    assert!(!places[0].tasks.contains(&trashed), "trashed is excluded");
+    assert!(
+        !places[0].tasks.contains(&unlocated),
+        "a tag without a location cannot place a task"
+    );
+    assert!(places[0].distance_km < 0.01);
+}
+
+#[test]
 fn sidebar_settings_are_quiet_by_default_and_persisted() {
     let (_dir, paths) = setup();
     let mut store = Store::open(paths.clone()).unwrap();

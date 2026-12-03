@@ -5542,7 +5542,8 @@ impl FlowlistApp {
         };
 
         let zoom = self.nearby_map.borrow().zoom;
-        let fit = places_fit(&places);
+        let locations: Vec<Geo> = places.iter().map(|place| place.location).collect();
+        let fit = places_fit(&locations);
         let map_center = self
             .nearby_center
             .or_else(|| fit.as_ref().map(|(center, _)| *center))
@@ -5550,7 +5551,7 @@ impl FlowlistApp {
             .unwrap_or(Geo { lat: 0.0, lon: 0.0 });
         let mut span_deg = None;
         let map_span = if all {
-            if let Some((lat, lon)) = fit_spans(&places, map_width, map_height) {
+            if let Some((lat, lon)) = fit_spans(&locations, map_width, map_height) {
                 span_deg = Some((lat * zoom.max(0.05) as f64, lon * zoom.max(0.05) as f64));
             }
             fit.as_ref()
@@ -6365,55 +6366,21 @@ fn schedule_zoom_settle(cx: &mut Context<FlowlistApp>) {
     .detach();
 }
 
-/// Latitude and longitude deltas that hold every pin in the pane with a
-/// margin, expanded so the region's ground aspect matches the pane.
-fn fit_spans(
-    places: &[query::NearbyPlace],
-    width: f32,
-    height: f32,
-) -> Option<(f64, f64)> {
-    let first = places.first()?.location;
-    let mut min_lat = first.lat;
-    let mut max_lat = first.lat;
-    let mut lons: Vec<f64> = Vec::with_capacity(places.len());
-    for place in places {
-        min_lat = min_lat.min(place.location.lat);
-        max_lat = max_lat.max(place.location.lat);
-        lons.push(place.location.lon);
-    }
-    lons.sort_by(f64::total_cmp);
-    let arc_width = if lons.len() == 1 {
-        0.0
-    } else {
-        let mut gap = lons[0] + 360.0 - lons[lons.len() - 1];
-        for pair in lons.windows(2) {
-            gap = gap.max(pair[1] - pair[0]);
-        }
-        360.0 - gap
-    };
-    let center_lat = (min_lat + max_lat) / 2.0;
-    let mut lat = ((max_lat - min_lat) * 1.4).max(0.004);
-    let mut lon = (arc_width * 1.4).max(0.004);
-    let ground_aspect =
-        (f64::from(width) / f64::from(height.max(1.0))) / center_lat.to_radians().cos().abs().max(0.15);
-    if lon < lat * ground_aspect {
-        lon = lat * ground_aspect;
-    } else {
-        lat = lon / ground_aspect;
-    }
-    Some((lat.min(165.0), lon.min(340.0)))
+/// Latitude, longitude and the shortest longitude arc that hold every place.
+struct PlaceBounds {
+    center: Geo,
+    lat_span: f64,
+    lon_span: f64,
 }
 
-/// Centre and diameter that hold every pin with a little breathing room.
-fn places_fit(places: &[query::NearbyPlace]) -> Option<(Geo, f64)> {
-    let first = places.first()?.location;
+fn place_bounds(locations: &[Geo]) -> Option<PlaceBounds> {
+    let first = *locations.first()?;
     let mut min_lat = first.lat;
     let mut max_lat = first.lat;
-    let mut lons: Vec<f64> = Vec::with_capacity(places.len());
-    for place in places {
-        min_lat = min_lat.min(place.location.lat);
-        max_lat = max_lat.max(place.location.lat);
-        lons.push(place.location.lon);
+    let mut lons: Vec<f64> = locations.iter().map(|location| location.lon).collect();
+    for location in locations {
+        min_lat = min_lat.min(location.lat);
+        max_lat = max_lat.max(location.lat);
     }
     lons.sort_by(f64::total_cmp);
 
@@ -6435,13 +6402,43 @@ fn places_fit(places: &[query::NearbyPlace]) -> Option<(Geo, f64)> {
         (after, 360.0 - gap)
     };
     let lon_center = ((arc_start + arc_width / 2.0 + 180.0).rem_euclid(360.0)) - 180.0;
-    let center = Geo {
-        lat: (min_lat + max_lat) / 2.0,
-        lon: lon_center,
-    };
-    let lat_km = (max_lat - min_lat) * 110.57;
-    let lon_km = arc_width * 111.32 * center.lat.to_radians().cos().max(0.05);
-    Some((center, (lat_km.max(lon_km) * 1.35).max(2.0)))
+    Some(PlaceBounds {
+        center: Geo {
+            lat: (min_lat + max_lat) / 2.0,
+            lon: lon_center,
+        },
+        lat_span: max_lat - min_lat,
+        lon_span: arc_width,
+    })
+}
+
+/// Latitude and longitude deltas that hold every pin in the pane with a
+/// margin, expanded so the region's ground aspect matches the pane.
+fn fit_spans(locations: &[Geo], width: f32, height: f32) -> Option<(f64, f64)> {
+    let bounds = place_bounds(locations)?;
+    let mut lat = (bounds.lat_span * 1.4).max(0.004);
+    let mut lon = (bounds.lon_span * 1.4).max(0.004);
+    let ground_aspect = (f64::from(width) / f64::from(height.max(1.0)))
+        / bounds.center.lat.to_radians().cos().abs().max(0.15);
+    if lon < lat * ground_aspect {
+        lon = lat * ground_aspect;
+    } else {
+        lat = lon / ground_aspect;
+    }
+    Some((lat.min(165.0), lon.min(340.0)))
+}
+
+/// Centre and diameter that hold every pin with a little breathing room.
+fn places_fit(locations: &[Geo]) -> Option<(Geo, f64)> {
+    let bounds = place_bounds(locations)?;
+    let lat_km = bounds.lat_span * 110.57;
+    let lon_km = bounds.lon_span
+        * 111.32
+        * bounds.center.lat.to_radians().cos().max(0.05);
+    Some((
+        bounds.center,
+        (lat_km.max(lon_km) * 1.35).max(2.0),
+    ))
 }
 
 /// Diameter of the map view: fit the pins, never exceed the radius setting,
@@ -7050,6 +7047,66 @@ mod tests {
             add_months(november, 0),
             NaiveDate::from_ymd_opt(2026, 11, 1).unwrap()
         );
+    }
+
+    #[test]
+    fn map_fit_takes_the_short_way_round_the_dateline() {
+        let places = [
+            Geo {
+                lat: 0.0,
+                lon: 179.8,
+            },
+            Geo {
+                lat: 0.0,
+                lon: -179.8,
+            },
+        ];
+        let (lat, lon) = fit_spans(&places, 800.0, 600.0).unwrap();
+        assert!(lon < 2.0, "the arc across the dateline is short: {lon}");
+        assert!(lat < 2.0, "a short arc needs little height: {lat}");
+        let (center, _) = places_fit(&places).unwrap();
+        assert!(
+            center.lon.abs() > 179.5,
+            "the centre stays on the dateline: {}",
+            center.lon
+        );
+    }
+
+    #[test]
+    fn map_fit_holds_continental_places_inside_the_world() {
+        let seattle = Geo {
+            lat: 47.6062,
+            lon: -122.3321,
+        };
+        let guntur = Geo {
+            lat: 16.30665,
+            lon: 80.43654,
+        };
+        let places = [seattle, guntur];
+        let (lat, lon) = fit_spans(&places, 982.0, 1234.0).unwrap();
+        assert!(lon > 200.0 && lon < 230.0, "short arc across the Pacific: {lon}");
+        assert!(lat <= 165.0, "height stays inside the map's limit: {lat}");
+        let (center, span) = places_fit(&places).unwrap();
+        assert!((center.lon - 159.05).abs() < 0.1, "{}", center.lon);
+        assert!(
+            (18_000.0..=21_000.0).contains(&span),
+            "both continents fit in one view: {span}"
+        );
+    }
+
+    #[test]
+    fn map_fit_handles_a_single_place() {
+        let one = Geo {
+            lat: 16.17,
+            lon: 80.23,
+        };
+        let (center, span) = places_fit(&[one]).unwrap();
+        assert!((center.lat - one.lat).abs() < 1e-9);
+        assert!((center.lon - one.lon).abs() < 1e-9);
+        assert!(span >= 2.0, "a lone place still has a view: {span}");
+        let (lat, lon) = fit_spans(&[one], 800.0, 600.0).unwrap();
+        assert!(lat > 0.0 && lon > 0.0);
+        assert!(lat < 1.0 && lon < 1.0);
     }
 
     #[test]

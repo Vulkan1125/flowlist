@@ -172,7 +172,7 @@ pub(super) fn start(
                 )
             }
         };
-        let latitude = key.center.lat.clamp(-85.0, 85.0);
+        let (latitude, latitude_delta) = safe_latitude(key.center.lat, latitude_delta);
         let longitude = ((key.center.lon + 180.0).rem_euclid(360.0)) - 180.0;
         let region = Region {
             center: Coordinate {
@@ -180,7 +180,7 @@ pub(super) fn start(
                 longitude,
             },
             span: Span {
-                latitude_delta: latitude_delta.clamp(0.0005, 150.0),
+                latitude_delta,
                 longitude_delta: longitude_delta.clamp(0.0005, 340.0),
             },
         };
@@ -331,6 +331,15 @@ pub(super) fn release(snapshotter: usize) {
 #[cfg(not(target_os = "macos"))]
 pub(super) fn release(_snapshotter: usize) {}
 
+/// Keep a latitude span inside Mercator's usable range by shifting the centre
+/// when a tall fit would otherwise reach past a pole. MapKit throws on such a
+/// region, so this is a safety rail, not a cosmetic nudge.
+fn safe_latitude(center: f64, delta: f64) -> (f64, f64) {
+    let delta = delta.clamp(0.0005, 160.0);
+    let half = delta / 2.0;
+    (center.clamp(-85.0 + half, 85.0 - half), delta)
+}
+
 /// Equirectangular projection for the offline rings: north is up, and the
 /// radius maps to half the shorter side.
 pub(super) fn project(
@@ -370,6 +379,25 @@ mod tests {
         let (x, y) = project(center, center, 10.0, 400.0, 300.0);
         assert!((x - 200.0).abs() < 0.01);
         assert!((y - 150.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn latitude_spans_never_reach_past_a_pole() {
+        let (center, span) = safe_latitude(80.0, 160.0);
+        assert_eq!(span, 160.0);
+        assert!((center - 5.0).abs() < 1e-9);
+        assert!(center - span / 2.0 >= -85.0 - 1e-9);
+        assert!(center + span / 2.0 <= 85.0 + 1e-9);
+
+        let (center, span) = safe_latitude(-80.0, 160.0);
+        assert!((center + 5.0).abs() < 1e-9);
+
+        let (center, span) = safe_latitude(47.62, 0.02);
+        assert_eq!(center, 47.62);
+        assert_eq!(span, 0.02);
+
+        let (_, span) = safe_latitude(0.0, 500.0);
+        assert_eq!(span, 160.0, "the span is capped before the centre moves");
     }
 
     #[test]

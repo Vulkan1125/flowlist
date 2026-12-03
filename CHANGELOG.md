@@ -34,6 +34,8 @@
   steps out of sight while it is open. The map keeps its usual height; the list
   stays below, including its empty state. All places groups its rows nearest
   first.
+- **Map fit near the poles.** A tall fitted view now shifts its centre instead
+  of asking MapKit for a region that crosses a pole, which MapKit rejects.
 - **A scrollbar for the task list.** Long lists now show a thin overlay bar
   after any scroll, with a draggable thumb and click-to-jump. It retires by
   itself after a moment, so it never crowds the columns.
