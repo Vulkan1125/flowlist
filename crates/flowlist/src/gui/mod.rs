@@ -829,8 +829,10 @@ pub struct FlowlistApp {
     /// The Nearby map snapshot, pins and in-flight request.
     nearby_map: Rc<RefCell<nearby_map::MapState>>,
     /// A session-only place to look around Nearby from, without editing a tag
-    /// or the saved location.
+    /// or the saved location. The home it was opened under is remembered so a
+    /// later home change does not leave a stale view in place.
     nearby_view: Option<(Geo, String)>,
+    nearby_view_home: Option<TagId>,
     /// The located tag selected in Nearby, and the centre the map was asked
     /// to focus. `None` follows the library location.
     nearby_tag: Option<TagId>,
@@ -1498,6 +1500,7 @@ impl FlowlistApp {
             favicon_misses: Rc::new(RefCell::new(BTreeSet::new())),
             nearby_map: Rc::new(RefCell::new(nearby_map::MapState::default())),
             nearby_view: None,
+            nearby_view_home: None,
             nearby_tag: None,
             nearby_center: None,
             nearby_map_full: false,
@@ -7061,6 +7064,7 @@ impl FlowlistApp {
         match target {
             modals::PlaceTarget::View => {
                 self.nearby_view = Some((geo, name.clone()));
+                self.nearby_view_home = self.store.db().settings.home_tag.clone();
                 self.nearby_center = None;
                 self.nearby_tag = None;
                 self.toast = Some(format!("Viewing {name}"));

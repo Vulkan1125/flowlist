@@ -5278,7 +5278,11 @@ impl FlowlistApp {
         let theme = self.theme;
         let db = self.store.db();
         let at = now();
-        let view = self.nearby_view.clone();
+        let home = db.settings.home_tag.clone();
+        let view = self
+            .nearby_view
+            .clone()
+            .filter(|_| self.nearby_view_home == home);
         let origin = view
             .as_ref()
             .map(|(geo, _)| *geo)
@@ -5329,10 +5333,11 @@ impl FlowlistApp {
         }
 
         let origin = origin.expect("an origin was checked above");
+        let home_name = db.nearby_origin_name();
         let origin_name = view
             .as_ref()
             .map(|(_, name)| name.clone())
-            .or_else(|| db.nearby_origin_name());
+            .or_else(|| home_name.clone());
         let mut hits = query::nearby_from(db, origin, at);
         hits.retain(|hit| self.focus_allows_task(&hit.task));
         let mut places = query::nearby_places_from(db, origin, at);
@@ -5382,24 +5387,26 @@ impl FlowlistApp {
             .w_full()
             .pb_2()
             .child(
-                div().text_sm().text_color(theme.text_dim).child(match &origin_name {
-                    Some(name) => format!(
-                        "{} place{} · {} task{} within {} km of {}",
+                div().text_sm().text_color(theme.text_dim).child({
+                    let counts = format!(
+                        "{} place{} · {} task{}",
                         places.len(),
                         if places.len() == 1 { "" } else { "s" },
                         hits.len(),
-                        if hits.len() == 1 { "" } else { "s" },
-                        db.settings.nearby_radius_km,
-                        name
-                    ),
-                    None => format!(
-                        "{} place{} · {} task{} within {} km",
-                        places.len(),
-                        if places.len() == 1 { "" } else { "s" },
-                        hits.len(),
-                        if hits.len() == 1 { "" } else { "s" },
-                        db.settings.nearby_radius_km
-                    ),
+                        if hits.len() == 1 { "" } else { "s" }
+                    );
+                    match (&view, &home_name) {
+                        (Some((_, name)), Some(home_name)) if home.is_some() => {
+                            format!("{counts} · viewing {name} · home {home_name}")
+                        }
+                        (Some((_, name)), _) => format!("{counts} · viewing {name}"),
+                        (None, Some(name)) => {
+                            format!("{counts} within {} km of {name}", db.settings.nearby_radius_km)
+                        }
+                        (None, None) => {
+                            format!("{counts} within {} km", db.settings.nearby_radius_km)
+                        }
+                    }
                 }),
             )
             .child(
@@ -5414,7 +5421,7 @@ impl FlowlistApp {
                                 .text_xs()
                                 .text_color(theme.text_faint)
                                 .cursor_pointer()
-                                .child("Home")
+                                .child("Back to home")
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.nearby_view = None;
                                     this.nearby_center = None;
@@ -5487,7 +5494,15 @@ impl FlowlistApp {
                                 div()
                                     .text_xs()
                                     .text_color(theme.success)
-                                    .child(format!("{:.1} km", place.distance_km)),
+                                    .child(if place.distance_km < 0.05 {
+                                        if db.settings.home_tag.as_ref() == Some(&place.tag) {
+                                            "home".to_string()
+                                        } else {
+                                            "here".to_string()
+                                        }
+                                    } else {
+                                        format!("{:.1} km", place.distance_km)
+                                    }),
                             )
                             .child(
                                 div()
