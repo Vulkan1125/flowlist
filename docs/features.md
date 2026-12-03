@@ -454,8 +454,9 @@ working domain and GUI. This page tracks what is implemented and verified.
       tag location, new child items and Empty Trash
 - [x] Tag locations from the sidebar (`⌖`) or `⇧L`: search for a city, address
       or place, or enter coordinates under Advanced, with validation and clear.
-      A new tag opens the search immediately, and any located tag can be set as
-      home (⌂ in the rail) so Nearby measures from it
+      A new tag has General and Geotag tabs; Geotag keeps the name and a live
+      place search in one card, and any located tag can be set as home (⌂ in
+      the rail) so Nearby measures from it
 - [x] Nearby ranks tasks by the distance between the library and tag locations
       and shows them on a MapKit snapshot beside the list. One pin per located
       tag carries its nearby-task count; clicking a pin selects the tag and

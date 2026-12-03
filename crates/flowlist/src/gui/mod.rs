@@ -6875,36 +6875,78 @@ impl FlowlistApp {
     // -------------------------------------------------------------- modals
 
     fn start_place_search(&mut self, cx: &mut Context<Self>) {
-        let center = self.store.db().settings.current_location;
-        let (query, generation) = match &mut self.modal {
+        let center = self.store.db().nearby_origin();
+        let (query, generation, new_tag) = match &mut self.modal {
             Some(modals::Modal::PlaceSearch {
                 query,
                 generation,
                 loading,
+                results,
+                searched,
                 ..
             }) => {
                 let text = query.text().trim().to_string();
                 if text.is_empty() {
+                    results.clear();
+                    searched.clear();
+                    *loading = false;
+                    cx.notify();
                     return;
                 }
                 *generation += 1;
                 *loading = true;
-                (text, *generation)
+                (text, *generation, false)
+            }
+            Some(modals::Modal::NewTag {
+                tab: modals::TagFormTab::Geotag,
+                query,
+                generation,
+                loading,
+                results,
+                searched,
+                ..
+            }) => {
+                let text = query.text().trim().to_string();
+                if text.is_empty() {
+                    results.clear();
+                    searched.clear();
+                    *loading = false;
+                    cx.notify();
+                    return;
+                }
+                *generation += 1;
+                *loading = true;
+                (text, *generation, true)
             }
             _ => return,
         };
         cx.notify();
         let Some(receiver) = place_search::search(&query, center) else {
-            if let Some(modals::Modal::PlaceSearch { loading, .. }) = &mut self.modal {
-                *loading = false;
-            }
+            set_search_loading(&mut self.modal, new_tag, false);
             cx.notify();
             return;
         };
         cx.spawn(async move |this, cx| {
             let results = receiver.await.unwrap_or_default();
             this.update(cx, |this, cx| {
-                if let Some(modals::Modal::PlaceSearch {
+                if new_tag {
+                    if let Some(modals::Modal::NewTag {
+                        tab: modals::TagFormTab::Geotag,
+                        generation: current,
+                        results: slot,
+                        searched,
+                        loading,
+                        highlight,
+                        ..
+                    }) = &mut this.modal
+                        && *current == generation
+                    {
+                        *slot = results;
+                        *searched = query;
+                        *loading = false;
+                        *highlight = 0;
+                    }
+                } else if let Some(modals::Modal::PlaceSearch {
                     generation: current,
                     results: slot,
                     searched,
@@ -6912,19 +6954,59 @@ impl FlowlistApp {
                     highlight,
                     ..
                 }) = &mut this.modal
+                    && *current == generation
                 {
-                    if *current == generation {
-                        *slot = results;
-                        *searched = query;
-                        *loading = false;
-                        *highlight = 0;
-                    }
+                    *slot = results;
+                    *searched = query;
+                    *loading = false;
+                    *highlight = 0;
                 }
                 cx.notify();
             })
             .ok();
         })
         .detach();
+    }
+
+    fn live_search_on_type(&mut self, cx: &mut Context<Self>) {
+        let searchable = match &self.modal {
+            Some(modals::Modal::PlaceSearch { .. }) => self.modal_focus == 0,
+            Some(modals::Modal::NewTag {
+                tab: modals::TagFormTab::Geotag,
+                ..
+            }) => self.modal_focus == 1,
+            _ => false,
+        };
+        if !searchable {
+            return;
+        }
+        if let Some(modals::Modal::NewTag { chosen, .. }) = &mut self.modal {
+            *chosen = None;
+        }
+        self.start_place_search(cx);
+    }
+
+    fn pick_tag_place(&mut self, place: place_search::PlaceResult, cx: &mut Context<Self>) {
+        if let Some(modals::Modal::NewTag {
+            tab: modals::TagFormTab::Geotag,
+            name,
+            results,
+            chosen,
+            searched,
+            generation,
+            ..
+        }) = &mut self.modal
+        {
+            if name.text().trim().is_empty() {
+                name.set(place.name.clone());
+            }
+            *chosen = Some(place);
+            results.clear();
+            *searched = String::new();
+            *generation += 1;
+            self.modal_error = None;
+            cx.notify();
+        }
     }
 
     fn choose_place_at(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -7582,8 +7664,25 @@ impl FlowlistApp {
                     }
                 }
             }
-            modals::Modal::NewTag { name } => {
-                let name = name.text().trim().to_string();
+            modals::Modal::NewTag {
+                tab,
+                name,
+                chosen,
+                ..
+            } => {
+                let mut name = name.text().trim().to_string();
+                let location = match tab {
+                    modals::TagFormTab::General => None,
+                    modals::TagFormTab::Geotag => {
+                        let Some(place) = chosen else {
+                            return Err("Choose a place for this geotag".to_string());
+                        };
+                        if name.is_empty() {
+                            name = place.name.clone();
+                        }
+                        Some(place.geo)
+                    }
+                };
                 if name.is_empty() {
                     return Err("A tag needs a name".to_string());
                 }
@@ -7591,17 +7690,13 @@ impl FlowlistApp {
                     View::Tag(id) => Some(id.clone()),
                     _ => None,
                 };
-                let outcome = self.execute(Command::CreateTag {
+                self.execute(Command::CreateTag {
                     name,
                     parent,
                     status: TagStatus::Available,
-                    location: None,
+                    location,
                     position: Position::End,
                 });
-                if let Some(created) = outcome.and_then(|outcome| outcome.created.first().cloned()) {
-                    let id = flowlist_core::ids::TagId::from_string(created);
-                    self.pending_modal = Some(modals::Modal::tag_place_search(self, id));
-                }
             }
             modals::Modal::RemoveAttachment { target, path, .. } => match target {
                 modals::AttachmentTarget::Task(id) => {
@@ -8296,6 +8391,59 @@ impl FlowlistApp {
                 }
             }
 
+            if matches!(
+                &self.modal,
+                Some(modals::Modal::NewTag {
+                    tab: modals::TagFormTab::Geotag,
+                    ..
+                })
+            ) && self.modal_focus == 1
+            {
+                let (len, current, fresh) = match &self.modal {
+                    Some(modals::Modal::NewTag {
+                        results,
+                        highlight,
+                        searched,
+                        query,
+                        ..
+                    }) => (results.len(), *highlight, *searched == query.text()),
+                    _ => (0, 0, false),
+                };
+                match stroke.key.as_str() {
+                    "escape" => {
+                        self.close_modal(cx);
+                        return;
+                    }
+                    "down" if len > 0 => {
+                        if let Some(modals::Modal::NewTag { highlight, .. }) = &mut self.modal {
+                            *highlight = (*highlight + 1).min(len - 1);
+                        }
+                        cx.notify();
+                        return;
+                    }
+                    "up" if len > 0 => {
+                        if let Some(modals::Modal::NewTag { highlight, .. }) = &mut self.modal {
+                            *highlight = highlight.saturating_sub(1);
+                        }
+                        cx.notify();
+                        return;
+                    }
+                    "enter" | "return" if !mods.platform && len > 0 && fresh => {
+                        let place = match &self.modal {
+                            Some(modals::Modal::NewTag {
+                                results, highlight, ..
+                            }) => results.get(*highlight).cloned(),
+                            _ => None,
+                        };
+                        if let Some(place) = place {
+                            self.pick_tag_place(place, cx);
+                        }
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+
             // Enter belongs to the multi-line notes; the command chord saves.
             if mods.platform && matches!(stroke.key.as_str(), "enter" | "return") {
                 self.commit_modal(cx);
@@ -8650,6 +8798,7 @@ impl FlowlistApp {
                 match handle_buffer_key(buffer, stroke, paste.as_deref()) {
                     BufferKey::Changed => {
                         self.sync_email_project_menu();
+                        self.live_search_on_type(cx);
                         cx.notify();
                         return;
                     }
@@ -11237,6 +11386,12 @@ impl FlowlistApp {
                 "lon": geo.lon,
             })),
             "nearby_map": nearby_map,
+            "tag_chosen": match &self.modal {
+                Some(modals::Modal::NewTag { chosen: Some(place), .. }) => {
+                    Some(place.name.clone())
+                }
+                _ => None,
+            },
             "nearby_map_full": self.nearby_map_full,
             "nearby_pins": self.nearby_pin_boxes.borrow().clone(),
             "window": self.window_size,
@@ -13205,6 +13360,14 @@ fn open_main_window(
 /// inspector. `reserve_inspector` keeps the inspector's column in the width
 /// even when it is closed, which is what the title-bar search wants so the
 /// field never moves. The toast wants the visible pane instead.
+fn set_search_loading(modal: &mut Option<modals::Modal>, new_tag: bool, loading: bool) {
+    match modal {
+        Some(modals::Modal::PlaceSearch { loading: slot, .. }) if !new_tag => *slot = loading,
+        Some(modals::Modal::NewTag { loading: slot, .. }) if new_tag => *slot = loading,
+        _ => {}
+    }
+}
+
 fn pane_band(window_width: f32, reserve_inspector: bool) -> (f32, f32) {
     let left = SIDEBAR_WIDTH;
     let reserved = if reserve_inspector {

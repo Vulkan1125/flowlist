@@ -84,6 +84,12 @@ impl SidebarGroup {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TagFormTab {
+    General,
+    Geotag,
+}
+
 #[derive(Clone, Debug)]
 pub(super) enum PlaceTarget {
     Current,
@@ -239,7 +245,15 @@ pub enum Modal {
         fullscreen_reminder: bool,
     },
     NewTag {
+        tab: TagFormTab,
         name: TextBuffer,
+        query: TextBuffer,
+        results: Vec<super::place_search::PlaceResult>,
+        highlight: usize,
+        searched: String,
+        loading: bool,
+        generation: u64,
+        chosen: Option<super::place_search::PlaceResult>,
     },
     Perspective {
         form: PerspectiveForm,
@@ -734,7 +748,15 @@ impl Modal {
 
     pub fn new_tag(_app: &FlowlistApp) -> Self {
         Modal::NewTag {
+            tab: TagFormTab::General,
             name: TextBuffer::empty(),
+            query: TextBuffer::empty(),
+            results: Vec::new(),
+            highlight: 0,
+            searched: String::new(),
+            loading: false,
+            generation: 0,
+            chosen: None,
         }
     }
 
@@ -1002,7 +1024,10 @@ impl Modal {
                     "Folder name and parent."
                 }
             }
-            Modal::NewTag { .. } => "A place, tool or person.",
+            Modal::NewTag { tab, .. } => match tab {
+                TagFormTab::General => "A place, tool or person.",
+                TagFormTab::Geotag => "Name it, then choose where it is for Nearby.",
+            },
             Modal::Perspective { .. } => "Rules, grouping and sort order.",
             Modal::Import { .. } => "Flowlist JSON or TaskPaper. Merge keeps existing items.",
             // Settings is a hub of sections; the pane describes itself.
@@ -1028,7 +1053,7 @@ impl Modal {
 
     pub fn confirm_label(&self) -> &'static str {
         match self {
-            Modal::CreateProject { .. } => "Create",
+            Modal::CreateProject { .. } | Modal::NewTag { .. } => "Create",
             Modal::DeleteProject { .. } | Modal::DeleteTag { .. } => "Delete",
             Modal::DeleteFolder { .. } | Modal::DeleteContainers { .. } => "Delete",
             Modal::CustomNotification { .. } | Modal::RelativeNotification { .. } => "Add",
@@ -1077,7 +1102,11 @@ impl Modal {
             Modal::RemoveAttachment { .. } => 0,
             Modal::Uninstall { .. } => 0,
             Modal::AttachLink { .. } => 2,
-            Modal::NewFolder { .. } | Modal::NewTag { .. } => 1,
+            Modal::NewFolder { .. } => 1,
+            Modal::NewTag { tab, .. } => match tab {
+                TagFormTab::General => 1,
+                TagFormTab::Geotag => 2,
+            },
             Modal::Perspective { .. } => 10,
             Modal::Import { .. } => 1,
             Modal::Settings { .. } => 8,
@@ -1148,7 +1177,17 @@ impl Modal {
                 1 => Some(name),
                 _ => None,
             },
-            Modal::NewFolder { name, .. } | Modal::NewTag { name } => (index == 0).then_some(name),
+            Modal::NewFolder { name, .. } => (index == 0).then_some(name),
+            Modal::NewTag {
+                tab,
+                name,
+                query,
+                ..
+            } => match (tab, index) {
+                (_, 0) => Some(name),
+                (TagFormTab::Geotag, 1) => Some(query),
+                _ => None,
+            },
             Modal::Perspective { form } => match index {
                 0 => Some(&form.name),
                 1 => Some(&form.description),
@@ -1253,7 +1292,17 @@ impl Modal {
                 1 => Some(name),
                 _ => None,
             },
-            Modal::NewFolder { name, .. } | Modal::NewTag { name } => (index == 0).then_some(name),
+            Modal::NewFolder { name, .. } => (index == 0).then_some(name),
+            Modal::NewTag {
+                tab,
+                name,
+                query,
+                ..
+            } => match (tab, index) {
+                (_, 0) => Some(name),
+                (TagFormTab::Geotag, 1) => Some(query),
+                _ => None,
+            },
             Modal::Perspective { form } => match index {
                 0 => Some(&mut form.name),
                 1 => Some(&mut form.description),
@@ -1334,7 +1383,12 @@ impl Modal {
                 1 => "Name (optional)",
                 _ => "",
             },
-            Modal::NewFolder { .. } | Modal::NewTag { .. } => "Name",
+            Modal::NewFolder { .. } => "Name",
+            Modal::NewTag { tab, .. } => match (tab, index) {
+                (_, 0) => "Name",
+                (TagFormTab::Geotag, 1) => "Place",
+                _ => "",
+            },
             Modal::Perspective { .. } => match index {
                 0 => "Name",
                 1 => "Description",
@@ -1624,6 +1678,7 @@ impl FlowlistApp {
         let shows_close = modal.shows_close();
         let is_tag_location = matches!(modal, Modal::TagLocation { .. });
         let is_place_search = matches!(modal, Modal::PlaceSearch { .. });
+        let is_new_tag = matches!(modal, Modal::NewTag { .. });
         let mut header = div().flex().items_start().justify_between().child(
             div()
                 .flex()
@@ -2631,6 +2686,8 @@ impl FlowlistApp {
                     // The picker card renders its own search field.
                 } else if is_place_search {
                     body = body.child(self.render_place_search(cx));
+                } else if is_new_tag {
+                    body = body.child(self.render_new_tag(cx));
                 } else {
                     for index in 0..field_count {
                         body = body.child(self.render_modal_field(index, cx));
@@ -10887,6 +10944,177 @@ impl FlowlistApp {
                 ),
             )
             .into_any_element()
+    }
+
+    fn render_new_tag(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let Some(Modal::NewTag {
+            tab,
+            query,
+            results,
+            highlight,
+            searched,
+            loading,
+            chosen,
+            ..
+        }) = &self.modal
+        else {
+            return div().into_any_element();
+        };
+        let mut body = div().flex().flex_col().gap_2();
+        let general_tab = div()
+            .id("tag-tab-general")
+            .child(widgets::toggle_chip(
+                theme,
+                "General",
+                *tab == TagFormTab::General,
+            ))
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _, _, cx| {
+                if let Some(Modal::NewTag { tab, .. }) = &mut this.modal {
+                    *tab = TagFormTab::General;
+                }
+                this.modal_focus = 0;
+                cx.notify();
+            }));
+        let geotag_tab = div()
+            .id("tag-tab-geotag")
+            .child(widgets::toggle_chip(
+                theme,
+                "Geotag",
+                *tab == TagFormTab::Geotag,
+            ))
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _, _, cx| {
+                if let Some(Modal::NewTag { tab, .. }) = &mut this.modal {
+                    *tab = TagFormTab::Geotag;
+                }
+                this.modal_focus = 1;
+                cx.notify();
+            }));
+        body = body.child(
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .child(general_tab)
+                .child(geotag_tab),
+        );
+        body = body.child(self.render_modal_field(0, cx));
+        if *tab == TagFormTab::Geotag {
+            let focused = self.modal_focus == 1;
+            body = body.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.text_faint)
+                            .child("Place"),
+                    )
+                    .child(widgets::text_field_with_cursor(
+                        theme,
+                        query,
+                        "City, address or place",
+                        focused,
+                        cx.listener(|this, hit: &widgets::TextHit, _, cx| {
+                            this.set_modal_cursor(1, hit.index, hit.extend, hit.click_count, cx)
+                        }),
+                    ))
+                    .child(div().text_xs().text_color(theme.text_faint).child(
+                        if *loading {
+                            "Searching…".to_string()
+                        } else {
+                            "Results appear as you type. No location permission is used."
+                                .to_string()
+                        },
+                    )),
+            );
+            if let Some(place) = chosen {
+                body = body.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .px_2()
+                        .py_1()
+                        .rounded_md()
+                        .bg(theme.field)
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .child(div().text_sm().text_color(theme.text).child(place.name.clone()))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.text_faint)
+                                        .child(place.subtitle.clone()),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .id("tag-place-change")
+                                .text_xs()
+                                .text_color(theme.accent)
+                                .cursor_pointer()
+                                .child("Change")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Some(Modal::NewTag { chosen, .. }) = &mut this.modal {
+                                        *chosen = None;
+                                    }
+                                    this.modal_focus = 1;
+                                    cx.notify();
+                                })),
+                        ),
+                );
+            } else if !results.is_empty() && *searched == query.text() {
+                let mut list = div().flex().flex_col().gap_1();
+                for (index, result) in results.iter().enumerate() {
+                    let active = index == *highlight;
+                    let place = result.clone();
+                    let name = result.name.clone();
+                    let subtitle = result.subtitle.clone();
+                    list = list.child(
+                        div()
+                            .id(super::sid(format!("tag-place-result:{index}")))
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .when(active, |this| this.bg(theme.selection))
+                            .cursor_pointer()
+                            .child(div().text_sm().text_color(theme.text).child(name))
+                            .when(!subtitle.is_empty(), |this| {
+                                this.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.text_faint)
+                                        .child(subtitle),
+                                )
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.pick_tag_place(place.clone(), cx)
+                            })),
+                    );
+                }
+                body = body.child(list);
+            } else if !loading && !searched.is_empty() {
+                body = body.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.text_faint)
+                        .child("No places found. Try a nearby city or a different spelling."),
+                );
+            }
+        }
+        body.into_any_element()
     }
 
     fn render_place_search(&self, cx: &mut Context<Self>) -> AnyElement {
