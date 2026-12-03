@@ -51,6 +51,14 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub json: bool,
 
+    /// Suppress success output; errors still reach stderr.
+    #[arg(long, short = 'q', global = true)]
+    pub quiet: bool,
+
+    /// Colour: auto, always or never. NO_COLOR is honoured in auto.
+    #[arg(long, global = true, value_name = "WHEN")]
+    pub color: Option<String>,
+
     #[command(subcommand)]
     pub command: Option<CliCommand>,
 }
@@ -247,6 +255,12 @@ pub struct ListArgs {
     /// Alias for --format table.
     #[arg(long)]
     pub tidy: bool,
+    /// Print one task id per line, nothing else.
+    #[arg(long)]
+    pub ids_only: bool,
+    /// Print the number of matching tasks.
+    #[arg(long)]
+    pub count: bool,
     /// Columns for the table or tsv output: a comma list, or `default`,
     /// `minimal`, `all`. Read from FLOWLIST_TABLE_COLUMNS when omitted.
     /// `--columns help` prints the available names.
@@ -869,11 +883,44 @@ pub struct DoctorArgs {
     pub fix: bool,
 }
 
+static QUIET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// 0 auto, 1 always, 2 never; set once from --color so run() can paint errors.
+static COLOR: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Print unless `--quiet` was given. Errors go to stderr and are unaffected.
+macro_rules! inform {
+    ($($arg:tt)*) => {{
+        if !QUIET.load(std::sync::atomic::Ordering::Relaxed) {
+            println!($($arg)*);
+        }
+    }};
+}
+
+#[derive(Clone, Copy)]
+pub enum ColorChoice {
+    Auto,
+    Always,
+    Never,
+}
+
 pub fn run() -> i32 {
     match try_run() {
         Ok(()) => 0,
         Err(error) => {
-            eprintln!("\x1b[31merror:\x1b[0m {error:#}");
+            let mode = COLOR.load(std::sync::atomic::Ordering::Relaxed);
+            let enabled = match mode {
+                1 => true,
+                2 => false,
+                _ => {
+                    use std::io::IsTerminal as _;
+                    std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none()
+                }
+            };
+            if enabled {
+                eprintln!("\x1b[31merror:\x1b[0m {error:#}");
+            } else {
+                eprintln!("error: {error:#}");
+            }
             1
         }
     }
@@ -881,7 +928,25 @@ pub fn run() -> i32 {
 
 fn try_run() -> Result<()> {
     let cli = Cli::parse();
-    let paint = Paint::new(cli.json);
+    let color = match cli.color.as_deref() {
+        None | Some("auto") => ColorChoice::Auto,
+        Some("always") => ColorChoice::Always,
+        Some("never") => ColorChoice::Never,
+        Some(other) => bail!("unknown color: {other} (auto, always or never)"),
+    };
+    COLOR.store(
+        match color {
+            ColorChoice::Auto => 0,
+            ColorChoice::Always => 1,
+            ColorChoice::Never => 2,
+        },
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    if cli.quiet && cli.json {
+        bail!("--quiet cannot be combined with --json");
+    }
+    QUIET.store(cli.quiet, std::sync::atomic::Ordering::Relaxed);
+    let paint = Paint::new(cli.json, color);
     let Some(command) = cli.command.clone() else {
         return start_gui(&cli);
     };
@@ -926,14 +991,14 @@ fn try_run() -> Result<()> {
 fn cmd_install_cli(paint: &Paint) -> Result<()> {
     match crate::cli_install::install() {
         Ok(installed) => {
-            println!("{} {}", paint.green("Installed"), installed.path.display());
+            inform!("{} {}", paint.green("Installed"), installed.path.display());
             if !installed.on_path {
                 let dir = installed.path.parent().unwrap_or(std::path::Path::new(""));
-                println!(
+                inform!(
                     "{}",
                     paint.green(&format!("Add {} to PATH:", dir.display()))
                 );
-                println!("  export PATH=\"{}:$PATH\"", dir.display());
+                inform!("  export PATH=\"{}:$PATH\"", dir.display());
             }
         }
         Err(error) => bail!("{error}"),
@@ -1056,10 +1121,10 @@ fn print_serve_status(paths: &DataPaths, paint: &Paint) -> Result<()> {
 fn cmd_uninstall_cli(paint: &Paint) -> Result<()> {
     let removed = crate::cli_install::remove().map_err(|error| anyhow!("{error}"))?;
     if removed.is_empty() {
-        println!("{}", paint.dim("No flowlist command was installed."));
+        inform!("{}", paint.dim("No flowlist command was installed."));
     } else {
         for path in removed {
-            println!("{} {}", paint.green("Removed"), path.display());
+            inform!("{} {}", paint.green("Removed"), path.display());
         }
     }
     Ok(())
@@ -1074,7 +1139,7 @@ fn cmd_uninstall(cli: &Cli, args: UninstallArgs, paint: &Paint) -> Result<()> {
         .root;
     let plan = crate::uninstall::plan(args.purge_data, &root);
     for line in crate::uninstall::describe(&plan) {
-        println!("{line}");
+        inform!("{line}");
     }
     if args.dry_run {
         return Ok(());
@@ -1092,7 +1157,7 @@ fn cmd_uninstall(cli: &Cli, args: UninstallArgs, paint: &Paint) -> Result<()> {
         }
     }
     crate::uninstall::schedule(&plan).map_err(|error| anyhow!("{error}"))?;
-    println!(
+    inform!(
         "{}",
         paint.green("Flowlist is closing and the selected files will be removed.")
     );
@@ -1222,13 +1287,13 @@ fn cmd_add(cli: &Cli, args: AddArgs, paint: &Paint) -> Result<()> {
     let id = store.db().resolve_task(&created)?;
 
     if cli.json {
-        println!(
+        inform!(
             "{}",
             serde_json::to_string_pretty(&render::task_value(store.db(), &id))?
         );
     } else {
         let task = &store.db().tasks[&id];
-        println!(
+        inform!(
             "{} {}  {}",
             paint.green("Added"),
             paint.cyan(task.id.short()),
@@ -1416,6 +1481,33 @@ fn cmd_list(cli: &Cli, args: ListArgs, paint: &Paint) -> Result<()> {
             .collect();
     }
 
+    if args.ids_only && args.count {
+        bail!("choose --ids-only or --count, not both");
+    }
+    if args.ids_only {
+        let ids: Vec<&str> = groups
+            .iter()
+            .flat_map(|group| group.rows.iter())
+            .map(|row| row.id.short())
+            .collect();
+        if cli.json {
+            println!("{}", serde_json::to_string_pretty(&json!(ids))?);
+        } else {
+            for id in ids {
+                println!("{id}");
+            }
+        }
+        return Ok(());
+    }
+    if args.count {
+        let count: usize = groups.iter().map(|group| group.rows.len()).sum();
+        if cli.json {
+            println!("{}", serde_json::to_string_pretty(&json!({"count": count}))?);
+        } else {
+            println!("{count}");
+        }
+        return Ok(());
+    }
     let format = list_format(&args)?;
     if cli.json || format == ListFormat::Json {
         println!(
@@ -2051,7 +2143,7 @@ fn cmd_done(cli: &Cli, args: DoneArgs, paint: &Paint) -> Result<()> {
     let completed = !args.undo;
     let outcome = store.execute(CoreCommand::CompleteTasks { ids, completed })?;
     if cli.json {
-        println!(
+        inform!(
             "{}",
             serde_json::to_string_pretty(&json!({
                 "label": outcome.label,
@@ -2060,9 +2152,9 @@ fn cmd_done(cli: &Cli, args: DoneArgs, paint: &Paint) -> Result<()> {
             }))?
         );
     } else if let Some(message) = outcome.message {
-        println!("{}", paint.green(&message),);
+        inform!("{}", paint.green(&message),);
     } else {
-        println!(
+        inform!(
             "{} {}",
             paint.green(if completed { "Completed" } else { "Reopened" }),
             outcome.label
@@ -2085,19 +2177,19 @@ fn cmd_convert(cli: &Cli, args: ConvertArgs, paint: &Paint) -> Result<()> {
     let created = outcome.created.first().cloned().unwrap_or_default();
     let project = store.db().resolve_project(&created)?;
     if cli.json {
-        println!(
+        inform!(
             "{}",
             serde_json::to_string_pretty(&render::project_value(store.db(), &project))?
         );
     } else if let Some(message) = outcome.message {
-        println!(
+        inform!(
             "{} {}  {}",
             paint.green(&message),
             paint.cyan(project.short()),
             store.db().project_path(&project)
         );
     } else {
-        println!(
+        inform!(
             "{} {}  {}",
             paint.green("Converted to project"),
             paint.cyan(project.short()),
@@ -2263,12 +2355,12 @@ fn cmd_edit(cli: &Cli, args: EditArgs, paint: &Paint) -> Result<()> {
         })?;
     }
     if cli.json {
-        println!(
+        inform!(
             "{}",
             serde_json::to_string_pretty(&render::task_value(store.db(), &id))?
         );
     } else {
-        println!("{} {}", paint.green("Updated"), paint.cyan(id.short()));
+        inform!("{} {}", paint.green("Updated"), paint.cyan(id.short()));
     }
     Ok(())
 }
@@ -2283,14 +2375,14 @@ fn cmd_remove(cli: &Cli, args: RemoveArgs, paint: &Paint) -> Result<()> {
         store.execute(CoreCommand::DeleteTasks { ids })?
     };
     if cli.json {
-        println!(
+        inform!(
             "{}",
             serde_json::to_string_pretty(&json!({"deleted": count, "series": args.series}))?
         );
     } else if let Some(message) = outcome.message {
-        println!("{}", paint.red(&message));
+        inform!("{}", paint.red(&message));
     } else {
-        println!("{} {} to Trash", paint.red("Moved"), count);
+        inform!("{} {} to Trash", paint.red("Moved"), count);
     }
     Ok(())
 }
@@ -2302,7 +2394,7 @@ fn cmd_trash(cli: &Cli, args: TrashArgs, paint: &Paint) -> Result<()> {
         let ids = resolve_tasks(store.db(), &args.restore)?;
         let outcome = store.execute(CoreCommand::RestoreTasks { ids })?;
         if !cli.json {
-            println!(
+            inform!(
                 "{}",
                 paint.green(&outcome.message.unwrap_or_else(|| "Restored".to_string()))
             );
@@ -2313,7 +2405,7 @@ fn cmd_trash(cli: &Cli, args: TrashArgs, paint: &Paint) -> Result<()> {
         let ids = resolve_tasks(store.db(), &args.delete)?;
         let outcome = store.execute(CoreCommand::PurgeTasks { ids })?;
         if !cli.json {
-            println!(
+            inform!(
                 "{}",
                 paint.red(&outcome.message.unwrap_or_else(|| "Deleted".to_string()))
             );
@@ -2323,7 +2415,7 @@ fn cmd_trash(cli: &Cli, args: TrashArgs, paint: &Paint) -> Result<()> {
     if args.empty {
         let outcome = store.execute(CoreCommand::PurgeExpiredTrash { before: now() })?;
         if !cli.json {
-            println!(
+            inform!(
                 "{}",
                 paint.red(
                     &outcome
@@ -2336,7 +2428,7 @@ fn cmd_trash(cli: &Cli, args: TrashArgs, paint: &Paint) -> Result<()> {
     }
     if acted {
         if cli.json {
-            println!("{}", serde_json::to_string_pretty(&json!({"ok": true}))?);
+            inform!("{}", serde_json::to_string_pretty(&json!({"ok": true}))?);
         }
         return Ok(());
     }
@@ -2346,7 +2438,7 @@ fn cmd_trash(cli: &Cli, args: TrashArgs, paint: &Paint) -> Result<()> {
     let at = now();
     let groups = query::view(db, BuiltinPerspective::Trash, at);
     if cli.json {
-        println!(
+        inform!(
             "{}",
             serde_json::to_string_pretty(&render::groups_value(db, &groups))?
         );
@@ -2357,14 +2449,14 @@ fn cmd_trash(cli: &Cli, args: TrashArgs, paint: &Paint) -> Result<()> {
         for row in &group.rows {
             if let Some(task) = db.tasks.get(&row.id) {
                 printed = true;
-                println!("{}", format_task_line(db, task, row, at, paint));
+                inform!("{}", format_task_line(db, task, row, at, paint));
             }
         }
     }
     if !printed {
-        println!("{}", paint.dim("Trash is empty."));
+        inform!("{}", paint.dim("Trash is empty."));
     } else {
-        println!(
+        inform!(
             "{}",
             paint.dim("restore with `flowlist trash --restore ID` · empty with `--empty`")
         );
@@ -2406,14 +2498,14 @@ fn cmd_mv(cli: &Cli, args: MvArgs, paint: &Paint) -> Result<()> {
     };
     let outcome = store.execute(CoreCommand::MoveTasks { ids, placement })?;
     if cli.json {
-        println!(
+        inform!(
             "{}",
             serde_json::to_string_pretty(&json!({"moved": args.ids.len()}))?
         );
     } else if let Some(message) = outcome.message {
-        println!("{}", paint.green(&message));
+        inform!("{}", paint.green(&message));
     } else {
-        println!("{} {} tasks", paint.green("Moved"), args.ids.len());
+        inform!("{} {} tasks", paint.green("Moved"), args.ids.len());
     }
     Ok(())
 }
@@ -2440,7 +2532,7 @@ fn cmd_checklist(cli: &Cli, args: ChecklistArgs, paint: &Paint) -> Result<()> {
                         })
                     })
                     .collect();
-                println!(
+                inform!(
                     "{}",
                     serde_json::to_string_pretty(&json!({
                         "task": render::task_value(db, &task_id),
@@ -2449,7 +2541,7 @@ fn cmd_checklist(cli: &Cli, args: ChecklistArgs, paint: &Paint) -> Result<()> {
                 );
             } else {
                 let (done, total) = task.checklist_progress();
-                println!(
+                inform!(
                     "{}  {}  {}",
                     paint.cyan(task.id.short()),
                     paint.bold(&task.title),
@@ -2459,7 +2551,7 @@ fn cmd_checklist(cli: &Cli, args: ChecklistArgs, paint: &Paint) -> Result<()> {
                     if hide_done && item.completed {
                         continue;
                     }
-                    println!(
+                    inform!(
                         "  {} {}  {}  {}",
                         paint.dim(&index.to_string()),
                         if item.completed {
@@ -2476,7 +2568,7 @@ fn cmd_checklist(cli: &Cli, args: ChecklistArgs, paint: &Paint) -> Result<()> {
                     );
                 }
                 if task.checklist.is_empty() {
-                    println!("  {}", paint.dim("No checklist items."));
+                    inform!("  {}", paint.dim("No checklist items."));
                 }
             }
         }
@@ -2494,7 +2586,7 @@ fn cmd_checklist(cli: &Cli, args: ChecklistArgs, paint: &Paint) -> Result<()> {
             })?;
             let created = outcome.created.first().cloned().unwrap_or_default();
             if cli.json {
-                println!(
+                inform!(
                     "{}",
                     serde_json::to_string_pretty(&render::task_value(store.db(), &task_id))?
                 );
@@ -2502,7 +2594,7 @@ fn cmd_checklist(cli: &Cli, args: ChecklistArgs, paint: &Paint) -> Result<()> {
                 let short = created
                     .get(created.len().saturating_sub(8)..)
                     .unwrap_or(&created);
-                println!(
+                inform!(
                     "{} {}",
                     paint.green("Added checklist item"),
                     paint.cyan(short)
@@ -2544,12 +2636,12 @@ fn cmd_checklist(cli: &Cli, args: ChecklistArgs, paint: &Paint) -> Result<()> {
                 },
             })?;
             if cli.json {
-                println!(
+                inform!(
                     "{}",
                     serde_json::to_string_pretty(&render::task_value(store.db(), &task_id))?
                 );
             } else {
-                println!(
+                inform!(
                     "{} {}",
                     paint.green("Updated checklist item"),
                     paint.cyan(item_id.short())
@@ -2564,12 +2656,12 @@ fn cmd_checklist(cli: &Cli, args: ChecklistArgs, paint: &Paint) -> Result<()> {
                 to,
             })?;
             if cli.json {
-                println!(
+                inform!(
                     "{}",
                     serde_json::to_string_pretty(&render::task_value(store.db(), &task_id))?
                 );
             } else {
-                println!(
+                inform!(
                     "{} {} → {}",
                     paint.green("Moved checklist item"),
                     paint.cyan(item_id.short()),
@@ -2584,12 +2676,12 @@ fn cmd_checklist(cli: &Cli, args: ChecklistArgs, paint: &Paint) -> Result<()> {
                 item: item_id.clone(),
             })?;
             if cli.json {
-                println!(
+                inform!(
                     "{}",
                     serde_json::to_string_pretty(&render::task_value(store.db(), &task_id))?
                 );
             } else {
-                println!(
+                inform!(
                     "{} {}",
                     paint.red("Deleted checklist item"),
                     paint.cyan(item_id.short())
@@ -2627,13 +2719,13 @@ fn cmd_undo(cli: &Cli, args: UndoArgs, redo: bool, paint: &Paint) -> Result<()> 
         labels.push(outcome.label);
     }
     if cli.json {
-        println!(
+        inform!(
             "{}",
             serde_json::to_string_pretty(&json!({"steps": labels}))?
         );
     } else {
         for label in labels {
-            println!(
+            inform!(
                 "{} {}",
                 paint.green(if redo { "Redo:" } else { "Undo:" }),
                 label
@@ -2673,12 +2765,12 @@ fn cmd_tag(cli: &Cli, args: TagArgs, paint: &Paint) -> Result<()> {
             let created = outcome.created.first().cloned().unwrap_or_default();
             let id = store.db().resolve_tag(&created)?;
             if cli.json {
-                println!(
+                inform!(
                     "{}",
                     serde_json::to_string_pretty(&render::tag_value(store.db(), &id))?
                 );
             } else {
-                println!(
+                inform!(
                     "{} {}  {}",
                     paint.green("Added tag"),
                     paint.cyan(id.short()),
@@ -2690,7 +2782,7 @@ fn cmd_tag(cli: &Cli, args: TagArgs, paint: &Paint) -> Result<()> {
             let id = resolve_tag(store.db(), &id)?;
             store.execute(CoreCommand::DeleteTag { id: id.clone() })?;
             if !cli.json {
-                println!("{} {}", paint.red("Deleted tag"), paint.cyan(id.short()));
+                inform!("{} {}", paint.red("Deleted tag"), paint.cyan(id.short()));
             }
         }
         TagCommand::Set(args) => {
@@ -2721,12 +2813,12 @@ fn cmd_tag(cli: &Cli, args: TagArgs, paint: &Paint) -> Result<()> {
                 patch,
             })?;
             if cli.json {
-                println!(
+                inform!(
                     "{}",
                     serde_json::to_string_pretty(&render::tag_value(store.db(), &id))?
                 );
             } else {
-                println!("{} {}", paint.green("Updated tag"), paint.cyan(id.short()));
+                inform!("{} {}", paint.green("Updated tag"), paint.cyan(id.short()));
             }
         }
     }
@@ -2807,12 +2899,12 @@ fn cmd_project(cli: &Cli, args: ProjectArgs, paint: &Paint) -> Result<()> {
             let created = outcome.created.first().cloned().unwrap_or_default();
             let id = store.db().resolve_project(&created)?;
             if cli.json {
-                println!(
+                inform!(
                     "{}",
                     serde_json::to_string_pretty(&render::project_value(store.db(), &id))?
                 );
             } else {
-                println!(
+                inform!(
                     "{} {}  {}",
                     paint.green("Added project"),
                     paint.cyan(id.short()),
@@ -2839,17 +2931,17 @@ fn cmd_project(cli: &Cli, args: ProjectArgs, paint: &Paint) -> Result<()> {
                 })
                 .collect();
             if cli.json {
-                println!(
+                inform!(
                     "{}",
                     serde_json::to_string_pretty(&render::project_values(db, &ids))?
                 );
             } else if ids.is_empty() {
-                println!("{}", paint.dim("No projects."));
+                inform!("{}", paint.dim("No projects."));
             } else {
                 for id in &ids {
                     let project = &db.projects[id];
                     let (done, total) = db.project_progress(id);
-                    println!(
+                    inform!(
                         "{}  {}  {}",
                         paint.cyan(project.id.short()),
                         db.project_path(id),
@@ -2866,7 +2958,7 @@ fn cmd_project(cli: &Cli, args: ProjectArgs, paint: &Paint) -> Result<()> {
                 status,
             })?;
             if !cli.json {
-                println!(
+                inform!(
                     "{} {} → {}",
                     paint.green("Project"),
                     paint.cyan(id.short()),
@@ -2885,7 +2977,7 @@ fn cmd_project(cli: &Cli, args: ProjectArgs, paint: &Paint) -> Result<()> {
                 archived,
             })?;
             if cli.json {
-                println!(
+                inform!(
                     "{}",
                     serde_json::to_string_pretty(&json!({
                         "archived": archived,
@@ -2894,7 +2986,7 @@ fn cmd_project(cli: &Cli, args: ProjectArgs, paint: &Paint) -> Result<()> {
                     }))?
                 );
             } else {
-                println!(
+                inform!(
                     "{} {}",
                     paint.green(if archived { "Archived" } else { "Unarchived" }),
                     projects
@@ -2909,7 +3001,7 @@ fn cmd_project(cli: &Cli, args: ProjectArgs, paint: &Paint) -> Result<()> {
             let id = resolve_project(store.db(), &id)?;
             store.execute(CoreCommand::DeleteProject { id: id.clone() })?;
             if !cli.json {
-                println!(
+                inform!(
                     "{} {}",
                     paint.green("Deleted project"),
                     paint.cyan(id.short())
@@ -2928,7 +3020,7 @@ fn cmd_project(cli: &Cli, args: ProjectArgs, paint: &Paint) -> Result<()> {
             })?;
             if !cli.json {
                 let project = &store.db().projects[&id];
-                println!(
+                inform!(
                     "{} {}  next review {}",
                     paint.green("Reviewed"),
                     paint.cyan(id.short()),
@@ -3050,12 +3142,12 @@ fn cmd_project(cli: &Cli, args: ProjectArgs, paint: &Paint) -> Result<()> {
                 patch,
             })?;
             if cli.json {
-                println!(
+                inform!(
                     "{}",
                     serde_json::to_string_pretty(&render::project_value(store.db(), &id))?
                 );
             } else {
-                println!(
+                inform!(
                     "{} {}",
                     paint.green("Updated project"),
                     paint.cyan(id.short())
@@ -3072,7 +3164,7 @@ fn cmd_folder(cli: &Cli, args: FolderArgs, paint: &Paint) -> Result<()> {
         FolderCommand::Add { path, fullscreen } => {
             let id = ensure_folder_with_fullscreen(&mut store, &path, fullscreen)?;
             if cli.json {
-                println!(
+                inform!(
                     "{}",
                     serde_json::to_string_pretty(&json!({
                         "id": id.to_string(),
@@ -3081,7 +3173,7 @@ fn cmd_folder(cli: &Cli, args: FolderArgs, paint: &Paint) -> Result<()> {
                     }))?
                 );
             } else {
-                println!(
+                inform!(
                     "{} {}  {}",
                     paint.green("Added folder"),
                     paint.cyan(id.short()),
@@ -3107,19 +3199,19 @@ fn cmd_folder(cli: &Cli, args: FolderArgs, paint: &Paint) -> Result<()> {
                         ContainerId::Project(_) => None,
                     })
                     .collect();
-                println!("{}", serde_json::to_string_pretty(&json!(folders))?);
+                inform!("{}", serde_json::to_string_pretty(&json!(folders))?);
             } else if rows.is_empty() {
-                println!("{}", paint.dim("No folders."));
+                inform!("{}", paint.dim("No folders."));
             } else {
                 for row in rows {
                     match row.container {
-                        ContainerId::Folder(id) => println!(
+                        ContainerId::Folder(id) => inform!(
                             "{}{}  {}",
                             "  ".repeat(row.depth as usize),
                             db.folder_path(&id),
                             paint.dim(&format!("{} project(s)", db.project_count(&id)))
                         ),
-                        ContainerId::Project(id) => println!(
+                        ContainerId::Project(id) => inform!(
                             "{}• {}",
                             "  ".repeat(row.depth as usize),
                             db.project_path(&id)
@@ -3135,7 +3227,7 @@ fn cmd_folder(cli: &Cli, args: FolderArgs, paint: &Paint) -> Result<()> {
                 name,
             })?;
             if !cli.json {
-                println!(
+                inform!(
                     "{} {}",
                     paint.green("Renamed folder"),
                     paint.cyan(id.short())
@@ -3161,7 +3253,7 @@ fn cmd_folder(cli: &Cli, args: FolderArgs, paint: &Paint) -> Result<()> {
                 archived,
             })?;
             if cli.json {
-                println!(
+                inform!(
                     "{}",
                     serde_json::to_string_pretty(&json!({
                         "folder": store.db().folder_path(&folder),
@@ -3171,7 +3263,7 @@ fn cmd_folder(cli: &Cli, args: FolderArgs, paint: &Paint) -> Result<()> {
                     }))?
                 );
             } else {
-                println!(
+                inform!(
                     "{} {}  {}",
                     paint.green(if archived { "Archived" } else { "Unarchived" }),
                     paint.cyan(folder.short()),
@@ -3183,7 +3275,7 @@ fn cmd_folder(cli: &Cli, args: FolderArgs, paint: &Paint) -> Result<()> {
             let id = store.db().resolve_folder(&id)?;
             store.execute(CoreCommand::DeleteFolder { id: id.clone() })?;
             if !cli.json {
-                println!("{} {}", paint.red("Deleted folder"), paint.cyan(id.short()));
+                inform!("{} {}", paint.red("Deleted folder"), paint.cyan(id.short()));
             }
         }
     }
@@ -3232,7 +3324,7 @@ fn cmd_perspective(cli: &Cli, args: PerspectiveArgs, paint: &Paint) -> Result<()
                 .unwrap_or_else(|| perspective.id.to_string());
             let id = store.db().resolve_perspective(&saved)?;
             if cli.json {
-                println!(
+                inform!(
                     "{}",
                     serde_json::to_string_pretty(&json!({
                         "id": id.to_string(),
@@ -3241,7 +3333,7 @@ fn cmd_perspective(cli: &Cli, args: PerspectiveArgs, paint: &Paint) -> Result<()
                     }))?
                 );
             } else {
-                println!(
+                inform!(
                     "{} {}  {}",
                     paint.green("Saved perspective"),
                     paint.cyan(id.short()),
@@ -3300,7 +3392,7 @@ fn cmd_perspective(cli: &Cli, args: PerspectiveArgs, paint: &Paint) -> Result<()
             store.execute(CoreCommand::SavePerspective { perspective })?;
             let updated = &store.db().perspectives[&id];
             if cli.json {
-                println!(
+                inform!(
                     "{}",
                     serde_json::to_string_pretty(&json!({
                         "id": id.to_string(),
@@ -3309,7 +3401,7 @@ fn cmd_perspective(cli: &Cli, args: PerspectiveArgs, paint: &Paint) -> Result<()
                     }))?
                 );
             } else {
-                println!(
+                inform!(
                     "{} {}  {}",
                     paint.green("Updated perspective"),
                     paint.cyan(id.short()),
@@ -3323,7 +3415,7 @@ fn cmd_perspective(cli: &Cli, args: PerspectiveArgs, paint: &Paint) -> Result<()
             let mut perspectives: Vec<&Perspective> = db.perspectives.values().collect();
             perspectives.sort_by_key(|perspective| perspective.position);
             if cli.json {
-                println!(
+                inform!(
                     "{}",
                     serde_json::to_string_pretty(&json!(
                         perspectives
@@ -3345,10 +3437,10 @@ fn cmd_perspective(cli: &Cli, args: PerspectiveArgs, paint: &Paint) -> Result<()
                     ))?
                 );
             } else if perspectives.is_empty() {
-                println!("{}", paint.dim("No custom perspectives."));
+                inform!("{}", paint.dim("No custom perspectives."));
             } else {
                 for perspective in perspectives {
-                    println!(
+                    inform!(
                         "{}  {}{}",
                         paint.cyan(perspective.id.short()),
                         perspective.name,
@@ -3361,7 +3453,7 @@ fn cmd_perspective(cli: &Cli, args: PerspectiveArgs, paint: &Paint) -> Result<()
             let id = resolve_perspective(store.db(), &id)?;
             store.execute(CoreCommand::DeletePerspective { id: id.clone() })?;
             if !cli.json {
-                println!(
+                inform!(
                     "{} {}",
                     paint.red("Deleted perspective"),
                     paint.cyan(id.short())
@@ -3387,7 +3479,7 @@ fn cmd_review(cli: &Cli, args: ReviewArgs, paint: &Paint) -> Result<()> {
             })?;
             if !cli.json {
                 let project = &store.db().projects[&id];
-                println!(
+                inform!(
                     "{} {}  next {}",
                     paint.green("Reviewed"),
                     paint.cyan(id.short()),
@@ -3400,19 +3492,19 @@ fn cmd_review(cli: &Cli, args: ReviewArgs, paint: &Paint) -> Result<()> {
             let db = store.db();
             let ids = query::review_projects(db, now());
             if cli.json {
-                println!(
+                inform!(
                     "{}",
                     serde_json::to_string_pretty(&render::project_values(db, &ids))?
                 );
             } else if ids.is_empty() {
-                println!(
+                inform!(
                     "{}",
                     paint.dim("Nothing to review. Inbox zero for projects.")
                 );
             } else {
                 for id in ids {
                     let project = &db.projects[&id];
-                    println!(
+                    inform!(
                         "{}  {}  {}",
                         paint.cyan(project.id.short()),
                         project.name,
@@ -3488,12 +3580,12 @@ fn cmd_settings(cli: &Cli, args: SettingsArgs, paint: &Paint) -> Result<()> {
             store.refresh()?;
             let value = render::settings_value(store.db());
             if cli.json {
-                println!("{}", serde_json::to_string_pretty(&value)?);
+                inform!("{}", serde_json::to_string_pretty(&value)?);
             } else {
-                println!("{}", paint.bold("Settings"));
+                inform!("{}", paint.bold("Settings"));
                 if let Some(fields) = value.as_object() {
                     for (key, value) in fields {
-                        println!("  {key:<36} {value}");
+                        inform!("  {key:<36} {value}");
                     }
                 }
             }
@@ -3503,9 +3595,9 @@ fn cmd_settings(cli: &Cli, args: SettingsArgs, paint: &Paint) -> Result<()> {
             store.execute(CoreCommand::UpdateSettings(patch))?;
             let value = render::settings_value(store.db());
             if cli.json {
-                println!("{}", serde_json::to_string_pretty(&value)?);
+                inform!("{}", serde_json::to_string_pretty(&value)?);
             } else {
-                println!("{}", paint.green("Updated settings"));
+                inform!("{}", paint.green("Updated settings"));
             }
         }
     }
@@ -3680,7 +3772,7 @@ fn cmd_import(cli: &Cli, args: ImportArgs, paint: &Paint) -> Result<()> {
         let count = task.attachments.len();
         let outcome = store.execute(CoreCommand::CreateTask(task))?;
         if cli.json {
-            println!(
+            inform!(
                 "{}",
                 serde_json::to_string_pretty(&json!({
                     "label": outcome.label,
@@ -3689,7 +3781,7 @@ fn cmd_import(cli: &Cli, args: ImportArgs, paint: &Paint) -> Result<()> {
                 }))?
             );
         } else {
-            println!(
+            inform!(
                 "{} {}",
                 paint.green("Imported"),
                 outcome.message.unwrap_or(outcome.label)
@@ -3726,12 +3818,12 @@ fn cmd_import(cli: &Cli, args: ImportArgs, paint: &Paint) -> Result<()> {
     };
     let outcome = store.execute(CoreCommand::Import { db, mode })?;
     if cli.json {
-        println!(
+        inform!(
             "{}",
             serde_json::to_string_pretty(&json!({"label": outcome.label}))?
         );
     } else {
-        println!(
+        inform!(
             "{} {}",
             paint.green("Imported"),
             outcome.message.unwrap_or_else(|| outcome.label)
@@ -3768,7 +3860,7 @@ fn cmd_doctor(cli: &Cli, args: DoctorArgs, paint: &Paint) -> Result<()> {
     }
     let paths = store.paths();
     if cli.json {
-        println!(
+        inform!(
             "{}",
             serde_json::to_string_pretty(&json!({
                 "root": paths.root.display().to_string(),
@@ -3783,23 +3875,23 @@ fn cmd_doctor(cli: &Cli, args: DoctorArgs, paint: &Paint) -> Result<()> {
         );
         return Ok(());
     }
-    println!("{}", paint.bold("Flowlist doctor"));
-    println!("  Data directory  {}", paths.root.display());
-    println!("  Data file       {}", paths.data().display());
-    println!(
+    inform!("{}", paint.bold("Flowlist doctor"));
+    inform!("  Data directory  {}", paths.root.display());
+    inform!("  Data file       {}", paths.data().display());
+    inform!(
         "  Schema          v{} (revision {})",
         persist::SCHEMA_VERSION,
         store.revision()
     );
-    println!(
+    inform!(
         "  Tasks           {} total, {} open, {} completed",
         counts.total_tasks, counts.open_tasks, counts.completed_tasks
     );
-    println!(
+    inform!(
         "  Projects        {} active, {} on hold",
         counts.active_projects, counts.on_hold_projects
     );
-    println!(
+    inform!(
         "  History         {} state(s), undo {}",
         store.history().entries.len(),
         if store.can_undo() {
@@ -3809,14 +3901,14 @@ fn cmd_doctor(cli: &Cli, args: DoctorArgs, paint: &Paint) -> Result<()> {
         }
     );
     match db.validate() {
-        Ok(()) => println!("  Validation      {}", paint.green("ok")),
-        Err(error) => println!("  Validation      {} {error}", paint.red("failed:")),
+        Ok(()) => inform!("  Validation      {}", paint.green("ok")),
+        Err(error) => inform!("  Validation      {} {error}", paint.red("failed:")),
     }
     if args.fix {
         if fixes.is_empty() {
-            println!("  Repairs         {}", paint.dim("nothing to fix"));
+            inform!("  Repairs         {}", paint.dim("nothing to fix"));
         } else {
-            println!("  Repairs         {}", paint.green(&fixes.join(", ")));
+            inform!("  Repairs         {}", paint.green(&fixes.join(", ")));
         }
     }
     Ok(())
@@ -4170,10 +4262,16 @@ pub struct Paint {
 }
 
 impl Paint {
-    pub fn new(json: bool) -> Self {
-        Self {
-            enabled: !json && std::io::stdout().is_terminal(),
-        }
+    pub fn new(json: bool, color: ColorChoice) -> Self {
+        use std::io::IsTerminal as _;
+        let no_color = std::env::var_os("NO_COLOR").is_some();
+        let enabled = !json
+            && match color {
+                ColorChoice::Always => true,
+                ColorChoice::Never => false,
+                ColorChoice::Auto => std::io::stdout().is_terminal() && !no_color,
+            };
+        Self { enabled }
     }
 
     fn wrap(&self, text: &str, code: &str) -> String {

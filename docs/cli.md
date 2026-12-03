@@ -14,6 +14,8 @@ Global options:
 | --- | --- |
 | `--data-dir <DIR>` | library directory (also `FLOWLIST_HOME`) |
 | `--json` | machine-readable output |
+| `-q, --quiet` | suppress success output; errors still reach stderr |
+| `--color <auto\|always\|never>` | colour control; `NO_COLOR` is honoured by `auto` |
 | `-h, --help` | command help |
 | `-V, --version` | version |
 
@@ -95,7 +97,9 @@ Choose a view or filter:
 | `--include-completed` | include completed tasks |
 | `--format text\|table\|tsv\|json` | output shape; the default is the text list |
 | `--tidy` | alias for `--format table` |
-| `--columns <LIST>` | table/tsv columns: `id`, `task`, `project`, `tags`, `due`, `defer`, `planned`, `est`, `priority`, `flag`, or the presets `default`, `minimal`, `all` |
+| `--columns <LIST>` | table/tsv columns: `id`, `task`, `project`, `tags`, `due`, `defer`, `planned`, `est`, `priority`, `flag`, or the presets `default`, `minimal`, `all`; `--columns help` lists them |
+| `--ids-only` | one short task id per line, nothing else |
+| `--count` | the number of matching tasks, and nothing else |
 
 The table is a boxed grid, one row per task, with group headings merged across
 the width. It uses `COLUMNS`, or the terminal's own width, and 100 when neither
@@ -105,6 +109,22 @@ instead of stretching to the window. Long cells end in `…`; at narrow widths a
 wide Tags column is squeezed first, then the task column, and only then are
 columns dropped. `--format tsv` prints a headed, tab-separated table for
 `column -t`; `--json` is unchanged.
+
+### Scripting the list
+
+```sh
+flowlist list --today --ids-only | xargs flowlist done
+flowlist list --due overdue --count
+flowlist list --format tsv --columns id,task,due | column -t -s $'\t'
+```
+
+`--ids-only` and `--count` print no colour, headings or blank lines; with
+`--json` they yield an array of ids and `{"count": n}`. `-q` silences the success line of a mutation
+(`Added`, `Updated`, `Completed`, …) and leaves errors on stderr; it cannot be
+combined with `--json`. In the list, `--quiet` does not hide the requested rows.
+
+`--color always` forces colour even into a pipe, `never` strips it, and `auto`
+(the default) colours only a terminal and only when `NO_COLOR` is unset.
 
 ### `done`, `remove`, `edit`
 
