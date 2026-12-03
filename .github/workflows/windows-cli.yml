@@ -1,4 +1,4 @@
-name: Windows CLI
+name: Windows
 
 on:
   push:
@@ -47,3 +47,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw "a closed pipe exited $LASTEXITCODE instead of 0"
           }
+
+  windows-gui:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build the GUI
+        run: cargo build --locked
+
+      - name: Keep the debug executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: flowlist-windows-debug
+          path: target/debug/flowlist.exe
+          if-no-files-found: error
