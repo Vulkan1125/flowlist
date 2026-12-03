@@ -21,6 +21,10 @@ pub(super) struct MapKey {
     pub center: Geo,
     /// Diameter of the view in kilometres, after auto-fit and zoom.
     pub span_km: f64,
+    /// Latitude and longitude deltas for a fitted view. When present this is
+    /// the region asked of MapKit, so a fit of places on two continents does
+    /// not have to approximate longitude as kilometres.
+    pub span_deg: Option<(f64, f64)>,
     pub width: f32,
     pub height: f32,
     pub dark: bool,
@@ -71,6 +75,15 @@ pub(super) struct MapState {
     pub offset: Option<(f32, f32)>,
     /// Pointer and offset captured when a pan starts.
     pub drag_start: Option<(f32, f32, f32, f32)>,
+    /// Recently painted views, so zooming back is instant.
+    pub cache: Vec<(MapKey, Arc<MapImage>)>,
+    /// A zoom burst holds requests until it settles.
+    pub zoom_settle: Option<std::time::Instant>,
+    /// Extra area captured around the pane. Grows on a fast network and
+    /// shrinks when snapshots take long.
+    pub overscan: f32,
+    /// Snapshots actually requested, for tests and diagnostics.
+    pub requests: u64,
 }
 
 impl Default for MapState {
@@ -85,6 +98,10 @@ impl Default for MapState {
             zoom: 1.0,
             offset: None,
             drag_start: None,
+            cache: Vec::new(),
+            zoom_settle: None,
+            overscan: OVERSCAN,
+            requests: 0,
         }
     }
 }
@@ -95,6 +112,7 @@ impl Default for MapState {
 pub(super) fn start(
     key: MapKey,
     pins: Vec<(TagId, Geo)>,
+    overscan: f32,
 ) -> Option<(usize, futures::channel::oneshot::Receiver<Option<MapPayload>>)> {
     use block::ConcreteBlock;
     use objc::runtime::Object;
@@ -135,35 +153,43 @@ pub(super) fn start(
         y: f64,
     }
 
-    #[link(name = "MapKit", kind = "framework")]
-    unsafe extern "C" {
-        fn MKCoordinateRegionMakeWithDistance(
-            center: Coordinate,
-            latitudinal_meters: f64,
-            longitudinal_meters: f64,
-        ) -> Region;
-    }
-
     let (sender, receiver) = futures::channel::oneshot::channel();
     unsafe {
         let options: *mut Object = msg_send![class!(MKMapSnapshotOptions), new];
         if options.is_null() {
             return None;
         }
-        let region = MKCoordinateRegionMakeWithDistance(
-            Coordinate {
-                latitude: key.center.lat,
-                longitude: key.center.lon,
+        // Build the region from clamped degree deltas. MapKit throws on a
+        // region wider than the world, which a fit of places on two
+        // continents can produce.
+        let (latitude_delta, longitude_delta) = match key.span_deg {
+            Some((lat, lon)) => (lat * overscan as f64, lon * overscan as f64),
+            None => {
+                let meters = key.span_meters() * overscan as f64;
+                (
+                    meters / 111_320.0,
+                    meters / (111_320.0 * key.center.lat.to_radians().cos().abs().max(0.03)),
+                )
+            }
+        };
+        let latitude = key.center.lat.clamp(-85.0, 85.0);
+        let longitude = ((key.center.lon + 180.0).rem_euclid(360.0)) - 180.0;
+        let region = Region {
+            center: Coordinate {
+                latitude,
+                longitude,
             },
-            key.span_meters() * OVERSCAN as f64,
-            key.span_meters() * OVERSCAN as f64,
-        );
+            span: Span {
+                latitude_delta: latitude_delta.clamp(0.0005, 150.0),
+                longitude_delta: longitude_delta.clamp(0.0005, 340.0),
+            },
+        };
         let _: () = msg_send![options, setRegion: region];
         let _: () = msg_send![
             options,
             setSize: Size {
-                width: (key.width * OVERSCAN) as f64,
-                height: (key.height * OVERSCAN) as f64,
+                width: (key.width * overscan) as f64,
+                height: (key.height * overscan) as f64,
             }
         ];
         // MKMapTypeStandard.
@@ -245,13 +271,13 @@ pub(super) fn start(
                     placed.push(PlacedPin {
                         tag: tag.clone(),
                         x: point.x as f32,
-                        y: ((key.height * OVERSCAN) as f64 - point.y) as f32,
+                        y: ((key.height * overscan) as f64 - point.y) as f32,
                     });
                 }
                 let _ = sender.send(Some(MapPayload {
                     bytes: data,
-                    width: key.width * OVERSCAN,
-                    height: key.height * OVERSCAN,
+                    width: key.width * overscan,
+                    height: key.height * overscan,
                     pins: placed,
                 }));
             });
@@ -266,6 +292,7 @@ pub(super) fn start(
 pub(super) fn start(
     _key: MapKey,
     _pins: Vec<(TagId, Geo)>,
+    _overscan: f32,
 ) -> Option<(usize, futures::channel::oneshot::Receiver<Option<MapPayload>>)> {
     None
 }

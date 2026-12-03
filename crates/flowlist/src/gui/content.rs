@@ -5287,7 +5287,7 @@ impl FlowlistApp {
             .as_ref()
             .map(|(geo, _)| *geo)
             .or_else(|| db.nearby_origin());
-        if origin.is_none() {
+        if origin.is_none() && !self.nearby_all {
             let mut empty = div()
                 .flex()
                 .flex_col()
@@ -5322,6 +5322,17 @@ impl FlowlistApp {
                     )
                     .child(
                         div()
+                            .id("all-geotags-empty")
+                            .child(widgets::button(theme, "All geotags", false))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.nearby_all = true;
+                                this.nearby_center = None;
+                                this.nearby_map.borrow_mut().zoom = 1.0;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
                             .id("set-location")
                             .child(widgets::button(theme, "Advanced coordinates", false))
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -5332,39 +5343,69 @@ impl FlowlistApp {
             return empty.into_any_element();
         }
 
-        let origin = origin.expect("an origin was checked above");
+        let all = self.nearby_all;
         let home_name = db.nearby_origin_name();
         let origin_name = view
             .as_ref()
             .map(|(_, name)| name.clone())
             .or_else(|| home_name.clone());
-        let mut hits = query::nearby_from(db, origin, at);
-        hits.retain(|hit| self.focus_allows_task(&hit.task));
-        let mut places = query::nearby_places_from(db, origin, at);
-        for place in &mut places {
-            place.tasks.retain(|id| self.focus_allows_task(id));
-        }
-        places.retain(|place| !place.tasks.is_empty());
+        let (mut hits, mut places) = if all {
+            let mut places = query::located_places(db, origin, at);
+            for place in &mut places {
+                place.tasks.retain(|id| self.focus_allows_task(id));
+            }
+            places.retain(|place| !place.tasks.is_empty());
+            (Vec::new(), places)
+        } else {
+            let origin = origin.expect("an origin was checked above");
+            let mut hits = query::nearby_from(db, origin, at);
+            hits.retain(|hit| self.focus_allows_task(&hit.task));
+            let mut places = query::nearby_places_from(db, origin, at);
+            for place in &mut places {
+                place.tasks.retain(|id| self.focus_allows_task(id));
+            }
+            places.retain(|place| !place.tasks.is_empty());
+            (hits, places)
+        };
+        let task_count: usize = places.iter().map(|place| place.tasks.len()).sum();
 
         let pane = self.content_pane_width();
         let map_width = (pane - 32.0).max(240.0);
         let full = self.nearby_map_full;
         let map_height = if full {
-            (self.window_size.map_or(760.0, |(_, height)| height) - 170.0).clamp(360.0, 1100.0)
+            (self.window_size.map_or(760.0, |(_, height)| height) - 130.0).clamp(360.0, 1280.0)
         } else {
-            (self.window_size.map_or(760.0, |(_, height)| height) * 0.38).clamp(240.0, 420.0)
+            (self.window_size.map_or(760.0, |(_, height)| height) * 0.46).clamp(300.0, 640.0)
         };
 
-        {
-            let center = self.nearby_center.unwrap_or(origin);
+        let zoom = self.nearby_map.borrow().zoom;
+        let fit = places_fit(&places);
+        let map_center = self
+            .nearby_center
+            .or_else(|| fit.as_ref().map(|(center, _)| *center))
+            .or(origin)
+            .unwrap_or(Geo { lat: 0.0, lon: 0.0 });
+        let mut span_deg = None;
+        let map_span = if all {
+            if let Some((lat, lon)) = fit_spans(&places, map_width, map_height) {
+                span_deg = Some((lat * zoom.max(0.05) as f64, lon * zoom.max(0.05) as f64));
+            }
+            fit.as_ref()
+                .map(|(_, span)| *span)
+                .unwrap_or(db.settings.nearby_radius_km * 2.0)
+        } else {
+            nearby_span(
+                origin.unwrap_or(map_center),
+                &places,
+                db.settings.nearby_radius_km,
+                zoom,
+            )
+        } * zoom.max(0.05) as f64;
+        if origin.is_some() || !places.is_empty() {
             let key = nearby_map::MapKey {
-                center,
-                span_km: nearby_span(
-                    center,
-                    &places,
-                    db.settings.nearby_radius_km,
-                    self.nearby_map.borrow().zoom,
-                ),
+                center: map_center,
+                span_km: map_span,
+                span_deg,
                 width: map_width.round(),
                 height: map_height.round(),
                 dark: matches!(theme.appearance, super::theme::Appearance::Dark),
@@ -5392,9 +5433,12 @@ impl FlowlistApp {
                         "{} place{} · {} task{}",
                         places.len(),
                         if places.len() == 1 { "" } else { "s" },
-                        hits.len(),
-                        if hits.len() == 1 { "" } else { "s" }
+                        task_count,
+                        if task_count == 1 { "" } else { "s" }
                     );
+                    if all {
+                        format!("All geotags · {counts}")
+                    } else {
                     match (&view, &home_name) {
                         (Some((_, name)), Some(home_name)) if home.is_some() => {
                             format!("{counts} · viewing {name} · home {home_name}")
@@ -5407,6 +5451,7 @@ impl FlowlistApp {
                             format!("{counts} within {} km", db.settings.nearby_radius_km)
                         }
                     }
+                    }
                 }),
             )
             .child(
@@ -5414,7 +5459,34 @@ impl FlowlistApp {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .when(view.is_some(), |this| {
+                    .child({
+                        let sink = self.nearby_action_boxes.clone();
+                        div()
+                            .on_children_prepainted(move |bounds, _, _| {
+                                if let Some(bounds) = bounds.first() {
+                                    sink.borrow_mut().insert(
+                                        "all".to_string(),
+                                        [
+                                            f32::from(bounds.origin.x),
+                                            f32::from(bounds.origin.y),
+                                            f32::from(bounds.size.width),
+                                            f32::from(bounds.size.height),
+                                        ],
+                                    );
+                                }
+                            })
+                            .id("nearby-all")
+                            .child(widgets::toggle_chip(theme, "All geotags", all))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.nearby_all = !this.nearby_all;
+                                this.nearby_center = None;
+                                this.nearby_tag = None;
+                                this.nearby_map.borrow_mut().zoom = 1.0;
+                                cx.notify();
+                            }))
+                    })
+                    .when(!all && view.is_some(), |this| {
                         this.child(
                             div()
                                 .id("nearby-home")
@@ -5430,22 +5502,24 @@ impl FlowlistApp {
                                 })),
                         )
                     })
-                    .child(
-                        div()
-                            .id("set-location")
-                            .text_xs()
-                            .text_color(theme.accent)
-                            .cursor_pointer()
-                            .child("Change location")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let modal = if this.store.db().settings.home_tag.is_some() {
-                                    super::modals::Modal::view_place_search(this)
-                                } else {
-                                    super::modals::Modal::place_search(this)
-                                };
-                                this.open_modal(modal, cx)
-                            })),
-                    ),
+                    .when(!all, |this| {
+                        this.child(
+                            div()
+                                .id("set-location")
+                                .text_xs()
+                                .text_color(theme.accent)
+                                .cursor_pointer()
+                                .child("Change location")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let modal = if this.store.db().settings.home_tag.is_some() {
+                                        super::modals::Modal::view_place_search(this)
+                                    } else {
+                                        super::modals::Modal::place_search(this)
+                                    };
+                                    this.open_modal(modal, cx)
+                                })),
+                        )
+                    }),
             );
 
         let mut rows = div()
@@ -5459,8 +5533,16 @@ impl FlowlistApp {
             .track_scroll(&self.scroll);
         if places.is_empty() {
             rows = rows.child(self.render_empty(
-                "Nothing nearby",
-                "No located tags within your radius.",
+                if all {
+                    "No geotagged tasks"
+                } else {
+                    "Nothing nearby"
+                },
+                if all {
+                    "Tag an open task with a located tag to see it here."
+                } else {
+                    "No located tags within your radius."
+                },
             ));
         }
         for place in &places {
@@ -5490,20 +5572,22 @@ impl FlowlistApp {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.success)
-                                    .child(if place.distance_km < 0.05 {
-                                        if db.settings.home_tag.as_ref() == Some(&place.tag) {
-                                            "home".to_string()
+                            .when(origin.is_some(), |this| {
+                                this.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.success)
+                                        .child(if place.distance_km < 0.05 {
+                                            if db.settings.home_tag.as_ref() == Some(&place.tag) {
+                                                "home".to_string()
+                                            } else {
+                                                "here".to_string()
+                                            }
                                         } else {
-                                            "here".to_string()
-                                        }
-                                    } else {
-                                        format!("{:.1} km", place.distance_km)
-                                    }),
-                            )
+                                            format!("{:.1} km", place.distance_km)
+                                        }),
+                                )
+                            })
                             .child(
                                 div()
                                     .text_sm()
@@ -5539,7 +5623,7 @@ impl FlowlistApp {
             .child(header)
             .child(rows);
 
-        let map = self.render_nearby_map(&places, map_width, map_height, cx);
+        let map = self.render_nearby_map(&places, map_center, map_span, map_width, map_height, cx);
         if full {
             div()
                 .flex()
@@ -5571,6 +5655,23 @@ impl FlowlistApp {
     ) {
         let state = self.nearby_map.clone();
         let mut current = state.borrow_mut();
+        if current.zoom_settle.is_some_and(|at| at > std::time::Instant::now()) {
+            return;
+        }
+        current.zoom_settle = None;
+        if let Some(image) = current
+            .cache
+            .iter()
+            .find(|(cached, _)| *cached == key)
+            .map(|(_, image)| image.clone())
+        {
+            current.image = Some(image);
+            current.key = Some(key);
+            current.offset = None;
+            current.drag_start = None;
+            current.failed = false;
+            return;
+        }
         if current.key == Some(key) || current.pending == Some(key) {
             return;
         }
@@ -5584,7 +5685,14 @@ impl FlowlistApp {
         current.failed = false;
         drop(current);
 
-        let Some((snapshotter, receiver)) = nearby_map::start(key, pins) else {
+        let started = std::time::Instant::now();
+        state.borrow_mut().requests += 1;
+        let overscan = if key.span_deg.is_some() {
+            1.0
+        } else {
+            state.borrow().overscan
+        };
+        let Some((snapshotter, receiver)) = nearby_map::start(key, pins, overscan) else {
             let mut current = state.borrow_mut();
             current.pending = None;
             current.failed = true;
@@ -5602,6 +5710,14 @@ impl FlowlistApp {
                 }
                 current.pending = None;
                 current.snapshotter = 0;
+                let elapsed = started.elapsed();
+                current.overscan = if elapsed < std::time::Duration::from_millis(650) {
+                    (current.overscan + 0.1).min(2.2)
+                } else if elapsed > std::time::Duration::from_millis(1500) {
+                    (current.overscan - 0.1).max(1.2)
+                } else {
+                    current.overscan
+                };
                 match payload {
                     Some(payload) => {
                         current.image = Some(std::sync::Arc::new(nearby_map::MapImage {
@@ -5615,6 +5731,12 @@ impl FlowlistApp {
                         current.key = Some(key);
                         current.offset = None;
                         current.drag_start = None;
+                        let painted = current.image.clone().expect("the image was just set");
+                        current.cache.retain(|(cached, _)| *cached != key);
+                        current.cache.push((key, painted));
+                        if current.cache.len() > 8 {
+                            current.cache.remove(0);
+                        }
                     }
                     None => current.failed = true,
                 }
@@ -5628,6 +5750,8 @@ impl FlowlistApp {
     fn render_nearby_map(
         &self,
         places: &[query::NearbyPlace],
+        center: Geo,
+        span_km: f64,
         width: f32,
         height: f32,
         cx: &mut Context<Self>,
@@ -5642,17 +5766,10 @@ impl FlowlistApp {
                 state.offset,
             )
         };
-        let display_w = width * nearby_map::OVERSCAN;
-        let display_h = height * nearby_map::OVERSCAN;
+        let display_w = image.as_ref().map_or(width, |image| image.width);
+        let display_h = image.as_ref().map_or(height, |image| image.height);
         let centered = ((width - display_w) / 2.0, (height - display_h) / 2.0);
         let offset = stored_offset.unwrap_or(centered);
-        let radius = self.store.db().settings.nearby_radius_km;
-        let center = self
-            .nearby_center
-            .or_else(|| self.nearby_view.as_ref().map(|(geo, _)| *geo))
-            .or(self.store.db().nearby_origin())
-            .unwrap_or(Geo { lat: 0.0, lon: 0.0 });
-        let span_km = nearby_span(center, places, radius, self.nearby_map.borrow().zoom);
         let selected = self.nearby_tag.clone().or_else(|| {
             places
                 .iter()
@@ -5945,7 +6062,23 @@ impl FlowlistApp {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(
+                .child({
+                    let sink = self.nearby_action_boxes.clone();
+                    div()
+                        .on_children_prepainted(move |bounds, _, _| {
+                            if let Some(bounds) = bounds.first() {
+                                sink.borrow_mut().insert(
+                                    "zoom_in".to_string(),
+                                    [
+                                        f32::from(bounds.origin.x),
+                                        f32::from(bounds.origin.y),
+                                        f32::from(bounds.size.width),
+                                        f32::from(bounds.size.height),
+                                    ],
+                                );
+                            }
+                        })
+                        .child(
                     div()
                         .id("nearby-zoom-in")
                         .px_2()
@@ -5960,12 +6093,33 @@ impl FlowlistApp {
                         .flow_tip(self, cx, theme, "Zoom in")
                         .child("+")
                         .on_click(cx.listener(move |_, _, _, cx| {
-                            let mut map = zoom_in.borrow_mut();
-                            map.zoom = (map.zoom * 0.5).max(0.125);
-                            cx.notify();
+                            {
+                                let mut map = zoom_in.borrow_mut();
+                                map.zoom = (map.zoom * 0.5).max(0.125);
+                                map.zoom_settle = Some(
+                                    std::time::Instant::now() + std::time::Duration::from_millis(300),
+                                );
+                            }
+                            schedule_zoom_settle(cx);
                         })),
-                )
-                .child(
+                )})
+                .child({
+                    let sink = self.nearby_action_boxes.clone();
+                    div()
+                        .on_children_prepainted(move |bounds, _, _| {
+                            if let Some(bounds) = bounds.first() {
+                                sink.borrow_mut().insert(
+                                    "zoom_out".to_string(),
+                                    [
+                                        f32::from(bounds.origin.x),
+                                        f32::from(bounds.origin.y),
+                                        f32::from(bounds.size.width),
+                                        f32::from(bounds.size.height),
+                                    ],
+                                );
+                            }
+                        })
+                        .child(
                     div()
                         .id("nearby-zoom-out")
                         .px_2()
@@ -5980,11 +6134,16 @@ impl FlowlistApp {
                         .flow_tip(self, cx, theme, "Zoom out")
                         .child("−")
                         .on_click(cx.listener(move |_, _, _, cx| {
-                            let mut map = zoom_out.borrow_mut();
-                            map.zoom = (map.zoom * 2.0).min(8.0);
-                            cx.notify();
+                            {
+                                let mut map = zoom_out.borrow_mut();
+                                map.zoom = (map.zoom * 2.0).min(8.0);
+                                map.zoom_settle = Some(
+                                    std::time::Instant::now() + std::time::Duration::from_millis(300),
+                                );
+                            }
+                            schedule_zoom_settle(cx);
                         })),
-                ),
+                )}),
         );
         map = map.child(
             div()
@@ -6043,6 +6202,96 @@ impl FlowlistApp {
             .into_any_element()
     }
 
+}
+
+/// Let a burst of zoom clicks settle into one snapshot request.
+fn schedule_zoom_settle(cx: &mut Context<FlowlistApp>) {
+    cx.spawn(async move |this, cx| {
+        cx.background_executor()
+            .timer(std::time::Duration::from_millis(320))
+            .await;
+        this.update(cx, |_this, cx| cx.notify()).ok();
+    })
+    .detach();
+}
+
+/// Latitude and longitude deltas that hold every pin in the pane with a
+/// margin, expanded so the region's ground aspect matches the pane.
+fn fit_spans(
+    places: &[query::NearbyPlace],
+    width: f32,
+    height: f32,
+) -> Option<(f64, f64)> {
+    let first = places.first()?.location;
+    let mut min_lat = first.lat;
+    let mut max_lat = first.lat;
+    let mut lons: Vec<f64> = Vec::with_capacity(places.len());
+    for place in places {
+        min_lat = min_lat.min(place.location.lat);
+        max_lat = max_lat.max(place.location.lat);
+        lons.push(place.location.lon);
+    }
+    lons.sort_by(f64::total_cmp);
+    let arc_width = if lons.len() == 1 {
+        0.0
+    } else {
+        let mut gap = lons[0] + 360.0 - lons[lons.len() - 1];
+        for pair in lons.windows(2) {
+            gap = gap.max(pair[1] - pair[0]);
+        }
+        360.0 - gap
+    };
+    let center_lat = (min_lat + max_lat) / 2.0;
+    let mut lat = ((max_lat - min_lat) * 1.25).max(0.004);
+    let mut lon = (arc_width * 1.25).max(0.004);
+    let ground_aspect =
+        (f64::from(width) / f64::from(height.max(1.0))) / center_lat.to_radians().cos().abs().max(0.15);
+    if lon < lat * ground_aspect {
+        lon = lat * ground_aspect;
+    } else {
+        lat = lon / ground_aspect;
+    }
+    Some((lat.min(150.0), lon.min(340.0)))
+}
+
+/// Centre and diameter that hold every pin with a little breathing room.
+fn places_fit(places: &[query::NearbyPlace]) -> Option<(Geo, f64)> {
+    let first = places.first()?.location;
+    let mut min_lat = first.lat;
+    let mut max_lat = first.lat;
+    let mut lons: Vec<f64> = Vec::with_capacity(places.len());
+    for place in places {
+        min_lat = min_lat.min(place.location.lat);
+        max_lat = max_lat.max(place.location.lat);
+        lons.push(place.location.lon);
+    }
+    lons.sort_by(f64::total_cmp);
+
+    // Take the shortest arc that holds every longitude, so a place in the
+    // Americas and a place in India do not produce a strip over the Atlantic
+    // and a region wider than the world.
+    let (arc_start, arc_width) = if lons.len() == 1 {
+        (lons[0], 0.0)
+    } else {
+        let mut gap = lons[0] + 360.0 - lons[lons.len() - 1];
+        let mut after = lons[0];
+        for pair in lons.windows(2) {
+            let step = pair[1] - pair[0];
+            if step > gap {
+                gap = step;
+                after = pair[1];
+            }
+        }
+        (after, 360.0 - gap)
+    };
+    let lon_center = ((arc_start + arc_width / 2.0 + 180.0).rem_euclid(360.0)) - 180.0;
+    let center = Geo {
+        lat: (min_lat + max_lat) / 2.0,
+        lon: lon_center,
+    };
+    let lat_km = (max_lat - min_lat) * 110.57;
+    let lon_km = arc_width * 111.32 * center.lat.to_radians().cos().max(0.05);
+    Some((center, (lat_km.max(lon_km) * 1.35).max(2.0)))
 }
 
 /// Diameter of the map view: fit the pins, never exceed the radius setting,

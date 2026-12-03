@@ -833,6 +833,8 @@ pub struct FlowlistApp {
     /// later home change does not leave a stale view in place.
     nearby_view: Option<(Geo, String)>,
     nearby_view_home: Option<TagId>,
+    /// Show every geotagged task, outside the radius, fitted on the map.
+    nearby_all: bool,
     /// The located tag selected in Nearby, and the centre the map was asked
     /// to focus. `None` follows the library location.
     nearby_tag: Option<TagId>,
@@ -841,6 +843,7 @@ pub struct FlowlistApp {
     nearby_map_full: bool,
     /// Pin boxes keyed by tag, measured for the GUI probe.
     nearby_pin_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
+    nearby_action_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
     /// Subtask disclosure chevrons, measured so the GUI probe can click them.
     task_disclosures: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
     /// Fluid rows: the flag and the metadata line, for layout probes.
@@ -1501,10 +1504,12 @@ impl FlowlistApp {
             nearby_map: Rc::new(RefCell::new(nearby_map::MapState::default())),
             nearby_view: None,
             nearby_view_home: None,
+            nearby_all: false,
             nearby_tag: None,
             nearby_center: None,
             nearby_map_full: false,
             nearby_pin_boxes: Rc::new(RefCell::new(BTreeMap::new())),
+            nearby_action_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             task_disclosures: Rc::new(RefCell::new(BTreeMap::new())),
             task_flag_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             task_meta_boxes: Rc::new(RefCell::new(BTreeMap::new())),
@@ -11342,7 +11347,13 @@ impl FlowlistApp {
                 "pins": map.image.as_ref().map_or(0, |image| image.pins.len()),
                 "image": map.image.as_ref().map(|image| [image.width, image.height]),
                 "key": map.key.map(|key| [key.width, key.height]),
+                "key_center": map.key.map(|key| [key.center.lat, key.center.lon]),
+                "key_span_km": map.key.map(|key| key.span_km),
+                "image_center": map.image.as_ref().map(|image| [image.center.lat, image.center.lon]),
+                "image_span_km": map.image.as_ref().map(|image| image.span_km),
+                "image_pins": map.image.as_ref().map(|image| image.pins.iter().map(|pin| [pin.x, pin.y]).collect::<Vec<_>>()),
                 "offset": map.offset,
+                "requests": map.requests,
             })
         };
         let mut state = serde_json::json!({
@@ -11412,7 +11423,9 @@ impl FlowlistApp {
                 _ => None,
             },
             "nearby_map_full": self.nearby_map_full,
+            "nearby_all": self.nearby_all,
             "nearby_pins": self.nearby_pin_boxes.borrow().clone(),
+            "nearby_actions": self.nearby_action_boxes.borrow().clone(),
             "window": self.window_size,
             "theme": self.theme.kind().slug(),
             "appearance": self.theme.appearance().slug(),

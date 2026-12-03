@@ -1125,6 +1125,53 @@ pub fn nearby_places_from(
     places
 }
 
+/// Every open task whose nearest located tag exists, with no radius limit.
+/// `origin` only supplies the distance shown in the list; pass `None` for an
+/// alphabetical list with no distance.
+pub fn located_places(
+    db: &Db,
+    origin: Option<crate::model::tag::Geo>,
+    at: DateTime<Utc>,
+) -> Vec<NearbyPlace> {
+    let _ = at;
+    let mut places: BTreeMap<TagId, NearbyPlace> = BTreeMap::new();
+    for task in db.tasks.values() {
+        if task.completed || task.is_trashed() || !db.task_project_is_open(&task.id) {
+            continue;
+        }
+        let mut best: Option<(TagId, crate::model::tag::Geo, f64)> = None;
+        for tag_id in &task.tags {
+            let Some(location) = db.tags.get(tag_id).and_then(|tag| tag.location) else {
+                continue;
+            };
+            let distance = origin.map(|origin| origin.distance_km(location)).unwrap_or(0.0);
+            if best.as_ref().is_none_or(|(_, _, current)| distance < *current) {
+                best = Some((tag_id.clone(), location, distance));
+            }
+        }
+        let Some((tag_id, location, distance)) = best else {
+            continue;
+        };
+        let name = db.tag_path(&tag_id);
+        let place = places.entry(tag_id.clone()).or_insert_with(|| NearbyPlace {
+            tag: tag_id,
+            name,
+            location,
+            distance_km: distance,
+            tasks: Vec::new(),
+        });
+        place.tasks.push(task.id.clone());
+    }
+    let mut places: Vec<NearbyPlace> = places.into_values().collect();
+    places.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.distance_km.total_cmp(&b.distance_km))
+    });
+    places
+}
+
 /// Tasks tagged with a located context within the configured radius.
 pub fn nearby(db: &Db, at: DateTime<Utc>) -> Vec<NearbyHit> {
     match db.nearby_origin() {

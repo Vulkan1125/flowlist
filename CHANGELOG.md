@@ -19,6 +19,14 @@
   tags appear as one-click saved places, and manual coordinates stay under
   Advanced. Flowlist does not read the Mac's device location and asks for no
   location permission.
+- **All geotags.** Nearby has an All geotags switch beside Change location. It
+  drops the radius, lists every open task with a located tag, and fits the pins
+  on one map — including places on different continents, where the fit follows
+  the shortest path around the globe. Nearby still opens on the radius view.
+- **A steadier map.** A burst of zoom clicks now settles into one snapshot
+  request, recently painted views are reused instantly, and the map preloads
+  more area when snapshots come back quickly. The map is taller, and Full map
+  reaches closer to the bottom of the window.
 
 ## 0.13.3 — 2026-12-02
 

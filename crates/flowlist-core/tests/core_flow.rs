@@ -1230,6 +1230,66 @@ fn nearby_ranks_tagged_tasks_by_distance() {
 }
 
 #[test]
+fn located_places_ignores_the_radius_and_ranks_from_an_optional_origin() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths).unwrap();
+
+    let india = flowlist_core::model::Geo {
+        lat: 16.170292,
+        lon: 80.227377,
+    };
+    let seattle = flowlist_core::model::Geo {
+        lat: 47.6062,
+        lon: -122.3321,
+    };
+    let create_tag =
+        |store: &mut Store, name: &str, location: flowlist_core::model::Geo| {
+            let id = store
+                .execute(Command::CreateTag {
+                    name: name.into(),
+                    parent: None,
+                    status: TagStatus::Available,
+                    location: Some(location),
+                    position: Position::End,
+                })
+                .unwrap()
+                .created[0]
+                .clone();
+            store.db().resolve_tag(&id).unwrap()
+        };
+    let tag_task = |store: &mut Store, title: &str, tag: TagId| {
+        let task = add(store, title);
+        let task_id = store.db().resolve_task(&task).unwrap();
+        store
+            .execute(Command::SetTaskTags {
+                ids: vec![task_id.clone()],
+                add: vec![tag.clone()],
+                remove: Vec::new(),
+            })
+            .unwrap();
+        task_id
+    };
+
+    let home = create_tag(&mut store, "Edlapadu", india);
+    let office = create_tag(&mut store, "Office", seattle);
+    let coffee = tag_task(&mut store, "Buy beans", home);
+    let report = tag_task(&mut store, "File report", office);
+
+    let places = flowlist_core::query::located_places(store.db(), None, Utc::now());
+    assert_eq!(places.len(), 2, "no radius limits the all view");
+    assert_eq!(places[0].name, "Edlapadu");
+    assert_eq!(places[0].tasks, vec![coffee]);
+    assert_eq!(places[1].name, "Office");
+    assert_eq!(places[1].tasks, vec![report]);
+
+    let places =
+        flowlist_core::query::located_places(store.db(), Some(seattle), Utc::now());
+    assert_eq!(places.len(), 2);
+    assert!(places[0].distance_km > 1_000.0);
+    assert!(places[1].distance_km < 0.01);
+}
+
+#[test]
 fn sidebar_settings_are_quiet_by_default_and_persisted() {
     let (_dir, paths) = setup();
     let mut store = Store::open(paths.clone()).unwrap();
