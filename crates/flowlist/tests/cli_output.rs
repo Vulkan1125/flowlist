@@ -332,3 +332,38 @@ fn an_unknown_color_is_refused() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[test]
+fn text_headings_carry_counts_and_air() {
+    let (_dir, paths) = library();
+    seed(&paths.root);
+    let output = run(&paths.root, &["list"]);
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("Website · 1"), "the heading has a count: {text}");
+    assert!(text.contains("Errands · 1"), "{text}");
+    assert!(
+        text.contains("\n\nErrands · 1"),
+        "a blank line separates the groups: {text:?}"
+    );
+    assert!(
+        !text.ends_with("\n\n"),
+        "the list does not end in a blank line: {text:?}"
+    );
+    assert!(!text.contains('\u{1b}'), "piped output is plain");
+}
+
+#[test]
+fn tsv_headings_are_marked_and_counted() {
+    let (_dir, paths) = library();
+    seed(&paths.root);
+    let output = run(&paths.root, &["list", "--format", "tsv"]);
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("## Website · 1"), "{text}");
+    assert!(text.contains("## Errands · 1"), "{text}");
+    for line in text.lines().filter(|line| line.starts_with("## ")) {
+        assert!(
+            !line.contains('\t'),
+            "a heading is its own single-field row: {line:?}"
+        );
+    }
+}

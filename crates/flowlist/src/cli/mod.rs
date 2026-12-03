@@ -1711,21 +1711,7 @@ fn cmd_list(cli: &Cli, args: ListArgs, paint: &Paint) -> Result<()> {
         return Ok(());
     }
 
-    let mut printed = false;
-    for group in &groups {
-        if group.rows.is_empty() {
-            continue;
-        }
-        printed = true;
-        println!("{}", paint.bold(&group.title));
-        for row in &group.rows {
-            if let Some(task) = db.tasks.get(&row.id) {
-                println!("{}", format_task_line(db, task, row, at, paint));
-            }
-        }
-        println!();
-    }
-    if !printed {
+    if !print_text_groups(db, &groups, at, paint) {
         println!("{}", paint.dim("No tasks."));
     }
     Ok(())
@@ -2196,7 +2182,7 @@ fn print_tsv(db: &Db, groups: &[Group], columns: &[TableColumn]) {
         if group.rows.is_empty() {
             continue;
         }
-        println!("## {}", group.title);
+        println!("## {} · {}", group.title, group.rows.len());
         for row in &group.rows {
             let Some(task) = db.tasks.get(&row.id) else {
                 continue;
@@ -2250,6 +2236,35 @@ fn print_tsv(db: &Db, groups: &[Group], columns: &[TableColumn]) {
             println!("{}", values.join("\t"));
         }
     }
+}
+
+/// Group headings with their counts; one blank line between groups.
+fn print_text_groups(
+    db: &Db,
+    groups: &[Group],
+    at: chrono::DateTime<Utc>,
+    paint: &Paint,
+) -> bool {
+    let mut printed = false;
+    for group in groups {
+        if group.rows.is_empty() {
+            continue;
+        }
+        if printed {
+            println!();
+        }
+        printed = true;
+        println!(
+            "{}",
+            paint.bold(&format!("{} · {}", group.title, group.rows.len()))
+        );
+        for row in &group.rows {
+            if let Some(task) = db.tasks.get(&row.id) {
+                println!("{}", format_task_line(db, task, row, at, paint));
+            }
+        }
+    }
+    printed
 }
 
 fn format_task_line(
@@ -3122,22 +3137,11 @@ fn cmd_agenda(cli: &Cli, args: AgendaArgs, paint: &Paint) -> Result<()> {
         return Ok(());
     }
 
-    if groups.is_empty() {
+    if !print_text_groups(db, &groups, at, paint) {
         println!("{}", paint.dim("Nothing on the agenda."));
         return Ok(());
     }
-    for group in &groups {
-        println!(
-            "{}",
-            paint.bold(&format!("{} · {}", group.title, group.rows.len()))
-        );
-        for row in &group.rows {
-            if let Some(task) = db.tasks.get(&row.id) {
-                println!("{}", format_task_line(db, task, row, at, paint));
-            }
-        }
-        println!();
-    }
+    println!();
     println!(
         "{}",
         paint.dim(&format!(

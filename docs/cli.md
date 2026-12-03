@@ -160,8 +160,10 @@ is available. Column widths come from the content in the current listing, so a
 view with no dates does not reserve a date column, and the table stays packed
 instead of stretching to the window. Long cells end in `…`; at narrow widths a
 wide Tags column is squeezed first, then the task column, and only then are
-columns dropped. `--format tsv` prints a headed, tab-separated table for
-`column -t`; `--json` is unchanged.
+columns dropped. The default text list prints each group as a bold
+`Name · count` heading with a blank line between groups, so it still reads as a
+heading without colour. `--format tsv` prints a headed, tab-separated table for
+`column -t`, with group rows marked `## Name · count`; `--json` is unchanged.
 
 ### Scripting the list
 
