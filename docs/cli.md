@@ -99,6 +99,21 @@ and `redo` would do. `--limit` defaults to 20 and `--limit 0` shows everything.
 `--json` carries the same order, with `revision`, `at`, `label`, `current` and
 `redo` on each entry, plus the library `revision`, `cursor`, `undo` and `redo`.
 
+### `agenda`
+
+```sh
+flowlist agenda [--hide-overdue] [--available] [--limit N] [--format ...]
+```
+
+Answers "what should I do now" in three groups: **Overdue**, **Due today**, then
+**Planned today**, each with a count and a total footer. A task both due and
+planned today is listed once, under Due today. `--hide-overdue` drops the first
+group, `--available` keeps only tasks available now, and `--limit` caps rows
+across the groups in that order.
+
+It composes the same filters as `list`, so `--format table`, `--format tsv`,
+`--format json`, `--tidy` and `--columns` behave exactly as they do there.
+
 ### `list`
 
 ```sh

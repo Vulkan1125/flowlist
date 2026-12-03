@@ -70,6 +70,8 @@ pub enum CliCommand {
     Add(AddArgs),
     /// Create a tree of tasks from an indented outline.
     Paste(PasteArgs),
+    /// Show overdue, due-today and planned-today work.
+    Agenda(AgendaArgs),
     /// Show the change history, newest first.
     Log(LogArgs),
     /// List tasks from a perspective, project, tag or saved filter.
@@ -243,6 +245,28 @@ pub struct PasteArgs {
     /// Print the tree without writing anything.
     #[arg(long)]
     pub dry_run: bool,
+}
+
+#[derive(Args, Debug, Clone, Default)]
+pub struct AgendaArgs {
+    /// Leave the overdue group out.
+    #[arg(long)]
+    pub hide_overdue: bool,
+    /// Only tasks that are available now (not deferred or blocked).
+    #[arg(long)]
+    pub available: bool,
+    /// Show at most N tasks across the groups, in agenda order.
+    #[arg(long)]
+    pub limit: Option<usize>,
+    /// Output shape: text, table, tsv or json.
+    #[arg(long)]
+    pub format: Option<String>,
+    /// Alias for --format table.
+    #[arg(long)]
+    pub tidy: bool,
+    /// Columns for the table or tsv output (see `list --columns help`).
+    #[arg(long)]
+    pub columns: Option<String>,
 }
 
 #[derive(Args, Debug, Clone, Default)]
@@ -987,6 +1011,7 @@ fn try_run() -> Result<()> {
     match command {
         CliCommand::Add(args) => cmd_add(&cli, args, &paint),
         CliCommand::Paste(args) => cmd_paste(&cli, args, &paint),
+        CliCommand::Agenda(args) => cmd_agenda(&cli, args, &paint),
         CliCommand::Log(args) => cmd_log(&cli, args, &paint),
         CliCommand::List(args) => cmd_list(&cli, args, &paint),
         CliCommand::Done(args) => cmd_done(&cli, args, &paint),
@@ -1690,23 +1715,28 @@ enum ListFormat {
 }
 
 fn list_format(args: &ListArgs) -> Result<ListFormat> {
-    let requested = if args.tidy {
+    parse_output_format(args.format.as_deref(), args.tidy, args.columns.is_some())
+}
+
+/// The shared `--format`/`--tidy`/`--columns` rules.
+fn parse_output_format(format: Option<&str>, tidy: bool, columns: bool) -> Result<ListFormat> {
+    let requested = if tidy {
         Some("table".to_string())
     } else {
-        args.format.as_ref().map(|value| value.to_lowercase())
+        format.map(|value| value.to_lowercase())
     };
     match requested.as_deref() {
         Some("json") => Ok(ListFormat::Json),
         Some("tsv") => Ok(ListFormat::Tsv),
         Some("text") => {
-            if args.columns.is_some() {
+            if columns {
                 bail!("--columns needs a table; use --format table or --format tsv");
             }
             Ok(ListFormat::Text)
         }
         Some("table" | "tidy") => Ok(ListFormat::Table),
         Some(other) => bail!("unknown format: {other} (text, table, tsv or json)"),
-        None if args.columns.is_some() => Ok(ListFormat::Table),
+        None if columns => Ok(ListFormat::Table),
         None => Ok(ListFormat::Text),
     }
 }
@@ -1863,9 +1893,12 @@ fn parse_columns(spec: &str) -> Result<Vec<TableColumn>> {
 
 /// The columns for the table or tsv output, from the flag or the environment.
 fn requested_columns(args: &ListArgs) -> Result<Vec<TableColumn>> {
-    let spec = args
-        .columns
-        .clone()
+    columns_from(args.columns.as_deref())
+}
+
+fn columns_from(spec: Option<&str>) -> Result<Vec<TableColumn>> {
+    let spec = spec
+        .map(str::to_string)
         .or_else(|| std::env::var("FLOWLIST_TABLE_COLUMNS").ok());
     let columns = match spec {
         Some(spec) => parse_columns(&spec)?,
@@ -2845,6 +2878,141 @@ fn resolve_checklist(db: &Db, task_spec: &str, item_spec: &str) -> Result<(TaskI
         [item] => Ok((task_id, (*item).clone())),
         _ => bail!("checklist item id is ambiguous: {item_spec}"),
     }
+}
+
+fn agenda_groups(db: &Db, at: chrono::DateTime<Utc>, available: bool) -> Vec<Group> {
+    let rows = |condition: Condition, sort: SortBy| {
+        let mut conditions = vec![condition];
+        if available {
+            conditions.push(Condition::Status {
+                value: TaskStatus::Available,
+            });
+        }
+        let filter = FilterNode::all_conditions(conditions);
+        query::run(db, &filter, sort, GroupBy::None, false, at)
+            .into_iter()
+            .next()
+            .map(|group| group.rows)
+            .unwrap_or_default()
+    };
+
+    let overdue = rows(
+        Condition::Due {
+            window: DueWindow::Overdue,
+        },
+        SortBy::Due,
+    );
+    let due_today = rows(
+        Condition::Due {
+            window: DueWindow::Today,
+        },
+        SortBy::Due,
+    );
+    let shown: std::collections::HashSet<&TaskId> =
+        overdue.iter().chain(due_today.iter()).map(|row| &row.id).collect();
+    let planned_today: Vec<_> = rows(
+        Condition::Planned {
+            window: DueWindow::Today,
+        },
+        SortBy::Planned,
+    )
+    .into_iter()
+    .filter(|row| !shown.contains(&row.id))
+    .collect();
+
+    let mut groups = Vec::new();
+    for (key, title, position, rows) in [
+        ("agenda:overdue", "Overdue", 0, overdue),
+        ("agenda:today", "Due today", 1, due_today),
+        ("agenda:planned", "Planned today", 2, planned_today),
+    ] {
+        if rows.is_empty() {
+            continue;
+        }
+        groups.push(Group {
+            projects: Vec::new(),
+            key: key.to_string(),
+            title: title.to_string(),
+            position,
+            rows,
+        });
+    }
+    groups
+}
+
+fn cmd_agenda(cli: &Cli, args: AgendaArgs, paint: &Paint) -> Result<()> {
+    if let Some(spec) = &args.columns
+        && matches!(spec.trim().to_lowercase().as_str(), "help" | "columns")
+    {
+        print_column_help();
+        return Ok(());
+    }
+    let mut store = open_store(cli)?;
+    store.refresh()?;
+    let db = store.db();
+    let at = now();
+    let mut groups = agenda_groups(db, at, args.available);
+    if args.hide_overdue {
+        groups.retain(|group| group.key != "agenda:overdue");
+    }
+    if let Some(limit) = args.limit {
+        let mut remaining = limit;
+        groups = groups
+            .into_iter()
+            .filter_map(|mut group| {
+                if remaining == 0 {
+                    return None;
+                }
+                group.rows.truncate(remaining);
+                remaining -= group.rows.len();
+                (!group.rows.is_empty()).then_some(group)
+            })
+            .collect();
+    }
+    let total: usize = groups.iter().map(|group| group.rows.len()).sum();
+
+    let format = parse_output_format(args.format.as_deref(), args.tidy, args.columns.is_some())?;
+    if cli.json || format == ListFormat::Json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&render::groups_value(db, &groups))?
+        );
+        return Ok(());
+    }
+    if format == ListFormat::Table {
+        print_table(db, &groups, at, paint, &columns_from(args.columns.as_deref())?);
+        return Ok(());
+    }
+    if format == ListFormat::Tsv {
+        print_tsv(db, &groups, &columns_from(args.columns.as_deref())?);
+        return Ok(());
+    }
+
+    if groups.is_empty() {
+        println!("{}", paint.dim("Nothing on the agenda."));
+        return Ok(());
+    }
+    for group in &groups {
+        println!(
+            "{}",
+            paint.bold(&format!("{} · {}", group.title, group.rows.len()))
+        );
+        for row in &group.rows {
+            if let Some(task) = db.tasks.get(&row.id) {
+                println!("{}", format_task_line(db, task, row, at, paint));
+            }
+        }
+        println!();
+    }
+    println!(
+        "{}",
+        paint.dim(&format!(
+            "{} {}",
+            total,
+            if total == 1 { "task" } else { "tasks" }
+        ))
+    );
+    Ok(())
 }
 
 enum LogRow<'a> {
