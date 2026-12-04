@@ -73,19 +73,34 @@ impl DirectWriteComponent {
     pub fn new(directx_devices: &DirectXDevices) -> Result<Self> {
         // todo: ideally this would not be a large unsafe block but smaller isolated ones for easier auditing
         unsafe {
-            let factory: IDWriteFactory5 = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+            let factory: IDWriteFactory5 = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)
+                .inspect_err(|error| eprintln!("DirectWrite: DWriteCreateFactory failed: {error:?}"))?;
             // The `IDWriteInMemoryFontFileLoader` here is supported starting from
             // Windows 10 Creators Update, which consequently requires the entire
             // `DirectWriteTextSystem` to run on `win10 1703`+.
-            let in_memory_loader = factory.CreateInMemoryFontFileLoader()?;
-            factory.RegisterFontFileLoader(&in_memory_loader)?;
-            let builder = factory.CreateFontSetBuilder()?;
+            let in_memory_loader = factory
+                .CreateInMemoryFontFileLoader()
+                .inspect_err(|error| {
+                    eprintln!("DirectWrite: CreateInMemoryFontFileLoader failed: {error:?}")
+                })?;
+            factory
+                .RegisterFontFileLoader(&in_memory_loader)
+                .inspect_err(|error| {
+                    eprintln!("DirectWrite: RegisterFontFileLoader failed: {error:?}")
+                })?;
+            let builder = factory
+                .CreateFontSetBuilder()
+                .inspect_err(|error| {
+                    eprintln!("DirectWrite: CreateFontSetBuilder failed: {error:?}")
+                })?;
             let mut locale_vec = vec![0u16; LOCALE_NAME_MAX_LENGTH as usize];
             GetUserDefaultLocaleName(&mut locale_vec);
             let locale = String::from_utf16_lossy(&locale_vec);
             let text_renderer = Arc::new(TextRendererWrapper::new(&locale));
 
-            let gpu_state = GPUState::new(directx_devices)?;
+            let gpu_state = GPUState::new(directx_devices).inspect_err(|error| {
+                eprintln!("DirectWrite: GPUState::new failed: {error:?}")
+            })?;
 
             Ok(DirectWriteComponent {
                 locale,
@@ -129,7 +144,8 @@ impl GPUState {
                     Default::default(),
                 ],
             };
-            unsafe { device.CreateBlendState(&desc, Some(&mut blend_state)) }?;
+            unsafe { device.CreateBlendState(&desc, Some(&mut blend_state)) }
+                .inspect_err(|error| eprintln!("DirectWrite: CreateBlendState failed: {error:?}"))?;
             blend_state.unwrap()
         };
 
@@ -147,7 +163,8 @@ impl GPUState {
                 MinLOD: 0.0,
                 MaxLOD: 0.0,
             };
-            unsafe { device.CreateSamplerState(&desc, Some(&mut sampler)) }?;
+            unsafe { device.CreateSamplerState(&desc, Some(&mut sampler)) }
+                .inspect_err(|error| eprintln!("DirectWrite: CreateSamplerState failed: {error:?}"))?;
             [sampler]
         };
 
@@ -155,9 +172,11 @@ impl GPUState {
             let source = shader_resources::RawShaderBytes::new(
                 shader_resources::ShaderModule::EmojiRasterization,
                 shader_resources::ShaderTarget::Vertex,
-            )?;
+            )
+            .inspect_err(|error| eprintln!("DirectWrite: vertex shader bytes failed: {error:?}"))?;
             let mut shader = None;
-            unsafe { device.CreateVertexShader(source.as_bytes(), None, Some(&mut shader)) }?;
+            unsafe { device.CreateVertexShader(source.as_bytes(), None, Some(&mut shader)) }
+                .inspect_err(|error| eprintln!("DirectWrite: CreateVertexShader failed: {error:?}"))?;
             shader.unwrap()
         };
 
@@ -165,9 +184,11 @@ impl GPUState {
             let source = shader_resources::RawShaderBytes::new(
                 shader_resources::ShaderModule::EmojiRasterization,
                 shader_resources::ShaderTarget::Fragment,
-            )?;
+            )
+            .inspect_err(|error| eprintln!("DirectWrite: pixel shader bytes failed: {error:?}"))?;
             let mut shader = None;
-            unsafe { device.CreatePixelShader(source.as_bytes(), None, Some(&mut shader)) }?;
+            unsafe { device.CreatePixelShader(source.as_bytes(), None, Some(&mut shader)) }
+                .inspect_err(|error| eprintln!("DirectWrite: CreatePixelShader failed: {error:?}"))?;
             shader.unwrap()
         };
 

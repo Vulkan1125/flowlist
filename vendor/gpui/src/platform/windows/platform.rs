@@ -126,6 +126,7 @@ impl WindowsPlatform {
                 )
             }
             Err(error) => {
+                eprintln!("DirectWrite setup failed: {error:?}");
                 return Err(error).context("Error creating DirectWriteTextSystem");
             }
         };
