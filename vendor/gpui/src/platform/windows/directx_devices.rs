@@ -94,8 +94,11 @@ impl DirectXDevices {
         let debug_layer_available = check_debug_layer_available();
         let dxgi_factory =
             get_dxgi_factory(debug_layer_available).context("Creating DXGI factory")?;
+        // Do not probe the hardware device here: this path is used precisely
+        // when that device cannot create the text system. Any enumerated
+        // adapter is enough for the renderer's metadata and swap chain.
         let adapter =
-            get_adapter(&dxgi_factory, debug_layer_available).context("Getting DXGI adapter")?;
+            get_first_adapter(&dxgi_factory).context("Getting a DXGI adapter for WARP")?;
         let (device, device_context) = {
             let mut context: Option<ID3D11DeviceContext> = None;
             let mut feature_level = D3D_FEATURE_LEVEL::default();
@@ -145,6 +148,12 @@ fn get_dxgi_factory(debug_layer_available: bool) -> Result<IDXGIFactory6> {
         DXGI_CREATE_FACTORY_FLAGS::default()
     };
     unsafe { Ok(CreateDXGIFactory2(factory_flag)?) }
+}
+
+#[inline]
+fn get_first_adapter(dxgi_factory: &IDXGIFactory6) -> Result<IDXGIAdapter1> {
+    let adapter: IDXGIAdapter1 = unsafe { dxgi_factory.EnumAdapters(0)?.cast()? };
+    Ok(adapter)
 }
 
 #[inline]
