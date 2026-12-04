@@ -4,6 +4,12 @@
 
 ### What's new
 
+- **The first Windows GUI build.** The GPUI Windows/DirectX backend builds and
+  launches natively on Windows x64 and ARM64. Command shortcuts follow the
+  platform (Cmd becomes Ctrl), shortcut hints follow, and CI launches the GUI,
+  adds and completes a task, then quits on both architectures. Release builds
+  embed the HLSL shaders; debug builds still read them from the source tree, so
+  only release executables should be copied to another machine.
 - **Windows command line.** `flowlist install-cli` copies `flowlist.exe` into
   `%LOCALAPPDATA%\Flowlist\bin` and adds it to the user PATH;
   `completions powershell --install` writes a profile dot-source; a closed pipe

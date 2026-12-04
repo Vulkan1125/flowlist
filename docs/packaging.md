@@ -181,3 +181,34 @@ cargo build --release --locked --no-default-features
 
 That binary keeps the CLI and MCP server and omits the GUI code and its
 dependencies.
+
+## Windows
+
+Build a standalone executable on Windows:
+
+```powershell
+cargo build --release
+.\target\release\flowlist.exe
+```
+
+For Windows on ARM:
+
+```powershell
+rustup target add aarch64-pc-windows-msvc
+cargo build --release --target aarch64-pc-windows-msvc
+.\target\aarch64-pc-windows-msvc\release\flowlist.exe
+```
+
+CI publishes `flowlist-windows-x64-release` and `flowlist-windows-arm64-release`
+from the `windows-latest` and `windows-11-arm` runners.
+
+**Use the release build when copying the executable.** A debug build compiles
+its HLSL shaders at runtime from `vendor/gpui/src/platform/windows` using the
+build machine's source path. Copying a debug `flowlist.exe` to another machine
+makes GPUI fail at startup with `Error creating DirectWriteTextSystem`, which
+looks like a GPU problem but is a missing shader source. Release builds embed
+the compiled shaders.
+
+The Windows installer, icon, updates, signing and login startup are still in
+the Windows backlog.
+
