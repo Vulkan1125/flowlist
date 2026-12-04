@@ -12259,7 +12259,7 @@ impl FlowlistApp {
                     // The native window buttons sit at x = 18..72 when they
                     // are shown, so the name and history have to start after
                     // them rather than underneath.
-                    .pl(px(if self.traffic_lights_visible {
+                    .pl(px(if cfg!(target_os = "macos") && self.traffic_lights_visible {
                         88.
                     } else {
                         16.
@@ -12482,7 +12482,40 @@ impl FlowlistApp {
                                 this.save_session();
                                 cx.notify();
                             })),
-                    ),
+                    )
+                    .when(cfg!(target_os = "windows"), |this| {
+                        this.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(1.))
+                                .ml_2()
+                                .child(
+                                    div()
+                                        .id("win-minimize")
+                                        .child(widgets::icon_button(theme, Icon::Minus, false))
+                                        .on_click(cx.listener(|_, _, window, _| {
+                                            window.minimize_window();
+                                        })),
+                                )
+                                .child(
+                                    div()
+                                        .id("win-maximize")
+                                        .child(widgets::icon_button(theme, Icon::Square, false))
+                                        .on_click(cx.listener(|_, _, window, _| {
+                                            window.zoom_window();
+                                        })),
+                                )
+                                .child(
+                                    div()
+                                        .id("win-close")
+                                        .child(widgets::icon_button(theme, Icon::Close, false))
+                                        .on_click(cx.listener(|_, _, window, _| {
+                                            window.remove_window();
+                                        })),
+                                ),
+                        )
+                    }),
             )
     }
 

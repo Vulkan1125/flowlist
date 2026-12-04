@@ -9042,7 +9042,7 @@ impl FlowlistApp {
             .child(toolbar_card)
             .child(accent)
             .child(app_background_card)
-            .child(window_card)
+            .when(cfg!(target_os = "macos"), |this| this.child(window_card))
             .into_any_element()
     }
 
