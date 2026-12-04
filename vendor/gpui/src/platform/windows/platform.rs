@@ -92,7 +92,19 @@ impl WindowsPlatform {
         unsafe {
             OleInitialize(None).context("unable to initialize Windows OLE")?;
         }
-        let directx_devices = DirectXDevices::new().context("Creating DirectX devices")?;
+        let force_warp = std::env::var("GPUI_FORCE_WARP")
+            .is_ok_and(|value| value == "1" || value == "true");
+        let mut directx_devices = if force_warp {
+            DirectXDevices::new_warp().context("Creating WARP DirectX devices")?
+        } else {
+            match DirectXDevices::new() {
+                Ok(devices) => devices,
+                Err(error) => {
+                    eprintln!("Direct3D hardware device failed: {error:#}; retrying with WARP");
+                    DirectXDevices::new_warp().context("Creating WARP DirectX devices")?
+                }
+            }
+        };
         let (main_sender, main_receiver) = flume::unbounded::<Runnable>();
         let validation_number = if usize::BITS == 64 {
             rand::random::<u64>() as usize
@@ -100,10 +112,23 @@ impl WindowsPlatform {
             rand::random::<u32>() as usize
         };
         let raw_window_handles = Arc::new(RwLock::new(SmallVec::new()));
-        let text_system = Arc::new(
-            DirectWriteTextSystem::new(&directx_devices)
-                .context("Error creating DirectWriteTextSystem")?,
-        );
+        let text_system = match DirectWriteTextSystem::new(&directx_devices) {
+            Ok(text_system) => Arc::new(text_system),
+            Err(error) if !force_warp => {
+                eprintln!(
+                    "DirectWrite could not use the hardware device: {error:#}; retrying with WARP"
+                );
+                directx_devices =
+                    DirectXDevices::new_warp().context("Creating WARP DirectX devices")?;
+                Arc::new(
+                    DirectWriteTextSystem::new(&directx_devices)
+                        .context("Error creating DirectWriteTextSystem with WARP")?,
+                )
+            }
+            Err(error) => {
+                return Err(error).context("Error creating DirectWriteTextSystem");
+            }
+        };
         register_platform_window_class();
         let mut context = PlatformWindowCreateContext {
             inner: None,
