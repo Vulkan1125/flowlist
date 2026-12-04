@@ -31,6 +31,24 @@ struct FontInfo {
     is_system_font: bool,
 }
 
+
+/// Startup diagnostics for machines where DirectWrite refuses to initialize.
+/// Writes to stderr and, when `GPUI_DIAG_LOG` is set, appends to that file.
+fn diag(message: impl AsRef<str>) {
+    let message = message.as_ref();
+    eprintln!("{message}");
+    if let Some(path) = std::env::var_os("GPUI_DIAG_LOG") {
+        use std::io::Write as _;
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
+            let _ = writeln!(file, "{message}");
+        }
+    }
+}
+
 pub(crate) struct DirectWriteTextSystem(RwLock<DirectWriteState>);
 
 struct DirectWriteComponent {
@@ -74,24 +92,24 @@ impl DirectWriteComponent {
         // todo: ideally this would not be a large unsafe block but smaller isolated ones for easier auditing
         unsafe {
             let factory: IDWriteFactory5 = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)
-                .inspect_err(|error| eprintln!("DirectWrite: DWriteCreateFactory failed: {error:?}"))?;
+                .inspect_err(|error| diag(format!("DirectWrite: DWriteCreateFactory failed: {error:?}")))?;
             // The `IDWriteInMemoryFontFileLoader` here is supported starting from
             // Windows 10 Creators Update, which consequently requires the entire
             // `DirectWriteTextSystem` to run on `win10 1703`+.
             let in_memory_loader = factory
                 .CreateInMemoryFontFileLoader()
                 .inspect_err(|error| {
-                    eprintln!("DirectWrite: CreateInMemoryFontFileLoader failed: {error:?}")
+                    diag(format!("DirectWrite: CreateInMemoryFontFileLoader failed: {error:?}"))
                 })?;
             factory
                 .RegisterFontFileLoader(&in_memory_loader)
                 .inspect_err(|error| {
-                    eprintln!("DirectWrite: RegisterFontFileLoader failed: {error:?}")
+                    diag(format!("DirectWrite: RegisterFontFileLoader failed: {error:?}"))
                 })?;
             let builder = factory
                 .CreateFontSetBuilder()
                 .inspect_err(|error| {
-                    eprintln!("DirectWrite: CreateFontSetBuilder failed: {error:?}")
+                    diag(format!("DirectWrite: CreateFontSetBuilder failed: {error:?}"))
                 })?;
             let mut locale_vec = vec![0u16; LOCALE_NAME_MAX_LENGTH as usize];
             GetUserDefaultLocaleName(&mut locale_vec);
@@ -99,7 +117,7 @@ impl DirectWriteComponent {
             let text_renderer = Arc::new(TextRendererWrapper::new(&locale));
 
             let gpu_state = GPUState::new(directx_devices).inspect_err(|error| {
-                eprintln!("DirectWrite: GPUState::new failed: {error:?}")
+                diag(format!("DirectWrite: GPUState::new failed: {error:?}"))
             })?;
 
             Ok(DirectWriteComponent {
@@ -145,7 +163,7 @@ impl GPUState {
                 ],
             };
             unsafe { device.CreateBlendState(&desc, Some(&mut blend_state)) }
-                .inspect_err(|error| eprintln!("DirectWrite: CreateBlendState failed: {error:?}"))?;
+                .inspect_err(|error| diag(format!("DirectWrite: CreateBlendState failed: {error:?}")))?;
             blend_state.unwrap()
         };
 
@@ -164,7 +182,7 @@ impl GPUState {
                 MaxLOD: 0.0,
             };
             unsafe { device.CreateSamplerState(&desc, Some(&mut sampler)) }
-                .inspect_err(|error| eprintln!("DirectWrite: CreateSamplerState failed: {error:?}"))?;
+                .inspect_err(|error| diag(format!("DirectWrite: CreateSamplerState failed: {error:?}")))?;
             [sampler]
         };
 
@@ -173,10 +191,10 @@ impl GPUState {
                 shader_resources::ShaderModule::EmojiRasterization,
                 shader_resources::ShaderTarget::Vertex,
             )
-            .inspect_err(|error| eprintln!("DirectWrite: vertex shader bytes failed: {error:?}"))?;
+            .inspect_err(|error| diag(format!("DirectWrite: vertex shader bytes failed: {error:?}")))?;
             let mut shader = None;
             unsafe { device.CreateVertexShader(source.as_bytes(), None, Some(&mut shader)) }
-                .inspect_err(|error| eprintln!("DirectWrite: CreateVertexShader failed: {error:?}"))?;
+                .inspect_err(|error| diag(format!("DirectWrite: CreateVertexShader failed: {error:?}")))?;
             shader.unwrap()
         };
 
@@ -185,10 +203,10 @@ impl GPUState {
                 shader_resources::ShaderModule::EmojiRasterization,
                 shader_resources::ShaderTarget::Fragment,
             )
-            .inspect_err(|error| eprintln!("DirectWrite: pixel shader bytes failed: {error:?}"))?;
+            .inspect_err(|error| diag(format!("DirectWrite: pixel shader bytes failed: {error:?}")))?;
             let mut shader = None;
             unsafe { device.CreatePixelShader(source.as_bytes(), None, Some(&mut shader)) }
-                .inspect_err(|error| eprintln!("DirectWrite: CreatePixelShader failed: {error:?}"))?;
+                .inspect_err(|error| diag(format!("DirectWrite: CreatePixelShader failed: {error:?}")))?;
             shader.unwrap()
         };
 
@@ -205,20 +223,33 @@ impl GPUState {
 
 impl DirectWriteTextSystem {
     pub(crate) fn new(directx_devices: &DirectXDevices) -> Result<Self> {
-        let components = DirectWriteComponent::new(directx_devices)?;
+        let components = DirectWriteComponent::new(directx_devices).inspect_err(|error| {
+            diag(format!("DirectWrite: component setup failed: {error:?}"))
+        })?;
+        diag("DirectWrite: components ready");
         let system_font_collection = unsafe {
             let mut result = std::mem::zeroed();
             components
                 .factory
-                .GetSystemFontCollection(false, &mut result, true)?;
+                .GetSystemFontCollection(false, &mut result, true)
+                .inspect_err(|error| diag(format!("DirectWrite: GetSystemFontCollection failed: {error:?}")))?;
             result.unwrap()
         };
-        let custom_font_set = unsafe { components.builder.CreateFontSet()? };
+        diag("DirectWrite: system font collection ready");
+        let custom_font_set = unsafe {
+            components
+                .builder
+                .CreateFontSet()
+                .inspect_err(|error| diag(format!("DirectWrite: CreateFontSet failed: {error:?}")))?
+        };
+        diag("DirectWrite: custom font set ready");
         let custom_font_collection = unsafe {
             components
                 .factory
-                .CreateFontCollectionFromFontSet(&custom_font_set)?
+                .CreateFontCollectionFromFontSet(&custom_font_set)
+                .inspect_err(|error| diag(format!("DirectWrite: CreateFontCollectionFromFontSet failed: {error:?}")))?
         };
+        diag("DirectWrite: custom font collection ready");
         let system_ui_font_name = get_system_ui_font_name();
 
         Ok(Self(RwLock::new(DirectWriteState {
