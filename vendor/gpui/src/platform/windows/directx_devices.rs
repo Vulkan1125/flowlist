@@ -4,8 +4,8 @@ use windows::Win32::{
     Foundation::HMODULE,
     Graphics::{
         Direct3D::{
-            D3D_DRIVER_TYPE_UNKNOWN, D3D_DRIVER_TYPE_WARP, D3D_FEATURE_LEVEL,
-            D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_11_1,
+            D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL, D3D_FEATURE_LEVEL_10_1,
+            D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_11_1,
         },
         Direct3D11::{
             D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_DEBUG,
@@ -87,37 +87,6 @@ impl DirectXDevices {
             device_context,
         })
     }
-
-    /// A software Direct3D 11 device. GPUI uses this when a virtual GPU cannot
-    /// create the DirectWrite text system, for example in a Windows VM.
-    pub(crate) fn new_warp() -> Result<Self> {
-        let debug_layer_available = check_debug_layer_available();
-        let dxgi_factory =
-            get_dxgi_factory(debug_layer_available).context("Creating DXGI factory")?;
-        // Do not probe the hardware device here: this path is used precisely
-        // when that device cannot create the text system. Any enumerated
-        // adapter is enough for the renderer's metadata and swap chain.
-        let adapter =
-            get_first_adapter(&dxgi_factory).context("Getting a DXGI adapter for WARP")?;
-        let (device, device_context) = {
-            let mut context: Option<ID3D11DeviceContext> = None;
-            let mut feature_level = D3D_FEATURE_LEVEL::default();
-            let device = get_warp_device(
-                Some(&mut context),
-                Some(&mut feature_level),
-                debug_layer_available,
-            )
-            .context("Creating WARP Direct3D device")?;
-            (device, context.unwrap())
-        };
-        log::warn!("Using the Windows software (WARP) Direct3D device.");
-        Ok(Self {
-            adapter,
-            dxgi_factory,
-            device,
-            device_context,
-        })
-    }
 }
 
 #[inline]
@@ -148,12 +117,6 @@ fn get_dxgi_factory(debug_layer_available: bool) -> Result<IDXGIFactory6> {
         DXGI_CREATE_FACTORY_FLAGS::default()
     };
     unsafe { Ok(CreateDXGIFactory2(factory_flag)?) }
-}
-
-#[inline]
-fn get_first_adapter(dxgi_factory: &IDXGIFactory6) -> Result<IDXGIAdapter1> {
-    let adapter: IDXGIAdapter1 = unsafe { dxgi_factory.EnumAdapters(0)?.cast()? };
-    Ok(adapter)
 }
 
 #[inline]
@@ -226,62 +189,6 @@ fn get_device(
         .as_bool()
     {
         Ok(device)
-    } else {
-        Err(anyhow::anyhow!(
-            "Required feature StructuredBuffer is not supported by GPU/driver"
-        ))
-    }
-}
-
-#[inline]
-fn get_warp_device(
-    context: Option<*mut Option<ID3D11DeviceContext>>,
-    feature_level: Option<*mut D3D_FEATURE_LEVEL>,
-    debug_layer_available: bool,
-) -> Result<ID3D11Device> {
-    let mut device: Option<ID3D11Device> = None;
-    let device_flags = if debug_layer_available {
-        D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_DEBUG
-    } else {
-        D3D11_CREATE_DEVICE_BGRA_SUPPORT
-    };
-    unsafe {
-        D3D11CreateDevice(
-            None,
-            D3D_DRIVER_TYPE_WARP,
-            HMODULE::default(),
-            device_flags,
-            Some(&[
-                D3D_FEATURE_LEVEL_11_1,
-                D3D_FEATURE_LEVEL_11_0,
-                D3D_FEATURE_LEVEL_10_1,
-            ]),
-            D3D11_SDK_VERSION,
-            Some(&mut device),
-            feature_level,
-            context,
-        )?;
-    }
-    let device = device.unwrap();
-    check_device_features(&device)?;
-    Ok(device)
-}
-
-fn check_device_features(device: &ID3D11Device) -> Result<()> {
-    let mut data = D3D11_FEATURE_DATA_D3D10_X_HARDWARE_OPTIONS::default();
-    unsafe {
-        device.CheckFeatureSupport(
-            D3D11_FEATURE_D3D10_X_HARDWARE_OPTIONS,
-            &mut data as *mut _ as _,
-            std::mem::size_of::<D3D11_FEATURE_DATA_D3D10_X_HARDWARE_OPTIONS>() as u32,
-        )
-        .context("Checking GPU device feature support")?;
-    }
-    if data
-        .ComputeShaders_Plus_RawAndStructuredBuffers_Via_Shader_4_x
-        .as_bool()
-    {
-        Ok(())
     } else {
         Err(anyhow::anyhow!(
             "Required feature StructuredBuffer is not supported by GPU/driver"
