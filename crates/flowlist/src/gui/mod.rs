@@ -12510,8 +12510,8 @@ impl FlowlistApp {
                                     div()
                                         .id("win-close")
                                         .child(widgets::icon_button(theme, Icon::Close, false))
-                                        .on_click(cx.listener(|_, _, window, _| {
-                                            window.remove_window();
+                                        .on_click(cx.listener(|_, _, _, cx| {
+                                            cx.quit();
                                         })),
                                 ),
                         )
