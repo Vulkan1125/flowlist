@@ -97,6 +97,16 @@ jobs:
           path: target/debug/flowlist.exe
           if-no-files-found: error
 
+      - name: Build the release GUI
+        run: cargo build --locked --release
+
+      - name: Keep the x64 release executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: flowlist-windows-x64-release
+          path: target/release/flowlist.exe
+          if-no-files-found: error
+
   windows-arm-gui:
     runs-on: windows-11-arm
     timeout-minutes: 45
@@ -144,4 +154,14 @@ jobs:
         with:
           name: flowlist-windows-arm64-debug
           path: target/debug/flowlist.exe
+          if-no-files-found: error
+
+      - name: Build the release GUI
+        run: cargo build --locked --release
+
+      - name: Keep the ARM64 release executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: flowlist-windows-arm64-release
+          path: target/release/flowlist.exe
           if-no-files-found: error
