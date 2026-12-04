@@ -1,0 +1,74 @@
+# Windows readiness
+
+Flowlist has a native Windows build for **x64** and **ARM64**. The core
+(task/project/tag library, undo, CLI and mobile server) is shared and covered by
+the same tests; the macOS-specific desktop integrations are either replaced or
+deliberately stubbed. This page tracks what works, what is missing and the order
+to close the gap.
+
+## Builds and verification
+
+| Build | Where | Verification |
+| --- | --- | --- |
+| x64 | `windows-latest` | GUI smoke: launch, first frame, add, complete, quit |
+| ARM64 | `windows-11-arm` | Same GUI smoke; also run interactively in a Windows 11 ARM VM |
+
+CI uploads `flowlist-windows-x64-release` and
+`flowlist-windows-arm64-release`. **Use the release build** when copying an
+executable: debug builds read GPUI's HLSL from the source tree, so a moved
+debug binary fails at startup with `Error creating DirectWriteTextSystem`.
+
+## Working now
+
+- Core library, paths, file locking, JSON/undo and cross-process reload.
+- Library, sidebar, content, inspector, search, add/edit/complete tasks,
+  projects, folders, tags, perspectives, forecast, review, archive.
+- Custom titlebar with Windows minimize, maximize and close buttons; Ctrl
+  shortcuts and Ctrl shortcut hints.
+- Themes, light/dark, the settings sheet, the in-app quick-capture window.
+- CLI, `install-cli`, PowerShell completions, mobile server.
+
+## Deliberately stubbed or missing
+
+| Area | Current Windows state | Plan |
+| --- | --- | --- |
+| File/URL opening | calls `open` / `xdg-open` | use ShellExecuteEx |
+| Explorer drag/drop | GPUI has a drop target; not exercised | test and enable |
+| Notifications | no native backend | WinRT toasts, AUMID, Focus Assist |
+| Full-screen reminders | in-app window only | topmost borderless + scheduled toast |
+| Global quick capture | in-app only | `RegisterHotKey`, restore focus |
+| Media pause | no-op stub | Windows media session |
+| Calendar | EventKit stub | shared ICS source, optional Outlook/Graph |
+| Nearby map | schematic fallback; no place search | OSM/MapTiler or raster tiles |
+| App icon / installer | no `.ico`, no installer | Inno or WiX/MSIX with x64+ARM64 selection |
+| Updates | GitHub check, `open` on macOS | download, replace, relaunch |
+| Uninstall/startup | gated | Settings > Apps, Task Scheduler/Run key |
+| Mobile server agent | gated ("macOS-only for now") | login task |
+| Fonts / emoji | SF Pro falls back to a Windows font | Segoe UI stack; emoji verification |
+| High DPI / IME | not yet exercised | 100–200% scaling, IME, clipboard |
+
+The missing features are **not accidental breakage**: they are macOS-only
+backends that currently return no-ops or a clear "not available" message. The
+task data and editing paths are shared and already work.
+
+## Delivery order
+
+1. **Desktop chrome and input.** Caption buttons (done), Ctrl shortcuts (done),
+   file/URL opening, Explorer drag/drop, fonts/emoji, DPI, hide dead macOS-only
+   settings.
+2. **Packaging.** `.ico`, x64+ARM64 installer, updates, uninstall, startup,
+   signing. A single installer should install the matching executable.
+3. **Notifications and reminders.** Toasts, full-screen reminder, scheduled
+   alerts.
+4. **Quick capture and media.** Global hotkey, focus restore, media pause.
+5. **Optional enrichment.** ICS calendars, Outlook, Nearby map/place search.
+6. **QA matrix.** CI smoke on both architectures plus a manual pass for window
+   controls, file drops, shortcuts, install/update/uninstall and DPI.
+
+## Acceptance for the first Windows beta
+
+- Clean install and launch on Windows 11 x64 and ARM64.
+- Add, edit, complete and undo tasks; open an existing library.
+- Window drag, resize, minimize, maximize and close; Ctrl shortcuts.
+- Attach/open a file and a URL; drop a file from Explorer.
+- Uninstall keeps the library by default; update replaces the app in place.
