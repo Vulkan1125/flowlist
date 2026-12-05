@@ -60,8 +60,14 @@ Source: "{#SourceX64}"; DestDir: "{app}"; Flags: ignoreversion; Check: not IsArm
 Source: "{#SourceArm64}"; DestDir: "{app}"; Flags: ignoreversion; Check: IsArm64
 
 [Icons]
-Name: "{userprograms}\{#AppName}"; Filename: "{app}\flowlist.exe"
-Name: "{userstartup}\{#AppName}"; Filename: "{app}\flowlist.exe"; Tasks: startup
+Name: "{userprograms}\{#AppName}"; Filename: "{app}\flowlist.exe"; AppUserModelID: "dev.flowlist.Flowlist"
+Name: "{userstartup}\{#AppName}"; Filename: "{app}\flowlist.exe"; Tasks: startup; AppUserModelID: "dev.flowlist.Flowlist"
+
+[Registry]
+; Toast notifications need a Start-menu shortcut carrying the AUMID. These
+; values give the notification header the app name and icon as well.
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\dev.flowlist.Flowlist"; ValueType: string; ValueName: "DisplayName"; ValueData: "{#AppName}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\dev.flowlist.Flowlist"; ValueType: string; ValueName: "IconUri"; ValueData: "{app}\flowlist.exe"; Flags: uninsdeletekey
 
 [Run]
 Filename: "{app}\flowlist.exe"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent

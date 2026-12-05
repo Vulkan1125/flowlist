@@ -1,10 +1,11 @@
-//! Due-date reminders through macOS UserNotifications.
+//! Due-date reminders through the platform's notification system.
 //!
-//! The scheduler is intentionally small: when notifications are enabled, the
-//! window removes its pending requests and schedules one for every task due in
-//! the next month. Date-only due dates remind at 09:00 local, timestamped ones
-//! at their exact time. The desktop app must be running only when the schedule
-//! needs to change; macOS keeps already-scheduled reminders after a quit.
+//! macOS uses UserNotifications and lets the system keep reminders after the
+//! app quits. Windows uses WinRT toasts while the process is running: the
+//! one-second tick in the window drains a queue rebuilt from the library.
+//! Date-only due dates remind at 09:00 local, timestamped ones at their exact
+//! time. The desktop app must be running only when the schedule needs to
+//! change on macOS; Windows needs it running at delivery time.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -28,7 +29,13 @@ impl Permission {
         match self {
             Permission::Unknown => "Checking…",
             Permission::NotDetermined => "Not asked yet",
-            Permission::Denied => "Denied in System Settings",
+            Permission::Denied => {
+                if cfg!(target_os = "windows") {
+                    "Turned off in Windows Settings"
+                } else {
+                    "Denied in System Settings"
+                }
+            }
             Permission::Authorized => "Allowed",
             Permission::Provisional => "Quietly allowed",
         }
@@ -49,14 +56,41 @@ static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
 const DATE_ONLY_HOUR: u32 = 9;
 const HORIZON_DAYS: i64 = 30;
 
+/// The AppUserModelID shared by the Start-menu shortcut, the taskbar and the
+/// Windows toast API. It must match the installer's shortcut and registry
+/// entry exactly.
+pub const WINDOWS_APP_ID: &str = "dev.flowlist.Flowlist";
+
+#[cfg(target_os = "windows")]
+static PENDING: Mutex<Vec<Reminder>> = Mutex::new(Vec::new());
+
 pub fn supported() -> bool {
-    bundled()
+    #[cfg(target_os = "windows")]
+    {
+        true
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        bundled()
+    }
 }
 
 /// The last authorization error, if the system refused the request. Useful in
 /// the Settings status line and in probes.
 pub fn last_error() -> Option<String> {
     LAST_ERROR.lock().ok().and_then(|error| error.clone())
+}
+
+fn set_last_error(message: impl Into<String>) {
+    if let Ok(mut stored) = LAST_ERROR.lock() {
+        *stored = Some(message.into());
+    }
+}
+
+fn clear_last_error() {
+    if let Ok(mut stored) = LAST_ERROR.lock() {
+        *stored = None;
+    }
 }
 
 /// macOS refuses notification authorization to ad-hoc signed bundles. The
@@ -124,6 +158,40 @@ pub fn refresh_permission() {
         // left alive for the callback.
         let _ = callback;
     }
+    #[cfg(target_os = "windows")]
+    {
+        use windows::UI::Notifications::{NotificationSetting, ToastNotificationManager};
+        use windows::core::HSTRING;
+
+        match ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(WINDOWS_APP_ID))
+            .and_then(|notifier| notifier.Setting())
+        {
+            Ok(setting) => {
+                if setting == NotificationSetting::Enabled {
+                    store_status(2);
+                    clear_last_error();
+                    return;
+                }
+                store_status(1);
+                let message = if setting == NotificationSetting::DisabledForApplication {
+                    "Notifications are turned off for Flowlist in Windows Settings."
+                } else if setting == NotificationSetting::DisabledForUser {
+                    "Notifications are turned off for this account in Windows Settings."
+                } else if setting == NotificationSetting::DisabledByGroupPolicy {
+                    "Notifications are disabled by group policy."
+                } else if setting == NotificationSetting::DisabledByManifest {
+                    "Notifications are disabled for this build."
+                } else {
+                    "Notifications are turned off in Windows Settings."
+                };
+                set_last_error(message);
+            }
+            Err(error) => {
+                store_status(1);
+                set_last_error(format!("Could not check notification settings: {error}"));
+            }
+        }
+    }
 }
 
 /// Request Alert + Sound permission. The system only shows the prompt once;
@@ -178,10 +246,17 @@ pub fn request_permission() {
         ];
         let _ = callback;
     }
+    #[cfg(target_os = "windows")]
+    {
+        // Windows has no per-app prompt. Enabling the toggle just re-reads
+        // whether the system or the user has notifications switched on.
+        refresh_permission();
+    }
 }
 
-/// Install the foreground delegate once. Without it macOS hides banners while
-/// Flowlist itself is the active app.
+/// Register the process identity and the macOS foreground delegate. The
+/// Windows AppUserModelID must match the installer's Start-menu shortcut and
+/// registry entry or toasts are silently dropped.
 pub fn install() {
     #[cfg(target_os = "macos")]
     {
@@ -190,6 +265,18 @@ pub fn install() {
         }
         if unsafe { install_delegate() } {
             let _ = INSTALLED.set(());
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+        use windows::core::HSTRING;
+
+        if INSTALLED.set(()).is_err() {
+            return;
+        }
+        unsafe {
+            let _ = SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(WINDOWS_APP_ID));
         }
     }
 }
@@ -208,6 +295,12 @@ pub fn clear() {
             msg_send![class!(UNUserNotificationCenter), currentNotificationCenter];
         if !center.is_null() {
             let _: () = msg_send![center, removeAllPendingNotificationRequests];
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(mut pending) = PENDING.lock() {
+            pending.clear();
         }
     }
 }
@@ -272,15 +365,66 @@ pub fn schedule(db: &Db) -> usize {
         }
         scheduled
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        // Windows toasts are delivered by this process while it runs. The
+        // queue is rebuilt from the library and drained by `tick`.
+        let pending = reminders(db, now());
+        let count = pending.len();
+        if let Ok(mut queue) = PENDING.lock() {
+            *queue = pending;
+        }
+        count
+    }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     {
         let _ = db;
         0
     }
 }
 
+/// Deliver reminders whose time has passed. Windows has no persistent
+/// desktop toast schedule, so the app's one-second tick calls this while it
+/// runs; macOS schedules with the system instead and needs no tick.
+pub fn tick() {
+    #[cfg(target_os = "windows")]
+    {
+        let due = {
+            let Ok(mut pending) = PENDING.lock() else {
+                return;
+            };
+            take_due(&mut pending, now())
+        };
+        for reminder in due {
+            if let Err(error) = show_toast(&reminder.title, &reminder.body) {
+                set_last_error(format!("Could not show a notification: {error}"));
+            }
+        }
+    }
+}
+
+/// Remove reminders that are due and return them in order. Kept separate from
+/// the queue lock so the rule can be tested on every platform.
+#[cfg(any(target_os = "windows", test))]
+fn take_due(
+    pending: &mut Vec<Reminder>,
+    reference: chrono::DateTime<chrono::Utc>,
+) -> Vec<Reminder> {
+    let mut due = Vec::new();
+    pending.retain(|reminder| {
+        if reminder.at <= reference {
+            due.push(reminder.clone());
+            false
+        } else {
+            true
+        }
+    });
+    due
+}
+
 /// A one-off notification for the Settings button.
 pub fn send_test() -> bool {
+    #[cfg(target_os = "macos")]
     clear();
     #[cfg(target_os = "macos")]
     unsafe {
@@ -319,7 +463,20 @@ pub fn send_test() -> bool {
         let _: () = msg_send![content, autorelease];
         true
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        match show_toast("Flowlist test notification", "Due reminders are working.") {
+            Ok(()) => {
+                clear_last_error();
+                true
+            }
+            Err(error) => {
+                set_last_error(format!("Could not show a notification: {error}"));
+                false
+            }
+        }
+    }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     {
         false
     }
@@ -332,8 +489,45 @@ pub fn open_settings() {
             .arg("x-apple.systempreferences:com.apple.preference.notifications")
             .spawn();
     }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = super::open_external("ms-settings:notifications");
+    }
 }
 
+/// Show one toast through the Windows notification platform. The process must
+/// carry the same AppUserModelID as an installed Start-menu shortcut.
+#[cfg(target_os = "windows")]
+fn show_toast(title: &str, body: &str) -> windows::core::Result<()> {
+    use windows::Data::Xml::Dom::XmlDocument;
+    use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
+    use windows::core::HSTRING;
+
+    let xml = format!(
+        "<toast><visual><binding template=\"ToastGeneric\">\
+         <text>{}</text><text>{}</text></binding></visual>\
+         <audio src=\"ms-winsoundevent:Notification.Default\"/></toast>",
+        escape_xml(title),
+        escape_xml(body)
+    );
+    let document = XmlDocument::new()?;
+    document.LoadXml(&HSTRING::from(xml))?;
+    let toast = ToastNotification::CreateToastNotification(&document)?;
+    let notifier =
+        ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(WINDOWS_APP_ID))?;
+    notifier.Show(&toast)
+}
+
+#[cfg(target_os = "windows")]
+fn escape_xml(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+#[derive(Clone)]
 struct Reminder {
     key: String,
     title: String,
@@ -496,7 +690,10 @@ fn push_item_notifications(
     }
 }
 
-pub(super) fn custom_reminder_at(stamp: Stamp, settings: &Settings) -> chrono::DateTime<chrono::Utc> {
+pub(super) fn custom_reminder_at(
+    stamp: Stamp,
+    settings: &Settings,
+) -> chrono::DateTime<chrono::Utc> {
     if stamp.has_time {
         stamp.at
     } else {
@@ -652,6 +849,39 @@ mod tests {
         let mut task = Task::new(title);
         task.due = Some(due);
         task
+    }
+
+    #[test]
+    fn due_reminders_fire_once_and_keep_future_ones() {
+        let reference = local_to_utc(
+            NaiveDate::from_ymd_opt(2026, 11, 21).unwrap(),
+            NaiveTime::from_hms_opt(8, 0, 0).unwrap(),
+        );
+        let mut pending = vec![
+            Reminder {
+                key: "due".into(),
+                title: "Due now".into(),
+                body: "Inbox".into(),
+                at: reference,
+            },
+            Reminder {
+                key: "later".into(),
+                title: "Later".into(),
+                body: "Inbox".into(),
+                at: reference + chrono::Duration::hours(1),
+            },
+        ];
+
+        let due = take_due(&mut pending, reference);
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].key, "due");
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].key, "later");
+
+        let later = take_due(&mut pending, reference + chrono::Duration::hours(2));
+        assert_eq!(later.len(), 1);
+        assert_eq!(later[0].key, "later");
+        assert!(pending.is_empty());
     }
 
     #[test]

@@ -427,7 +427,9 @@ impl SettingsSection {
         if cfg!(target_os = "macos") {
             return true;
         }
-        !matches!(self, SettingsSection::Reminders | SettingsSection::Calendar | SettingsSection::Mobile)
+        let notifications = cfg!(target_os = "windows");
+        !(matches!(self, SettingsSection::Calendar | SettingsSection::Mobile)
+            || (matches!(self, SettingsSection::Reminders) && !notifications))
     }
 
     pub fn label(self) -> &'static str {
@@ -9648,7 +9650,11 @@ impl FlowlistApp {
         // while reminders are switched on; showing "Allowed" next to an off
         // toggle read as if reminders were active.
         let status = if !supported {
-            "Notifications need the packaged Flowlist.app."
+            if cfg!(target_os = "windows") {
+                "Notifications need the installed Flowlist app."
+            } else {
+                "Notifications need the packaged Flowlist.app."
+            }
         } else if !reminders {
             "Off"
         } else if blocked {
@@ -9656,9 +9662,20 @@ impl FlowlistApp {
         } else if permission.allowed() {
             "On"
         } else if permission == super::notifications::Permission::Denied {
-            "Denied in System Settings"
+            if cfg!(target_os = "windows") {
+                "Turned off in Windows Settings"
+            } else {
+                "Denied in System Settings"
+            }
+        } else if cfg!(target_os = "windows") {
+            "Checking Windows notification settings…"
         } else {
             "Waiting for macOS permission…"
+        };
+        let notification_error = if reminders {
+            super::notifications::last_error()
+        } else {
+            None
         };
         let mut actions = div().flex().flex_wrap().items_center().gap_2();
         if supported && reminders && permission.allowed() && !blocked {
@@ -9702,7 +9719,15 @@ impl FlowlistApp {
                 div()
                     .on_children_prepainted(self.theme_probe("notify-settings".to_string()))
                     .id("notify-settings")
-                    .child(widgets::button(theme, "Open System Settings", false))
+                    .child(widgets::button(
+                        theme,
+                        if cfg!(target_os = "windows") {
+                            "Open Windows Settings"
+                        } else {
+                            "Open System Settings"
+                        },
+                        false,
+                    ))
                     .on_click(cx.listener(|_, _, _, cx| {
                         super::notifications::open_settings();
                         cx.notify();
@@ -9764,6 +9789,24 @@ impl FlowlistApp {
                             "Date-only at 09:00; timestamped at their time. Next 30 days.",
                         ),
                 )
+                .when(cfg!(target_os = "windows") && reminders, |this| {
+                    this.child(
+                        div()
+                            .text_xs()
+                            .whitespace_normal()
+                            .text_color(theme.text_faint)
+                            .child("Windows reminders appear while Flowlist is running."),
+                    )
+                })
+                .when_some(notification_error, |this, error| {
+                    this.child(
+                        div()
+                            .text_xs()
+                            .whitespace_normal()
+                            .text_color(theme.warning)
+                            .child(error),
+                    )
+                })
                 .child(
                     div()
                         .flex()
@@ -9807,7 +9850,7 @@ impl FlowlistApp {
                                 })),
                         ),
                 )
-                .child(
+                .when(cfg!(target_os = "macos"), |this| this.child(
                     div()
                         .flex()
                         .items_center()
@@ -9854,8 +9897,8 @@ impl FlowlistApp {
                                     cx.notify();
                                 })),
                         ),
-                )
-                .when(pause_media_on_reminder, |this| {
+                ))
+                .when(cfg!(target_os = "macos") && pause_media_on_reminder, |this| {
                     this.child(
                         div()
                             .text_xs()

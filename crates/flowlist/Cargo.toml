@@ -38,6 +38,11 @@ terminal_size.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
 winreg = "0.55"
+windows = { version = "0.61", features = [
+    "Data_Xml_Dom",
+    "UI_Notifications",
+    "Win32_UI_Shell",
+] }
 
 [build-dependencies]
 embed-resource = "3"

@@ -1535,6 +1535,7 @@ impl FlowlistApp {
                     }
                     this.tick_calendar(cx);
                     this.sync_notifications(cx);
+                    notifications::tick();
                     this.check_fullscreen_reminders(cx);
                     this.poll_remote_reminder_dismissals(cx);
                 });
@@ -1961,9 +1962,10 @@ impl FlowlistApp {
         events
     }
 
-    /// Keep the pending macOS reminders in step with the library, the toggle
-    /// and the permission the user granted. Cheap when nothing changed: one
-    /// revision comparison.
+    /// Keep the pending platform reminders in step with the library, the
+    /// toggle and the permission the user granted. Cheap when nothing changed:
+    /// one revision comparison. macOS hands future dates to the system; the
+    /// Windows queue is drained by the notification tick.
     fn sync_notifications(&mut self, cx: &mut Context<Self>) {
         let permission = notifications::permission();
         if permission != self.notification_permission {

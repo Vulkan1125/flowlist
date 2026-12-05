@@ -4,6 +4,12 @@
 
 ### What's new
 
+- **Windows reminders are native toasts.** Due tasks and project reminders now
+  appear as Windows notifications while Flowlist is running, with the app name
+  and icon. The installer registers the AppUserModelID required by Windows;
+  Focus Assist settings are respected. Reminders while the app is closed and
+  clicking a toast to open the task are still to come.
+
 - **No stray console behind the Windows app.** When Explorer or the installer
   starts the GUI, it removes the console window Windows creates for the shared
   console/CLI executable. Launching from a terminal still prints there.

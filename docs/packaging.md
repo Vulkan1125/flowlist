@@ -221,8 +221,10 @@ That writes `dist/Flowlist-<version>-windows-setup.exe`. The installer:
   needs no administrator prompt;
 - carries both native executables and installs the ARM64 one on Windows on ARM;
 - adds a Start menu entry and an optional “Start Flowlist when I sign in”
-  shortcut;
-- registers a normal Settings > Apps uninstall entry;
+  shortcut, both carrying the `dev.flowlist.Flowlist` AppUserModelID that
+  Windows needs for toast notifications;
+- registers the notification identity and a normal Settings > Apps uninstall
+  entry;
 - never touches the task library, which stays in the user's data directory.
 
 Regenerate the icon after changing the artwork:

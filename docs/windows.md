@@ -39,8 +39,9 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
   icon instead of the generic executable.
 - `packaging/windows/flowlist.iss` builds one per-user installer containing both
   native executables and picking ARM64 on Windows on ARM. It adds a Start menu
-  entry, an optional sign-in launch, a normal Settings > Apps uninstall entry
-  and leaves the library untouched. CI builds it from both release artifacts,
+  entry, an optional sign-in launch, a normal Settings > Apps uninstall entry,
+  the `dev.flowlist.Flowlist` AppUserModelID for notifications, and leaves the
+  library untouched. CI builds it from both release artifacts,
   then silently installs, runs and uninstalls it on x64; the first ARM64 and
   upgrade passes are still on the QA list.
 - Launched from Explorer or the installer, the GUI removes the console window
@@ -49,9 +50,14 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
 - A plain space types into the capture bar, filters and settings fields. GPUI's
   Windows backend names space as a key but used to omit its character, so the
   space leaked through to the list shortcut that completes the selected task.
+- Due reminders appear as native Windows toasts (WinRT) while Flowlist is
+  running. The installer registers `dev.flowlist.Flowlist` on the Start-menu
+  shortcut and in HKCU so Windows can attribute them; Focus Assist is applied
+  by Windows. Toast activation does not open the task yet.
 - Settings hides the macOS-only backends rather than showing dead switches:
-  Reminders, Calendar, Mobile, Dock icon, custom background, Updates and
-  Uninstall. The Windows installer/notification work will bring them back.
+  Calendar, Mobile, Dock icon, custom background, Updates and Uninstall. The
+  Reminders section is available on Windows; the media-pause switch stays
+  macOS-only.
 - CLI, `install-cli`, PowerShell completions, mobile server (start it with
   `flowlist serve` until Windows startup lands).
 
@@ -60,10 +66,10 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
 | Area | Current Windows state | Plan |
 | --- | --- | --- |
 | Explorer drag/drop | GPUI has a drop target; not exercised | test and enable |
-| Notifications | no native backend | WinRT toasts, AUMID, Focus Assist |
+| Notifications | WinRT toasts while running; installed AUMID | background delivery, click-to-open, Focus Assist test |
 | Full-screen reminders | in-app window only | topmost borderless + scheduled toast |
 | Global quick capture | in-app only | `RegisterHotKey`, restore focus |
-| Media pause | no-op stub | Windows media session |
+| Media pause | no-op stub | Windows media session; switch hidden |
 | Calendar | EventKit stub | shared ICS source, optional Outlook/Graph |
 | Nearby map | schematic fallback; no place search | OSM/MapTiler or raster tiles |
 | Installer | script and CI job written; not yet run | install, upgrade and uninstall on x64 + ARM64 |
@@ -85,8 +91,9 @@ task data and editing paths are shared and already work.
 2. **Packaging.** `.ico` (done), x64+ARM64 installer (done, CI run pending),
    updates, uninstall, startup, signing. A single installer installs the
    matching executable and provides the Settings > Apps uninstall entry.
-3. **Notifications and reminders.** Toasts, full-screen reminder, scheduled
-   alerts.
+3. **Notifications and reminders.** Toasts (done for a running app),
+   full-screen reminder (in-app), scheduled alerts while closed and
+   click-to-open.
 4. **Quick capture and media.** Global hotkey, focus restore, media pause.
 5. **Optional enrichment.** ICS calendars, Outlook, Nearby map/place search.
 6. **QA matrix.** CI smoke on both architectures plus a manual pass for window
