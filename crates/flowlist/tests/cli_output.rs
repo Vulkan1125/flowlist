@@ -34,7 +34,7 @@ fn seed(root: &Path) {
             "--project",
             "Website",
             "--due",
-            "2026-12-05",
+            "2099-01-01",
             "--estimate",
             "45m",
             "--priority",
