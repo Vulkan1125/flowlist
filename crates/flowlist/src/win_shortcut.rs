@@ -25,38 +25,10 @@ pub fn ensure() -> Result<(), String> {
     let own_shortcut = target
         .as_ref()
         .is_some_and(|target| same_path(target, &exe));
-    log(&format!(
-        "ensure exe={} shortcut={} installed={installed} exists={} target={:?}",
-        exe.display(),
-        path.display(),
-        path.exists(),
-        target.as_ref().map(|path| path.display().to_string())
-    ));
     if !installed && !own_shortcut {
-        log("skipped: not an installed build and the shortcut is not ours");
         return Ok(());
     }
-    match write_shortcut(&path, &exe) {
-        Ok(()) => {
-            log("shortcut written");
-            Ok(())
-        }
-        Err(error) => {
-            log(&format!("write failed: {error}"));
-            Err(error)
-        }
-    }
-}
-
-fn log(message: &str) {
-    use std::io::Write as _;
-    if let Ok(mut file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(std::env::temp_dir().join("flowlist-shortcut.log"))
-    {
-        let _ = writeln!(file, "{message}");
-    }
+    write_shortcut(&path, &exe)
 }
 
 /// `fs::canonicalize` on Windows returns a `\\?\` verbatim path while a

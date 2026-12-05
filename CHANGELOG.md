@@ -45,6 +45,11 @@
   focus to that window. Windows registers the chord with `RegisterHotKey`;
   if another app already owns it, the in-window Add task bar still works.
 
+- **The first Windows toast is no longer refused.** Windows reports “element
+  not found” until an AUMID has shown a toast; Flowlist now treats that as
+  allowed instead of “notifications are off,” so the first reminder can create
+  the notification settings.
+
 - **Windows toasts repair their app identity.** At startup the installed build
   rewrites the Start-menu shortcut's AppUserModelID, so notifications work even
   if an older installer left the shortcut without it.
@@ -52,8 +57,8 @@
 - **Windows reminders are native toasts.** Due tasks and project reminders now
   appear as Windows notifications while Flowlist is running, with the app name
   and icon. The installer registers the AppUserModelID required by Windows;
-  Focus Assist settings are respected. Reminders while the app is closed and
-  clicking a toast to open the task are still to come.
+  Focus Assist settings are respected. The opt-in minimize keeps reminders
+  running after close, and clicking a task toast opens it.
 
 - **No stray console behind the Windows app.** When Explorer or the installer
   starts the GUI, it removes the console window Windows creates for the shared
