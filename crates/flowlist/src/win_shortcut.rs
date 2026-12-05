@@ -24,15 +24,22 @@ pub fn ensure() -> Result<(), String> {
     // A portable copy only touches a shortcut that already points at it, so a
     // test binary cannot steal the installed app's identity.
     let own_shortcut = path.exists()
-        && shortcut_target(&path).is_some_and(|target| {
-            target
-                .to_string_lossy()
-                .eq_ignore_ascii_case(&exe.to_string_lossy())
-        });
+        && shortcut_target(&path).is_some_and(|target| same_path(&target, &exe));
     if !installed_beside(&exe) && !own_shortcut {
         return Ok(());
     }
     write_shortcut(&path, &exe)
+}
+
+/// `fs::canonicalize` on Windows returns a `\\?\` verbatim path while a
+/// shortcut target is an ordinary path. Compare the normalised forms.
+fn same_path(left: &Path, right: &Path) -> bool {
+    fn normalise(path: &Path) -> String {
+        let text = path.to_string_lossy();
+        let text = text.strip_prefix(r"\\?\").unwrap_or(&text);
+        text.replace('/', "\\").to_ascii_lowercase()
+    }
+    normalise(left) == normalise(right)
 }
 
 fn shortcut_target(path: &Path) -> Option<PathBuf> {
@@ -72,11 +79,8 @@ fn installed_beside(exe: &Path) -> bool {
         return false;
     };
     let install_dir = local.join("Programs").join("Flowlist");
-    exe.parent().is_some_and(|parent| {
-        parent
-            .to_string_lossy()
-            .eq_ignore_ascii_case(install_dir.to_string_lossy().as_ref())
-    })
+    exe.parent()
+        .is_some_and(|parent| same_path(parent, &install_dir))
 }
 
 #[cfg(target_os = "windows")]
