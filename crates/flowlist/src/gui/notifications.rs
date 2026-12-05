@@ -254,6 +254,19 @@ pub fn request_permission() {
     }
 }
 
+/// Set the process AppUserModelID before any window exists on Windows. The
+/// taskbar groups the window under the same identity as toasts and the
+/// Start-menu shortcut.
+#[cfg(target_os = "windows")]
+pub fn set_app_id() {
+    use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+    use windows::core::HSTRING;
+
+    unsafe {
+        let _ = SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(WINDOWS_APP_ID));
+    }
+}
+
 /// Register the process identity and the macOS foreground delegate. The
 /// Windows AppUserModelID must match the installer's Start-menu shortcut and
 /// registry entry or toasts are silently dropped.
@@ -269,14 +282,12 @@ pub fn install() {
     }
     #[cfg(target_os = "windows")]
     {
-        use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
-        use windows::core::HSTRING;
-
         if INSTALLED.set(()).is_err() {
             return;
         }
-        unsafe {
-            let _ = SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(WINDOWS_APP_ID));
+        set_app_id();
+        if let Err(error) = crate::win_shortcut::ensure() {
+            set_last_error(format!("Could not register the notification shortcut: {error}"));
         }
     }
 }

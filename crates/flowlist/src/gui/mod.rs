@@ -13400,6 +13400,8 @@ pub fn run(paths: DataPaths, open_task: Option<String>, open_emails: Vec<PathBuf
     #[cfg(target_os = "windows")]
     hide_owned_console();
     #[cfg(target_os = "windows")]
+    notifications::set_app_id();
+    #[cfg(target_os = "windows")]
     let open_email = open_emails
         .first()
         .map(|path| path.to_string_lossy().into_owned());

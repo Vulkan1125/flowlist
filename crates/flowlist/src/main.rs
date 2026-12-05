@@ -20,6 +20,8 @@ mod serve;
 #[cfg(target_os = "windows")]
 mod single_instance;
 mod startup;
+#[cfg(target_os = "windows")]
+mod win_shortcut;
 
 fn main() {
     std::process::exit(cli::run());

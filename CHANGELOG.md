@@ -45,6 +45,10 @@
   focus to that window. Windows registers the chord with `RegisterHotKey`;
   if another app already owns it, the in-window Add task bar still works.
 
+- **Windows toasts repair their app identity.** At startup the installed build
+  rewrites the Start-menu shortcut's AppUserModelID, so notifications work even
+  if an older installer left the shortcut without it.
+
 - **Windows reminders are native toasts.** Due tasks and project reminders now
   appear as Windows notifications while Flowlist is running, with the app name
   and icon. The installer registers the AppUserModelID required by Windows;
