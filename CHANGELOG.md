@@ -4,6 +4,10 @@
 
 ### What's new
 
+- **Start Flowlist at sign-in from Settings.** Settings → About has a Windows
+  switch that writes or removes the per-user Run entry. The installer also
+  cleans up the Startup-folder shortcut used by earlier builds.
+
 - **Open emails with Flowlist on Windows.** The installer adds Flowlist to
   Explorer's “Open with” list for `.eml` files. Opening a message imports it
   into the usual review sheet, or hands it to the running window through the
@@ -49,7 +53,7 @@
 
 - **A Windows installer for both architectures.** One per-user setup contains
   the native x64 and ARM64 executables, installs the right one, adds a Start
-  menu entry, an optional sign-in launch and a Settings > Apps uninstall entry.
+  menu entry and a Settings > Apps uninstall entry.
   It leaves the library in place. The installer is built by CI and has not been
   released yet.
 

@@ -246,6 +246,6 @@ makes GPUI fail at startup with `Error creating DirectWriteTextSystem`, which
 looks like a GPU problem but is a missing shader source. Release builds embed
 the compiled shaders.
 
-The Windows installer, icon, updates, signing and login startup are still in
-the Windows backlog.
+The Windows installer has not had a real release/install/uninstall pass yet,
+and signing is still outstanding.
 

@@ -155,6 +155,60 @@ impl FlowlistApp {
                 .child(div().text_sm().text_color(color).child(status))
                 .child(actions),
         );
+        let startup = crate::startup::status();
+        let startup_enabled = startup.enabled();
+        let startup_note = match &startup {
+            crate::startup::Status::Enabled { command } => format!("Runs {command}"),
+            crate::startup::Status::Disabled => "Off".to_string(),
+            crate::startup::Status::Unavailable(error) => error.clone(),
+        };
+        let startup_card = self.settings_card(
+            "Startup",
+            Some("Start Flowlist when you sign in to Windows."),
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_0p5()
+                        .child(div().text_sm().child("Start at sign-in"))
+                        .child(
+                            div()
+                                .text_xs()
+                                .whitespace_normal()
+                                .text_color(theme.text_faint)
+                                .child(startup_note),
+                        ),
+                )
+                .child(
+                    div()
+                        .on_children_prepainted(self.theme_probe("startup-toggle".to_string()))
+                        .id("startup-toggle")
+                        .child(widgets::switch(theme, startup_enabled))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let enabled = crate::startup::status().enabled();
+                            let result = if enabled {
+                                crate::startup::disable()
+                            } else {
+                                crate::startup::enable()
+                            };
+                            this.toast = Some(match result {
+                                Ok(()) if enabled => {
+                                    "Flowlist will not start at sign-in".to_string()
+                                }
+                                Ok(()) => "Flowlist will start at sign-in".to_string(),
+                                Err(error) => error,
+                            });
+                            cx.notify();
+                        })),
+                ),
+        );
         let cli_status = crate::cli_install::status();
         let (cli_path, cli_on_path) = match &cli_status {
             crate::cli_install::Status::Installed { path, on_path } => {
@@ -363,6 +417,7 @@ impl FlowlistApp {
             .gap_3()
             .child(about)
             .child(command_line)
+            .when(cfg!(target_os = "windows"), |this| this.child(startup_card))
             .when(
                 cfg!(any(target_os = "macos", target_os = "windows")),
                 |this| this.child(updates),

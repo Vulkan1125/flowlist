@@ -50,8 +50,10 @@ VersionInfoDescription={#AppName} Setup
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
-[Tasks]
-Name: "startup"; Description: "Start Flowlist when I sign in"; GroupDescription: "Startup:"; Flags: unchecked
+[InstallDelete]
+; Older installers created an optional Startup-folder shortcut. Startup is now
+; owned by Settings > About through the HKCU Run key.
+Type: files; Name: "{userstartup}\Flowlist.lnk"
 
 [Files]
 ; IsArm64 reports the operating system, not the setup process, so an x64
@@ -61,7 +63,6 @@ Source: "{#SourceArm64}"; DestDir: "{app}"; Flags: ignoreversion; Check: IsArm64
 
 [Icons]
 Name: "{userprograms}\{#AppName}"; Filename: "{app}\flowlist.exe"; AppUserModelID: "dev.flowlist.Flowlist"
-Name: "{userstartup}\{#AppName}"; Filename: "{app}\flowlist.exe"; Tasks: startup; AppUserModelID: "dev.flowlist.Flowlist"
 
 [Registry]
 ; Toast notifications need a Start-menu shortcut carrying the AUMID. These
@@ -81,3 +82,9 @@ Root: HKCU; Subkey: "Software\Classes\.eml\OpenWithProgids"; ValueType: string; 
 
 [Run]
 Filename: "{app}\flowlist.exe"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "{cmd}"; Parameters: "/C reg delete ""HKCU\Software\Microsoft\Windows\CurrentVersion\Run"" /v Flowlist /f >nul 2>&1"; Flags: runhidden; RunOnceId: "RemoveFlowlistStartup"
+
+[UninstallDelete]
+Type: files; Name: "{userstartup}\Flowlist.lnk"

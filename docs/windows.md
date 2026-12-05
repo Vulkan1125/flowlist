@@ -43,9 +43,9 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
   icon instead of the generic executable.
 - `packaging/windows/flowlist.iss` builds one per-user installer containing both
   native executables and picking ARM64 on Windows on ARM. It adds a Start menu
-  entry, an optional sign-in launch, a normal Settings > Apps uninstall entry,
-  the `dev.flowlist.Flowlist` AppUserModelID for notifications, and leaves the
-  library untouched. CI builds it from both release artifacts,
+  entry, a normal Settings > Apps uninstall entry, the
+  `dev.flowlist.Flowlist` AppUserModelID for notifications, and leaves the
+  library untouched. Startup is controlled later from Settings > About. CI builds it from both release artifacts,
   then silently installs, runs and uninstalls it on x64; the first ARM64 and
   upgrade passes are still on the QA list.
 - Launched from Explorer or the installer, the GUI removes the console window
@@ -71,6 +71,9 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
   so a full-screen app does not leave them behind. They can pause the current
   Windows media session first; players that do not publish a media session are
   left alone.
+- Settings → About has a Windows **Start at sign-in** switch backed by the
+  HKCU Run key; the installer removes any Startup-folder shortcut left by older
+  builds.
 - Settings → About checks GitHub and, when a newer release has a
   `-windows-setup.exe` asset, downloads it, starts the per-user installer and
   closes Flowlist so the files can be replaced. Reopen Flowlist from the Start
@@ -95,7 +98,7 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
 | Nearby map | schematic fallback; no place search | OSM/MapTiler or raster tiles |
 | Installer | script and CI job written; not yet run | install, upgrade and uninstall on x64 + ARM64 |
 | Updates | downloads and runs the Windows installer | verify in-place update from a real release |
-| Uninstall/startup | gated | Settings > Apps, Task Scheduler/Run key |
+| Uninstall/startup | Settings > Apps uninstall; About toggles HKCU Run | verify login launch and uninstall |
 | Mobile server agent | gated ("macOS-only for now") | login task |
 | Emoji / high DPI / IME | not exercised | verify Segoe UI Emoji, 100–200% scaling, IME |
 | High DPI / IME | not yet exercised | 100–200% scaling, IME, clipboard |
@@ -110,8 +113,9 @@ task data and editing paths are shared and already work.
    file/URL opening (done), Explorer drag/drop, fonts/emoji, DPI, hide dead
    macOS-only settings.
 2. **Packaging.** `.ico` (done), x64+ARM64 installer (done, CI run pending),
-   updates (done), uninstall, startup, signing. A single installer installs the
-   matching executable and provides the Settings > Apps uninstall entry.
+   updates (done), uninstall (Settings > Apps), startup (done), signing. A
+   single installer installs the matching executable and provides the
+   Settings > Apps uninstall entry.
 3. **Notifications and reminders.** Toasts (done for a running app),
    full-screen reminder (done), click-to-open (done), opt-in background
    reminders while minimized (done).

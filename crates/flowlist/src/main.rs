@@ -19,6 +19,7 @@ mod render;
 mod serve;
 #[cfg(target_os = "windows")]
 mod single_instance;
+mod startup;
 
 fn main() {
     std::process::exit(cli::run());
