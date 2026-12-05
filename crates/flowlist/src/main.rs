@@ -20,6 +20,7 @@ mod serve;
 #[cfg(target_os = "windows")]
 mod single_instance;
 mod startup;
+mod toast_payload;
 #[cfg(target_os = "windows")]
 mod win_shortcut;
 

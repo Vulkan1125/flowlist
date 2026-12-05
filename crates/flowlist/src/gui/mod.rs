@@ -1971,6 +1971,7 @@ impl FlowlistApp {
     /// one revision comparison. macOS hands future dates to the system; the
     /// Windows queue is drained by the notification tick.
     fn sync_notifications(&mut self, cx: &mut Context<Self>) {
+        notifications::remember_root(&self.store.paths().root);
         let permission = notifications::permission();
         if permission != self.notification_permission {
             self.notification_permission = permission;

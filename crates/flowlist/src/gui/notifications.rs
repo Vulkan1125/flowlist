@@ -52,6 +52,7 @@ impl Permission {
 static PERMISSION: AtomicU8 = AtomicU8::new(0);
 static INSTALLED: OnceLock<()> = OnceLock::new();
 static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
+static DATA_ROOT: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
 
 const DATE_ONLY_HOUR: u32 = 9;
 const HORIZON_DAYS: i64 = 30;
@@ -90,6 +91,14 @@ fn set_last_error(message: impl Into<String>) {
 fn clear_last_error() {
     if let Ok(mut stored) = LAST_ERROR.lock() {
         *stored = None;
+    }
+}
+
+/// Remember which library this process is showing so a toast can carry it
+/// back on activation, including when the user chose a custom `--data-dir`.
+pub fn remember_root(root: &std::path::Path) {
+    if let Ok(mut stored) = DATA_ROOT.lock() {
+        *stored = Some(root.to_path_buf());
     }
 }
 
@@ -417,7 +426,13 @@ pub fn tick() {
         };
         for reminder in due {
             let task = reminder.key.strip_prefix("task.");
-            if let Err(error) = show_toast(&reminder.title, &reminder.body, task) {
+            let root = DATA_ROOT.lock().ok().and_then(|slot| slot.clone());
+            let payload = root
+                .as_ref()
+                .map(|root| crate::toast_payload::encode(root, task));
+            if let Err(error) =
+                show_toast(&reminder.title, &reminder.body, payload.as_deref())
+            {
                 set_last_error(format!("Could not show a notification: {error}"));
             }
         }
@@ -486,10 +501,14 @@ pub fn send_test() -> bool {
     }
     #[cfg(target_os = "windows")]
     {
+        let root = DATA_ROOT.lock().ok().and_then(|slot| slot.clone());
+        let payload = root
+            .as_ref()
+            .map(|root| crate::toast_payload::encode(root, None));
         match show_toast(
             "Flowlist test notification",
             "Due reminders are working.",
-            None,
+            payload.as_deref(),
         ) {
             Ok(()) => {
                 clear_last_error();
@@ -523,16 +542,16 @@ pub fn open_settings() {
 /// Show one toast through the Windows notification platform. The process must
 /// carry the same AppUserModelID as an installed Start-menu shortcut.
 #[cfg(target_os = "windows")]
-fn show_toast(title: &str, body: &str, task: Option<&str>) -> windows::core::Result<()> {
+fn show_toast(title: &str, body: &str, payload: Option<&str>) -> windows::core::Result<()> {
     use windows::Data::Xml::Dom::XmlDocument;
     use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
     use windows::core::HSTRING;
 
     // The launch argument is passed to this executable as one command-line
-    // token, so it must not contain spaces. `cli` also accepts it as a hidden
-    // global flag.
-    let launch = task
-        .map(|id| format!(" launch=\"--open-task={}\"", escape_xml(id)))
+    // token, so it must not contain spaces. The payload carries the library
+    // and task id in hex.
+    let launch = payload
+        .map(|payload| format!(" launch=\"--toast-payload={}\"", escape_xml(payload)))
         .unwrap_or_default();
     let xml = format!(
         "<toast{launch} activationType=\"foreground\"><visual><binding template=\"ToastGeneric\">\

@@ -45,6 +45,11 @@
   focus to that window. Windows registers the chord with `RegisterHotKey`;
   if another app already owns it, the in-window Add task bar still works.
 
+- **Toast activations carry the library.** The launch argument now includes
+  the library path and task id in a compact hex payload, so clicking a toast
+  from a custom `--data-dir` instance focuses that instance instead of looking
+  for the default library.
+
 - **The first Windows toast is no longer refused.** Windows reports “element
   not found” until an AUMID has shown a toast; Flowlist now treats that as
   allowed instead of “notifications are off,” so the first reminder can create

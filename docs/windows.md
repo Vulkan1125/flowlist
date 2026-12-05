@@ -66,10 +66,10 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
   Start-menu shortcut (plus HKCU) so Windows can attribute toasts; Focus
   Assist is applied by Windows. Windows has no per-app notification settings
   until the first toast, so the app treats that first "element not found" as
-  allowed and lets the first toast create the settings. Clicking a task toast
-  starts Flowlist with the task id, and a named-pipe handoff focuses the
-  running window and reveals the task. The toast activation uses the default
-  library; a custom `--data-dir` app is not forwarded by a toast.
+  allowed and lets the first toast create the settings. The toast launch
+  argument carries the library path and task id in a compact hex payload.
+  Clicking it starts Flowlist with the same `--data-dir`, and the named-pipe
+  handoff focuses the running window and reveals the task.
 - Full-screen reminders open on every display as a topmost, tool-window pop-up,
   so a full-screen app does not leave them behind. They can pause the current
   Windows media session first; players that do not publish a media session are
@@ -141,9 +141,8 @@ task data and editing paths are shared and already work.
 - Interactive checks on that VM passed for the top capture bar (spaces type
   correctly), Ctrl+Alt+Space quick capture, and a due reminder producing a
   native “Flowlist — Toast verification” notification.
-- The toast click test with a custom `--data-dir` did not reveal the task
-  because the toast activation starts the default library; this is a known
-  limitation of the activation path, not the capture or scheduling path.
+- Toast activation now carries the library path, so clicking a toast from a
+  custom `--data-dir` instance can find and focus that instance.
 
 ## Acceptance for the first Windows beta
 

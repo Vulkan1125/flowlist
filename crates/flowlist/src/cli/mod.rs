@@ -75,6 +75,10 @@ pub struct Cli {
     )]
     pub open_email: Vec<PathBuf>,
 
+    /// Internal launch payload from a Windows toast click.
+    #[arg(long, global = true, hide = true, value_name = "HEX")]
+    pub toast_payload: Option<String>,
+
     #[command(subcommand)]
     pub command: Option<CliCommand>,
 }
@@ -1205,7 +1209,15 @@ fn exit_code(error: &anyhow::Error) -> i32 {
 }
 
 fn try_run() -> Result<()> {
-    let cli = Cli::parse();
+    let mut cli = Cli::parse();
+    if let Some(encoded) = cli.toast_payload.take()
+        && let Some((root, task)) = crate::toast_payload::decode(&encoded)
+    {
+        cli.data_dir = Some(root);
+        if task.is_some() {
+            cli.open_task = task;
+        }
+    }
     let color = match cli.color.as_deref() {
         None | Some("auto") => ColorChoice::Auto,
         Some("always") => ColorChoice::Always,
