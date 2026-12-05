@@ -13371,7 +13371,19 @@ fn date_conflict_message(conflict: &DateConflict) -> String {
     parts.join("; ")
 }
 
-pub fn run(paths: DataPaths) -> Result<()> {
+pub fn run(paths: DataPaths, open_task: Option<String>) -> Result<()> {
+    #[cfg(target_os = "windows")]
+    let instance = match crate::single_instance::claim(
+        &paths.root.to_string_lossy(),
+        open_task.as_deref(),
+    ) {
+        Ok(Some(instance)) => Some(instance),
+        Ok(None) => return Ok(()),
+        Err(error) => {
+            eprintln!("flowlist: single-instance handoff unavailable: {error}");
+            None
+        }
+    };
     let store = Store::open(paths.clone())?;
     let saved: Option<session::Session> = store.read_session();
     drop(store);
@@ -13424,6 +13436,19 @@ pub fn run(paths: DataPaths) -> Result<()> {
                 return;
             }
         };
+        // A toast click launches this executable with --open-task. A second
+        // instance hands the id to the primary through the instance pipe and
+        // exits; the primary reaches here with the id still in hand.
+        if let Some(id) = open_task.as_deref().filter(|id| !id.trim().is_empty()) {
+            let id = TaskId::from(id.trim().to_string());
+            let _ = window.update(cx, |app, window, cx| {
+                if app.store.db().tasks.contains_key(&id) {
+                    app.reveal_task(id, cx);
+                }
+                window.activate_window();
+                cx.activate(true);
+            });
+        }
         // A file opened with Flowlist lands here, after the window exists.
         cx.spawn(async move |cx| {
             use futures::StreamExt as _;
@@ -13470,6 +13495,38 @@ pub fn run(paths: DataPaths) -> Result<()> {
                         }
                         Err(_) => break,
                     }
+                }
+            })
+            .detach();
+        }
+        // A toast click starts a second process with --open-task. That process
+        // forwards through the instance pipe and exits; the primary reveals
+        // the task here.
+        #[cfg(target_os = "windows")]
+        if let Some(mut instance) = instance {
+            use futures::StreamExt as _;
+            cx.spawn(async move |cx| {
+                while let Some(command) = instance.receiver.next().await {
+                    let _ = cx.update(|cx| {
+                        for window in cx.windows() {
+                            if let Some(handle) = window.downcast::<FlowlistApp>() {
+                                let _ = handle.update(cx, |app, window, cx| {
+                                    match command {
+                                        crate::single_instance::Command::OpenTask(id) => {
+                                            let id = TaskId::from(id);
+                                            if app.store.db().tasks.contains_key(&id) {
+                                                app.reveal_task(id, cx);
+                                            }
+                                        }
+                                        crate::single_instance::Command::Show => {}
+                                    }
+                                    window.activate_window();
+                                    cx.activate(true);
+                                });
+                                break;
+                            }
+                        }
+                    });
                 }
             })
             .detach();

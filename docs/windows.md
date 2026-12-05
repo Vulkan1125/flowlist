@@ -57,7 +57,9 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
 - Due reminders appear as native Windows toasts (WinRT) while Flowlist is
   running. The installer registers `dev.flowlist.Flowlist` on the Start-menu
   shortcut and in HKCU so Windows can attribute them; Focus Assist is applied
-  by Windows. Toast activation does not open the task yet.
+  by Windows. Clicking a task toast starts Flowlist with the task id, and a
+  named-pipe handoff focuses the running window and reveals the task instead
+  of opening a second instance for the same library.
 - Full-screen reminders open on every display as a topmost, tool-window pop-up,
   so a full-screen app does not leave them behind. They can pause the current
   Windows media session first; players that do not publish a media session are
@@ -78,7 +80,7 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
 | Area | Current Windows state | Plan |
 | --- | --- | --- |
 | Explorer drag/drop | GPUI has a drop target; not exercised | test and enable |
-| Notifications | WinRT toasts while running; installed AUMID | background delivery, click-to-open, Focus Assist test |
+| Notifications | WinRT toasts, click-to-open, installed AUMID | background delivery, Focus Assist test |
 | Full-screen reminders | topmost in-app window | scheduled reminder while the app is closed |
 | Global quick capture | Ctrl+Alt+Space from any app | test chord conflicts, panel z-order |
 | Media pause | pauses the current Windows media session | verify Spotify/browser; report players without a session |
@@ -104,8 +106,8 @@ task data and editing paths are shared and already work.
    updates (done), uninstall, startup, signing. A single installer installs the
    matching executable and provides the Settings > Apps uninstall entry.
 3. **Notifications and reminders.** Toasts (done for a running app),
-   full-screen reminder (done), scheduled alerts while closed and
-   click-to-open.
+   full-screen reminder (done), click-to-open (done), scheduled alerts while
+   closed.
 4. **Quick capture and media.** Global hotkey (done), focus restore (done),
    media pause (done).
 5. **Optional enrichment.** ICS calendars, Outlook, Nearby map/place search.

@@ -396,7 +396,8 @@ pub fn tick() {
             take_due(&mut pending, now())
         };
         for reminder in due {
-            if let Err(error) = show_toast(&reminder.title, &reminder.body) {
+            let task = reminder.key.strip_prefix("task.");
+            if let Err(error) = show_toast(&reminder.title, &reminder.body, task) {
                 set_last_error(format!("Could not show a notification: {error}"));
             }
         }
@@ -465,7 +466,11 @@ pub fn send_test() -> bool {
     }
     #[cfg(target_os = "windows")]
     {
-        match show_toast("Flowlist test notification", "Due reminders are working.") {
+        match show_toast(
+            "Flowlist test notification",
+            "Due reminders are working.",
+            None,
+        ) {
             Ok(()) => {
                 clear_last_error();
                 true
@@ -498,13 +503,19 @@ pub fn open_settings() {
 /// Show one toast through the Windows notification platform. The process must
 /// carry the same AppUserModelID as an installed Start-menu shortcut.
 #[cfg(target_os = "windows")]
-fn show_toast(title: &str, body: &str) -> windows::core::Result<()> {
+fn show_toast(title: &str, body: &str, task: Option<&str>) -> windows::core::Result<()> {
     use windows::Data::Xml::Dom::XmlDocument;
     use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
     use windows::core::HSTRING;
 
+    // The launch argument is passed to this executable as one command-line
+    // token, so it must not contain spaces. `cli` also accepts it as a hidden
+    // global flag.
+    let launch = task
+        .map(|id| format!(" launch=\"--open-task={}\"", escape_xml(id)))
+        .unwrap_or_default();
     let xml = format!(
-        "<toast><visual><binding template=\"ToastGeneric\">\
+        "<toast{launch} activationType=\"foreground\"><visual><binding template=\"ToastGeneric\">\
          <text>{}</text><text>{}</text></binding></visual>\
          <audio src=\"ms-winsoundevent:Notification.Default\"/></toast>",
         escape_xml(title),

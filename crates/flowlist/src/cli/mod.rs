@@ -61,6 +61,10 @@ pub struct Cli {
     #[arg(long, global = true, value_name = "WHEN")]
     pub color: Option<String>,
 
+    /// Open the GUI and reveal this task (used by Windows toast activation).
+    #[arg(long, global = true, hide = true, value_name = "ID")]
+    pub open_task: Option<String>,
+
     #[command(subcommand)]
     pub command: Option<CliCommand>,
 }
@@ -1455,7 +1459,7 @@ fn start_gui(cli: &Cli) -> Result<()> {
     #[cfg(feature = "gui")]
     {
         let paths = DataPaths::discover(cli.data_dir.clone())?;
-        crate::gui::run(paths)
+        crate::gui::run(paths, cli.open_task.clone())
     }
     #[cfg(not(feature = "gui"))]
     {

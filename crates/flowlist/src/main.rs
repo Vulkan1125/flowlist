@@ -17,6 +17,8 @@ mod gui;
 mod mcp;
 mod render;
 mod serve;
+#[cfg(target_os = "windows")]
+mod single_instance;
 
 fn main() {
     std::process::exit(cli::run());

@@ -4,6 +4,11 @@
 
 ### What's new
 
+- **Clicking a Windows reminder opens the task.** A due toast carries the task
+  id into Flowlist; the running window comes forward and selects the task. Each
+  library has only one GUI instance: later launches hand their request over a
+  named pipe and exit.
+
 - **Windows can install its own updates.** Settings → About now checks GitHub
   on Windows. When a release carries the combined setup, Flowlist downloads it,
   starts the per-user installer and closes so the executable can be replaced.
