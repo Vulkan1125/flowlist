@@ -59,8 +59,10 @@
   maximize and close use native 46 px full-height targets, a divider separates
   them from the app toolbar, and close gets the standard red hover. The app
   icons keep their smaller rounded style, so the two groups no longer read as
-  one strip. Help, settings and appearance move to the leading group on
-  Windows, keeping the search clear of the wider caption zone.
+  one strip. Close uses a saturated Windows red on hover rather than the
+  theme's muted danger colour. Help, settings and appearance move to the
+  leading group on Windows, keeping the search clear of the wider caption
+  zone.
 
 - **The Windows icon fills its tile.** The Windows ICO is generated from a
   trimmed copy of the artwork scaled to 96% of the canvas, so the Start menu,

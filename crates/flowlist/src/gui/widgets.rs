@@ -970,6 +970,9 @@ pub fn caption_button(
     close: bool,
 ) -> gpui::Stateful<gpui::Div> {
     let group = format!("{id}-caption");
+    // Windows' close hover is a saturated red (not the theme's muted danger
+    // colour, which is pale in dark mode).
+    let close_hover: gpui::Hsla = gpui::rgb(0xC42B1C).into();
     div()
         .id(id)
         .flex()
@@ -979,7 +982,7 @@ pub fn caption_button(
         .w(px(46.))
         .cursor_pointer()
         .group(group.clone())
-        .hover(move |style| style.bg(if close { theme.danger } else { theme.hover }))
+        .hover(move |style| style.bg(if close { close_hover } else { theme.hover }))
         .child(icons::icon_with_group_hover(
             icon,
             10.0,
