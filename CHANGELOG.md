@@ -4,6 +4,11 @@
 
 ### What's new
 
+- **Windows can install its own updates.** Settings → About now checks GitHub
+  on Windows. When a release carries the combined setup, Flowlist downloads it,
+  starts the per-user installer and closes so the executable can be replaced.
+  Reopen Flowlist from the Start menu when the installer finishes.
+
 - **Full-screen reminders stay in front on Windows.** The reminder is pinned
   as a topmost tool window across the display, so a full-screen game or video
   cannot hide it.

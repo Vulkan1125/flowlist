@@ -79,7 +79,11 @@ impl FlowlistApp {
                 theme.text_faint,
             ),
             UpdateState::Ready { version, .. } => (
-                format!("Flowlist {version} is installed. Restart to use it."),
+                if cfg!(target_os = "windows") {
+                    format!("Installing Flowlist {version}…")
+                } else {
+                    format!("Flowlist {version} is installed. Restart to use it.")
+                },
                 theme.success,
             ),
             UpdateState::Failed(message) => (message.clone(), theme.danger),
@@ -226,8 +230,7 @@ impl FlowlistApp {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         match crate::cli_install::add_to_path(&dir) {
                             Ok(where_) => {
-                                this.toast =
-                                    Some(format!("Added to {where_}; open a new shell"));
+                                this.toast = Some(format!("Added to {where_}; open a new shell"));
                             }
                             Err(error) => this.toast = Some(error),
                         }
@@ -360,7 +363,10 @@ impl FlowlistApp {
             .gap_3()
             .child(about)
             .child(command_line)
-            .when(cfg!(target_os = "macos"), |this| this.child(updates))
+            .when(
+                cfg!(any(target_os = "macos", target_os = "windows")),
+                |this| this.child(updates),
+            )
             .child(links)
             .when(cfg!(target_os = "macos"), |this| this.child(uninstall))
             .into_any_element()
@@ -398,24 +404,57 @@ impl FlowlistApp {
         if matches!(self.update, UpdateState::Checking | UpdateState::Installing) {
             return;
         }
-        let Some(bundle) = current_bundle() else {
-            self.update = UpdateState::Failed(
-                "Not inside Flowlist.app; download and replace manually.".to_string(),
-            );
-            cx.notify();
+        #[cfg(target_os = "windows")]
+        {
+            self.install_windows_update(asset, cx);
             return;
-        };
-        self.update = UpdateState::Installing;
-        cx.notify();
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let Some(bundle) = current_bundle() else {
+                self.update = UpdateState::Failed(
+                    "Not inside Flowlist.app; download and replace manually.".to_string(),
+                );
+                cx.notify();
+                return;
+            };
+            let version = match &self.update {
+                UpdateState::Available { version, .. } => version.clone(),
+                _ => String::new(),
+            };
+            self.update = UpdateState::Installing;
+            cx.notify();
+            let slot: Arc<Mutex<Option<UpdateState>>> = Arc::new(Mutex::new(None));
+            let worker = slot.clone();
+            std::thread::spawn(move || {
+                let state = match install(&asset, &bundle) {
+                    Ok(bundle) => UpdateState::Ready { version, bundle },
+                    Err(message) => UpdateState::Failed(message),
+                };
+                if let Ok(mut slot) = worker.lock() {
+                    *slot = Some(state);
+                }
+            });
+            Self::poll_update_worker(slot, cx);
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn install_windows_update(&mut self, asset: String, cx: &mut Context<Self>) {
         let version = match &self.update {
             UpdateState::Available { version, .. } => version.clone(),
             _ => String::new(),
         };
+        self.update = UpdateState::Installing;
+        cx.notify();
         let slot: Arc<Mutex<Option<UpdateState>>> = Arc::new(Mutex::new(None));
         let worker = slot.clone();
         std::thread::spawn(move || {
-            let state = match install(&asset, &bundle) {
-                Ok(bundle) => UpdateState::Ready { version, bundle },
+            let state = match install_windows(&asset) {
+                Ok(setup) => UpdateState::Ready {
+                    version,
+                    bundle: setup,
+                },
                 Err(message) => UpdateState::Failed(message),
             };
             if let Ok(mut slot) = worker.lock() {
@@ -439,10 +478,21 @@ impl FlowlistApp {
                     this.update(cx, |this, cx| {
                         this.update = state;
                         if ready {
-                            this.toast = Some(
-                                "Update installed — restart Flowlist from Settings → About."
-                                    .to_string(),
-                            );
+                            #[cfg(target_os = "windows")]
+                            {
+                                this.toast =
+                                    Some("Flowlist is closing to install the update.".to_string());
+                                cx.notify();
+                                cx.quit();
+                                return;
+                            }
+                            #[cfg(not(target_os = "windows"))]
+                            {
+                                this.toast = Some(
+                                    "Update installed — restart Flowlist from Settings → About."
+                                        .to_string(),
+                                );
+                            }
                         }
                         cx.notify();
                     })
@@ -505,12 +555,9 @@ fn fetch_latest() -> Result<Option<(String, String, Option<String>)>, String> {
     if !is_newer(&release.tag_name, CURRENT_VERSION) {
         return Ok(None);
     }
-    // Prefer a zip: the app bundle travels as one, and `ditto` unpacks it
-    // without asking the user anything.
-    let asset = release
-        .assets
-        .iter()
-        .find(|asset| asset.name.to_ascii_lowercase().ends_with(".zip"))
+    // The macOS release carries the app as a zip; the Windows release carries
+    // the combined setup executable.
+    let asset = pick_asset(&release.assets, platform_asset_suffix())
         .map(|asset| asset.browser_download_url.clone());
     let release_url = if release.html_url.is_empty() {
         format!("{REPOSITORY}/releases")
@@ -518,6 +565,20 @@ fn fetch_latest() -> Result<Option<(String, String, Option<String>)>, String> {
         release.html_url
     };
     Ok(Some((release.tag_name, release_url, asset)))
+}
+
+fn platform_asset_suffix() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "-windows-setup.exe"
+    } else {
+        ".zip"
+    }
+}
+
+fn pick_asset<'a>(assets: &'a [ReleaseAsset], suffix: &str) -> Option<&'a ReleaseAsset> {
+    assets
+        .iter()
+        .find(|asset| asset.name.to_ascii_lowercase().ends_with(suffix))
 }
 
 fn api_url() -> Option<String> {
@@ -550,6 +611,7 @@ fn is_newer(latest: &str, current: &str) -> bool {
 
 /// The `.app` this process is running from, if any. A plain binary in
 /// `target/release` has no bundle to replace.
+#[cfg(not(target_os = "windows"))]
 fn current_bundle() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     exe.ancestors()
@@ -557,6 +619,39 @@ fn current_bundle() -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
+#[cfg(target_os = "windows")]
+fn install_windows(asset: &str) -> Result<PathBuf, String> {
+    let work = std::env::temp_dir().join(format!("flowlist-update-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&work)
+        .map_err(|error| format!("Could not create a download folder: {error}"))?;
+    let setup = work.join("flowlist-setup.exe");
+    let response = ureq::get(asset)
+        .call()
+        .map_err(|error| format!("The update download failed: {error}"))?;
+    let mut file = std::fs::File::create(&setup)
+        .map_err(|error| format!("Could not write the update: {error}"))?;
+    std::io::copy(&mut response.into_reader(), &mut file)
+        .map_err(|error| format!("Could not save the update: {error}"))?;
+
+    let mut magic = [0u8; 2];
+    std::fs::File::open(&setup)
+        .and_then(|mut file| std::io::Read::read_exact(&mut file, &mut magic))
+        .map_err(|error| format!("Could not read the update: {error}"))?;
+    if &magic != b"MZ" {
+        return Err("The downloaded update is not a Windows executable.".to_string());
+    }
+
+    // The per-user installer replaces the running executable through the
+    // Restart Manager; the app quits as soon as this worker reports Ready.
+    std::process::Command::new(&setup)
+        .args(["/SILENT", "/CLOSEAPPLICATIONS", "/NORESTART"])
+        .spawn()
+        .map_err(|error| format!("Could not start the installer: {error}"))?;
+    Ok(setup)
+}
+
+#[cfg(not(target_os = "windows"))]
 fn install(asset: &str, bundle: &Path) -> Result<PathBuf, String> {
     let work = std::env::temp_dir().join(format!("flowlist-update-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&work);
@@ -580,6 +675,7 @@ fn install(asset: &str, bundle: &Path) -> Result<PathBuf, String> {
 /// Unpack a downloaded release zip and swap its `.app` in beside the running
 /// bundle. Split from the download so the swap itself can be tested with a
 /// local archive.
+#[cfg(not(target_os = "windows"))]
 fn unpack_and_swap(zip: &Path, bundle: &Path) -> Result<PathBuf, String> {
     let parent = bundle
         .parent()
@@ -649,7 +745,34 @@ fn find_app(directory: &Path, depth: usize) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_newer, version_key};
+    use super::{is_newer, pick_asset, version_key};
+
+    #[test]
+    fn update_assets_match_the_platform_suffix() {
+        use super::ReleaseAsset;
+
+        let assets = vec![
+            ReleaseAsset {
+                name: "Flowlist-0.2.0.zip".into(),
+                browser_download_url: "zip".into(),
+            },
+            ReleaseAsset {
+                name: "Flowlist-0.2.0-windows-setup.exe".into(),
+                browser_download_url: "exe".into(),
+            },
+        ];
+        assert_eq!(
+            pick_asset(&assets, ".zip").unwrap().browser_download_url,
+            "zip"
+        );
+        assert_eq!(
+            pick_asset(&assets, "-windows-setup.exe")
+                .unwrap()
+                .browser_download_url,
+            "exe"
+        );
+        assert!(pick_asset(&assets, "-mac.dmg").is_none());
+    }
 
     #[cfg(target_os = "macos")]
     #[test]

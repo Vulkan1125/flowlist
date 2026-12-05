@@ -62,9 +62,14 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
   so a full-screen app does not leave them behind. They can pause the current
   Windows media session first; players that do not publish a media session are
   left alone.
+- Settings → About checks GitHub and, when a newer release has a
+  `-windows-setup.exe` asset, downloads it, starts the per-user installer and
+  closes Flowlist so the files can be replaced. Reopen Flowlist from the Start
+  menu afterwards.
 - Settings hides the macOS-only backends rather than showing dead switches:
-  Calendar, Mobile, Dock icon, custom background, Updates and Uninstall. The
-  Reminders section, including the media-pause switch, is available on Windows.
+  Calendar, Mobile, Dock icon, custom background and Uninstall. The Reminders
+  section, including the media-pause switch, and Updates are available on
+  Windows.
 - CLI, `install-cli`, PowerShell completions, mobile server (start it with
   `flowlist serve` until Windows startup lands).
 
@@ -80,7 +85,7 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
 | Calendar | EventKit stub | shared ICS source, optional Outlook/Graph |
 | Nearby map | schematic fallback; no place search | OSM/MapTiler or raster tiles |
 | Installer | script and CI job written; not yet run | install, upgrade and uninstall on x64 + ARM64 |
-| Updates | GitHub check, `open` on macOS | download, replace, relaunch |
+| Updates | downloads and runs the Windows installer | verify in-place update from a real release |
 | Uninstall/startup | gated | Settings > Apps, Task Scheduler/Run key |
 | Mobile server agent | gated ("macOS-only for now") | login task |
 | Emoji / high DPI / IME | not exercised | verify Segoe UI Emoji, 100–200% scaling, IME |
@@ -96,7 +101,7 @@ task data and editing paths are shared and already work.
    file/URL opening (done), Explorer drag/drop, fonts/emoji, DPI, hide dead
    macOS-only settings.
 2. **Packaging.** `.ico` (done), x64+ARM64 installer (done, CI run pending),
-   updates, uninstall, startup, signing. A single installer installs the
+   updates (done), uninstall, startup, signing. A single installer installs the
    matching executable and provides the Settings > Apps uninstall entry.
 3. **Notifications and reminders.** Toasts (done for a running app),
    full-screen reminder (done), scheduled alerts while closed and
