@@ -62,12 +62,19 @@ fn log(message: &str) {
 /// `fs::canonicalize` on Windows returns a `\\?\` verbatim path while a
 /// shortcut target is an ordinary path. Compare the normalised forms.
 fn same_path(left: &Path, right: &Path) -> bool {
-    fn normalise(path: &Path) -> String {
-        let text = path.to_string_lossy();
-        let text = text.strip_prefix(r"\\?\").unwrap_or(&text);
-        text.replace('/', "\\").to_ascii_lowercase()
-    }
     normalise(left) == normalise(right)
+}
+
+fn normalise(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    let text = text.strip_prefix(r"\\?\").unwrap_or(&text);
+    text.replace('/', "\\").to_ascii_lowercase()
+}
+
+/// Shell link APIs reject the `\\?\` verbatim prefix `canonicalize` adds.
+fn clean_path(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    text.strip_prefix(r"\\?\").unwrap_or(&text).to_string()
 }
 
 fn shortcut_target(path: &Path) -> Option<PathBuf> {
@@ -126,8 +133,8 @@ fn write_shortcut(path: &Path, exe: &Path) -> Result<(), String> {
         pid: 5,
     };
 
-    let exe = HSTRING::from(exe.to_string_lossy().into_owned());
-    let target = HSTRING::from(path.to_string_lossy().into_owned());
+    let exe = HSTRING::from(clean_path(exe));
+    let target = HSTRING::from(clean_path(path));
     unsafe {
         let link: IShellLinkW =
             CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)
