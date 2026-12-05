@@ -135,6 +135,27 @@ pub(super) fn open_external(target: &str) -> std::io::Result<()> {
     }
 }
 
+/// Windows allocates a console for this console-subsystem executable when it
+/// is launched from Explorer, the Start menu or the installer. Keep that
+/// console when the process was started from an existing terminal, where it is
+/// shared with the shell, and remove it when it belongs only to the GUI.
+#[cfg(target_os = "windows")]
+fn hide_owned_console() {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetConsoleProcessList(process_list: *mut u32, process_count: u32) -> u32;
+        fn FreeConsole() -> i32;
+    }
+
+    let mut processes = [0u32; 2];
+    let count = unsafe { GetConsoleProcessList(processes.as_mut_ptr(), processes.len() as u32) };
+    if count == 1 {
+        unsafe {
+            FreeConsole();
+        }
+    }
+}
+
 
 /// The command modifier for text-editing and app shortcuts. GPUI calls the
 /// Windows key `platform` on Windows, but Flowlist follows the native habit:
@@ -13365,6 +13386,8 @@ pub fn run(paths: DataPaths) -> Result<()> {
     // leaves alone. Normal launches stay tiled; this is only set by
     // `FLOWLIST_TEST_FLOAT`.
     let test_float = std::env::var_os("FLOWLIST_TEST_FLOAT").is_some();
+    #[cfg(target_os = "windows")]
+    hide_owned_console();
     let app = Application::new().with_assets(icons::Assets);
     // Opening an .eml with Flowlist arrives on the platform's open-URLs
     // callback, which has no app context. Hand the files to a stream the main

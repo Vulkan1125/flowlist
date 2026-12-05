@@ -4,6 +4,10 @@
 
 ### What's new
 
+- **No stray console behind the Windows app.** When Explorer or the installer
+  starts the GUI, it removes the console window Windows creates for the shared
+  console/CLI executable. Launching from a terminal still prints there.
+
 - **A Windows installer for both architectures.** One per-user setup contains
   the native x64 and ARM64 executables, installs the right one, adds a Start
   menu entry, an optional sign-in launch and a Settings > Apps uninstall entry.

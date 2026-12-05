@@ -40,8 +40,12 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
 - `packaging/windows/flowlist.iss` builds one per-user installer containing both
   native executables and picking ARM64 on Windows on ARM. It adds a Start menu
   entry, an optional sign-in launch, a normal Settings > Apps uninstall entry
-  and leaves the library untouched. CI builds it from both release artifacts;
-  the first real install/upgrade/uninstall pass is still on the QA list.
+  and leaves the library untouched. CI builds it from both release artifacts,
+  then silently installs, runs and uninstalls it on x64; the first ARM64 and
+  upgrade passes are still on the QA list.
+- Launched from Explorer or the installer, the GUI removes the console window
+  Windows creates for a console-subsystem executable. Started from PowerShell
+  or Windows Terminal it leaves the shared console alone.
 - A plain space types into the capture bar, filters and settings fields. GPUI's
   Windows backend names space as a key but used to omit its character, so the
   space leaked through to the list shortcut that completes the selected task.
