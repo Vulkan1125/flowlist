@@ -71,7 +71,7 @@
   first" instead of typing.
 
 - **Windows opens within the screen.** The first window is clamped to the
-  primary display's work area, so a library carried over from macOS does not
+  primary display, so a library carried over from macOS does not
   open taller than a 1080p screen.
 
 - **Windows Settings only shows what works.** Reminders, Calendar, Mobile,

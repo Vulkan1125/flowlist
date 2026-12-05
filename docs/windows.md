@@ -36,7 +36,7 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
   Pro fallback.
 - The GPUI Windows drop target is wired to the content and inspector file-drop
   handlers; a manual Explorer drop test is still on the QA list.
-- The first window is clamped to the display work area, so a library moved
+- The first window is clamped to the primary display, so a library moved
   from macOS with a 1254x1404 window still fits a 1080p screen.
 - The executable carries `Flowlist.ico` (16–256 px) and FileVersion/ProductVersion
   resources, so Explorer, the taskbar and Settings > Apps show the real name and
