@@ -1410,6 +1410,12 @@ fn parse_normal_key(
     mut modifiers: Modifiers,
 ) -> Option<Keystroke> {
     let mut key_char = None;
+    // Space is an immutable key name, so the branch below never derives its
+    // character. Text fields still need a printable space; without it a plain
+    // space falls through to the app's list shortcuts.
+    if vkey == VK_SPACE && !modifiers.control && !modifiers.alt {
+        key_char = Some(" ".to_string());
+    }
     let key = parse_immutable(vkey).or_else(|| {
         let scan_code = lparam.hiword() & 0xFF;
         key_char = generate_key_char(

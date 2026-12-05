@@ -4,6 +4,11 @@
 
 ### What's new
 
+- **Space types in Windows text fields.** The capture bar, filters and settings
+  fields now accept spaces. Previously a space was reported without its
+  character, so it fell through to the list shortcut and showed "Select a task
+  first" instead of typing.
+
 - **Windows opens within the screen.** The first window is clamped to the
   primary display's work area, so a library carried over from macOS does not
   open taller than a 1080p screen.

@@ -34,6 +34,9 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
   handlers; a manual Explorer drop test is still on the QA list.
 - The first window is clamped to the display work area, so a library moved
   from macOS with a 1254x1404 window still fits a 1080p screen.
+- A plain space types into the capture bar, filters and settings fields. GPUI's
+  Windows backend names space as a key but used to omit its character, so the
+  space leaked through to the list shortcut that completes the selected task.
 - Settings hides the macOS-only backends rather than showing dead switches:
   Reminders, Calendar, Mobile, Dock icon, custom background, Updates and
   Uninstall. The Windows installer/notification work will bring them back.

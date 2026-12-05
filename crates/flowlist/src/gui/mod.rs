@@ -10831,6 +10831,13 @@ pub(super) fn handle_buffer_key(
             buffer.backspace();
             BufferKey::Changed
         }
+        // GPUI's Windows backend reports space as a named key. Keep a
+        // fallback so a missing key_char can never turn a space into the
+        // list's "complete task" shortcut while a field is focused.
+        "space" if !mods.alt => {
+            buffer.insert_str(" ");
+            BufferKey::Changed
+        }
         "delete" => {
             buffer.delete_forward();
             BufferKey::Changed
@@ -13601,6 +13608,21 @@ mod tests {
             "Archive / Old launch".to_string(),
             "Errands".to_string(),
         ]
+    }
+
+    #[test]
+    fn a_space_keystroke_types_a_space_without_a_key_char() {
+        let mut buffer = super::text::TextBuffer::new("Buy");
+        let stroke = gpui::Keystroke {
+            modifiers: gpui::Modifiers::default(),
+            key: "space".to_string(),
+            key_char: None,
+        };
+        assert!(matches!(
+            super::handle_buffer_key(&mut buffer, &stroke, None),
+            super::BufferKey::Changed
+        ));
+        assert_eq!(buffer.text(), "Buy ");
     }
 
     #[test]
