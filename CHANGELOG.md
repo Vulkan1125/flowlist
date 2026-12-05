@@ -55,6 +55,10 @@
   allowed instead of “notifications are off,” so the first reminder can create
   the notification settings.
 
+- **The Windows icon fills its tile.** The Windows ICO is generated from a
+  trimmed copy of the artwork scaled to 96% of the canvas, so the Start menu,
+  taskbar and installer icons look the same size as other Windows apps.
+
 - **Windows toasts repair their app identity.** At startup the installed build
   rewrites the Start-menu shortcut's AppUserModelID, so notifications work even
   if an older installer left the shortcut without it.

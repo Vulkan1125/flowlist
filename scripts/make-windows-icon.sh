@@ -3,9 +3,10 @@
 #
 # Usage: scripts/make-windows-icon.sh
 #
-# The ICO stores PNG-compressed frames, which Windows Vista and newer accept.
-# That keeps the file small and lets the same 1024px artwork feed Explorer,
-# the taskbar and the installer.
+# Windows icons sit closer to the edge of their tile than macOS icons, so the
+# 1024px artwork is trimmed and scaled to 96% of the canvas before the ICO
+# frames are generated. The ICO stores PNG-compressed frames, which Windows
+# Vista and newer accept.
 
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -14,11 +15,14 @@ out="$root/assets/icons/Flowlist.ico"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/flowlist-icon.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
+mkdir -p "$tmp/frames"
+swift "$root/scripts/make-windows-icon.swift" "$source" "$tmp/source.png" >/dev/null
+
 for size in 16 24 32 48 64 128 256; do
-	sips -z "$size" "$size" "$source" --out "$tmp/$size.png" >/dev/null
+	sips -z "$size" "$size" "$tmp/source.png" --out "$tmp/frames/$size.png" >/dev/null
 done
 
-python3 - "$out" "$tmp" <<'PY'
+python3 - "$out" "$tmp/frames" <<'PY'
 import struct
 import sys
 from pathlib import Path

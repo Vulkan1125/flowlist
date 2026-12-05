@@ -233,8 +233,10 @@ Regenerate the icon after changing the artwork:
 scripts/make-windows-icon.sh
 ```
 
-It scales the checked-in 1024 px PNG with `sips` and packs PNG-compressed
-16–256 px frames into `assets/icons/Flowlist.ico`.
+It trims the transparent macOS canvas around the artwork, scales the result to
+96% of a 1024 px canvas (Windows tiles expect a smaller margin than macOS
+icons), then uses `sips` to make 16–256 px frames and packs them as
+PNG-compressed entries in `assets/icons/Flowlist.ico`.
 
 CI publishes `flowlist-windows-x64-release` and `flowlist-windows-arm64-release`
 from the `windows-latest` and `windows-11-arm` runners.
