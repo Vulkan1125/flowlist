@@ -12467,8 +12467,8 @@ impl FlowlistApp {
                     .flex()
                     .flex_shrink_0()
                     .items_center()
+                    .h_full()
                     .gap(px(if self.show_toolbar_labels { 14. } else { 4. }))
-                    .pr_3()
                     .child(
                         div()
                             .id("add-task")
@@ -12574,33 +12574,43 @@ impl FlowlistApp {
                                 cx.notify();
                             })),
                     )
+                    .when(cfg!(not(target_os = "windows")), |this| this.pr_3())
                     .when(cfg!(target_os = "windows"), |this| {
-                        this.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(1.))
-                                .ml_2()
-                                .child(
-                                    div()
-                                        .id("win-minimize")
-                                        .child(widgets::icon_button(theme, Icon::Minus, false))
+                        this.child(div().w(px(1.)).h(px(24.)).bg(theme.border).mx_3())
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .h_full()
+                                    .child(
+                                        widgets::caption_button(
+                                            theme,
+                                            "win-minimize",
+                                            Icon::Minus,
+                                            false,
+                                        )
                                         .on_click(cx.listener(|_, _, window, _| {
                                             window.minimize_window();
                                         })),
-                                )
-                                .child(
-                                    div()
-                                        .id("win-maximize")
-                                        .child(widgets::icon_button(theme, Icon::Square, false))
+                                    )
+                                    .child(
+                                        widgets::caption_button(
+                                            theme,
+                                            "win-maximize",
+                                            Icon::Square,
+                                            false,
+                                        )
                                         .on_click(cx.listener(|_, _, window, _| {
                                             window.zoom_window();
                                         })),
-                                )
-                                .child(
-                                    div()
-                                        .id("win-close")
-                                        .child(widgets::icon_button(theme, Icon::Close, false))
+                                    )
+                                    .child(
+                                        widgets::caption_button(
+                                            theme,
+                                            "win-close",
+                                            Icon::Close,
+                                            true,
+                                        )
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             if this.keep_running_for_reminders
                                                 && this.due_notifications
@@ -12613,8 +12623,8 @@ impl FlowlistApp {
                                                 cx.quit();
                                             }
                                         })),
-                                ),
-                        )
+                                    ),
+                            )
                     }),
             )
     }

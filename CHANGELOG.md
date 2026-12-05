@@ -55,6 +55,12 @@
   allowed instead of “notifications are off,” so the first reminder can create
   the notification settings.
 
+- **Windows caption buttons look like window controls again.** Minimize,
+  maximize and close use native 46 px full-height targets, a divider separates
+  them from the app toolbar, and close gets the standard red hover. The app
+  icons keep their smaller rounded style, so the two groups no longer read as
+  one strip.
+
 - **The Windows icon fills its tile.** The Windows ICO is generated from a
   trimmed copy of the artwork scaled to 96% of the canvas, so the Start menu,
   taskbar and installer icons look the same size as other Windows apps.

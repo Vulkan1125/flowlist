@@ -677,6 +677,23 @@ pub fn icon(icon: Icon, size: f32, color: Hsla) -> impl IntoElement {
         .flex_shrink_0()
 }
 
+/// The same icon, with a colour that changes while its group is hovered.
+/// Windows close buttons use this to turn white on the red hover background.
+pub fn icon_with_group_hover(
+    icon: Icon,
+    size: f32,
+    color: Hsla,
+    group: gpui::SharedString,
+    hover: Hsla,
+) -> impl IntoElement {
+    svg()
+        .path(icon.path())
+        .size(px(size))
+        .text_color(color)
+        .flex_shrink_0()
+        .group_hover(group, move |style| style.text_color(hover))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

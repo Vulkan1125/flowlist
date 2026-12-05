@@ -960,6 +960,35 @@ pub fn icon_button(theme: Theme, icon: Icon, active: bool) -> impl IntoElement {
         ))
 }
 
+/// A Windows caption button: full header height, 46 px wide, square hover.
+/// Keeping this separate from `icon_button` is what stops the app toolbar
+/// icons and the window controls from reading as one strip.
+pub fn caption_button(
+    theme: Theme,
+    id: &'static str,
+    icon: Icon,
+    close: bool,
+) -> gpui::Stateful<gpui::Div> {
+    let group = format!("{id}-caption");
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .h_full()
+        .w(px(46.))
+        .cursor_pointer()
+        .group(group.clone())
+        .hover(move |style| style.bg(if close { theme.danger } else { theme.hover }))
+        .child(icons::icon_with_group_hover(
+            icon,
+            10.0,
+            theme.text_dim,
+            group.into(),
+            if close { gpui::white() } else { theme.text_dim },
+        ))
+}
+
 pub fn count(theme: Theme, value: usize) -> impl IntoElement {
     div()
         .min_w(px(18.))
