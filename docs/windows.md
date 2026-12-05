@@ -26,13 +26,14 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
 - Custom titlebar with Windows minimize, maximize and close buttons; Ctrl
   shortcuts and Ctrl shortcut hints.
 - Themes, light/dark, the settings sheet, the in-app quick-capture window.
+- Attachments, folders and URLs open through the Windows shell
+  (`ShellExecuteW`), including paths with spaces.
 - CLI, `install-cli`, PowerShell completions, mobile server.
 
 ## Deliberately stubbed or missing
 
 | Area | Current Windows state | Plan |
 | --- | --- | --- |
-| File/URL opening | calls `open` / `xdg-open` | use ShellExecuteEx |
 | Explorer drag/drop | GPUI has a drop target; not exercised | test and enable |
 | Notifications | no native backend | WinRT toasts, AUMID, Focus Assist |
 | Full-screen reminders | in-app window only | topmost borderless + scheduled toast |
@@ -54,8 +55,8 @@ task data and editing paths are shared and already work.
 ## Delivery order
 
 1. **Desktop chrome and input.** Caption buttons (done), Ctrl shortcuts (done),
-   file/URL opening, Explorer drag/drop, fonts/emoji, DPI, hide dead macOS-only
-   settings.
+   file/URL opening (done), Explorer drag/drop, fonts/emoji, DPI, hide dead
+   macOS-only settings.
 2. **Packaging.** `.ico`, x64+ARM64 installer, updates, uninstall, startup,
    signing. A single installer should install the matching executable.
 3. **Notifications and reminders.** Toasts, full-screen reminder, scheduled

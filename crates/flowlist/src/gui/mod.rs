@@ -78,6 +78,63 @@ use drag::{DragFolder, DragProject, DragTask};
 use icons::Icon;
 
 pub use session::{FocusTarget, Session, View};
+/// Hand a path, folder or URL to the operating system. Windows has no
+/// `open`/`xdg-open`; ShellExecuteW is the shell's own launcher and handles
+/// both local files and http(s) addresses.
+pub(super) fn open_external(target: &str) -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(target)
+            .spawn()
+            .map(|_| ())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let target: Vec<u16> = std::ffi::OsStr::new(target)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let operation: Vec<u16> = "open\0".encode_utf16().collect();
+        #[link(name = "shell32")]
+        unsafe extern "system" {
+            fn ShellExecuteW(
+                hwnd: isize,
+                operation: *const u16,
+                file: *const u16,
+                parameters: *const u16,
+                directory: *const u16,
+                show: i32,
+            ) -> isize;
+        }
+        let result = unsafe {
+            ShellExecuteW(
+                0,
+                operation.as_ptr(),
+                target.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                1, // SW_SHOWNORMAL
+            )
+        };
+        if result > 32 {
+            Ok(())
+        } else {
+            Err(std::io::Error::other(format!(
+                "The Windows shell could not open this (code {result})"
+            )))
+        }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(target)
+            .spawn()
+            .map(|_| ())
+    }
+}
+
 
 /// The command modifier for text-editing and app shortcuts. GPUI calls the
 /// Windows key `platform` on Windows, but Flowlist follows the native habit:
@@ -3902,14 +3959,9 @@ impl FlowlistApp {
     }
 
     fn open_attachment(&mut self, path: String) {
-        let opener = if cfg!(target_os = "macos") {
-            "open"
-        } else {
-            "xdg-open"
-        };
         let target = flowlist_core::model::attachment::attachment_url(&path).to_string();
-        match std::process::Command::new(opener).arg(&target).spawn() {
-            Ok(_) => self.toast = Some(format!("Opening {path}")),
+        match open_external(&target) {
+            Ok(()) => self.toast = Some(format!("Opening {path}")),
             Err(error) => self.toast = Some(format!("Could not open {path}: {error}")),
         }
     }

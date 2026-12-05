@@ -461,12 +461,7 @@ impl FlowlistApp {
 }
 
 fn open_url(url: &str) {
-    let opener = if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    let _ = std::process::Command::new(opener).arg(url).spawn();
+    let _ = super::open_external(url);
 }
 
 /// `Ok(Some(..))` when a newer release exists, `Ok(None)` when this build is

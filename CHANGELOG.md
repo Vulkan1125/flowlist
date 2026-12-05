@@ -4,6 +4,11 @@
 
 ### What's new
 
+- **Windows opens attachments and links.** File paths, folders and http(s)
+  addresses now go through `ShellExecuteW`, so links open in the default
+  browser and attachments in their normal app instead of looking for macOS's
+  `open` command.
+
 - **The first Windows GUI build.** The GPUI Windows/DirectX backend builds and
   launches natively on Windows x64 and ARM64. Command shortcuts follow the
   platform (Cmd becomes Ctrl), shortcut hints follow, and CI launches the GUI,
