@@ -20,15 +20,43 @@ pub fn ensure() -> Result<(), String> {
         .join("Programs")
         .join(SHORTCUT_NAME);
 
-    // Repair the installer's shortcut, or create it for an installed build.
-    // A portable copy only touches a shortcut that already points at it, so a
-    // test binary cannot steal the installed app's identity.
-    let own_shortcut = path.exists()
-        && shortcut_target(&path).is_some_and(|target| same_path(&target, &exe));
-    if !installed_beside(&exe) && !own_shortcut {
+    let installed = installed_beside(&exe);
+    let target = path.exists().then(|| shortcut_target(&path)).flatten();
+    let own_shortcut = target
+        .as_ref()
+        .is_some_and(|target| same_path(target, &exe));
+    log(&format!(
+        "ensure exe={} shortcut={} installed={installed} exists={} target={:?}",
+        exe.display(),
+        path.display(),
+        path.exists(),
+        target.as_ref().map(|path| path.display().to_string())
+    ));
+    if !installed && !own_shortcut {
+        log("skipped: not an installed build and the shortcut is not ours");
         return Ok(());
     }
-    write_shortcut(&path, &exe)
+    match write_shortcut(&path, &exe) {
+        Ok(()) => {
+            log("shortcut written");
+            Ok(())
+        }
+        Err(error) => {
+            log(&format!("write failed: {error}"));
+            Err(error)
+        }
+    }
+}
+
+fn log(message: &str) {
+    use std::io::Write as _;
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(std::env::temp_dir().join("flowlist-shortcut.log"))
+    {
+        let _ = writeln!(file, "{message}");
+    }
 }
 
 /// `fs::canonicalize` on Windows returns a `\\?\` verbatim path while a
