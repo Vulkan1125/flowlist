@@ -12152,6 +12152,69 @@ impl FlowlistApp {
 
     /// Put a small title under a header icon when the toolbar-label setting is
     /// on. Search deliberately never goes through this.
+    /// Help, settings and appearance controls. Windows places these before
+    /// the search so the right edge can belong entirely to the window
+    /// controls; macOS keeps them in the trailing group.
+    fn header_utility_icons(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let dark = theme.appearance() == theme::Appearance::Dark;
+        div()
+            .ml_2()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(
+                div()
+                    .id("help")
+                    .flow_tip(self, cx, theme, "Keyboard and mouse help (?)")
+                    .child(self.with_header_label(
+                        widgets::icon_button(theme, Icon::Help, false),
+                        "Help",
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.open_modal(modals::Modal::Help, cx)
+                    })),
+            )
+            .child(
+                div()
+                    .id("settings")
+                    .flow_tip(self, cx, theme, platform_keys("Settings (⌘,)"))
+                    .child(self.with_header_label(
+                        widgets::icon_button(theme, Icon::Settings, false),
+                        "Settings",
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.open_modal(modals::Modal::settings(this), cx)
+                    })),
+            )
+            .child(
+                div()
+                    .id("theme-mode")
+                    .flow_tip(
+                        self,
+                        cx,
+                        theme,
+                        if dark {
+                            platform_keys("Switch to light mode (⌘T)")
+                        } else {
+                            platform_keys("Switch to dark mode (⌘T)")
+                        },
+                    )
+                    .child(self.with_header_label(
+                        widgets::icon_button(
+                            theme,
+                            if dark { Icon::Sun } else { Icon::Moon },
+                            false,
+                        ),
+                        if dark { "Light" } else { "Dark" },
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.toggle_appearance();
+                        cx.notify();
+                    })),
+            )
+    }
+
     fn with_header_label(&self, content: impl IntoElement, label: &'static str) -> AnyElement {
         if !self.show_toolbar_labels {
             return content.into_any_element();
@@ -12399,7 +12462,10 @@ impl FlowlistApp {
                                 cx,
                             )),
                     )
-                    .child(self.focus_eye_button(cx)),
+                    .child(self.focus_eye_button(cx))
+                    .when(cfg!(target_os = "windows"), |this| {
+                        this.child(self.header_utility_icons(cx))
+                    }),
             )
             .child(
                 div()
@@ -12509,56 +12575,8 @@ impl FlowlistApp {
                             ))
                             .on_click(cx.listener(|this, _, _, cx| this.redo(cx))),
                     )
-                    .child(
-                        div()
-                            .id("help")
-                            .flow_tip(self, cx, theme, "Keyboard and mouse help (?)")
-                            .child(self.with_header_label(
-                                widgets::icon_button(theme, Icon::Help, false),
-                                "Help",
-                            ))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.open_modal(modals::Modal::Help, cx)
-                            })),
-                    )
-                    .child(
-                        div()
-                            .id("settings")
-                            .flow_tip(self, cx, theme, platform_keys("Settings (⌘,)"))
-                            .child(self.with_header_label(
-                                widgets::icon_button(theme, Icon::Settings, false),
-                                "Settings",
-                            ))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.open_modal(modals::Modal::settings(this), cx)
-                            })),
-                    )
-                    .child({
-                        let dark = self.theme.appearance() == theme::Appearance::Dark;
-                        div()
-                            .id("theme-mode")
-                            .flow_tip(
-                                self,
-                                cx,
-                                theme,
-                                if dark {
-                                    platform_keys("Switch to light mode (⌘T)")
-                                } else {
-                                    platform_keys("Switch to dark mode (⌘T)")
-                                },
-                            )
-                            .child(self.with_header_label(
-                                widgets::icon_button(
-                                    theme,
-                                    if dark { Icon::Sun } else { Icon::Moon },
-                                    false,
-                                ),
-                                if dark { "Light" } else { "Dark" },
-                            ))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.toggle_appearance();
-                                cx.notify();
-                            }))
+                    .when(cfg!(not(target_os = "windows")), |this| {
+                        this.child(self.header_utility_icons(cx))
                     })
                     .child(
                         div()

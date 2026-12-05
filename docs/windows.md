@@ -24,8 +24,8 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
 - Library, sidebar, content, inspector, search, add/edit/complete tasks,
   projects, folders, tags, perspectives, forecast, review, archive.
 - Custom titlebar with native-sized Windows minimize, maximize and close
-  buttons, separated from the app toolbar by a divider; Ctrl shortcuts and
-  Ctrl shortcut hints.
+  buttons, separated from the app toolbar by a divider; Windows keeps help,
+  settings and appearance in the leading group so the search is not crowded.
 - Themes, light/dark, the settings sheet, the in-app quick-capture window.
 - Attachments, folders and URLs open through the Windows shell
   (`ShellExecuteW`), including paths with spaces.
