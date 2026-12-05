@@ -58,8 +58,10 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
   running. The installer registers `dev.flowlist.Flowlist` on the Start-menu
   shortcut and in HKCU so Windows can attribute them; Focus Assist is applied
   by Windows. Toast activation does not open the task yet.
-- Full-screen reminders can pause the current Windows media session before
-  they appear. Players that do not publish a media session are left alone.
+- Full-screen reminders open on every display as a topmost, tool-window pop-up,
+  so a full-screen app does not leave them behind. They can pause the current
+  Windows media session first; players that do not publish a media session are
+  left alone.
 - Settings hides the macOS-only backends rather than showing dead switches:
   Calendar, Mobile, Dock icon, custom background, Updates and Uninstall. The
   Reminders section, including the media-pause switch, is available on Windows.
@@ -72,7 +74,7 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
 | --- | --- | --- |
 | Explorer drag/drop | GPUI has a drop target; not exercised | test and enable |
 | Notifications | WinRT toasts while running; installed AUMID | background delivery, click-to-open, Focus Assist test |
-| Full-screen reminders | in-app window only | topmost borderless + scheduled toast |
+| Full-screen reminders | topmost in-app window | scheduled reminder while the app is closed |
 | Global quick capture | Ctrl+Alt+Space from any app | test chord conflicts, panel z-order |
 | Media pause | pauses the current Windows media session | verify Spotify/browser; report players without a session |
 | Calendar | EventKit stub | shared ICS source, optional Outlook/Graph |
@@ -97,7 +99,7 @@ task data and editing paths are shared and already work.
    updates, uninstall, startup, signing. A single installer installs the
    matching executable and provides the Settings > Apps uninstall entry.
 3. **Notifications and reminders.** Toasts (done for a running app),
-   full-screen reminder (in-app), scheduled alerts while closed and
+   full-screen reminder (done), scheduled alerts while closed and
    click-to-open.
 4. **Quick capture and media.** Global hotkey (done), focus restore (done),
    media pause (done).

@@ -472,6 +472,35 @@ fn snooze_label(minutes: u32) -> String {
     }
 }
 
+/// Windows pop-up windows are not topmost by default. The reminder covers a
+/// whole display, so pin it above normal windows while it is open.
+#[cfg(target_os = "windows")]
+fn keep_on_top(window: &Window) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
+    };
+
+    let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let raw_window_handle::RawWindowHandle::Win32(win32) = handle.as_raw() else {
+        return;
+    };
+    let hwnd = HWND(win32.hwnd.get() as *mut core::ffi::c_void);
+    unsafe {
+        let _ = SetWindowPos(
+            hwnd,
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+    }
+}
+
 /// Show the reminder, reusing the open reminder window when there is one.
 pub fn show(
     app: WeakEntity<FlowlistApp>,
@@ -536,6 +565,8 @@ pub fn show(
             });
             let handle = view.read(cx).focus_handle.clone();
             window.focus(&handle);
+            #[cfg(target_os = "windows")]
+            window.defer(cx, |window, _| keep_on_top(window));
             window.activate_window();
             cx.activate(true);
             view

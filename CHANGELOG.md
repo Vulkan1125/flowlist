@@ -4,6 +4,10 @@
 
 ### What's new
 
+- **Full-screen reminders stay in front on Windows.** The reminder is pinned
+  as a topmost tool window across the display, so a full-screen game or video
+  cannot hide it.
+
 - **Windows reminders can pause media.** A full-screen reminder asks the
   current Windows media session to pause before it appears, matching the macOS
   behavior. Players that do not publish a media session are left alone.
