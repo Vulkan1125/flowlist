@@ -360,9 +360,9 @@ impl FlowlistApp {
             .gap_3()
             .child(about)
             .child(command_line)
-            .child(updates)
+            .when(cfg!(target_os = "macos"), |this| this.child(updates))
             .child(links)
-            .child(uninstall)
+            .when(cfg!(target_os = "macos"), |this| this.child(uninstall))
             .into_any_element()
     }
 

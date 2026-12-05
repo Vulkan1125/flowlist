@@ -421,6 +421,15 @@ impl SettingsSection {
         }
     }
 
+    /// Sections whose backend is still macOS-only are hidden on Windows and
+    /// Linux rather than showing switches that do nothing.
+    pub fn available(self) -> bool {
+        if cfg!(target_os = "macos") {
+            return true;
+        }
+        !matches!(self, SettingsSection::Reminders | SettingsSection::Calendar | SettingsSection::Mobile)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             SettingsSection::Appearance => "Appearance",
@@ -7738,7 +7747,11 @@ impl FlowlistApp {
         let Some(Modal::Settings { section, .. }) = &self.modal else {
             return div().into_any_element();
         };
-        let section = *section;
+        let section = if section.available() {
+            *section
+        } else {
+            SettingsSection::Appearance
+        };
         let mut rail = div()
             .flex()
             .flex_col()
@@ -7748,7 +7761,7 @@ impl FlowlistApp {
             .pr_3()
             .border_r_1()
             .border_color(theme.border_soft);
-        for item in SettingsSection::ALL {
+        for item in SettingsSection::ALL.into_iter().filter(|item| item.available()) {
             rail = rail.child(self.settings_nav_row(item, section, cx));
         }
         let content = match section {
@@ -9037,11 +9050,13 @@ impl FlowlistApp {
             .flex_col()
             .gap_3()
             .child(theme_card)
-            .child(icon_card)
+            .when(cfg!(target_os = "macos"), |this| this.child(icon_card))
             .child(layout_card)
             .child(toolbar_card)
             .child(accent)
-            .child(app_background_card)
+            .when(cfg!(target_os = "macos"), |this| {
+                this.child(app_background_card)
+            })
             .when(cfg!(target_os = "macos"), |this| this.child(window_card))
             .into_any_element()
     }

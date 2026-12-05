@@ -4,6 +4,11 @@
 
 ### What's new
 
+- **Windows Settings only shows what works.** Reminders, Calendar, Mobile,
+  Dock icon, custom background, Updates and the macOS uninstaller are hidden
+  on Windows instead of offering switches with no backend. The command-line,
+  links and version cards remain.
+
 - **Windows uses native type.** The UI picks Segoe UI on Windows and
   Consolas for code, while macOS keeps SF Pro and Menlo. Explorer file drops
   use GPUI's Windows drop target; a manual drop test is still on the QA list.
