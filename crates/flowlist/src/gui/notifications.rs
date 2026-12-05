@@ -187,8 +187,17 @@ pub fn refresh_permission() {
                 set_last_error(message);
             }
             Err(error) => {
-                store_status(1);
-                set_last_error(format!("Could not check notification settings: {error}"));
+                // Windows does not create notification settings for an AUMID
+                // until it shows the first toast; Element not found here means
+                // "no settings yet", not "notifications are off". Treat it as
+                // allowed so the first toast can establish the settings.
+                if error.code().0 as u32 == 0x8007_0490 {
+                    store_status(2);
+                    clear_last_error();
+                } else {
+                    store_status(1);
+                    set_last_error(format!("Could not check notification settings: {error}"));
+                }
             }
         }
     }
