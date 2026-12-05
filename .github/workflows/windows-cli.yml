@@ -100,6 +100,18 @@ jobs:
       - name: Build the release GUI
         run: cargo build --locked --release
 
+      - name: Verify the icon and version resources
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          $info = (Get-Item target\release\flowlist.exe).VersionInfo
+          if ($info.ProductName -ne "Flowlist") { throw "unexpected ProductName '$($info.ProductName)'" }
+          if ($info.FileVersion -notlike "$version*") { throw "unexpected FileVersion '$($info.FileVersion)' for $version" }
+          Add-Type -AssemblyName System.Drawing
+          $icon = [System.Drawing.Icon]::ExtractAssociatedIcon((Resolve-Path target\release\flowlist.exe).Path)
+          if ($null -eq $icon) { throw "the executable has no associated icon" }
+          Write-Host "icon $($icon.Width)x$($icon.Height), version $($info.FileVersion)"
+
       - name: Keep the x64 release executable
         uses: actions/upload-artifact@v4
         with:
@@ -159,9 +171,55 @@ jobs:
       - name: Build the release GUI
         run: cargo build --locked --release
 
+      - name: Verify the icon and version resources
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          $info = (Get-Item target\release\flowlist.exe).VersionInfo
+          if ($info.ProductName -ne "Flowlist") { throw "unexpected ProductName '$($info.ProductName)'" }
+          if ($info.FileVersion -notlike "$version*") { throw "unexpected FileVersion '$($info.FileVersion)' for $version" }
+          Add-Type -AssemblyName System.Drawing
+          $icon = [System.Drawing.Icon]::ExtractAssociatedIcon((Resolve-Path target\release\flowlist.exe).Path)
+          if ($null -eq $icon) { throw "the executable has no associated icon" }
+          Write-Host "icon $($icon.Width)x$($icon.Height), version $($info.FileVersion)"
+
       - name: Keep the ARM64 release executable
         uses: actions/upload-artifact@v4
         with:
           name: flowlist-windows-arm64-release
           path: target/release/flowlist.exe
+          if-no-files-found: error
+
+  windows-installer:
+    needs: [windows-gui, windows-arm-gui]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the x64 executable
+        uses: actions/download-artifact@v4
+        with:
+          name: flowlist-windows-x64-release
+          path: dist/windows/x64
+
+      - name: Download the ARM64 executable
+        uses: actions/download-artifact@v4
+        with:
+          name: flowlist-windows-arm64-release
+          path: dist/windows/arm64
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+
+      - name: Build the x64 + ARM64 installer
+        shell: pwsh
+        run: ./scripts/package-windows.ps1 -X64 dist/windows/x64/flowlist.exe -Arm64 dist/windows/arm64/flowlist.exe
+
+      - name: Keep the installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: flowlist-windows-installer
+          path: dist/*windows-setup.exe
           if-no-files-found: error

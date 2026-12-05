@@ -4,6 +4,12 @@
 
 ### What's new
 
+- **A Windows installer for both architectures.** One per-user setup contains
+  the native x64 and ARM64 executables, installs the right one, adds a Start
+  menu entry, an optional sign-in launch and a Settings > Apps uninstall entry.
+  It leaves the library in place. The installer is built by CI and has not been
+  released yet.
+
 - **Windows has a real app icon and version.** The release executable embeds the
   16–256 px Flowlist icon plus FileVersion/ProductVersion metadata, so Explorer,
   the taskbar and Settings > Apps no longer show a generic binary.

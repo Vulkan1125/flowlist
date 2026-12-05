@@ -37,6 +37,11 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
 - The executable carries `Flowlist.ico` (16–256 px) and FileVersion/ProductVersion
   resources, so Explorer, the taskbar and Settings > Apps show the real name and
   icon instead of the generic executable.
+- `packaging/windows/flowlist.iss` builds one per-user installer containing both
+  native executables and picking ARM64 on Windows on ARM. It adds a Start menu
+  entry, an optional sign-in launch, a normal Settings > Apps uninstall entry
+  and leaves the library untouched. CI builds it from both release artifacts;
+  the first real install/upgrade/uninstall pass is still on the QA list.
 - A plain space types into the capture bar, filters and settings fields. GPUI's
   Windows backend names space as a key but used to omit its character, so the
   space leaked through to the list shortcut that completes the selected task.
@@ -57,7 +62,7 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
 | Media pause | no-op stub | Windows media session |
 | Calendar | EventKit stub | shared ICS source, optional Outlook/Graph |
 | Nearby map | schematic fallback; no place search | OSM/MapTiler or raster tiles |
-| Installer | icon is embedded; no installer yet | Inno or WiX/MSIX with x64+ARM64 selection |
+| Installer | script and CI job written; not yet run | install, upgrade and uninstall on x64 + ARM64 |
 | Updates | GitHub check, `open` on macOS | download, replace, relaunch |
 | Uninstall/startup | gated | Settings > Apps, Task Scheduler/Run key |
 | Mobile server agent | gated ("macOS-only for now") | login task |
@@ -73,8 +78,9 @@ task data and editing paths are shared and already work.
 1. **Desktop chrome and input.** Caption buttons (done), Ctrl shortcuts (done),
    file/URL opening (done), Explorer drag/drop, fonts/emoji, DPI, hide dead
    macOS-only settings.
-2. **Packaging.** `.ico` (done), x64+ARM64 installer, updates, uninstall,
-   startup, signing. A single installer should install the matching executable.
+2. **Packaging.** `.ico` (done), x64+ARM64 installer (done, CI run pending),
+   updates, uninstall, startup, signing. A single installer installs the
+   matching executable and provides the Settings > Apps uninstall entry.
 3. **Notifications and reminders.** Toasts, full-screen reminder, scheduled
    alerts.
 4. **Quick capture and media.** Global hotkey, focus restore, media pause.

@@ -199,6 +199,41 @@ cargo build --release --target aarch64-pc-windows-msvc
 .\target\aarch64-pc-windows-msvc\release\flowlist.exe
 ```
 
+The executable embeds `assets/icons/Flowlist.ico` and its version metadata
+through `crates/flowlist/build.rs`, so Explorer and Settings > Apps show the
+Flowlist name and icon.
+
+## Windows installer
+
+The CI job `windows-installer` downloads both release artifacts and builds one
+setup executable with Inno Setup 6.3 or newer:
+
+```powershell
+choco install innosetup
+./scripts/package-windows.ps1 `
+  -X64 dist/windows/x64/flowlist.exe `
+  -Arm64 dist/windows/arm64/flowlist.exe
+```
+
+That writes `dist/Flowlist-<version>-windows-setup.exe`. The installer:
+
+- runs per user and installs under `%LOCALAPPDATA%\Programs\Flowlist`, so it
+  needs no administrator prompt;
+- carries both native executables and installs the ARM64 one on Windows on ARM;
+- adds a Start menu entry and an optional “Start Flowlist when I sign in”
+  shortcut;
+- registers a normal Settings > Apps uninstall entry;
+- never touches the task library, which stays in the user's data directory.
+
+Regenerate the icon after changing the artwork:
+
+```sh
+scripts/make-windows-icon.sh
+```
+
+It scales the checked-in 1024 px PNG with `sips` and packs PNG-compressed
+16–256 px frames into `assets/icons/Flowlist.ico`.
+
 CI publishes `flowlist-windows-x64-release` and `flowlist-windows-arm64-release`
 from the `windows-latest` and `windows-11-arm` runners.
 
