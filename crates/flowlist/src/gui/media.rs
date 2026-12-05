@@ -1,9 +1,10 @@
 //! System media play/pause for the full-screen reminder.
 //!
-//! Pausing uses MediaRemote's transport command, not a synthetic media key.
-//! macOS 26 gates media control behind **Device control and data access**; the
-//! Reminders setting explains that grant. The transport command avoids
-//! synthesising hardware-key events while the grant is in place.
+//! macOS pausing uses MediaRemote's transport command, not a synthetic media
+//! key; macOS 26 gates media control behind **Device control and data access**,
+//! and the Reminders setting explains that grant. Windows asks the current
+//! `GlobalSystemMediaTransportControlsSession` to pause, which respects the
+//! player's own media-session support.
 
 #[cfg(target_os = "macos")]
 mod platform {
@@ -135,10 +136,45 @@ mod platform {
         }
         false
     }
-
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+mod platform {
+    use windows::Media::Control::{
+        GlobalSystemMediaTransportControlsSession,
+        GlobalSystemMediaTransportControlsSessionManager,
+        GlobalSystemMediaTransportControlsSessionPlaybackStatus,
+    };
+
+    fn current_session() -> Option<GlobalSystemMediaTransportControlsSession> {
+        GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+            .ok()?
+            .get()
+            .ok()?
+            .GetCurrentSession()
+            .ok()
+    }
+
+    pub(super) fn pause() -> bool {
+        current_session()
+            .and_then(|session| session.TryPauseAsync().ok())
+            .and_then(|operation| operation.get().ok())
+            .unwrap_or(false)
+    }
+
+    /// Windows exposes one current media session to desktop apps. Some players
+    /// do not publish one; in that case there is nothing safe to pause.
+    pub(super) fn is_audio_playing() -> bool {
+        current_session()
+            .and_then(|session| session.GetPlaybackInfo().ok())
+            .and_then(|info| info.PlaybackStatus().ok())
+            .is_some_and(|status| {
+                status == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing
+            })
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 mod platform {
     pub(super) fn pause() -> bool {
         false
@@ -147,7 +183,6 @@ mod platform {
     pub(super) fn is_audio_playing() -> bool {
         false
     }
-
 }
 
 pub(super) fn pause() -> bool {

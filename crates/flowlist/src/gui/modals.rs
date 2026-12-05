@@ -9850,7 +9850,9 @@ impl FlowlistApp {
                                 })),
                         ),
                 )
-                .when(cfg!(target_os = "macos"), |this| this.child(
+                .when(
+                    cfg!(any(target_os = "macos", target_os = "windows")),
+                    |this| this.child(
                     div()
                         .flex()
                         .items_center()
@@ -9906,6 +9908,17 @@ impl FlowlistApp {
                             .text_color(theme.warning)
                             .child(
                                 "macOS requires Device control and data access for media control. Allow Flowlist in System Settings → Privacy & Security.",
+                            ),
+                    )
+                })
+                .when(cfg!(target_os = "windows") && pause_media_on_reminder, |this| {
+                    this.child(
+                        div()
+                            .text_xs()
+                            .whitespace_normal()
+                            .text_color(theme.text_faint)
+                            .child(
+                                "Pauses the current Windows media session. Players that do not expose one are left alone.",
                             ),
                     )
                 })

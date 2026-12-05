@@ -4,6 +4,10 @@
 
 ### What's new
 
+- **Windows reminders can pause media.** A full-screen reminder asks the
+  current Windows media session to pause before it appears, matching the macOS
+  behavior. Players that do not publish a media session are left alone.
+
 - **Quick capture from anywhere on Windows.** Ctrl+Alt+Space opens the
   floating capture panel over whatever app has focus, and closing it returns
   focus to that window. Windows registers the chord with `RegisterHotKey`;

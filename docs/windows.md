@@ -58,10 +58,11 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
   running. The installer registers `dev.flowlist.Flowlist` on the Start-menu
   shortcut and in HKCU so Windows can attribute them; Focus Assist is applied
   by Windows. Toast activation does not open the task yet.
+- Full-screen reminders can pause the current Windows media session before
+  they appear. Players that do not publish a media session are left alone.
 - Settings hides the macOS-only backends rather than showing dead switches:
   Calendar, Mobile, Dock icon, custom background, Updates and Uninstall. The
-  Reminders section is available on Windows; the media-pause switch stays
-  macOS-only.
+  Reminders section, including the media-pause switch, is available on Windows.
 - CLI, `install-cli`, PowerShell completions, mobile server (start it with
   `flowlist serve` until Windows startup lands).
 
@@ -73,7 +74,7 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
 | Notifications | WinRT toasts while running; installed AUMID | background delivery, click-to-open, Focus Assist test |
 | Full-screen reminders | in-app window only | topmost borderless + scheduled toast |
 | Global quick capture | Ctrl+Alt+Space from any app | test chord conflicts, panel z-order |
-| Media pause | no-op stub | Windows media session; switch hidden |
+| Media pause | pauses the current Windows media session | verify Spotify/browser; report players without a session |
 | Calendar | EventKit stub | shared ICS source, optional Outlook/Graph |
 | Nearby map | schematic fallback; no place search | OSM/MapTiler or raster tiles |
 | Installer | script and CI job written; not yet run | install, upgrade and uninstall on x64 + ARM64 |
@@ -99,7 +100,7 @@ task data and editing paths are shared and already work.
    full-screen reminder (in-app), scheduled alerts while closed and
    click-to-open.
 4. **Quick capture and media.** Global hotkey (done), focus restore (done),
-   media pause.
+   media pause (done).
 5. **Optional enrichment.** ICS calendars, Outlook, Nearby map/place search.
 6. **QA matrix.** CI smoke on both architectures plus a manual pass for window
    controls, file drops, shortcuts, install/update/uninstall and DPI.
