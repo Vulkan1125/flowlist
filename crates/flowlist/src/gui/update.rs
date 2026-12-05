@@ -330,23 +330,46 @@ impl FlowlistApp {
                 )
                 .child(cli_actions),
         );
-        let uninstall = self.danger_card(
-            "Danger zone",
-            Some("Removes the app and CLI; the library is optional."),
-            div().flex().child(
-                div()
-                    .on_children_prepainted(self.theme_probe("uninstall-open".to_string()))
-                    .id("uninstall-open")
-                    .child(widgets::danger_button(
-                        theme,
-                        Icon::Skull,
-                        "Uninstall Flowlist…",
-                    ))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.open_modal(super::modals::Modal::uninstall(), cx)
-                    })),
-            ),
-        );
+        let uninstall = if cfg!(target_os = "windows") {
+            self.danger_card(
+                "Uninstall",
+                Some("Uses Settings > Apps. Your task library stays in place."),
+                div().flex().child(
+                    div()
+                        .on_children_prepainted(self.theme_probe("uninstall-settings".to_string()))
+                        .id("uninstall-settings")
+                        .child(widgets::danger_button(
+                            theme,
+                            Icon::Skull,
+                            "Open Settings > Apps",
+                        ))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let _ = super::open_external("ms-settings:appsfeatures");
+                            this.toast =
+                                Some("Uninstall Flowlist from Settings > Apps".to_string());
+                            cx.notify();
+                        })),
+                ),
+            )
+        } else {
+            self.danger_card(
+                "Danger zone",
+                Some("Removes the app and CLI; the library is optional."),
+                div().flex().child(
+                    div()
+                        .on_children_prepainted(self.theme_probe("uninstall-open".to_string()))
+                        .id("uninstall-open")
+                        .child(widgets::danger_button(
+                            theme,
+                            Icon::Skull,
+                            "Uninstall Flowlist…",
+                        ))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.open_modal(super::modals::Modal::uninstall(), cx)
+                        })),
+                ),
+            )
+        };
         let links = self.settings_card(
             "Links",
             None,
@@ -423,7 +446,10 @@ impl FlowlistApp {
                 |this| this.child(updates),
             )
             .child(links)
-            .when(cfg!(target_os = "macos"), |this| this.child(uninstall))
+            .when(
+                cfg!(any(target_os = "macos", target_os = "windows")),
+                |this| this.child(uninstall),
+            )
             .into_any_element()
     }
 

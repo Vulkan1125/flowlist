@@ -4,6 +4,10 @@
 
 ### What's new
 
+- **Uninstall from Settings → About on Windows.** The button opens
+  Settings > Apps, where the per-user uninstaller is registered; the task
+  library is kept.
+
 - **Start Flowlist at sign-in from Settings.** Settings → About has a Windows
   switch that writes or removes the per-user Run entry. The installer also
   cleans up the Startup-folder shortcut used by earlier builds.

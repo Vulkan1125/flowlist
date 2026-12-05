@@ -78,10 +78,12 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
   `-windows-setup.exe` asset, downloads it, starts the per-user installer and
   closes Flowlist so the files can be replaced. Reopen Flowlist from the Start
   menu afterwards.
+- Settings → About's uninstall button opens Windows Settings > Apps, where the
+  installer's uninstaller is listed; the library is left in place.
 - Settings hides the macOS-only backends rather than showing dead switches:
-  Calendar, Mobile, Dock icon, custom background and Uninstall. The Reminders
-  section, including the media-pause switch, and Updates are available on
-  Windows.
+  Calendar, Mobile, Dock icon and custom background. The Reminders section,
+  including the media-pause switch, plus Updates, Startup and the uninstall
+  shortcut are available on Windows.
 - CLI, `install-cli`, PowerShell completions, mobile server (start it with
   `flowlist serve` until Windows startup lands).
 
