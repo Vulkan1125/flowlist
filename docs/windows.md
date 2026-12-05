@@ -28,6 +28,10 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
 - Themes, light/dark, the settings sheet, the in-app quick-capture window.
 - Attachments, folders and URLs open through the Windows shell
   (`ShellExecuteW`), including paths with spaces.
+- Explorer's **Open with** list offers Flowlist for `.eml` messages. The
+  installer registers a per-user ProgID without changing the default mail
+  handler; opening a message starts Flowlist, imports it into the same review
+  sheet as a drop, and hands it to the running instance when one exists.
 - UI type uses Segoe UI (Consolas for code) instead of relying on a missing SF
   Pro fallback.
 - The GPUI Windows drop target is wired to the content and inspector file-drop

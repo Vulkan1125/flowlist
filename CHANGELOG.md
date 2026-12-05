@@ -4,6 +4,11 @@
 
 ### What's new
 
+- **Open emails with Flowlist on Windows.** The installer adds Flowlist to
+  Explorer's “Open with” list for `.eml` files. Opening a message imports it
+  into the usual review sheet, or hands it to the running window through the
+  single-instance pipe. The default mail handler is not changed.
+
 - **Windows reminders can survive closing the window.** An opt-in Reminders
   setting minimizes Flowlist instead of quitting when the window is closed, so
   due toasts keep firing. Ctrl+Q still quits. This is a minimized window, not a

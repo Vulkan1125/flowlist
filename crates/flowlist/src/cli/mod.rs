@@ -65,6 +65,16 @@ pub struct Cli {
     #[arg(long, global = true, hide = true, value_name = "ID")]
     pub open_task: Option<String>,
 
+    /// Open the GUI and start importing this email (used by Open With).
+    #[arg(
+        long,
+        global = true,
+        hide = true,
+        value_name = "PATH",
+        action = clap::ArgAction::Append
+    )]
+    pub open_email: Vec<PathBuf>,
+
     #[command(subcommand)]
     pub command: Option<CliCommand>,
 }
@@ -1459,7 +1469,7 @@ fn start_gui(cli: &Cli) -> Result<()> {
     #[cfg(feature = "gui")]
     {
         let paths = DataPaths::discover(cli.data_dir.clone())?;
-        crate::gui::run(paths, cli.open_task.clone())
+        crate::gui::run(paths, cli.open_task.clone(), cli.open_email.clone())
     }
     #[cfg(not(feature = "gui"))]
     {

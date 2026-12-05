@@ -69,5 +69,15 @@ Name: "{userstartup}\{#AppName}"; Filename: "{app}\flowlist.exe"; Tasks: startup
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\dev.flowlist.Flowlist"; ValueType: string; ValueName: "DisplayName"; ValueData: "{#AppName}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\dev.flowlist.Flowlist"; ValueType: string; ValueName: "IconUri"; ValueData: "{app}\flowlist.exe"; Flags: uninsdeletekey
 
+; Offer Flowlist in Explorer's "Open with" list for .eml messages. It is not
+; forced as the default handler.
+Root: HKCU; Subkey: "Software\Classes\Flowlist.Email"; ValueType: string; ValueName: ""; ValueData: "Flowlist email"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Flowlist.Email\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\flowlist.exe,0"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Flowlist.Email\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\flowlist.exe"" --open-email ""%1"""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\flowlist.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "{#AppName}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\flowlist.exe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\flowlist.exe"" --open-email ""%1"""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\flowlist.exe\SupportedTypes"; ValueType: string; ValueName: ".eml"; ValueData: ""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\.eml\OpenWithProgids"; ValueType: string; ValueName: "Flowlist.Email"; ValueData: ""; Flags: uninsdeletevalue
+
 [Run]
 Filename: "{app}\flowlist.exe"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent

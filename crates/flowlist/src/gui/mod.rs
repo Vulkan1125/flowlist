@@ -13394,11 +13394,20 @@ fn date_conflict_message(conflict: &DateConflict) -> String {
     parts.join("; ")
 }
 
-pub fn run(paths: DataPaths, open_task: Option<String>) -> Result<()> {
+pub fn run(paths: DataPaths, open_task: Option<String>, open_emails: Vec<PathBuf>) -> Result<()> {
+    // Hide the console before any handoff so a secondary instance does not
+    // flash one while forwarding an Open With request.
+    #[cfg(target_os = "windows")]
+    hide_owned_console();
+    #[cfg(target_os = "windows")]
+    let open_email = open_emails
+        .first()
+        .map(|path| path.to_string_lossy().into_owned());
     #[cfg(target_os = "windows")]
     let instance = match crate::single_instance::claim(
         &paths.root.to_string_lossy(),
         open_task.as_deref(),
+        open_email.as_deref(),
     ) {
         Ok(Some(instance)) => Some(instance),
         Ok(None) => return Ok(()),
@@ -13423,8 +13432,6 @@ pub fn run(paths: DataPaths, open_task: Option<String>) -> Result<()> {
     // leaves alone. Normal launches stay tiled; this is only set by
     // `FLOWLIST_TEST_FLOAT`.
     let test_float = std::env::var_os("FLOWLIST_TEST_FLOAT").is_some();
-    #[cfg(target_os = "windows")]
-    hide_owned_console();
     let app = Application::new().with_assets(icons::Assets);
     // Opening an .eml with Flowlist arrives on the platform's open-URLs
     // callback, which has no app context. Hand the files to a stream the main
@@ -13468,6 +13475,19 @@ pub fn run(paths: DataPaths, open_task: Option<String>) -> Result<()> {
                 if app.store.db().tasks.contains_key(&id) {
                     app.reveal_task(id, cx);
                 }
+                window.activate_window();
+                cx.activate(true);
+            });
+        }
+        // Open With on a .eml starts the app with --open-email. Importing the
+        // message opens the same review sheet as dropping it on the window.
+        if !open_emails.is_empty() {
+            let files: Vec<String> = open_emails
+                .iter()
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect();
+            let _ = window.update(cx, |app, window, cx| {
+                app.import_email_paths(files, cx);
                 window.activate_window();
                 cx.activate(true);
             });
@@ -13540,6 +13560,9 @@ pub fn run(paths: DataPaths, open_task: Option<String>) -> Result<()> {
                                             if app.store.db().tasks.contains_key(&id) {
                                                 app.reveal_task(id, cx);
                                             }
+                                        }
+                                        crate::single_instance::Command::OpenEmail(path) => {
+                                            app.import_email_paths(vec![path], cx);
                                         }
                                         crate::single_instance::Command::Show => {}
                                     }

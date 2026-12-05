@@ -27,6 +27,7 @@ mod platform {
     pub enum Command {
         Show,
         OpenTask(String),
+        OpenEmail(String),
     }
 
     pub struct Instance {
@@ -35,7 +36,11 @@ mod platform {
 
     /// `Ok(Some(_))` when this process owns the library, `Ok(None)` when the
     /// request was handed to an existing instance and this process should exit.
-    pub fn claim(key: &str, open_task: Option<&str>) -> std::io::Result<Option<Instance>> {
+    pub fn claim(
+        key: &str,
+        open_task: Option<&str>,
+        open_email: Option<&str>,
+    ) -> std::io::Result<Option<Instance>> {
         let name = HSTRING::from(pipe_name(key));
         let handle = unsafe {
             CreateNamedPipeW(
@@ -43,8 +48,8 @@ mod platform {
                 PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
                 PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
                 1,
-                512,
-                512,
+                4096,
+                4096,
                 0,
                 None,
             )
@@ -54,7 +59,7 @@ mod platform {
             // ERROR_ACCESS_DENIED means another process created the first
             // instance of this pipe.
             if error.0 == 5 {
-                forward(&name, open_task)?;
+                forward(&name, open_task, open_email)?;
                 return Ok(None);
             }
             return Err(std::io::Error::other(format!(
@@ -76,7 +81,7 @@ mod platform {
         loop {
             // ERROR_PIPE_CONNECTED is fine; ReadFile below gets the message.
             let _ = unsafe { ConnectNamedPipe(handle, None) };
-            let mut buffer = [0u8; 512];
+            let mut buffer = [0u8; 4096];
             let mut read = 0u32;
             if unsafe { ReadFile(handle, Some(&mut buffer), Some(&mut read), None) }.is_ok()
                 && read > 0
@@ -93,10 +98,17 @@ mod platform {
         let _ = unsafe { CloseHandle(handle) };
     }
 
-    fn forward(name: &HSTRING, open_task: Option<&str>) -> std::io::Result<()> {
-        let message = match open_task {
-            Some(id) => format!("open-task {id}\n"),
-            None => "show\n".to_string(),
+    fn forward(
+        name: &HSTRING,
+        open_task: Option<&str>,
+        open_email: Option<&str>,
+    ) -> std::io::Result<()> {
+        let message = if let Some(id) = open_task {
+            format!("open-task {id}\n")
+        } else if let Some(path) = open_email {
+            format!("open-email {path}\n")
+        } else {
+            "show\n".to_string()
         };
         let mut attempt = 0;
         loop {
@@ -143,10 +155,12 @@ mod platform {
     pub(super) fn parse(text: &str) -> Option<Command> {
         if text == "show" {
             Some(Command::Show)
+        } else if let Some(id) = text.strip_prefix("open-task ").filter(|id| !id.is_empty()) {
+            Some(Command::OpenTask(id.to_string()))
         } else {
-            text.strip_prefix("open-task ")
-                .filter(|id| !id.is_empty())
-                .map(|id| Command::OpenTask(id.to_string()))
+            text.strip_prefix("open-email ")
+                .filter(|path| !path.is_empty())
+                .map(|path| Command::OpenEmail(path.to_string()))
         }
     }
 
@@ -178,6 +192,11 @@ mod tests {
             _ => panic!("open-task was not parsed"),
         }
         assert!(parse("open-task ").is_none());
+        match parse(r"open-email C:\Mail\A message.eml") {
+            Some(Command::OpenEmail(path)) => assert_eq!(path, r"C:\Mail\A message.eml"),
+            _ => panic!("open-email was not parsed"),
+        }
+        assert!(parse("open-email ").is_none());
         assert!(parse("something else").is_none());
     }
 
