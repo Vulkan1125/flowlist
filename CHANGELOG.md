@@ -4,6 +4,11 @@
 
 ### What's new
 
+- **Windows reminders can survive closing the window.** An opt-in Reminders
+  setting minimizes Flowlist instead of quitting when the window is closed, so
+  due toasts keep firing. Ctrl+Q still quits. This is a minimized window, not a
+  tray icon; the taskbar entry stays.
+
 - **Clicking a Windows reminder opens the task.** A due toast carries the task
   id into Flowlist; the running window comes forward and selects the task. Each
   library has only one GUI instance: later launches hand their request over a

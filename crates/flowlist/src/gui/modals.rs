@@ -281,6 +281,8 @@ pub enum Modal {
         close_capture_after_paste: bool,
         /// Due-date reminders, per device.
         notifications: bool,
+        /// Minimize on close so reminders keep firing, per device.
+        keep_running_for_reminders: bool,
         /// Show macOS Calendar events in Forecast, per device.
         calendar_events: bool,
         /// Calendar identifiers hidden from Forecast.
@@ -808,6 +810,7 @@ impl Modal {
             vim_mode: app.vim_mode,
             close_capture_after_paste: app.close_capture_after_paste,
             notifications: app.due_notifications,
+            keep_running_for_reminders: app.keep_running_for_reminders,
             calendar_events: app.calendar_events_enabled,
             calendar_hidden: app.calendar_hidden.clone(),
             forecast_due_only: app.forecast_due_only,
@@ -9560,6 +9563,13 @@ impl FlowlistApp {
                 ..
             })
         );
+        let keep_running_for_reminders = matches!(
+            &self.modal,
+            Some(Modal::Settings {
+                keep_running_for_reminders: true,
+                ..
+            })
+        );
         let fullscreen_reminders = matches!(
             &self.modal,
             Some(Modal::Settings {
@@ -9792,10 +9802,60 @@ impl FlowlistApp {
                 .when(cfg!(target_os = "windows") && reminders, |this| {
                     this.child(
                         div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap_0p5()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .child("Keep reminders running when I close"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .whitespace_normal()
+                                            .text_color(theme.text_faint)
+                                            .child("Closing minimizes Flowlist; Ctrl+Q quits."),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .on_children_prepainted(
+                                        self.theme_probe("notify-background-toggle".to_string()),
+                                    )
+                                    .id("notify-background-toggle")
+                                    .child(widgets::switch(theme, keep_running_for_reminders))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if let Some(Modal::Settings {
+                                            keep_running_for_reminders,
+                                            ..
+                                        }) = &mut this.modal
+                                        {
+                                            *keep_running_for_reminders =
+                                                !*keep_running_for_reminders;
+                                        }
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                })
+                .when(cfg!(target_os = "windows") && reminders, |this| {
+                    this.child(
+                        div()
                             .text_xs()
                             .whitespace_normal()
                             .text_color(theme.text_faint)
-                            .child("Windows reminders appear while Flowlist is running."),
+                            .child(
+                                "Windows reminders appear while Flowlist is running or minimized.",
+                            ),
                     )
                 })
                 .when_some(notification_error, |this, error| {

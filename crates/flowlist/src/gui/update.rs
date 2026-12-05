@@ -644,10 +644,15 @@ fn install_windows(asset: &str) -> Result<PathBuf, String> {
 
     // The per-user installer replaces the running executable through the
     // Restart Manager; the app quits as soon as this worker reports Ready.
-    std::process::Command::new(&setup)
+    // Let the close hook release the window even with background reminders on.
+    super::FORCE_QUIT.store(true, std::sync::atomic::Ordering::Relaxed);
+    if let Err(error) = std::process::Command::new(&setup)
         .args(["/SILENT", "/CLOSEAPPLICATIONS", "/NORESTART"])
         .spawn()
-        .map_err(|error| format!("Could not start the installer: {error}"))?;
+    {
+        super::FORCE_QUIT.store(false, std::sync::atomic::Ordering::Relaxed);
+        return Err(format!("Could not start the installer: {error}"));
+    }
     Ok(setup)
 }
 

@@ -1125,6 +1125,8 @@ pub struct FlowlistApp {
     vim_mode: bool,
     /// Send macOS notifications for upcoming due dates (this device only).
     due_notifications: bool,
+    /// Keep the process alive (minimized) on close so reminders still fire.
+    keep_running_for_reminders: bool,
     /// Show macOS Calendar events in Forecast. Per device.
     calendar_events_enabled: bool,
     /// Read-only events for the visible Forecast range.
@@ -1430,6 +1432,7 @@ impl FlowlistApp {
         let show_inspector = session.inspector.unwrap_or(true) || session.window.is_none();
         let vim_mode = session.vim_mode.unwrap_or(true);
         let due_notifications = session.notifications.unwrap_or(false);
+        let keep_running_for_reminders = session.keep_running_for_reminders.unwrap_or(false);
         let calendar_events_enabled = session.calendar_events.unwrap_or(false);
         let calendar_hidden = session.calendar_hidden.clone();
         let forecast_due_only = session.forecast_due_only.unwrap_or(false);
@@ -1701,6 +1704,7 @@ impl FlowlistApp {
             hide_empty_views,
             vim_mode,
             due_notifications,
+            keep_running_for_reminders,
             calendar_events_enabled,
             calendar_events: Vec::new(),
             calendar_calendars: Vec::new(),
@@ -2297,6 +2301,7 @@ impl FlowlistApp {
             notes_read_mode: Some(self.notes_read_preference),
             close_capture_after_paste: Some(self.close_capture_after_paste),
             notifications: Some(self.due_notifications),
+            keep_running_for_reminders: Some(self.keep_running_for_reminders),
             calendar_events: Some(self.calendar_events_enabled),
             calendar_hidden: self.calendar_hidden.clone(),
             forecast_due_only: Some(self.forecast_due_only),
@@ -7954,6 +7959,7 @@ impl FlowlistApp {
                 trash_days,
                 vim_mode,
                 notifications,
+                keep_running_for_reminders,
                 calendar_events,
                 calendar_hidden,
                 forecast_due_only,
@@ -8092,8 +8098,9 @@ impl FlowlistApp {
                     }
                 }
                 self.vim_mode = *vim_mode;
-        self.close_capture_after_paste = *close_capture_after_paste;
+                self.close_capture_after_paste = *close_capture_after_paste;
                 self.due_notifications = *notifications;
+                self.keep_running_for_reminders = *keep_running_for_reminders;
                 self.forecast_due_only = *forecast_due_only;
                 self.calendar_hidden = calendar_hidden.clone();
                 if self.calendar_events_enabled != *calendar_events {
@@ -11676,6 +11683,7 @@ impl FlowlistApp {
         });
         state["fullscreen_reminders"] = serde_json::json!(self.fullscreen_reminders);
         state["pause_media_on_reminder"] = serde_json::json!(self.pause_media_on_reminder);
+        state["keep_running_for_reminders"] = serde_json::json!(self.keep_running_for_reminders);
         state["reminder_open"] = serde_json::json!(self.reminder_open);
         state["inspector_scroll"] = serde_json::json!({
             "max": f32::from(self.inspector_scroll.max_offset().height),
@@ -12592,8 +12600,17 @@ impl FlowlistApp {
                                     div()
                                         .id("win-close")
                                         .child(widgets::icon_button(theme, Icon::Close, false))
-                                        .on_click(cx.listener(|_, _, _, cx| {
-                                            cx.quit();
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            if this.keep_running_for_reminders
+                                                && this.due_notifications
+                                                && notifications::permission().allowed()
+                                                && !FORCE_QUIT
+                                                    .load(std::sync::atomic::Ordering::Relaxed)
+                                            {
+                                                window.minimize_window();
+                                            } else {
+                                                cx.quit();
+                                            }
                                         })),
                                 ),
                         )
@@ -13188,6 +13205,12 @@ impl Render for FlowlistApp {
 
 static TEST_SHOT_COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
+/// Set before handing the process to the Windows update installer. The close
+/// hook must let the window go instead of minimizing for reminders.
+#[allow(dead_code)]
+pub(super) static FORCE_QUIT: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 pub(crate) fn test_shot_path() -> Option<std::path::PathBuf> {
     let dir = std::env::var_os("FLOWLIST_TEST_SHOT_DIR")?;
     let index = TEST_SHOT_COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -13611,6 +13634,24 @@ fn open_main_window(
                 }
             };
             let app = cx.new(|cx| FlowlistApp::new(store, cx));
+            // Alt+F4 and the taskbar's Close command bypass the header
+            // button; keep the same background-reminder rule for them.
+            #[cfg(target_os = "windows")]
+            {
+                let close_app = app.clone();
+                window.on_window_should_close(cx, move |window, cx| {
+                    let keep = close_app.read(cx).keep_running_for_reminders
+                        && close_app.read(cx).due_notifications
+                        && notifications::permission().allowed()
+                        && !FORCE_QUIT.load(std::sync::atomic::Ordering::Relaxed);
+                    if keep {
+                        window.minimize_window();
+                        false
+                    } else {
+                        true
+                    }
+                });
+            }
             let handle = app.read(cx).focus_handle.clone();
             window.focus(&handle);
             if test_float {

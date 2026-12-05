@@ -454,9 +454,13 @@ pub struct Session {
     /// Close the capture panel after ⌘⇧V files a pasted outline. Per device.
     #[serde(default)]
     pub close_capture_after_paste: Option<bool>,
-    /// Due-date reminders on this Mac. Per device, not per library.
+    /// Due-date reminders on this machine. Per device, not per library.
     #[serde(default)]
     pub notifications: Option<bool>,
+    /// Minimize instead of quitting on close so reminders keep firing. Per
+    /// device, Windows only.
+    #[serde(default)]
+    pub keep_running_for_reminders: Option<bool>,
     /// Show read-only macOS Calendar events in Forecast. Per device.
     #[serde(default)]
     pub calendar_events: Option<bool>,
