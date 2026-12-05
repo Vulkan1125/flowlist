@@ -4885,8 +4885,8 @@ impl FlowlistApp {
         self.focus = FocusArea::Capture;
         self.capture.end(false);
         self.capture.select_all();
-        // A Carbon hotkey fires while another app owns the menu bar, so
-        // activate the app itself before asking the window to come forward.
+        // A global hotkey fires while another app has focus, so activate the
+        // app itself before asking the window to come forward.
         cx.activate(true);
         window.activate_window();
         window.focus(&self.focus_handle);
@@ -13446,7 +13446,7 @@ pub fn run(paths: DataPaths) -> Result<()> {
             }
         })
         .detach();
-        // A Carbon hotkey wakes the app even while another app is in
+        // A global hotkey wakes the app even while another app is in
         // front. The callback only signals this foreground stream, which
         // opens (or re-focuses) the small floating capture panel.
         if let Some(mut presses) = hotkey::register() {

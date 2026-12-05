@@ -50,6 +50,10 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
 - A plain space types into the capture bar, filters and settings fields. GPUI's
   Windows backend names space as a key but used to omit its character, so the
   space leaked through to the list shortcut that completes the selected task.
+- Ctrl+Alt+Space opens the floating quick-capture panel from any app using
+  `RegisterHotKey`; Esc, a plain capture or another press closes it and returns
+  focus to the window that had it. If another program owns the chord,
+  registration fails quietly and the in-window Add task bar still works.
 - Due reminders appear as native Windows toasts (WinRT) while Flowlist is
   running. The installer registers `dev.flowlist.Flowlist` on the Start-menu
   shortcut and in HKCU so Windows can attribute them; Focus Assist is applied
@@ -68,7 +72,7 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
 | Explorer drag/drop | GPUI has a drop target; not exercised | test and enable |
 | Notifications | WinRT toasts while running; installed AUMID | background delivery, click-to-open, Focus Assist test |
 | Full-screen reminders | in-app window only | topmost borderless + scheduled toast |
-| Global quick capture | in-app only | `RegisterHotKey`, restore focus |
+| Global quick capture | Ctrl+Alt+Space from any app | test chord conflicts, panel z-order |
 | Media pause | no-op stub | Windows media session; switch hidden |
 | Calendar | EventKit stub | shared ICS source, optional Outlook/Graph |
 | Nearby map | schematic fallback; no place search | OSM/MapTiler or raster tiles |
@@ -94,7 +98,8 @@ task data and editing paths are shared and already work.
 3. **Notifications and reminders.** Toasts (done for a running app),
    full-screen reminder (in-app), scheduled alerts while closed and
    click-to-open.
-4. **Quick capture and media.** Global hotkey, focus restore, media pause.
+4. **Quick capture and media.** Global hotkey (done), focus restore (done),
+   media pause.
 5. **Optional enrichment.** ICS calendars, Outlook, Nearby map/place search.
 6. **QA matrix.** CI smoke on both architectures plus a manual pass for window
    controls, file drops, shortcuts, install/update/uninstall and DPI.

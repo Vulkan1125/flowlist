@@ -3,14 +3,17 @@
 //! GPUI has no global-shortcut API of its own. On macOS the smallest stable
 //! route is Carbon's `RegisterEventHotKey`, which keeps working while another
 //! app has focus and needs no Accessibility permission (unlike NSEvent global
-//! monitors). The callback only posts to a channel; the actual window work
-//! happens on GPUI's foreground thread.
+//! monitors). On Windows a dedicated thread calls `RegisterHotKey` and pumps
+//! its own message queue for `WM_HOTKEY`. In both cases the callback only
+//! posts to a channel; the actual window work happens on GPUI's foreground
+//! thread.
 //!
-//! Everywhere else registration simply reports "not available" and the app
-//! keeps working with the in-window capture bar.
+//! Other platforms report "not available" and keep the in-window capture bar.
 
 /// Control + Option + Space, the quick-entry chord.
+#[cfg(any(target_os = "macos", test))]
 const CAPTURE_KEY_CODE: u32 = 49; // kVK_Space
+#[cfg(any(target_os = "macos", test))]
 const CAPTURE_MODIFIERS: u32 = 0x1000 | 0x0800; // controlKey | optionKey
 
 #[cfg(target_os = "macos")]
@@ -126,7 +129,68 @@ mod platform {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+mod platform {
+    use std::sync::mpsc;
+
+    use futures::channel::mpsc::{UnboundedReceiver, unbounded};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VK_SPACE,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};
+
+    const HOTKEY_ID: i32 = 1;
+
+    pub(super) fn register() -> Option<UnboundedReceiver<()>> {
+        let (sender, receiver) = unbounded();
+        // RegisterHotKey needs a thread with a message queue and posts
+        // WM_HOTKEY to that thread, so keep a dedicated one alive. The ready
+        // channel makes registration synchronous for the caller.
+        let (ready_tx, ready_rx) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("flowlist-hotkey".into())
+            .spawn(move || {
+                let registered = unsafe {
+                    RegisterHotKey(
+                        None,
+                        HOTKEY_ID,
+                        MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
+                        VK_SPACE.0 as u32,
+                    )
+                };
+                let ok = registered.is_ok();
+                let _ = ready_tx.send(ok);
+                if !ok {
+                    eprintln!(
+                        "flowlist: could not register Ctrl+Alt+Space; it may already be in use"
+                    );
+                    return;
+                }
+                loop {
+                    let mut message = MSG::default();
+                    let result = unsafe { GetMessageW(&mut message, None, 0, 0) };
+                    if result.0 <= 0 {
+                        break;
+                    }
+                    if message.message == WM_HOTKEY && message.wParam.0 as i32 == HOTKEY_ID {
+                        if sender.unbounded_send(()).is_err() {
+                            break;
+                        }
+                    }
+                }
+                unsafe {
+                    let _ = UnregisterHotKey(None, HOTKEY_ID);
+                }
+            })
+            .ok()?;
+        match ready_rx.recv() {
+            Ok(true) => Some(receiver),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 mod platform {
     use futures::channel::mpsc::UnboundedReceiver;
 

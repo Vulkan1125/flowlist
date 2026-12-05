@@ -4,6 +4,11 @@
 
 ### What's new
 
+- **Quick capture from anywhere on Windows.** Ctrl+Alt+Space opens the
+  floating capture panel over whatever app has focus, and closing it returns
+  focus to that window. Windows registers the chord with `RegisterHotKey`;
+  if another app already owns it, the in-window Add task bar still works.
+
 - **Windows reminders are native toasts.** Due tasks and project reminders now
   appear as Windows notifications while Flowlist is running, with the app name
   and icon. The installer registers the AppUserModelID required by Windows;

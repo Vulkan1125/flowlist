@@ -60,7 +60,7 @@ pub struct QuickCapture {
     theme: Theme,
     /// The app that was frontmost before the panel opened, so Esc and a plain
     /// capture can hand focus back instead of leaving Flowlist in front.
-    previous_app: Option<i32>,
+    previous_app: Option<isize>,
     buffer: TextBuffer,
     focus_handle: FocusHandle,
     error: Option<String>,
@@ -81,7 +81,7 @@ impl QuickCapture {
     fn new(
         store: Store,
         theme: Theme,
-        previous_app: Option<i32>,
+        previous_app: Option<isize>,
         close_after_paste: bool,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -114,7 +114,7 @@ impl QuickCapture {
     fn reopen(
         &mut self,
         theme: Theme,
-        previous_app: Option<i32>,
+        previous_app: Option<isize>,
         close_after_paste: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -872,7 +872,7 @@ fn activate_app() {}
 
 /// The process in front right now, unless it is Flowlist itself.
 #[cfg(target_os = "macos")]
-pub(super) fn frontmost_app() -> Option<i32> {
+pub(super) fn frontmost_app() -> Option<isize> {
     use objc::runtime::Object;
     use objc::{class, msg_send, sel, sel_impl};
     unsafe {
@@ -891,12 +891,26 @@ pub(super) fn frontmost_app() -> Option<i32> {
         } else {
             msg_send![own, processIdentifier]
         };
-        (pid > 0 && pid != own_pid).then_some(pid)
+        (pid > 0 && pid != own_pid).then_some(pid as isize)
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-pub(super) fn frontmost_app() -> Option<i32> {
+#[cfg(target_os = "windows")]
+pub(super) fn frontmost_app() -> Option<isize> {
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.0.is_null() {
+            return None;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        (pid != 0 && pid != std::process::id()).then_some(hwnd.0 as isize)
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub(super) fn frontmost_app() -> Option<isize> {
     None
 }
 
@@ -904,12 +918,11 @@ pub(super) fn frontmost_app() -> Option<i32> {
 /// Things-style exit: the floating panel disappears and the old window keeps
 /// its focus, so nothing in Flowlist's workspace moves.
 #[cfg(target_os = "macos")]
-pub(super) fn restore_app(pid: i32) {
+pub(super) fn restore_app(pid: isize) {
     use objc::runtime::{BOOL, Object};
     use objc::{class, msg_send, sel, sel_impl};
     unsafe {
-        let running: *mut Object =
-            msg_send![class!(NSRunningApplication), runningApplicationWithProcessIdentifier: pid];
+        let running: *mut Object = msg_send![class!(NSRunningApplication), runningApplicationWithProcessIdentifier: pid as i32];
         if running.is_null() {
             return;
         }
@@ -922,8 +935,23 @@ pub(super) fn restore_app(pid: i32) {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-pub(super) fn restore_app(_pid: i32) {}
+#[cfg(target_os = "windows")]
+pub(super) fn restore_app(hwnd: isize) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow,
+    };
+    let hwnd = HWND(hwnd as *mut core::ffi::c_void);
+    unsafe {
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+        let _ = SetForegroundWindow(hwnd);
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub(super) fn restore_app(_hwnd: isize) {}
 
 /// Give the panel square corners and keep it above the work behind it. GPUI
 /// opens a titled window even when the titlebar is hidden, and macOS rounds

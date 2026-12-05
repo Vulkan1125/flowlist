@@ -48,7 +48,7 @@ pub struct Reminder {
     /// The app that owned the screen before the reminder appeared, restored
     /// after Complete, Snooze, Dismiss or Esc. Opening the task keeps Flowlist
     /// in front instead.
-    previous_app: Option<i32>,
+    previous_app: Option<isize>,
     focus_handle: FocusHandle,
 }
 
@@ -59,7 +59,7 @@ impl Reminder {
         backdrop: ReminderBackdrop,
         snooze_minutes: u32,
         tasks: Vec<ReminderTask>,
-        previous_app: Option<i32>,
+        previous_app: Option<isize>,
         pause_media: bool,
         cx: &mut Context<Self>,
     ) -> Self {
