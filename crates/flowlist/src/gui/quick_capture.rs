@@ -692,7 +692,7 @@ impl Render for QuickCapture {
             // made small text look soft against the desktop behind it.
             .bg(theme.bg)
             .text_color(theme.text)
-            .font_family("SF Pro Text")
+            .font_family(super::theme::UI_FONT)
             .track_focus(&self.focus_handle)
             .cursor(CursorStyle::Arrow)
             .on_key_down(cx.listener(Self::on_key_down))
@@ -1145,7 +1145,7 @@ fn text_width(text: &str, theme: Theme, window: &mut Window) -> f32 {
         len: text.len(),
         font: Font {
             weight: FontWeight::NORMAL,
-            ..font("SF Pro Text")
+            ..font(super::theme::UI_FONT)
         },
         color: theme.text,
         background_color: None,

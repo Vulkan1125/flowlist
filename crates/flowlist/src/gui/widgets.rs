@@ -40,7 +40,7 @@ pub fn fit_head(
             len: value.len(),
             font: gpui::Font {
                 weight,
-                ..gpui::font("SF Pro Text")
+                ..gpui::font(super::theme::UI_FONT)
             },
             color,
             background_color: None,
@@ -219,7 +219,7 @@ fn text_field_inner(
         // the hidden copy must match or clicks land on the wrong character.
         let style = TextStyle {
             color: theme.text,
-            font_family: "SF Pro Text".into(),
+            font_family: super::theme::UI_FONT.into(),
             font_size: px(14.).into(),
             line_height: px(28.).into(),
             ..Default::default()
@@ -532,7 +532,7 @@ fn text_area_inner(
 
     let text_style = TextStyle {
         color: theme.text,
-        font_family: "SF Pro Text".into(),
+        font_family: super::theme::UI_FONT.into(),
         font_size: px(font_size).into(),
         line_height: px(line_height).into(),
         ..Default::default()

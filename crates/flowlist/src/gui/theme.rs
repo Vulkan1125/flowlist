@@ -9,6 +9,32 @@ use gpui::{Hsla, rgb, rgba, transparent_black};
 
 use flowlist_core::model::Priority;
 
+/// The UI face on this platform. Windows uses Segoe UI rather than relying on
+/// a missing-font fallback; Linux uses the usual Noto stack.
+pub const UI_FONT: &str = if cfg!(target_os = "macos") {
+    "SF Pro Text"
+} else if cfg!(target_os = "windows") {
+    "Segoe UI"
+} else {
+    "Noto Sans"
+};
+
+pub const DISPLAY_FONT: &str = if cfg!(target_os = "macos") {
+    "SF Pro Display"
+} else if cfg!(target_os = "windows") {
+    "Segoe UI"
+} else {
+    "Noto Sans"
+};
+
+pub const MONO_FONT: &str = if cfg!(target_os = "macos") {
+    "Menlo"
+} else if cfg!(target_os = "windows") {
+    "Consolas"
+} else {
+    "Noto Sans Mono"
+};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Appearance {
     Light,

@@ -28,6 +28,10 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
 - Themes, light/dark, the settings sheet, the in-app quick-capture window.
 - Attachments, folders and URLs open through the Windows shell
   (`ShellExecuteW`), including paths with spaces.
+- UI type uses Segoe UI (Consolas for code) instead of relying on a missing SF
+  Pro fallback.
+- The GPUI Windows drop target is wired to the content and inspector file-drop
+  handlers; a manual Explorer drop test is still on the QA list.
 - CLI, `install-cli`, PowerShell completions, mobile server.
 
 ## Deliberately stubbed or missing
@@ -45,7 +49,7 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
 | Updates | GitHub check, `open` on macOS | download, replace, relaunch |
 | Uninstall/startup | gated | Settings > Apps, Task Scheduler/Run key |
 | Mobile server agent | gated ("macOS-only for now") | login task |
-| Fonts / emoji | SF Pro falls back to a Windows font | Segoe UI stack; emoji verification |
+| Emoji / high DPI / IME | not exercised | verify Segoe UI Emoji, 100–200% scaling, IME |
 | High DPI / IME | not yet exercised | 100–200% scaling, IME, clipboard |
 
 The missing features are **not accidental breakage**: they are macOS-only

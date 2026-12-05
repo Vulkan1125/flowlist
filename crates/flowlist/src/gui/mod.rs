@@ -12879,7 +12879,7 @@ impl Render for FlowlistApp {
             .overflow_hidden()
             .bg(theme.clear)
             .text_color(theme.text)
-            .font_family("SF Pro Text")
+            .font_family(theme::UI_FONT)
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::on_key_down))
             .on_mouse_down(

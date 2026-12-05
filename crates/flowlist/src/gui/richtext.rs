@@ -360,7 +360,7 @@ fn inline_text(
     }
     let text_style = TextStyle {
         color,
-        font_family: "SF Pro Text".into(),
+        font_family: super::theme::UI_FONT.into(),
         font_size: px(size).into(),
         line_height: px(line_height).into(),
         font_weight: weight,

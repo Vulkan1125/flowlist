@@ -4,6 +4,10 @@
 
 ### What's new
 
+- **Windows uses native type.** The UI picks Segoe UI on Windows and
+  Consolas for code, while macOS keeps SF Pro and Menlo. Explorer file drops
+  use GPUI's Windows drop target; a manual drop test is still on the QA list.
+
 - **Windows opens attachments and links.** File paths, folders and http(s)
   addresses now go through `ShellExecuteW`, so links open in the default
   browser and attachments in their normal app instead of looking for macOS's

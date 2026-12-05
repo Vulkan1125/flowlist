@@ -343,7 +343,7 @@ impl Render for Reminder {
             .overflow_hidden()
             .bg(theme.bg)
             .text_color(theme.text)
-            .font_family("SF Pro Display")
+            .font_family(super::theme::DISPLAY_FONT)
             .track_focus(&self.focus_handle)
             .cursor(CursorStyle::Arrow)
             .on_key_down(cx.listener(Self::on_key_down))

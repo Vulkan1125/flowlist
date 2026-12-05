@@ -1818,7 +1818,7 @@ impl FlowlistApp {
             px(24.),
             &[TextRun {
                 len: title.len(),
-                font: font("SF Pro Text").bold(),
+                font: font(super::theme::UI_FONT).bold(),
                 color: theme.text,
                 background_color: None,
                 underline: None,

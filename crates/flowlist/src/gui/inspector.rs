@@ -4651,7 +4651,7 @@ impl FlowlistApp {
             .child(
                 titled(
                     "notes-code",
-                    div().child("`").font_family("Menlo"),
+                    div().child("`").font_family(super::theme::MONO_FONT),
                     "Code",
                 )
                 .flow_tip(self, cx, theme, platform_keys("Inline code (⌘`)"))
