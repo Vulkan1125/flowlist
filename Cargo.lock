@@ -1823,6 +1823,7 @@ dependencies = [
  "chrono",
  "clap",
  "clap_complete",
+ "embed-resource",
  "flowlist-core",
  "futures",
  "getrandom 0.3.4",

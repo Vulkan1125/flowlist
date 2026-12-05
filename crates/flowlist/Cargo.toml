@@ -7,6 +7,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 default-run = "flowlist"
+build = "build.rs"
 
 [[bin]]
 name = "flowlist"
@@ -37,6 +38,9 @@ terminal_size.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
 winreg = "0.55"
+
+[build-dependencies]
+embed-resource = "3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block = "0.1"

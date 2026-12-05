@@ -4,6 +4,10 @@
 
 ### What's new
 
+- **Windows has a real app icon and version.** The release executable embeds the
+  16–256 px Flowlist icon plus FileVersion/ProductVersion metadata, so Explorer,
+  the taskbar and Settings > Apps no longer show a generic binary.
+
 - **Space types in Windows text fields.** The capture bar, filters and settings
   fields now accept spaces. Previously a space was reported without its
   character, so it fell through to the list shortcut and showed "Select a task

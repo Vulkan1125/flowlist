@@ -34,6 +34,9 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
   handlers; a manual Explorer drop test is still on the QA list.
 - The first window is clamped to the display work area, so a library moved
   from macOS with a 1254x1404 window still fits a 1080p screen.
+- The executable carries `Flowlist.ico` (16–256 px) and FileVersion/ProductVersion
+  resources, so Explorer, the taskbar and Settings > Apps show the real name and
+  icon instead of the generic executable.
 - A plain space types into the capture bar, filters and settings fields. GPUI's
   Windows backend names space as a key but used to omit its character, so the
   space leaked through to the list shortcut that completes the selected task.
@@ -54,7 +57,7 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
 | Media pause | no-op stub | Windows media session |
 | Calendar | EventKit stub | shared ICS source, optional Outlook/Graph |
 | Nearby map | schematic fallback; no place search | OSM/MapTiler or raster tiles |
-| App icon / installer | no `.ico`, no installer | Inno or WiX/MSIX with x64+ARM64 selection |
+| Installer | icon is embedded; no installer yet | Inno or WiX/MSIX with x64+ARM64 selection |
 | Updates | GitHub check, `open` on macOS | download, replace, relaunch |
 | Uninstall/startup | gated | Settings > Apps, Task Scheduler/Run key |
 | Mobile server agent | gated ("macOS-only for now") | login task |
@@ -70,8 +73,8 @@ task data and editing paths are shared and already work.
 1. **Desktop chrome and input.** Caption buttons (done), Ctrl shortcuts (done),
    file/URL opening (done), Explorer drag/drop, fonts/emoji, DPI, hide dead
    macOS-only settings.
-2. **Packaging.** `.ico`, x64+ARM64 installer, updates, uninstall, startup,
-   signing. A single installer should install the matching executable.
+2. **Packaging.** `.ico` (done), x64+ARM64 installer, updates, uninstall,
+   startup, signing. A single installer should install the matching executable.
 3. **Notifications and reminders.** Toasts, full-screen reminder, scheduled
    alerts.
 4. **Quick capture and media.** Global hotkey, focus restore, media pause.
