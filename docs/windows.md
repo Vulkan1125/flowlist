@@ -32,6 +32,8 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
   Pro fallback.
 - The GPUI Windows drop target is wired to the content and inspector file-drop
   handlers; a manual Explorer drop test is still on the QA list.
+- The first window is clamped to the display work area, so a library moved
+  from macOS with a 1254x1404 window still fits a 1080p screen.
 - Settings hides the macOS-only backends rather than showing dead switches:
   Reminders, Calendar, Mobile, Dock icon, custom background, Updates and
   Uninstall. The Windows installer/notification work will bring them back.

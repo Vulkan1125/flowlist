@@ -13479,6 +13479,20 @@ fn open_main_window(
     requested: gpui::Size<gpui::Pixels>,
     test_float: bool,
 ) -> Result<gpui::WindowHandle<FlowlistApp>> {
+    // A library moved from macOS can carry a 1254x1404 window. Clamp it to the
+    // Windows work area so the first launch is not taller than the screen.
+    #[cfg(target_os = "windows")]
+    let requested = {
+        let mut requested = requested;
+        if let Some(display) = cx.primary_display() {
+            let visible = display.visible_bounds();
+            let max_width = (f32::from(visible.size.width) - 40.0).max(880.0);
+            let max_height = (f32::from(visible.size.height) - 80.0).max(560.0);
+            requested.width = requested.width.min(px(max_width));
+            requested.height = requested.height.min(px(max_height));
+        }
+        requested
+    };
     let bounds = Bounds::centered(None, requested, cx);
     let kind = if test_float {
         WindowKind::Floating
