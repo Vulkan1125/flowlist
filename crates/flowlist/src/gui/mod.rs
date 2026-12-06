@@ -8366,6 +8366,15 @@ impl FlowlistApp {
             self.open_modal(modals::Modal::place_search(self), cx);
             return;
         }
+        if command_modifier(&mods) && stroke.key == "." && self.modal.is_none() {
+            self.header_menu_open = !self.header_menu_open;
+            self.header_menu_cursor = 0;
+            self.view_menu_open = false;
+            self.priority_menu_open = false;
+            self.sidebar_menu = None;
+            cx.notify();
+            return;
+        }
         if command_modifier(&mods) && stroke.key == "o" && self.modal.is_none() {
             if mods.shift {
                 self.open_modal(
@@ -12523,7 +12532,7 @@ impl FlowlistApp {
                             .child(
                                 div()
                                     .id("header-more")
-                                    .flow_tip(self, cx, theme, "More")
+                                    .flow_tip(self, cx, theme, platform_keys("More (⌘.)"))
                                     .child(widgets::icon_button(
                                         theme,
                                         Icon::More,
