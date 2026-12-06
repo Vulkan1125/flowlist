@@ -102,12 +102,11 @@ debug binary fails at startup with `Error creating DirectWriteTextSystem`.
 | Media pause | pauses the current Windows media session | verify Spotify/browser; report players without a session |
 | Calendar | EventKit stub | shared ICS source, optional Outlook/Graph |
 | Nearby map | schematic fallback; no place search | OSM/MapTiler or raster tiles |
-| Installer | script and CI job written; not yet run | install, upgrade and uninstall on x64 + ARM64 |
-| Updates | downloads and runs the Windows installer | verify in-place update from a real release |
-| Uninstall/startup | Settings > Apps uninstall; About toggles HKCU Run | verify login launch and uninstall |
+| Installer | x64 silent install/run/uninstall green in CI; ARM64 install/run/uninstall green in the VM | verify upgrade from a published release |
+| Updates | downloads and runs the Windows installer | verify in-place update from a real release asset |
+| Uninstall/startup | uninstall verified on ARM64; startup writes the HKCU Run key | verify the login launch |
 | Mobile server agent | gated ("macOS-only for now") | login task |
-| Emoji / high DPI / IME | not exercised | verify Segoe UI Emoji, 100–200% scaling, IME |
-| High DPI / IME | not yet exercised | 100–200% scaling, IME, clipboard |
+| Emoji / high DPI / IME | not exercised | verify Segoe UI Emoji, 100–200% scaling, IME, clipboard |
 
 The missing features are **not accidental breakage**: they are macOS-only
 backends that currently return no-ops or a clear "not available" message. The
@@ -118,10 +117,10 @@ task data and editing paths are shared and already work.
 1. **Desktop chrome and input.** Caption buttons (done), Ctrl shortcuts (done),
    file/URL opening (done), Explorer drag/drop, fonts/emoji, DPI, hide dead
    macOS-only settings.
-2. **Packaging.** `.ico` (done), x64+ARM64 installer (done, CI run pending),
-   updates (done), uninstall (Settings > Apps), startup (done), signing. A
-   single installer installs the matching executable and provides the
-   Settings > Apps uninstall entry.
+2. **Packaging.** `.ico` (done), x64+ARM64 installer (done), updates (done),
+   uninstall (Settings > Apps, verified), startup (done), signing. A single
+   installer installs the matching executable and provides the Settings > Apps
+   uninstall entry.
 3. **Notifications and reminders.** Toasts (done for a running app),
    full-screen reminder (done), click-to-open (done), opt-in background
    reminders while minimized (done).
@@ -144,6 +143,13 @@ task data and editing paths are shared and already work.
   native “Flowlist — Toast verification” notification.
 - Toast activation now carries the library path, so clicking a toast from a
   custom `--data-dir` instance can find and focus that instance.
+- The Windows header was checked live: the leading utility group, centered
+  search, toolbar, divider and native-sized caption buttons no longer overlap;
+  close hover uses the saturated Windows red.
+- The earlier white empty-state overlay could not be reproduced with the mouse
+  away. Window enumeration at the due moment found only the main Flowlist
+  window, so it was most likely a Windows taskbar thumbnail/compositor overlay,
+  not an app window.
 
 ## Acceptance for the first Windows beta
 
