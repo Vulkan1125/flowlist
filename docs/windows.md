@@ -1,5 +1,9 @@
 # Windows readiness
 
+**Status: public beta (0.15.0).** The installer and executables are unsigned,
+and the macOS-only backends below are not in this build. The beta is a GitHub
+pre-release, so it is not offered as an in-app update yet.
+
 Flowlist has a native Windows build for **x64** and **ARM64**. The core
 (task/project/tag library, undo, CLI and mobile server) is shared and covered by
 the same tests; the macOS-specific desktop integrations are either replaced or

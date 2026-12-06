@@ -1,12 +1,13 @@
 # Flowlist
 
-**A fast, local-first task manager for macOS and Android.** Inbox, projects,
-tags, repeats, reviews and a floating capture panel in one native window. A
-phone app uses the same library — Android is in development but already usable
-daily — and the `flowlist` CLI and MCP server expose it to scripts and AI
-assistants.
+**A fast, local-first task manager for macOS, Windows (beta) and Android.**
+Inbox, projects, tags, repeats, reviews and a floating capture panel in one
+native window. A phone app uses the same library — Android is in development
+but already usable daily — and the `flowlist` CLI and MCP server expose it to
+scripts and AI assistants.
 
 **[Download the latest release](https://github.com/Vulkan1125/flowlist/releases/latest)**
+· [Windows beta](https://github.com/Vulkan1125/flowlist/releases)
 · [Wiki](https://github.com/Vulkan1125/flowlist/wiki)
 · [Using the GUI](https://github.com/Vulkan1125/flowlist/wiki/Using-the-GUI)
 · [CLI](https://github.com/Vulkan1125/flowlist/wiki/Using-the-CLI)
@@ -30,8 +31,23 @@ Settings → Appearance.*
    `/Applications/Flowlist.app/Contents/MacOS/flowlist install-cli` once.
 5. Requires macOS 13 or later.
 
-Your library lives in `~/Library/Application Support/Flowlist`. Nothing is
-uploaded; there is no account, no sync service and no telemetry.
+### Windows (beta)
+
+1. Download `Flowlist-0.15.0-windows-setup.exe` from the
+   [releases page](https://github.com/Vulkan1125/flowlist/releases). The beta is
+   marked **Pre-release**.
+2. Run the setup. It installs per user and picks the native x64 or ARM64 build.
+   The beta is unsigned, so Windows shows “Unknown publisher” — choose
+   **More info → Run anyway**.
+3. Requires Windows 11. The library lives in `%APPDATA%\Flowlist`.
+
+Not on Windows yet: calendar events, map tiles and place search, and the mobile
+login item. Explorer drag/drop, high-DPI/IME and Focus Assist still need a full
+verification pass; see [docs/windows.md](docs/windows.md).
+
+Your library lives in `~/Library/Application Support/Flowlist` on macOS and
+`%APPDATA%\Flowlist` on Windows. Nothing is uploaded; there is no account, no
+sync service and no telemetry.
 
 ## What you get
 
@@ -193,7 +209,7 @@ tool list and examples.
 
 ## Build from source
 
-Requires Rust 1.88+ and macOS 13+.
+Requires Rust 1.88+ and macOS 13+ (or Windows 11 for the Windows build).
 
 ```sh
 cargo build --release

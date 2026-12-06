@@ -1,6 +1,24 @@
 # Changelog
 
-## Unreleased
+## 0.15.0 — Windows beta
+
+The first public Windows build, for x64 and ARM64. It is a **beta**: the
+installer is unsigned, and the macOS-only backends below are not in this build.
+macOS stays on 0.14.0.
+
+### Not in this beta
+
+- **Calendar events.** The macOS EventKit backend has no Windows counterpart;
+  the Calendar section is hidden. An ICS source is planned.
+- **Nearby map tiles and place search.** Nearby shows the schematic fallback
+  only.
+- **The mobile server as a login item.** `flowlist serve` works, but Windows
+  does not install the background agent.
+- **A signed installer.** Windows shows “Unknown publisher” until a certificate
+  is added; choose **More info → Run anyway**.
+- **Full verification.** Explorer drag/drop, emoji/IME, 100–200% scaling, Focus
+  Assist, media pause across players, sign-in start and in-place updates are
+  implemented but not yet exercised end to end.
 
 ### What's new
 
@@ -98,8 +116,8 @@
 - **A Windows installer for both architectures.** One per-user setup contains
   the native x64 and ARM64 executables, installs the right one, adds a Start
   menu entry and a Settings > Apps uninstall entry.
-  It leaves the library in place. The installer is built by CI and has not been
-  released yet.
+  It leaves the library in place. The installer is built by CI and attached to
+  this beta release.
 
 - **Windows has a real app icon and version.** The release executable embeds the
   16–256 px Flowlist icon plus FileVersion/ProductVersion metadata, so Explorer,
