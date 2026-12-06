@@ -534,28 +534,34 @@ fn menu_position(
     )
 }
 
-/// Place a dropdown below its anchor, or flip it above when the bottom of the
-/// window would otherwise cut it off. Used by the inspector's Add Notification
-/// control, which sits near the bottom edge.
-fn menu_position_flip(
+/// Place a dropdown above its anchor when there is room, letting the card take
+/// its natural height. The inspector's Add Notification control sits at the
+/// bottom of the panel, so growing upward keeps the card right against the row
+/// without guessing how tall the menu will be. On a short window, where the
+/// row is near the top, it falls back to dropping down instead.
+///
+/// Returns the left edge, the vertical offset, and whether that offset is from
+/// the bottom of the window rather than the top.
+fn menu_position_above(
     anchor: Bounds<gpui::Pixels>,
     viewport: (f32, f32),
     width: f32,
-    height: f32,
-) -> (f32, f32) {
+    max_height: f32,
+) -> (f32, f32, bool) {
     const INSET: f32 = 8.0;
     let x = f32::from(anchor.origin.x)
         .min((viewport.0 - width - INSET).max(0.0))
         .max(0.0);
-    let below = f32::from(anchor.origin.y) + f32::from(anchor.size.height) + 4.0;
-    let y = if below + height <= viewport.1 - INSET {
-        below
+    let top = f32::from(anchor.origin.y);
+    if top >= max_height + INSET {
+        (x, (viewport.1 - top + 4.0).max(INSET), true)
     } else {
-        (f32::from(anchor.origin.y) - 4.0 - height)
-            .min(viewport.1 - height - INSET)
-            .max(INSET)
-    };
-    (x, y)
+        (
+            x,
+            top + f32::from(anchor.size.height) + 4.0,
+            false,
+        )
+    }
 }
 
 /// Right-anchor a dropdown to its chip with a small inset. The trigger keeps a
@@ -13206,17 +13212,19 @@ impl Render for FlowlistApp {
         if let Some(target) = self.notification_menu.clone()
             && let Some(anchor) = self.notification_anchor.get()
         {
-            let (x, y) = menu_position_flip(anchor, viewport, 210.0, 210.0);
-            root = root.child(fade_in(
-                "notification-menu-fade",
-                div()
-                    .id("notification-menu-layer")
-                    .absolute()
-                    .occlude()
-                    .left(px(x))
-                    .top(px(y))
-                    .child(self.render_notification_menu(&target, cx)),
-            ));
+            let (x, y, above) = menu_position_above(anchor, viewport, 210.0, 260.0);
+            let mut layer = div()
+                .id("notification-menu-layer")
+                .absolute()
+                .occlude()
+                .left(px(x))
+                .child(self.render_notification_menu(&target, cx));
+            layer = if above {
+                layer.bottom(px(y))
+            } else {
+                layer.top(px(y))
+            };
+            root = root.child(fade_in("notification-menu-fade", layer));
         }
         if let Some((id, menu)) = self.repeat_menu.clone()
             && let Some(anchor) = self

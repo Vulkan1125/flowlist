@@ -68,8 +68,8 @@
   panes in light mode.
 
 - **Menus read their position and active tab.** The inspector's Add
-  Notification menu anchors to the whole row and flips above it near the
-  bottom of the window. The View popover's Sort/Group/Layout tabs now have a
+  Notification menu anchors to the whole row and grows upward from it, so it
+  sits against the control instead of floating at the top of the window. The View popover's Sort/Group/Layout tabs now have a
   tinted active background, accent underline and semibold label.
 
 - **The title bar has a More menu.** Help, Settings, Appearance and their
