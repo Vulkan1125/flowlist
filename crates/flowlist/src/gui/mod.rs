@@ -534,6 +534,30 @@ fn menu_position(
     )
 }
 
+/// Place a dropdown below its anchor, or flip it above when the bottom of the
+/// window would otherwise cut it off. Used by the inspector's Add Notification
+/// control, which sits near the bottom edge.
+fn menu_position_flip(
+    anchor: Bounds<gpui::Pixels>,
+    viewport: (f32, f32),
+    width: f32,
+    height: f32,
+) -> (f32, f32) {
+    const INSET: f32 = 8.0;
+    let x = f32::from(anchor.origin.x)
+        .min((viewport.0 - width - INSET).max(0.0))
+        .max(0.0);
+    let below = f32::from(anchor.origin.y) + f32::from(anchor.size.height) + 4.0;
+    let y = if below + height <= viewport.1 - INSET {
+        below
+    } else {
+        (f32::from(anchor.origin.y) - 4.0 - height)
+            .min(viewport.1 - height - INSET)
+            .max(INSET)
+    };
+    (x, y)
+}
+
 /// Right-anchor a dropdown to its chip with a small inset. The trigger keeps a
 /// fixed width, so the card stays put; the inset keeps the card from sitting
 /// flush against the chip's edge while the viewport clamps still protect a
@@ -13182,7 +13206,7 @@ impl Render for FlowlistApp {
         if let Some(target) = self.notification_menu.clone()
             && let Some(anchor) = self.notification_anchor.get()
         {
-            let (x, y) = menu_position(anchor, viewport, 210.0, 280.0);
+            let (x, y) = menu_position_flip(anchor, viewport, 210.0, 210.0);
             root = root.child(fade_in(
                 "notification-menu-fade",
                 div()

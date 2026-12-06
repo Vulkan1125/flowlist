@@ -1758,26 +1758,29 @@ impl FlowlistApp {
                         );
                     }
                 })
-                .id("notification-add")
-                .flex()
-                .items_center()
-                .justify_between()
-                .h(px(28.))
-                .px_2()
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
-                .bg(theme.field)
-                .text_xs()
-                .text_color(theme.text_dim)
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.hover))
-                .child("Add Notification")
-                .child(icons::icon(Icon::ChevronDown, 10.0, theme.text_faint))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.notification_menu = Some(add_target.clone());
-                    cx.notify();
-                })),
+                .child(
+                    div()
+                        .id("notification-add")
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .h(px(28.))
+                        .px_2()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(theme.border)
+                        .bg(theme.field)
+                        .text_xs()
+                        .text_color(theme.text_dim)
+                        .cursor_pointer()
+                        .hover(|style| style.bg(theme.hover))
+                        .child("Add Notification")
+                        .child(icons::icon(Icon::ChevronDown, 10.0, theme.text_faint))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.notification_menu = Some(add_target.clone());
+                            cx.notify();
+                        })),
+                ),
         );
         body.into_any_element()
     }

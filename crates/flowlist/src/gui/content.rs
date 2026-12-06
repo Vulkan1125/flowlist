@@ -2354,8 +2354,15 @@ impl FlowlistApp {
                     .justify_center()
                     .gap_1()
                     .rounded_sm()
-                    .bg(if active { theme.raised } else { theme.clear })
+                    .bg(if active { theme.selection } else { theme.clear })
+                    .border_b_2()
+                    .border_color(if active { theme.accent } else { theme.clear })
                     .text_xs()
+                    .font_weight(if active {
+                        gpui::FontWeight::SEMIBOLD
+                    } else {
+                        gpui::FontWeight::NORMAL
+                    })
                     .text_color(if active { theme.accent } else { theme.text_dim })
                     .cursor_pointer()
                     .hover(|style| style.bg(theme.hover))

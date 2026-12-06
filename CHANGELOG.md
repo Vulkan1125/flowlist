@@ -62,6 +62,11 @@
   one strip. Close uses a saturated Windows red on hover rather than the
   theme's muted danger colour.
 
+- **Menus read their position and active tab.** The inspector's Add
+  Notification menu anchors to the whole row and flips above it near the
+  bottom of the window. The View popover's Sort/Group/Layout tabs now have a
+  tinted active background, accent underline and semibold label.
+
 - **The title bar has a More menu.** Help, Settings, Appearance and their
   shortcuts now live behind a single `⋯` button in the leading group. The
   toolbar keeps Add task, undo/redo and the inspector, while the window
