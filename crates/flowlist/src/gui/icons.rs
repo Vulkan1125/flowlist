@@ -118,10 +118,11 @@ pub enum Icon {
     Stethoscope,
     Telescope,
     Video,
+    More,
 }
 
 impl Icon {
-    pub const ALL: [Icon; 107] = [
+    pub const ALL: [Icon; 108] = [
         Icon::Inbox,
         Icon::Projects,
         Icon::Forecast,
@@ -229,6 +230,7 @@ impl Icon {
         Icon::Stethoscope,
         Icon::Telescope,
         Icon::Video,
+        Icon::More,
     ];
 
     pub fn path(self) -> &'static str {
@@ -340,6 +342,7 @@ impl Icon {
             Icon::Stethoscope => "icons/stethoscope.svg",
             Icon::Telescope => "icons/telescope.svg",
             Icon::Video => "icons/video.svg",
+            Icon::More => "icons/more.svg",
         }
     }
 
@@ -638,6 +641,9 @@ impl Icon {
             Icon::Video => {
                 r#"<path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5" /> <rect x="2" y="6" width="14" height="12" rx="2" />"#
             }
+            Icon::More => {
+                r#"<circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/>"#
+            }
         }
     }
 }
@@ -700,7 +706,7 @@ mod tests {
 
     #[test]
     fn icon_set_is_complete_and_unique() {
-        assert_eq!(Icon::ALL.len(), 107);
+        assert_eq!(Icon::ALL.len(), 108);
         let mut paths: Vec<&str> = Icon::ALL.iter().map(|icon| icon.path()).collect();
         paths.sort_unstable();
         paths.dedup();

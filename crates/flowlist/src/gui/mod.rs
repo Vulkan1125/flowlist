@@ -970,6 +970,10 @@ pub struct FlowlistApp {
     follow_system: bool,
     /// Per-perspective sort/group/filter memory.
     view_options: std::collections::BTreeMap<String, session::ViewOptions>,
+    /// The title-bar overflow: appearance, settings and help.
+    header_menu_open: bool,
+    header_menu_cursor: usize,
+    header_menu_anchor: Rc<Cell<Option<Bounds<gpui::Pixels>>>>,
     /// The content-header View popover. Sorting, grouping and layout share it.
     view_menu_open: bool,
     view_menu_tab: ViewMenuTab,
@@ -1638,6 +1642,9 @@ impl FlowlistApp {
             empty_note: Rc::new(RefCell::new(None)),
             follow_system,
             view_options,
+            header_menu_open: false,
+            header_menu_cursor: 0,
+            header_menu_anchor: Rc::new(Cell::new(None)),
             view_menu_open: false,
             view_menu_tab: ViewMenuTab::Sort,
             priority_menu_open: false,
@@ -7227,6 +7234,8 @@ impl FlowlistApp {
     }
 
     fn open_modal(&mut self, modal: modals::Modal, cx: &mut Context<Self>) {
+        self.header_menu_open = false;
+        self.header_menu_cursor = 0;
         self.pending_modal = None;
         self.modal_error = None;
         // Settings previews theme changes live, so remember what to put back
@@ -8703,6 +8712,29 @@ impl FlowlistApp {
                     self.traffic_lights_visible = *traffic_lights;
                 }
                 cx.notify();
+                return;
+            }
+            if self.header_menu_open {
+                match stroke.key.as_str() {
+                    "escape" => {
+                        self.header_menu_open = false;
+                        self.header_menu_cursor = 0;
+                        cx.notify();
+                    }
+                    "down" | "j" => {
+                        self.header_menu_cursor = (self.header_menu_cursor + 1) % 3;
+                        cx.notify();
+                    }
+                    "up" | "k" => {
+                        self.header_menu_cursor = (self.header_menu_cursor + 2) % 3;
+                        cx.notify();
+                    }
+                    "enter" | "return" => {
+                        let index = self.header_menu_cursor;
+                        self.header_menu_activate(index, cx);
+                    }
+                    _ => {}
+                }
                 return;
             }
             if let Some(field) = self.view_menu {
@@ -12152,69 +12184,6 @@ impl FlowlistApp {
 
     /// Put a small title under a header icon when the toolbar-label setting is
     /// on. Search deliberately never goes through this.
-    /// Help, settings and appearance controls. Windows places these before
-    /// the search so the right edge can belong entirely to the window
-    /// controls; macOS keeps them in the trailing group.
-    fn header_utility_icons(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = self.theme;
-        let dark = theme.appearance() == theme::Appearance::Dark;
-        div()
-            .ml_2()
-            .flex()
-            .items_center()
-            .gap_1()
-            .child(
-                div()
-                    .id("help")
-                    .flow_tip(self, cx, theme, "Keyboard and mouse help (?)")
-                    .child(self.with_header_label(
-                        widgets::icon_button(theme, Icon::Help, false),
-                        "Help",
-                    ))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.open_modal(modals::Modal::Help, cx)
-                    })),
-            )
-            .child(
-                div()
-                    .id("settings")
-                    .flow_tip(self, cx, theme, platform_keys("Settings (⌘,)"))
-                    .child(self.with_header_label(
-                        widgets::icon_button(theme, Icon::Settings, false),
-                        "Settings",
-                    ))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.open_modal(modals::Modal::settings(this), cx)
-                    })),
-            )
-            .child(
-                div()
-                    .id("theme-mode")
-                    .flow_tip(
-                        self,
-                        cx,
-                        theme,
-                        if dark {
-                            platform_keys("Switch to light mode (⌘T)")
-                        } else {
-                            platform_keys("Switch to dark mode (⌘T)")
-                        },
-                    )
-                    .child(self.with_header_label(
-                        widgets::icon_button(
-                            theme,
-                            if dark { Icon::Sun } else { Icon::Moon },
-                            false,
-                        ),
-                        if dark { "Light" } else { "Dark" },
-                    ))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.toggle_appearance();
-                        cx.notify();
-                    })),
-            )
-    }
-
     fn with_header_label(&self, content: impl IntoElement, label: &'static str) -> AnyElement {
         if !self.show_toolbar_labels {
             return content.into_any_element();
@@ -12388,6 +12357,85 @@ impl FlowlistApp {
             .into_any_element()
     }
 
+    fn header_menu_activate(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.header_menu_open = false;
+        self.header_menu_cursor = 0;
+        match index {
+            0 => self.toggle_appearance(),
+            1 => self.open_modal(modals::Modal::settings(self), cx),
+            2 => self.open_modal(modals::Modal::Help, cx),
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    fn render_header_menu(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let dark = self.theme.appearance() == theme::Appearance::Dark;
+        let rows = [
+            (
+                "appearance",
+                if dark {
+                    "Light appearance"
+                } else {
+                    "Dark appearance"
+                },
+                platform_keys("⌘T"),
+            ),
+            ("settings", "Settings", platform_keys("⌘,")),
+            ("help", "Keyboard and mouse help", "?".to_string()),
+        ];
+        let mut menu = div()
+            .w(px(230.))
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .p_1()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.raised)
+            .shadow_lg();
+        for (index, (id, label, shortcut)) in rows.iter().enumerate() {
+            let active = self.header_menu_cursor == index;
+            menu = menu.child(
+                div()
+                    .id(sid(format!("header-menu:{id}")))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .px_2()
+                    .py_1()
+                    .rounded_sm()
+                    .text_xs()
+                    .text_color(if active {
+                        theme.accent
+                    } else {
+                        theme.text_dim
+                    })
+                    .bg(if active {
+                        theme.selection
+                    } else {
+                        theme.clear
+                    })
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.hover))
+                    .child((*label).to_string())
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.text_faint)
+                            .child(shortcut.clone()),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.header_menu_activate(index, cx)
+                    })),
+            );
+        }
+        menu.into_any_element()
+    }
+
     fn render_header(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let window_width = self.window_size.map_or(1254.0, |(width, _)| width);
@@ -12463,8 +12511,33 @@ impl FlowlistApp {
                             )),
                     )
                     .child(self.focus_eye_button(cx))
-                    .when(cfg!(target_os = "windows"), |this| {
-                        this.child(self.header_utility_icons(cx))
+                    .child({
+                        let anchor = self.header_menu_anchor.clone();
+                        div()
+                            .ml_1()
+                            .on_children_prepainted(move |bounds, _, _| {
+                                if let Some(bounds) = bounds.first() {
+                                    anchor.set(Some(*bounds));
+                                }
+                            })
+                            .child(
+                                div()
+                                    .id("header-more")
+                                    .flow_tip(self, cx, theme, "More")
+                                    .child(widgets::icon_button(
+                                        theme,
+                                        Icon::More,
+                                        self.header_menu_open,
+                                    ))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.header_menu_open = !this.header_menu_open;
+                                        this.header_menu_cursor = 0;
+                                        this.view_menu_open = false;
+                                        this.priority_menu_open = false;
+                                        this.sidebar_menu = None;
+                                        cx.notify();
+                                    })),
+                            )
                     }),
             )
             .child(
@@ -12575,9 +12648,6 @@ impl FlowlistApp {
                             ))
                             .on_click(cx.listener(|this, _, _, cx| this.redo(cx))),
                     )
-                    .when(cfg!(not(target_os = "windows")), |this| {
-                        this.child(self.header_utility_icons(cx))
-                    })
                     .child(
                         div()
                             .id("inspector")
@@ -12995,7 +13065,8 @@ impl Render for FlowlistApp {
         root = root.child(self.render_status(window, cx));
         // Any open dropdown gets a full-window scrim, so a click anywhere
         // closes it instead of leaving an orphan menu behind.
-        if self.view_menu_open
+        if self.header_menu_open
+            || self.view_menu_open
             || self.priority_menu_open
             || self.notification_menu.is_some()
             || self.inspector_priority_menu.is_some()
@@ -13018,6 +13089,8 @@ impl Render for FlowlistApp {
                         cx.listener(|this, _, _, cx| {
                             this.view_closed_on_up = this.view_menu_open;
                             this.priority_closed_on_up = this.priority_menu_open;
+                            this.header_menu_open = false;
+                            this.header_menu_cursor = 0;
                             this.view_menu_open = false;
                             this.priority_menu_open = false;
                             this.notification_menu = None;
@@ -13031,6 +13104,8 @@ impl Render for FlowlistApp {
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(|this, _, _, cx| {
+                            this.header_menu_open = false;
+                            this.header_menu_cursor = 0;
                             this.view_menu_open = false;
                             this.priority_menu_open = false;
                             this.notification_menu = None;
@@ -13078,6 +13153,21 @@ impl Render for FlowlistApp {
                     .left(px(x))
                     .top(px(y))
                     .child(self.render_priority_menu(cx)),
+            ));
+        }
+        if self.header_menu_open
+            && let Some(anchor) = self.header_menu_anchor.get()
+        {
+            let (x, y) = menu_position(anchor, viewport, 230.0, 130.0);
+            root = root.child(fade_in(
+                "header-menu-fade",
+                div()
+                    .id("header-menu-layer")
+                    .absolute()
+                    .occlude()
+                    .left(px(x))
+                    .top(px(y))
+                    .child(self.render_header_menu(cx)),
             ));
         }
         if let Some(target) = self.notification_menu.clone()
