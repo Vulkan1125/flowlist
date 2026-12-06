@@ -12697,7 +12697,7 @@ impl FlowlistApp {
                     )
                     .when(cfg!(not(target_os = "windows")), |this| this.pr_3())
                     .when(cfg!(target_os = "windows"), |this| {
-                        this.child(div().w(px(1.)).h(px(24.)).bg(theme.border).mx_3())
+                        this.child(div().w(px(1.)).h(px(24.)).bg(theme.separator()).mx_3())
                             .child(
                                 div()
                                     .flex()

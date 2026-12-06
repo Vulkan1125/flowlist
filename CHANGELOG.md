@@ -62,6 +62,11 @@
   one strip. Close uses a saturated Windows red on hover rather than the
   theme's muted danger colour.
 
+- **Light-mode separators are visible.** Table column dividers, the titlebar
+  caption separator and the sidebar/inspector edges now use one low-opacity
+  text tone instead of the card border colour, which washed out over the glass
+  panes in light mode.
+
 - **Menus read their position and active tab.** The inspector's Add
   Notification menu anchors to the whole row and flips above it near the
   bottom of the window. The View popover's Sort/Group/Layout tabs now have a

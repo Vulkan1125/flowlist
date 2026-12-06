@@ -4993,7 +4993,7 @@ impl FlowlistApp {
                                 },
                                 column_resize_ghost,
                             )
-                            .child(div().w(px(1.)).h_full().bg(theme.border_soft)),
+                            .child(div().w(px(1.)).h_full().bg(theme.separator())),
                     );
                 }
                 // The divider sits between two columns. The last column has
@@ -5028,7 +5028,7 @@ impl FlowlistApp {
                                 cx.listener(|_, _, _, cx| cx.stop_propagation()),
                             )
                             .on_drag(drag, column_resize_ghost)
-                            .child(div().w(px(1.)).h_full().bg(theme.border_soft)),
+                            .child(div().w(px(1.)).h_full().bg(theme.separator())),
                     );
                 }
                 prefix += width;

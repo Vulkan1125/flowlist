@@ -1271,7 +1271,7 @@ impl FlowlistApp {
             .flex_shrink_0()
             .bg(theme.glass_fill(180.))
             .border_r_1()
-            .border_color(theme.border)
+            .border_color(theme.separator())
             .text_sm()
             .overflow_hidden()
             .on_mouse_down(

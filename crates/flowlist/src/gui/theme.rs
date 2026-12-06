@@ -974,6 +974,13 @@ impl Theme {
         self.appearance
     }
 
+    /// A structural line that stays visible on the glass panes. The raw border
+    /// colours are tuned for card edges; on the tinted content and title bar
+    /// they wash out, especially in light mode.
+    pub fn separator(&self) -> Hsla {
+        self.text_faint.opacity(0.22)
+    }
+
     /// The translucent chrome fill. Panes run this gradient instead of a flat
     /// tint so the glass has a direction, the way Dia's window background
     /// pairs a base tint with an overlay gradient.
