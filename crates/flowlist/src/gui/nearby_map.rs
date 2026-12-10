@@ -195,17 +195,23 @@ pub(super) fn start(
         // MKMapTypeStandard.
         let _: () = msg_send![options, setMapType: 0usize];
         let _: () = msg_send![options, setShowsBuildings: true];
-        if key.dark {
-            let name: *mut Object = msg_send![
-                class!(NSString),
-                stringWithUTF8String: b"NSAppearanceNameDarkAqua\0".as_ptr()
-            ];
-            if !name.is_null() {
-                let appearance: *mut Object =
-                    msg_send![class!(NSAppearance), appearanceNamed: name];
-                if !appearance.is_null() {
-                    let _: () = msg_send![options, setAppearance: appearance];
-                }
+        // Set the appearance explicitly. MapKit otherwise inherits the
+        // process appearance, so a light Flowlist theme on a dark macOS
+        // system would still snapshot a dark map.
+        let appearance_name: &[u8] = if key.dark {
+            b"NSAppearanceNameDarkAqua\0"
+        } else {
+            b"NSAppearanceNameAqua\0"
+        };
+        let name: *mut Object = msg_send![
+            class!(NSString),
+            stringWithUTF8String: appearance_name.as_ptr()
+        ];
+        if !name.is_null() {
+            let appearance: *mut Object =
+                msg_send![class!(NSAppearance), appearanceNamed: name];
+            if !appearance.is_null() {
+                let _: () = msg_send![options, setAppearance: appearance];
             }
         }
 

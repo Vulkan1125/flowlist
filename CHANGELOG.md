@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **The Nearby map follows the app appearance.** MapKit snapshots now set a
+  light or dark appearance explicitly instead of inheriting the system
+  appearance, so a light Flowlist theme on a dark Mac gets a light map.
+
+- **The task list scrollbar drags where you grab it.** The thumb keeps the
+  pointer offset, the bar blocks clicks and drags from reaching the rows
+  behind it, and the wheel still scrolls the list.
+
 ## 0.15.0 — Windows beta
 
 The first public Windows build, for x64 and ARM64. It is a **beta**: the

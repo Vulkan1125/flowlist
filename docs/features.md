@@ -119,7 +119,9 @@ working domain and GUI. This page tracks what is implemented and verified.
       Flag cells edit in place, and the Subtasks cell opens the inspector's
       Subtasks tab when the inspector is open. The Flag cell centres its glyph
       with or without a chevron, and long lists show a thin overlay scrollbar
-      after any scroll that drags, jumps on a track click and retires itself.
+      after any scroll. The thumb keeps the pointer offset while dragging, a
+      track click jumps, and the bar blocks clicks and drags from reaching the
+      rows behind it, while the wheel still scrolls the list.
 - [x] First Available filter (only the next actionable row)
 - [x] Per-perspective sort, grouping, completed and availability memory
 - [x] Separate light and dark main-window backgrounds with a shared opacity
@@ -464,8 +466,9 @@ working domain and GUI. This page tracks what is implemented and verified.
       tag carries its nearby-task count; clicking a pin selects the tag and
       centres the map, clicking a row does the same, and Recenter returns to
       the library location. The map auto-fits the pins within the radius, has
-      zoom controls, drag-to-pan over an overscanned snapshot, follows light
-      and dark appearance, and falls back to distance rings when offline. The
+      zoom controls, drag-to-pan over an overscanned snapshot, follows the
+      app's light and dark appearance even when macOS uses the other one, and
+      falls back to distance rings when offline. The
       map carries a floating place search bar and a status panel with the
       counts and All places; Full map lives in the view header and the map's
       right edge keeps only zoom. All places drops the radius, orders places by

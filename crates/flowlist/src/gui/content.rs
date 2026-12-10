@@ -618,7 +618,6 @@ impl FlowlistApp {
             (viewport * viewport / (viewport + max_offset)).clamp(MIN_THUMB, viewport);
         let travel = (viewport - thumb_height).max(1.0);
         let thumb_top = (scrolled / max_offset) * travel;
-        let thumb_top_window = f32::from(bounds.origin.y) + thumb_top;
         let grab = self.content_scroll_grab.clone();
         let thumb = div()
             .id("content-scroll-thumb")
@@ -632,7 +631,10 @@ impl FlowlistApp {
             .hover(|style| style.bg(theme.text_faint))
             .child(div().size_full())
             .on_drag(DragContentScroll, move |payload, position, window, cx| {
-                let within = (f32::from(position.y) - thumb_top_window).clamp(0.0, thumb_height);
+                // `position` is the grab point inside the thumb, not the
+                // window position. Keep it so the thumb does not jump to
+                // the pointer when the drag starts.
+                let within = f32::from(position.y).clamp(0.0, thumb_height);
                 grab.set(Some(within));
                 content_scroll_ghost(payload, position, window, cx)
             });
@@ -643,6 +645,9 @@ impl FlowlistApp {
             .right_0()
             .h_full()
             .w(px(TRACK_WIDTH))
+            // Keep clicks and drags from reaching the task rows behind the
+            // overlay, but let the wheel keep scrolling the list.
+            .block_mouse_except_scroll()
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
@@ -657,6 +662,7 @@ impl FlowlistApp {
                     let travel = (viewport - thumb_height).max(1.0);
                     let pointer = f32::from(event.position.y - bounds.origin.y);
                     if pointer >= thumb_top && pointer <= thumb_top + thumb_height {
+                        cx.stop_propagation();
                         return;
                     }
                     let top = (pointer - thumb_height / 2.0).clamp(0.0, travel);
