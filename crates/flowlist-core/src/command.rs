@@ -8,11 +8,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::db::{ContainerPosition, DateConflict, Db, OrderKey, Position};
 use crate::error::{Error, Result};
-use crate::ids::{ChecklistId, ContainerId, FolderId, PerspectiveId, ProjectId, TagId, TaskId};
+use crate::ids::{
+    ChecklistId, ContainerId, FolderId, HeadingId, PerspectiveId, ProjectId, TagId, TaskId,
+};
 use crate::model::{
     ChecklistItem, DefaultNotification, Folder, Geo, IconSpec, Perspective, Priority, Project,
-    ProjectKind, ProjectStatus, RepeatEnd, RepeatMode, RepeatRule, Tag, TagStatus, Task,
-    TaskAlert, increment_repeat_title,
+    ProjectHeading, ProjectKind, ProjectStatus, RepeatEnd, RepeatMode, RepeatRule, Tag,
+    TagStatus, Task, TaskAlert, increment_repeat_title,
 };
 use crate::time::{Stamp, local_date, now};
 
@@ -467,6 +469,26 @@ pub enum Command {
         ids: Vec<ProjectId>,
         archived: bool,
     },
+    /// Add a named section to one project. Headings are local conveniences;
+    /// they do not change queries, dates or availability.
+    CreateHeading {
+        project: ProjectId,
+        title: String,
+    },
+    RenameHeading {
+        project: ProjectId,
+        heading: HeadingId,
+        title: String,
+    },
+    DeleteHeading {
+        project: ProjectId,
+        heading: HeadingId,
+    },
+    /// Put one task under a project heading, or clear it with `None`.
+    SetTaskHeading {
+        id: TaskId,
+        heading: Option<HeadingId>,
+    },
     CompleteReview {
         id: ProjectId,
         reviewed_on: NaiveDate,
@@ -737,6 +759,22 @@ impl Command {
                 if *archived { "Archive" } else { "Unarchive" },
                 item_count(ids.len(), "project", "projects")
             ),
+            Command::CreateHeading { project, .. } => match project_name(project) {
+                Some(name) => format!("Add heading to “{name}”"),
+                None => "Add heading".to_string(),
+            },
+            Command::RenameHeading { project, .. } => match project_name(project) {
+                Some(name) => format!("Rename heading in “{name}”"),
+                None => "Rename heading".to_string(),
+            },
+            Command::DeleteHeading { project, .. } => match project_name(project) {
+                Some(name) => format!("Delete heading in “{name}”"),
+                None => "Delete heading".to_string(),
+            },
+            Command::SetTaskHeading { id, .. } => match task_name(id) {
+                Some(name) => format!("Move “{name}” to a heading"),
+                None => "Move task to a heading".to_string(),
+            },
             Command::CompleteReview { id, .. } => match project_name(id) {
                 Some(name) => format!("Review project “{name}”"),
                 None => "Review project".to_string(),
@@ -2022,6 +2060,74 @@ impl Command {
                     item_count(ids.len(), "project", "projects"),
                     status.label().to_lowercase()
                 ));
+            }
+            Command::CreateHeading { project, title } => {
+                let title = title.trim();
+                if title.is_empty() {
+                    return Err(Error::invalid("heading title cannot be empty"));
+                }
+                let project = db.project_mut(&project)?;
+                project.headings.push(ProjectHeading::new(title));
+                project.modified_at = at;
+                db.touch();
+                outcome.message = Some("Heading added".to_string());
+            }
+            Command::RenameHeading {
+                project,
+                heading,
+                title,
+            } => {
+                let title = title.trim();
+                if title.is_empty() {
+                    return Err(Error::invalid("heading title cannot be empty"));
+                }
+                let project = db.project_mut(&project)?;
+                let Some(heading) = project.headings.iter_mut().find(|item| item.id == heading)
+                else {
+                    return Err(Error::invalid("heading not found"));
+                };
+                heading.title = title.to_string();
+                project.modified_at = at;
+                db.touch();
+                outcome.message = Some("Heading renamed".to_string());
+            }
+            Command::DeleteHeading { project, heading } => {
+                {
+                    let project = db.project_mut(&project)?;
+                    project.headings.retain(|item| item.id != heading);
+                    project.modified_at = at;
+                }
+                for task in db.tasks.values_mut() {
+                    if task.project.as_ref() == Some(&project)
+                        && task.heading.as_ref() == Some(&heading)
+                    {
+                        task.heading = None;
+                        task.modified_at = at;
+                    }
+                }
+                db.touch();
+                outcome.message = Some("Heading deleted".to_string());
+            }
+            Command::SetTaskHeading { id, heading } => {
+                if let Some(heading) = &heading {
+                    let project_id = db
+                        .tasks
+                        .get(&id)
+                        .and_then(|task| task.project.clone())
+                        .ok_or_else(|| Error::invalid("task is not in a project"))?;
+                    let project = db.project(&project_id)?;
+                    if !project.headings.iter().any(|item| &item.id == heading) {
+                        return Err(Error::invalid("heading does not belong to this project"));
+                    }
+                }
+                let task = db
+                    .tasks
+                    .get_mut(&id)
+                    .ok_or_else(|| Error::invalid("task not found"))?;
+                task.heading = heading;
+                task.modified_at = at;
+                db.touch();
+                outcome.message = Some("Task heading updated".to_string());
             }
             Command::ArchiveProjects { ids, archived } => {
                 let mut changed = 0usize;

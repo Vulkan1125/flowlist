@@ -12,10 +12,10 @@ use gpui::{
 
 use flowlist_core::command::{Command, ProjectPatch};
 use flowlist_core::db::Db;
-use flowlist_core::ids::{ProjectId, TagId, TaskId};
+use flowlist_core::ids::{HeadingId, ProjectId, TagId, TaskId};
 use flowlist_core::model::tag::Geo;
 use flowlist_core::model::{
-    BuiltinPerspective, GroupBy, Priority, ProjectStatus, RepeatRule, SortBy,
+    BuiltinPerspective, GroupBy, Priority, ProjectHeading, ProjectStatus, RepeatRule, SortBy,
 };
 use flowlist_core::query::{self, Group, TaskRow};
 use flowlist_core::time::{Stamp, format_duration, human_date, local_date, now};
@@ -3060,6 +3060,236 @@ impl FlowlistApp {
             .into_any_element()
     }
 
+    /// Project headings are a local convenience: they only render inside a
+    /// project view and never change queries or folder views.
+    fn render_heading_add(&self, project: &ProjectId, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let project = project.clone();
+        div()
+            .id("add-heading")
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_4()
+            .py_2()
+            .text_xs()
+            .text_color(theme.text_faint)
+            .cursor_pointer()
+            .hover(|style| style.text_color(theme.text).bg(theme.hover))
+            .child(icons::icon(Icon::Plus, 12.0, theme.text_faint))
+            .child("Add heading")
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let modal = super::modals::Modal::new_heading(project.clone());
+                this.open_modal(modal, cx);
+            }))
+            .into_any_element()
+    }
+
+    fn render_heading_row(
+        &self,
+        project: &ProjectId,
+        heading: Option<&ProjectHeading>,
+        direct_count: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = self.theme;
+        let state_key = heading_state_key(project, heading.map(|item| &item.id));
+        let open = self.is_open(&state_key, true);
+        let title = heading
+            .map(|item| item.title.clone())
+            .unwrap_or_else(|| "No heading".to_string());
+        let heading_id = heading.map(|item| item.id.clone());
+        let toggle_key = state_key.clone();
+        let drop_project = project.clone();
+        let drop_heading = heading_id.clone();
+        let rename_project = project.clone();
+        let rename_heading = heading_id.clone();
+        let delete_project = project.clone();
+        let delete_heading = heading_id.clone();
+        div()
+            .id(super::sid(state_key))
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_4()
+            .pt_3()
+            .pb_1()
+            .border_b_1()
+            .border_color(theme.border_soft)
+            .cursor_pointer()
+            .hover(|style| style.bg(theme.hover))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.toggle_group_collapsed(toggle_key.clone(), cx)
+            }))
+            .on_drop::<DragTask>(cx.listener(move |this, payload: &DragTask, _, cx| {
+                let _ = &drop_project;
+                this.execute(Command::SetTaskHeading {
+                    id: payload.id.clone(),
+                    heading: drop_heading.clone(),
+                });
+                cx.notify();
+            }))
+            .child(icons::icon(
+                if open {
+                    Icon::ChevronDown
+                } else {
+                    Icon::ChevronRight
+                },
+                12.0,
+                theme.text_faint,
+            ))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_ellipsis()
+                    .text_sm()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(if heading.is_some() {
+                        theme.text
+                    } else {
+                        theme.text_dim
+                    })
+                    .child(title),
+            )
+            .child(widgets::count(theme, direct_count))
+            .when(heading.is_some(), |this| {
+                this.child(
+                    div()
+                        .id("heading-rename")
+                        .flex_shrink_0()
+                        .px_1()
+                        .rounded_sm()
+                        .text_xs()
+                        .text_color(theme.text_faint)
+                        .cursor_pointer()
+                        .hover(|style| style.text_color(theme.accent).bg(theme.hover))
+                        .child("Rename")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            if let Some(heading) = rename_heading.clone() {
+                                let modal = super::modals::Modal::edit_heading(
+                                    this,
+                                    rename_project.clone(),
+                                    heading,
+                                );
+                                this.open_modal(modal, cx);
+                            }
+                        })),
+                )
+                .child(
+                    div()
+                        .id("heading-delete")
+                        .flex_shrink_0()
+                        .px_1()
+                        .rounded_sm()
+                        .text_xs()
+                        .text_color(theme.text_faint)
+                        .cursor_pointer()
+                        .hover(|style| style.text_color(theme.danger).bg(theme.hover))
+                        .child("Delete")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            if let Some(heading) = delete_heading.clone() {
+                                this.execute(Command::DeleteHeading {
+                                    project: delete_project.clone(),
+                                    heading,
+                                });
+                                cx.notify();
+                            }
+                        })),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// Split a project's rows into the unheaded section followed by each
+    /// heading in project order. Subtasks travel with their root task.
+    fn render_project_sections(
+        &self,
+        project_id: &ProjectId,
+        rows: &[TaskRow],
+        indented: bool,
+        requirements: &BTreeMap<String, f32>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let db = self.store.db();
+        let Some(project) = db.projects.get(project_id) else {
+            return div().into_any_element();
+        };
+        let headings = project.headings.clone();
+        let mut list = div().flex().flex_col().w_full();
+        list = list.child(self.render_heading_add(project_id, cx));
+        let expanded = self.expanded_rows(rows);
+        if headings.is_empty() {
+            let mut first_root = true;
+            for row in expanded {
+                if self.row_is_hidden(&row.id) {
+                    continue;
+                }
+                if row.depth == 0 && first_root {
+                    list = list.child(self.render_root_drop_zone(Some(row.id.clone()), cx));
+                    first_root = false;
+                }
+                list = list.child(self.render_task_row(&row, indented, requirements, cx));
+            }
+            return list.into_any_element();
+        }
+
+        let mut sections: Vec<(Option<HeadingId>, Vec<TaskRow>)> =
+            Vec::with_capacity(headings.len() + 1);
+        sections.push((None, Vec::new()));
+        for heading in &headings {
+            sections.push((Some(heading.id.clone()), Vec::new()));
+        }
+        let mut current = 0usize;
+        for row in expanded {
+            if row.depth == 0 {
+                let heading = db.tasks.get(&row.id).and_then(|task| task.heading.clone());
+                current = heading
+                    .and_then(|heading| {
+                        sections
+                            .iter()
+                            .position(|(id, _)| id.as_ref() == Some(&heading))
+                    })
+                    .unwrap_or(0);
+            }
+            if self.row_is_hidden(&row.id) {
+                continue;
+            }
+            if let Some(section) = sections.get_mut(current) {
+                section.1.push(row);
+            }
+        }
+
+        for (heading_id, section_rows) in sections {
+            let heading = heading_id
+                .as_ref()
+                .and_then(|id| headings.iter().find(|item| &item.id == id));
+            if heading.is_none() && section_rows.is_empty() {
+                continue;
+            }
+            let direct_count = section_rows.iter().filter(|row| row.depth == 0).count();
+            list = list.child(self.render_heading_row(project_id, heading, direct_count, cx));
+            let open = self.is_open(
+                &heading_state_key(project_id, heading.map(|item| &item.id)),
+                true,
+            );
+            if open {
+                let mut first_root = true;
+                for row in section_rows {
+                    if row.depth == 0 && first_root {
+                        list = list.child(self.render_root_drop_zone(Some(row.id.clone()), cx));
+                        first_root = false;
+                    }
+                    list = list.child(self.render_task_row(&row, indented, requirements, cx));
+                }
+            }
+        }
+        list.into_any_element()
+    }
+
     fn render_groups(
         &self,
         groups: &[Group],
@@ -3145,17 +3375,17 @@ impl FlowlistApp {
                     "Nothing here"
                 };
                 let empty = self.render_empty(title, detail).into_any_element();
+                let mut column = div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.render_project_sections(id, &[], false, requirements, cx))
+                    .child(empty);
                 if stalled && !self.show_completed {
-                    return div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_h_0()
-                        .child(empty)
-                        .child(self.render_completed_footer(done, cx))
-                        .into_any_element();
+                    column = column.child(self.render_completed_footer(done, cx));
                 }
-                return empty;
+                return column.into_any_element();
             }
             let (title, detail) = match &self.view {
                 View::Builtin(BuiltinPerspective::Inbox) => ("Inbox zero", "Nothing captured."),
@@ -3307,20 +3537,35 @@ impl FlowlistApp {
                             );
                         }
                     }
-                    // One root drop target before the first top-level row. Rows
-                    // themselves handle "after this row", so no spacer is needed
-                    // between every pair and the rows stay visually joined.
-                    let mut first_root = true;
-                    for row in self.expanded_rows(&group.rows) {
-                        if self.row_is_hidden(&row.id) {
-                            continue;
-                        }
-                        if row.depth == 0 && first_root {
+                    if let View::Project(project_id) = &self.view
+                        && self.group.is_none()
+                    {
+                        list = list.child(self.render_project_sections(
+                            project_id,
+                            &group.rows,
+                            indented,
+                            requirements,
+                            cx,
+                        ));
+                    } else {
+                        // One root drop target before the first top-level row.
+                        // Rows themselves handle "after this row", so no spacer
+                        // is needed between every pair and the rows stay
+                        // visually joined.
+                        let mut first_root = true;
+                        for row in self.expanded_rows(&group.rows) {
+                            if self.row_is_hidden(&row.id) {
+                                continue;
+                            }
+                            if row.depth == 0 && first_root {
+                                list = list.child(
+                                    self.render_root_drop_zone(Some(row.id.clone()), cx),
+                                );
+                                first_root = false;
+                            }
                             list =
-                                list.child(self.render_root_drop_zone(Some(row.id.clone()), cx));
-                            first_root = false;
+                                list.child(self.render_task_row(&row, indented, requirements, cx));
                         }
-                        list = list.child(self.render_task_row(&row, indented, requirements, cx));
                     }
                     if group.rows.is_empty()
                         && group.projects.is_empty()
@@ -7230,6 +7475,13 @@ pub(super) fn add_months(month: NaiveDate, delta: i32) -> NaiveDate {
 
 /// Monday of the week containing `date`. Forecast's strip and month grid both
 /// use a Monday-first week.
+fn heading_state_key(project: &ProjectId, heading: Option<&HeadingId>) -> String {
+    format!(
+        "heading:{project}:{}",
+        heading.map(|id| id.as_str()).unwrap_or("none")
+    )
+}
+
 pub(super) fn week_start(date: NaiveDate) -> NaiveDate {
     date - Duration::days(date.weekday().num_days_from_monday() as i64)
 }

@@ -4,7 +4,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-use crate::ids::{FolderId, TagId, TaskId};
+use crate::ids::{FolderId, HeadingId, TagId, TaskId};
 use crate::time::{Stamp, local_date, now};
 
 use super::icon::IconSpec;
@@ -409,6 +409,24 @@ impl ProjectIcon {
     }
 }
 
+/// A named section inside one project. Headings are intentionally local to a
+/// project: they never appear in folder views, search results outside Quick
+/// Open, or the CLI/MCP surfaces.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectHeading {
+    pub id: HeadingId,
+    pub title: String,
+}
+
+impl ProjectHeading {
+    pub fn new(title: impl Into<String>) -> Self {
+        Self {
+            id: HeadingId::new(),
+            title: title.into(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Project {
     pub id: crate::ids::ProjectId,
@@ -481,6 +499,8 @@ pub struct Project {
     pub attachments: Vec<String>,
     #[serde(default)]
     pub task_order: Vec<TaskId>,
+    #[serde(default)]
+    pub headings: Vec<ProjectHeading>,
     #[serde(default = "now")]
     pub created_at: DateTime<Utc>,
     #[serde(default = "now")]
@@ -529,6 +549,7 @@ impl Project {
             custom_notifications: Vec::new(),
             attachments: Vec::new(),
             task_order: Vec::new(),
+            headings: Vec::new(),
             created_at: at,
             modified_at: at,
         }

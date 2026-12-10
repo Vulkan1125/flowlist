@@ -3319,9 +3319,22 @@ impl FlowlistApp {
                         label: format!("Focus on {path}"),
                         detail: "Focus".to_string(),
                         icon: Icon::Project,
-                        action: QuickOpenAction::Focus(FocusTarget::Project(id)),
+                        action: QuickOpenAction::Focus(FocusTarget::Project(id.clone())),
                         rank: 6,
                     });
+                    if let Some(project) = db.projects.get(&id) {
+                        for heading in &project.headings {
+                            entries.push(QuickOpenEntry {
+                                label: format!("{path} / {}", heading.title),
+                                detail: "Heading".to_string(),
+                                icon: Icon::ListChecks,
+                                action: QuickOpenAction::Open(
+                                    sidebar::SidebarTarget::Project(id.clone()),
+                                ),
+                                rank: 3,
+                            });
+                        }
+                    }
                 }
             }
         }
@@ -7443,6 +7456,31 @@ impl FlowlistApp {
                         };
                         perspective.name = name;
                         self.execute(Command::SavePerspective { perspective });
+                    }
+                }
+            }
+            modals::Modal::Heading {
+                project,
+                heading,
+                title,
+            } => {
+                let title = title.text().trim().to_string();
+                if title.is_empty() {
+                    return Err("A heading cannot be empty".to_string());
+                }
+                match heading {
+                    Some(heading) => {
+                        self.execute(Command::RenameHeading {
+                            project: project.clone(),
+                            heading: heading.clone(),
+                            title,
+                        });
+                    }
+                    None => {
+                        self.execute(Command::CreateHeading {
+                            project: project.clone(),
+                            title,
+                        });
                     }
                 }
             }

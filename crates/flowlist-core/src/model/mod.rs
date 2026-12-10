@@ -17,7 +17,7 @@ pub use perspective::{
     DueWindow, FilterNode, FilterStatus, GroupBy, ItemKindFilter, Perspective, ProjectStatusFilter,
     SortBy, TagStatusFilter, TaskStatus,
 };
-pub use project::{Project, ProjectIcon, ProjectKind, ProjectStatus};
+pub use project::{Project, ProjectHeading, ProjectIcon, ProjectKind, ProjectStatus};
 pub use repeat::{
     RepeatEnd, RepeatMode, RepeatOutcome, RepeatPattern, RepeatRule, RepeatSchedule,
     increment_repeat_title,

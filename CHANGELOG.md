@@ -7,6 +7,10 @@
   Deleting a project or folder now names how many completed tasks will go
   with it.
 
+- **Project headings.** A project view can add named sections, drag tasks
+  under them, collapse, rename or delete them, and find them from Quick Open.
+  Headings stay local to the project and do not appear in folder views.
+
 ## 0.14.1
 
 The macOS patch after 0.14.0. It adds the Review calendar and restores the

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 use super::repeat::RepeatRule;
-use crate::ids::{ChecklistId, ProjectId, TagId, TaskId};
+use crate::ids::{ChecklistId, HeadingId, ProjectId, TagId, TaskId};
 use crate::time::{Stamp, now};
 
 /// A lightweight step inside a task.
@@ -245,6 +245,10 @@ pub struct Task {
     pub project: Option<ProjectId>,
     #[serde(default)]
     pub parent: Option<TaskId>,
+    /// Optional section inside the task's project. It is a convenience
+    /// grouping only; it never changes query membership or availability.
+    #[serde(default)]
+    pub heading: Option<HeadingId>,
     #[serde(default)]
     pub tags: BTreeSet<TagId>,
     /// Small steps that belong to this task and are ticked off in place.
@@ -332,6 +336,7 @@ impl Task {
             notes: String::new(),
             project: None,
             parent: None,
+            heading: None,
             tags: BTreeSet::new(),
             checklist: Vec::new(),
             due: None,
