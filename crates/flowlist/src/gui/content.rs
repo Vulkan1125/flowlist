@@ -3220,7 +3220,7 @@ impl FlowlistApp {
                     .items_center()
                     .gap_2()
                     .pt_4()
-                    .pb_2()
+                    .pb_1()
                     .child(
                         div()
                             .flex_1()
@@ -3228,7 +3228,7 @@ impl FlowlistApp {
                             .truncate()
                             .text_ellipsis()
                             .text_sm()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .font_weight(gpui::FontWeight::BOLD)
                             .text_color(heading_color)
                             .child(heading.title.clone()),
                     )
