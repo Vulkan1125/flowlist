@@ -12,6 +12,7 @@ mod drag;
 mod emoji;
 mod favicon;
 mod hotkey;
+mod i18n;
 mod icons;
 mod inspector;
 mod media;
@@ -845,6 +846,9 @@ struct QuickOpenEntry {
 pub struct FlowlistApp {
     store: Store,
     theme: Theme,
+    /// GUI language, saved with the session; applied immediately from
+    /// Settings because repaints read it through [`Self::strings`].
+    language: i18n::Language,
     /// Alternate Dock icon, saved with the session.
     app_icon: AppIcon,
     view: View,
@@ -1453,6 +1457,8 @@ impl FlowlistApp {
                         .any(|target| target.allows_task(store.db(), id))
             })
             .collect();
+        let language = session.language();
+        let language_needs_save = session.language.is_none();
         let (theme_kind, theme_appearance) = session.theme_choice();
         let plain_accent_light = session.plain_accent(theme::Appearance::Light);
         let plain_accent_dark = session.plain_accent(theme::Appearance::Dark);
@@ -1602,6 +1608,7 @@ impl FlowlistApp {
         let mut app = Self {
             store,
             theme,
+            language,
             app_icon,
             view,
             focus_targets,
@@ -1901,6 +1908,11 @@ impl FlowlistApp {
             traffic_lights_on_open: None,
         };
         app.restore_view_options();
+        // Persist a first-launch locale guess now, so a Finder/Dock launch
+        // (which carries no LANG) reopens in the same language.
+        if language_needs_save {
+            app.save_session();
+        }
         app_icon::apply(app_icon);
         calendar::refresh_permission();
         if app.calendar_events_enabled {
@@ -2340,6 +2352,7 @@ impl FlowlistApp {
             inspector: Some(self.show_inspector),
             theme: Some(self.theme.kind().slug().to_string()),
             appearance: Some(self.theme.appearance().slug().to_string()),
+            language: Some(self.language.slug().to_string()),
             plain_accent_light: self.plain_accent_light.map(theme::hex),
             plain_accent_dark: self.plain_accent_dark.map(theme::hex),
             window: self.window_size,
@@ -12428,18 +12441,19 @@ impl FlowlistApp {
     fn render_header_menu(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let dark = self.theme.appearance() == theme::Appearance::Dark;
+        let strings = self.strings();
         let rows = [
             (
                 "appearance",
                 if dark {
-                    "Light appearance"
+                    strings.light_appearance
                 } else {
-                    "Dark appearance"
+                    strings.dark_appearance
                 },
                 platform_keys("⌘T"),
             ),
-            ("settings", "Settings", platform_keys("⌘,")),
-            ("help", "Keyboard and mouse help", "?".to_string()),
+            ("settings", strings.settings, platform_keys("⌘,")),
+            ("help", strings.keyboard_help, "?".to_string()),
         ];
         let mut menu = div()
             .w(px(230.))
@@ -12537,10 +12551,10 @@ impl FlowlistApp {
             .child(
                 div()
                     .id("help")
-                    .flow_tip(self, cx, theme, "Keyboard and mouse help (?)")
+                    .flow_tip(self, cx, theme, format!("{} (?)", self.strings().keyboard_help))
                     .child(self.with_header_label(
                         widgets::icon_button(theme, Icon::Help, false),
-                        "Help",
+                        self.strings().help,
                     ))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.open_modal(modals::Modal::Help, cx)
@@ -12549,10 +12563,10 @@ impl FlowlistApp {
             .child(
                 div()
                     .id("settings")
-                    .flow_tip(self, cx, theme, "Settings (⌘,)")
+                    .flow_tip(self, cx, theme, format!("{} (⌘,)", self.strings().settings))
                     .child(self.with_header_label(
                         widgets::icon_button(theme, Icon::Settings, false),
-                        "Settings",
+                        self.strings().settings,
                     ))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.open_modal(modals::Modal::settings(this), cx)
@@ -12677,7 +12691,7 @@ impl FlowlistApp {
                                 if self.search_library {
                                     "Search library"
                                 } else {
-                                    "Search tasks"
+                                    self.strings().search_tasks
                                 },
                                 self.focus == FocusArea::Search,
                                 if self.search.is_empty() { 0.0 } else { 26.0 },
@@ -12733,10 +12747,15 @@ impl FlowlistApp {
                             .child(if self.show_toolbar_labels {
                                 self.with_header_label(
                                     widgets::icon_button(theme, Icon::Plus, false),
-                                    "Add Task",
+                                    self.strings().add_task,
                                 )
                             } else {
-                                widgets::button_with_icon(theme, Icon::Plus, "Add task", true)
+                                widgets::button_with_icon(
+                                    theme,
+                                    Icon::Plus,
+                                    self.strings().add_task,
+                                    true,
+                                )
                                     .into_any_element()
                             })
                             .on_click(cx.listener(|this, _, window, cx| {

@@ -27,6 +27,7 @@ use super::drag::{
     DragPerspectiveResize, DragRule, DragSettingsResize, DragSettingsScroll, rule_ghost,
     settings_resize_ghost, settings_scroll_ghost,
 };
+use super::i18n::Language;
 use super::icons::Icon;
 use super::perspective::{
     DeferChoice, DueChoice, GroupOperator, IconTab, LayoutField, PerspectiveForm, PerspectiveTab,
@@ -8494,6 +8495,48 @@ impl FlowlistApp {
                 })),
         );
 
+        // Language applies immediately (unlike the theme preview) because
+        // every repaint reads it from the app; there is nothing to restore
+        // on Cancel that the next frame would not repaint anyway.
+        let language_card = self.settings_card(
+            self.strings().language,
+            Some("Interface language. Applies immediately."),
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .p_0p5()
+                .rounded_md()
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.field)
+                .children(Language::ALL.into_iter().map(|language| {
+                    let active = self.language == language;
+                    div()
+                        .id(gpui::ElementId::Name(
+                            format!("language:{}", language.slug()).into(),
+                        ))
+                        .h(px(24.))
+                        .px_3()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_sm()
+                        .bg(if active { theme.raised } else { theme.clear })
+                        .text_color(if active { theme.text } else { theme.text_dim })
+                        .text_xs()
+                        .when(active, |this| this.font_weight(gpui::FontWeight::SEMIBOLD))
+                        .cursor_pointer()
+                        .hover(|style| style.text_color(theme.text))
+                        .child(language.endonym())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.language = language;
+                            this.save_session();
+                            cx.notify();
+                        }))
+                })),
+        );
+
         let accent = if selected == ThemeKind::Plain {
             self.render_plain_accent(cx)
         } else {
@@ -9055,6 +9098,7 @@ impl FlowlistApp {
             .flex_col()
             .gap_3()
             .child(theme_card)
+            .child(language_card)
             .when(cfg!(target_os = "macos"), |this| this.child(icon_card))
             .child(layout_card)
             .child(toolbar_card)
