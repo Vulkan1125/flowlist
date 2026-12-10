@@ -870,6 +870,10 @@ pub struct FlowlistApp {
     review_month: chrono::NaiveDate,
     /// A clicked Review date; `None` shows every project.
     review_date: Option<chrono::NaiveDate>,
+    /// Whether the Review calendar side panel is open.
+    review_calendar_open: bool,
+    /// Width of the Review calendar side panel.
+    review_calendar_width: f32,
     /// The Past tile is selected.
     forecast_past: bool,
     /// The Future tile is selected.
@@ -1619,6 +1623,8 @@ impl FlowlistApp {
             review_month: chrono::NaiveDate::from_ymd_opt(today.year(), today.month(), 1)
                 .unwrap_or(today),
             review_date: None,
+            review_calendar_open: true,
+            review_calendar_width: 300.0,
             forecast_past: false,
             forecast_future: false,
             forecast_calendar_open,

@@ -91,6 +91,29 @@ impl DragRule {
 #[derive(Clone, Copy, Debug)]
 pub struct DragForecastResize;
 
+/// Dragging the Review calendar's side divider. The width comes from where
+/// the pointer sits under the pane's right edge, so the panel tracks the
+/// cursor exactly.
+#[derive(Clone, Copy, Debug)]
+pub struct DragReviewResize;
+
+/// A project card or review-calendar chip being dragged onto a day to
+/// reschedule its next review.
+#[derive(Clone, Debug)]
+pub struct DragReviewProject {
+    pub id: ProjectId,
+    pub label: String,
+}
+
+impl DragReviewProject {
+    pub fn project(id: ProjectId, label: impl Into<String>) -> Self {
+        Self {
+            id,
+            label: label.into(),
+        }
+    }
+}
+
 /// Dragging the divider between two Columns cells. The widths captured at
 /// drag start keep every move absolute, so the column tracks the pointer
 /// instead of accumulating rounding drift.
@@ -255,6 +278,18 @@ pub fn resize_ghost(
     cx.new(|_| ResizeGhost)
 }
 
+/// Constructor used by the Review calendar's side divider. The pane itself
+/// shows the live width, so the drag paints nothing under the pointer.
+pub fn review_resize_ghost(
+    _payload: &DragReviewResize,
+    _position: Point<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) -> gpui::Entity<ResizeGhost> {
+    cx.set_active_drag_cursor_style(CursorStyle::ResizeLeftRight, window);
+    cx.new(|_| ResizeGhost)
+}
+
 /// Constructor used by a column divider. The line itself follows the pointer,
 /// so the drag paints nothing.
 pub fn column_resize_ghost(
@@ -363,6 +398,18 @@ pub fn project_ghost(
 ) -> gpui::Entity<DragGhost> {
     let label = payload.label.clone();
     cx.new(|_| DragGhost::new(label, Icon::Project, position, theme))
+}
+
+/// Constructor used when dragging a project review from the queue or a
+/// calendar chip onto a day.
+pub fn review_project_ghost(
+    payload: &DragReviewProject,
+    position: Point<Pixels>,
+    _window: &mut Window,
+    cx: &mut App,
+    theme: Theme,
+) -> gpui::Entity<DragGhost> {
+    cx.new(|_| DragGhost::new(payload.label.clone(), Icon::Project, position, theme))
 }
 
 /// Constructor used by a perspective rule row's `.on_drag`.

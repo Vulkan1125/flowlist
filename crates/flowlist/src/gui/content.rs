@@ -21,8 +21,9 @@ use flowlist_core::query::{self, Group, TaskRow};
 use flowlist_core::time::{Stamp, format_duration, human_date, local_date, now};
 
 use super::drag::{
-    DragColumn, DragColumnResize, DragContentScroll, DragForecastResize, DragTask, column_ghost,
-    column_resize_ghost, content_scroll_ghost, ghost, resize_ghost,
+    DragColumn, DragColumnResize, DragContentScroll, DragForecastResize, DragReviewProject,
+    DragReviewResize, DragTask, column_ghost, column_resize_ghost, content_scroll_ghost, ghost,
+    resize_ghost, review_project_ghost, review_resize_ghost,
 };
 use super::icons::{self, Icon};
 use super::platform_keys;
@@ -477,14 +478,6 @@ impl FlowlistApp {
             });
         }
 
-        if matches!(self.view, View::Builtin(BuiltinPerspective::Review)) {
-            let (window_width, window_height) = self.window_size.unwrap_or((1254.0, 1404.0));
-            if forecast_pane_width(window_width, self.show_inspector) >= 620.0
-                && window_height >= 820.0
-            {
-                column = column.child(self.render_review_calendar(cx));
-            }
-        }
 
         if let View::Project(id) = self.view.clone() {
             column = column.child(self.render_project_banner(&id, cx));
@@ -598,6 +591,25 @@ impl FlowlistApp {
             ))
             .child(list)
             .child(self.content_scrollbar(theme, cx));
+        if matches!(self.view, View::Builtin(BuiltinPerspective::Review)) {
+            let (window_width, window_height) = self.window_size.unwrap_or((1254.0, 1404.0));
+            let pane_width = forecast_pane_width(window_width, self.show_inspector);
+            let wide = pane_width >= 640.0 && window_height >= 720.0;
+            if wide && self.review_calendar_open {
+                return column.child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .child(div().flex_1().min_w_0().h_full().child(stack))
+                        .child(self.render_review_calendar(cx)),
+                );
+            }
+            return column
+                .child(self.render_review_strip(cx, wide))
+                .child(div().flex_1().min_h_0().w_full().child(stack));
+        }
         column.child(stack)
     }
 
@@ -1858,6 +1870,24 @@ impl FlowlistApp {
                 .map(|group| group.rows.len() + group.projects.len())
                 .sum::<usize>()
         };
+        let (review_due, review_total) = if is_review {
+            let today = local_date(now());
+            let db = self.store.db();
+            let mut due = 0;
+            let mut total = 0;
+            for project in db.projects.values() {
+                if !project.status.is_open() || !self.focus_allows_project(&project.id) {
+                    continue;
+                }
+                total += 1;
+                if project.next_review <= today {
+                    due += 1;
+                }
+            }
+            (due, total)
+        } else {
+            (0, 0)
+        };
         let has_project_rows = groups.iter().any(|group| !group.projects.is_empty());
         let hidden_completed = if let View::Project(id) = &self.view {
             if self.show_completed {
@@ -2013,7 +2043,7 @@ impl FlowlistApp {
                                     )
                                 },
                             )
-                            .when(!is_trash && !is_archive, |this| {
+                            .when(!is_trash && !is_archive && !is_review, |this| {
                                 this.child(
                                     div()
                                         .id("only-available")
@@ -2297,8 +2327,15 @@ impl FlowlistApp {
                                 super::plural(count, "project", "projects"),
                                 date.format("%-d %b")
                             ),
-                            None if count == 0 => "No projects".to_string(),
-                            None => super::plural(count, "project", "projects"),
+                            None if review_total == 0 => "No projects".to_string(),
+                            None if review_due == 0 => {
+                                super::plural(review_total, "project", "projects")
+                            }
+                            None => format!(
+                                "{} due · {}",
+                                review_due,
+                                super::plural(review_total, "project", "projects")
+                            ),
                         }
                     } else {
                         view_count_label(
@@ -5358,9 +5395,8 @@ impl FlowlistApp {
         days
     }
 
-    /// The Review month grid. It reuses the Forecast weekday header, grid
-    /// shell and day marker, but marks project review dates instead of task
-    /// dates.
+    /// The compact Review calendar that sits beside the queue. Project icons
+    /// keep it readable in a narrow pane; the queue is the detail view.
     fn render_review_calendar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let db = self.store.db();
@@ -5368,11 +5404,10 @@ impl FlowlistApp {
         let first = self.review_month;
         let days = self.review_projects_by_day();
         let (grid_start, _, weeks) = month_grid(first);
-        // The Review grid is a planning aid, not a resized Forecast pane.
-        // Keep it compact even when the user has stretched the Forecast
-        // calendar.
-        let cell_height = self.forecast_cell_height(first).clamp(48.0, 72.0);
+        let cell_height = 58.0;
         let selected = self.review_date;
+        let width = self.review_calendar_width.clamp(260.0, 420.0);
+        let max_chips = if width < 300.0 { 1 } else { 2 };
 
         let month_count = days
             .iter()
@@ -5380,73 +5415,100 @@ impl FlowlistApp {
             .map(|(_, ids)| ids.len())
             .sum::<usize>();
 
-        let title = div()
+        let header = div()
             .flex()
-            .items_center()
+            .flex_col()
             .gap_2()
             .child(
                 div()
-                    .text_sm()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(first.format("%B %Y").to_string()),
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(theme.text_faint)
+                                    .child("Reviews"),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.text_faint)
+                                    .child(format!("{month_count} this month")),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("review-hide")
+                            .flow_tip(self, cx, theme, "Hide the review calendar")
+                            .child(widgets::icon_button(theme, Icon::ChevronRight, false))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.review_calendar_open = false;
+                                cx.notify();
+                            })),
+                    ),
             )
             .child(
                 div()
-                    .text_xs()
-                    .text_color(theme.text_faint)
-                    .child(super::plural(month_count, "review", "reviews")),
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(first.format("%B %Y").to_string()),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .id("review-prev")
+                                    .flow_tip(self, cx, theme, "Previous month")
+                                    .child(widgets::button(theme, "‹", false))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.review_month = add_months(this.review_month, -1);
+                                        this.review_date = None;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id("review-today")
+                                    .flow_tip(self, cx, theme, "Jump to today")
+                                    .child(widgets::button(theme, "Today", false))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let today = local_date(now());
+                                        this.review_month =
+                                            NaiveDate::from_ymd_opt(today.year(), today.month(), 1)
+                                                .unwrap_or(today);
+                                        this.review_date = Some(today);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id("review-next")
+                                    .flow_tip(self, cx, theme, "Next month")
+                                    .child(widgets::button(theme, "›", false))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.review_month = add_months(this.review_month, 1);
+                                        this.review_date = None;
+                                        cx.notify();
+                                    })),
+                            ),
+                    ),
             );
-
-        let controls = div()
-            .flex()
-            .flex_shrink_0()
-            .items_center()
-            .gap_1()
-            .child(
-                div()
-                    .id("review-prev")
-                    .flow_tip(self, cx, theme, "Previous month")
-                    .child(widgets::button(theme, "‹", false))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.review_month = add_months(this.review_month, -1);
-                        this.review_date = None;
-                        cx.notify();
-                    })),
-            )
-            .child(
-                div()
-                    .id("review-today")
-                    .flow_tip(self, cx, theme, "Jump to today")
-                    .child(widgets::button(theme, "Today", false))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let today = local_date(now());
-                        this.review_month =
-                            NaiveDate::from_ymd_opt(today.year(), today.month(), 1)
-                                .unwrap_or(today);
-                        this.review_date = Some(today);
-                        cx.notify();
-                    })),
-            )
-            .child(
-                div()
-                    .id("review-next")
-                    .flow_tip(self, cx, theme, "Next month")
-                    .child(widgets::button(theme, "›", false))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.review_month = add_months(this.review_month, 1);
-                        this.review_date = None;
-                        cx.notify();
-                    })),
-            );
-
-        let header = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .pb_1()
-            .child(title)
-            .child(controls);
 
         let mut grid = calendar_grid(theme);
         for week in 0..weeks {
@@ -5488,6 +5550,11 @@ impl FlowlistApp {
                         }
                         cx.notify();
                     }))
+                    .on_drop::<DragReviewProject>(
+                        cx.listener(move |this, payload: &DragReviewProject, _, cx| {
+                            this.reschedule_review(payload.id.clone(), date, cx);
+                        }),
+                    )
                     .child(
                         div()
                             .flex()
@@ -5504,41 +5571,53 @@ impl FlowlistApp {
                             }),
                     );
 
-                for project_id in ids.iter().take(2) {
-                    let Some(project) = db.projects.get(project_id) else {
-                        continue;
-                    };
-                    let open_id = project_id.clone();
-                    let project_name = project.name.clone();
-                    let project_icon = project.icon.clone();
-                    let open_date = date;
-                    let open_month = select_month;
-                    cell = cell.child(
-                        calendar_pill(theme, theme.selection, theme.text)
-                            .id(super::sid(format!("review-project:{project_id}")))
-                            .child(widgets::icon_spec(&project_icon, 10.0, theme.text_faint))
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_ellipsis()
-                                    .child(project_name),
-                            )
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.review_date = Some(open_date);
-                                this.review_month = open_month;
-                                this.open_view(View::Project(open_id.clone()), cx);
-                            })),
-                    );
-                }
-                if count > 2 {
-                    cell = cell.child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.text_faint)
-                            .child(format!("+{} more", count - 2)),
-                    );
+                if count > 0 {
+                    let mut chips = div().flex().items_center().gap(px(2.));
+                    for project_id in ids.iter().take(max_chips) {
+                        let Some(project) = db.projects.get(project_id) else {
+                            continue;
+                        };
+                        let open_id = project_id.clone();
+                        let drag_id = project_id.clone();
+                        let project_name = project.name.clone();
+                        let drag_label = project_name.clone();
+                        let project_icon = project.icon.clone();
+                        let open_date = date;
+                        let open_month = select_month;
+                        chips = chips.child(
+                            div()
+                                .id(super::sid(format!("review-chip:{project_id}")))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .size(px(16.))
+                                .rounded_sm()
+                                .border_1()
+                                .border_color(theme.border)
+                                .bg(theme.raised)
+                                .cursor_pointer()
+                                .flow_tip(
+                                    self,
+                                    cx,
+                                    theme,
+                                    format!("{project_name} · drag to reschedule"),
+                                )
+                                .child(widgets::icon_spec(&project_icon, 10.0, theme.text_dim))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.review_date = Some(open_date);
+                                    this.review_month = open_month;
+                                    this.open_view(View::Project(open_id.clone()), cx);
+                                }))
+                                .on_drag(
+                                    DragReviewProject::project(drag_id, drag_label),
+                                    move |payload, position, window, cx| {
+                                        review_project_ghost(payload, position, window, cx, theme)
+                                    },
+                                ),
+                        );
+                    }
+                    cell = cell.child(chips);
                 }
 
                 row = row.child(div().flex_1().min_w_0().h_full().child(cell));
@@ -5547,18 +5626,126 @@ impl FlowlistApp {
         }
 
         div()
+            .relative()
             .flex()
             .flex_col()
-            .w_full()
-            .gap_1()
+            .w(px(width))
+            .flex_shrink_0()
+            .h_full()
+            .overflow_hidden()
+            .border_l_1()
+            .border_color(theme.border_soft)
+            .bg(theme.bg)
+            .on_drag_move::<DragReviewResize>(cx.listener(
+                |this, event: &DragMoveEvent<DragReviewResize>, _, cx| {
+                    let right = f32::from(event.bounds.origin.x + event.bounds.size.width);
+                    let width = right - f32::from(event.event.position.x);
+                    this.review_calendar_width = width.clamp(260.0, 420.0);
+                    cx.notify();
+                },
+            ))
+            .child(
+                div()
+                    .id("review-resize")
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .bottom_0()
+                    .w(px(5.))
+                    .cursor(CursorStyle::ResizeLeftRight)
+                    .flow_tip(self, cx, theme, "Drag to resize the review calendar")
+                    .hover(|style| style.bg(theme.hover))
+                    .on_drag(DragReviewResize, review_resize_ghost),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .flex_col()
+                    .gap_2()
+                    .px_3()
+                    .pt_2()
+                    .pb_3()
+                    .child(header)
+                    .child(calendar_weekdays(theme))
+                    .child(grid),
+            )
+    }
+
+    /// The collapsed Review calendar: a slim strip that keeps the next review
+    /// visible while the queue gets the whole width.
+    fn render_review_strip(&self, cx: &mut Context<Self>, wide: bool) -> impl IntoElement {
+        let theme = self.theme;
+        let db = self.store.db();
+        let today = local_date(now());
+        let mut due = 0;
+        let mut total = 0;
+        let mut next: Option<NaiveDate> = None;
+        for project in db.projects.values() {
+            if !project.status.is_open() || !self.focus_allows_project(&project.id) {
+                continue;
+            }
+            total += 1;
+            if project.next_review <= today {
+                due += 1;
+            } else {
+                next = Some(next.map_or(project.next_review, |date| date.min(project.next_review)));
+            }
+        }
+        let text = if total == 0 {
+            "Reviews · no projects".to_string()
+        } else {
+            let next = next
+                .map(|date| date.format("%b %-d").to_string())
+                .unwrap_or_else(|| "none".to_string());
+            format!("Reviews · {} due · next {}", due, next)
+        };
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_3()
             .px_4()
-            .pt_2()
-            .pb_3()
+            .py_2()
             .border_b_1()
             .border_color(theme.border_soft)
-            .child(header)
-            .child(calendar_weekdays(theme))
-            .child(grid)
+            .text_xs()
+            .text_color(theme.text_dim)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(icons::icon(Icon::Calendar, 12.0, theme.text_faint))
+                    .child(text),
+            )
+            .when(wide, |this| {
+                this.child(
+                    div()
+                        .id("review-show")
+                        .child(widgets::button(theme, "Show calendar", false))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.review_calendar_open = true;
+                            cx.notify();
+                        })),
+                )
+            })
+    }
+
+    /// Move a project's next review to a day dropped on the calendar. This
+    /// goes through the command layer, so it is one undo step.
+    fn reschedule_review(&mut self, id: ProjectId, date: NaiveDate, cx: &mut Context<Self>) {
+        self.execute(Command::UpdateProject {
+            id,
+            patch: ProjectPatch {
+                next_review: Some(date),
+                ..Default::default()
+            },
+        });
+        self.review_date = Some(date);
+        self.review_month = NaiveDate::from_ymd_opt(date.year(), date.month(), 1).unwrap_or(date);
+        cx.notify();
     }
 
     fn render_review(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -5619,6 +5806,8 @@ impl FlowlistApp {
             let open_id = id.clone();
             let review_id = id.clone();
             let drop_id = id.clone();
+            let drag_id = id.clone();
+            let drag_label = project.name.clone();
             list = list.child(
                 div()
                     .id(super::sid(format!("review:{}", id)))
@@ -5638,6 +5827,12 @@ impl FlowlistApp {
                     .on_drop::<DragTask>(cx.listener(move |this, payload: &DragTask, _, cx| {
                         this.drop_on_project(drop_id.clone(), payload, cx)
                     }))
+                    .on_drag(
+                        DragReviewProject::project(drag_id, drag_label),
+                        move |payload, position, window, cx| {
+                            review_project_ghost(payload, position, window, cx, theme)
+                        },
+                    )
                     .child(
                         div()
                             .flex()

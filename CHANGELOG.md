@@ -14,10 +14,10 @@
   the appearance toggle are visible buttons again, and the More menu and its
   shortcut are Windows-only.
 
-- **Review calendar.** The Review view now has a month grid above the project
-  list, marking each day with the projects coming up for review. Clicking a
-  day filters the list; clicking it again clears. Reviewing a project moves
-  its marker forward by its review interval.
+- **Review calendar.** The Review view now has a compact month grid beside the
+  queue, with project icons and counts. Clicking a day filters the list;
+  dragging a project onto a day reschedules its review. The panel resizes,
+  collapses to a summary strip, and hides on narrow windows.
 
 ## 0.15.0 — Windows beta
 
