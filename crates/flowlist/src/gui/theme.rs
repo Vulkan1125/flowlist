@@ -981,6 +981,16 @@ impl Theme {
         self.text_faint.opacity(0.22)
     }
 
+    /// Things-style project heading: the blue reads as a section title rather
+    /// than another row, and stays blue in the neutral Plain themes where the
+    /// chrome accent would otherwise be black or white.
+    pub fn heading(&self) -> Hsla {
+        match self.appearance {
+            Appearance::Light => rgb(0x2C7BDE).into(),
+            Appearance::Dark => rgb(0x81AFFC).into(),
+        }
+    }
+
     /// The translucent chrome fill. Panes run this gradient instead of a flat
     /// tint so the glass has a direction, the way Dia's window background
     /// pairs a base tint with an overlay gradient.

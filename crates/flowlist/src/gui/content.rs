@@ -3160,25 +3160,26 @@ impl FlowlistApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.theme;
+        let heading_color = theme.heading();
         let state_key = heading_state_key(project, Some(&heading.id));
         let open = self.is_open(&state_key, true);
         let toggle_key = state_key.clone();
         let drop_heading = heading.id.clone();
         let menu_project = project.clone();
         let menu_heading = heading.id.clone();
+        let group = super::sid(format!("heading-row:{}", heading.id));
+        let chevron_group = group.clone();
         let anchor = Rc::new(Cell::new(None::<gpui::Bounds<gpui::Pixels>>));
         let anchor_sink = anchor.clone();
         div()
             .id(super::sid(state_key))
+            .group(group)
+            .relative()
             .flex()
-            .items_center()
-            .gap_2()
-            .px_4()
-            .pt_3()
-            .pb_1()
-            .border_b_1()
-            .border_dashed()
-            .border_color(theme.separator())
+            .flex_col()
+            // Line the heading up with the task circles; rows inset the
+            // circle another 8px past their own padding.
+            .px_6()
             .cursor_pointer()
             .hover(|style| style.bg(theme.hover))
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -3191,61 +3192,83 @@ impl FlowlistApp {
                 });
                 cx.notify();
             }))
-            .child(icons::icon(
-                if open {
-                    Icon::ChevronDown
-                } else {
-                    Icon::ChevronRight
-                },
-                12.0,
-                theme.text_faint,
-            ))
+            // The disclosure only shows while the heading is hovered, so the
+            // resting list is just quiet blue titles and hairlines.
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_ellipsis()
-                    .text_base()
-                    .font_weight(gpui::FontWeight::BOLD)
-                    .text_color(theme.accent)
-                    .child(heading.title.clone()),
+                    .absolute()
+                    .left(px(1.))
+                    .top_0()
+                    .bottom_0()
+                    .flex()
+                    .items_center()
+                    .opacity(0.0)
+                    .group_hover(chevron_group, |style| style.opacity(1.0))
+                    .child(icons::icon(
+                        if open {
+                            Icon::ChevronDown
+                        } else {
+                            Icon::ChevronRight
+                        },
+                        12.0,
+                        heading_color,
+                    )),
             )
             .child(
                 div()
-                    .on_children_prepainted(move |bounds, _, _| {
-                        if let Some(bounds) = bounds.first() {
-                            anchor_sink.set(Some(*bounds));
-                        }
-                    })
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .pt_4()
+                    .pb_2()
                     .child(
                         div()
-                            .id(super::sid(format!("heading-menu:{}", heading.id)))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .size(px(20.))
-                            .rounded_md()
-                            .cursor_pointer()
-                            .hover(|style| style.bg(theme.hover))
-                            .child(icons::icon(Icon::More, 12.0, theme.text_faint))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                if let Some(bounds) = anchor.get() {
-                                    this.heading_menu = Some((
-                                        menu_project.clone(),
-                                        menu_heading.clone(),
-                                        bounds,
-                                    ));
-                                    this.header_menu_open = false;
-                                    this.view_menu_open = false;
-                                    this.priority_menu_open = false;
-                                    this.sidebar_menu = None;
-                                    cx.notify();
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_ellipsis()
+                            .text_sm()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(heading_color)
+                            .child(heading.title.clone()),
+                    )
+                    .child(
+                        div()
+                            .on_children_prepainted(move |bounds, _, _| {
+                                if let Some(bounds) = bounds.first() {
+                                    anchor_sink.set(Some(*bounds));
                                 }
-                            })),
+                            })
+                            .child(
+                                div()
+                                    .id(super::sid(format!("heading-menu:{}", heading.id)))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .size(px(20.))
+                                    .rounded_md()
+                                    .cursor_pointer()
+                                    .hover(|style| style.bg(theme.hover))
+                                    .child(icons::icon(Icon::More, 12.0, heading_color))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        if let Some(bounds) = anchor.get() {
+                                            this.heading_menu = Some((
+                                                menu_project.clone(),
+                                                menu_heading.clone(),
+                                                bounds,
+                                            ));
+                                            this.header_menu_open = false;
+                                            this.view_menu_open = false;
+                                            this.priority_menu_open = false;
+                                            this.sidebar_menu = None;
+                                            cx.notify();
+                                        }
+                                    })),
+                            ),
                     ),
             )
+            .child(div().h(px(1.)).w_full().bg(theme.separator()))
             .into_any_element()
     }
 
