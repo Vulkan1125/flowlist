@@ -429,6 +429,9 @@ pub struct Session {
     /// the system locale decides (see [`Language::system`]).
     #[serde(default)]
     pub language: Option<String>,
+    /// Solid window chrome (no transparency/blur), per device.
+    #[serde(default)]
+    pub solid_chrome: Option<bool>,
     /// Plain's custom accent, saved separately per appearance so the chosen
     /// tone stays readable in both light and dark. Absent means the family ink.
     #[serde(default)]

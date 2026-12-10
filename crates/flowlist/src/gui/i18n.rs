@@ -101,6 +101,8 @@ pub struct Strings {
     pub new_folder: &'static str,
     pub new_tag: &'static str,
     pub new_view: &'static str,
+    pub no_transparency: &'static str,
+    pub no_transparency_hint: &'static str,
 }
 
 const ENGLISH: Strings = Strings {
@@ -135,6 +137,8 @@ const ENGLISH: Strings = Strings {
     new_folder: "Folder",
     new_tag: "Tag",
     new_view: "View",
+    no_transparency: "No transparency",
+    no_transparency_hint: "Solid window chrome, no desktop blur. Applies immediately.",
 };
 
 const PT_BR: Strings = Strings {
@@ -169,6 +173,8 @@ const PT_BR: Strings = Strings {
     new_folder: "Pasta",
     new_tag: "Etiqueta",
     new_view: "Vista",
+    no_transparency: "Sem transparência",
+    no_transparency_hint: "Janela sólida, sem desfoque do fundo. Aplica na hora.",
 };
 
 pub fn strings(language: Language) -> Strings {

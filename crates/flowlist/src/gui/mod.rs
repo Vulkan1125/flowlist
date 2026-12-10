@@ -849,6 +849,10 @@ pub struct FlowlistApp {
     /// GUI language, saved with the session; applied immediately from
     /// Settings because repaints read it through [`Self::strings`].
     language: i18n::Language,
+    /// Solid chrome: opaque surfaces and no native blur backdrop.
+    solid_chrome: bool,
+    /// Whether the native blur view has been hidden for solid chrome.
+    blur_view_hidden: bool,
     /// Alternate Dock icon, saved with the session.
     app_icon: AppIcon,
     view: View,
@@ -1459,6 +1463,7 @@ impl FlowlistApp {
             .collect();
         let language = session.language();
         let language_needs_save = session.language.is_none();
+        let solid_chrome = session.solid_chrome.unwrap_or(false);
         let (theme_kind, theme_appearance) = session.theme_choice();
         let plain_accent_light = session.plain_accent(theme::Appearance::Light);
         let plain_accent_dark = session.plain_accent(theme::Appearance::Dark);
@@ -1470,6 +1475,11 @@ impl FlowlistApp {
                 theme::Appearance::Dark => plain_accent_dark,
             },
         );
+        let theme = if solid_chrome {
+            theme.solidified()
+        } else {
+            theme
+        };
         let sort = session.sort.as_deref().and_then(sort_from_slug);
         let group = session.group.as_deref().and_then(group_from_slug);
         let show_completed = session.show_completed.unwrap_or(false);
@@ -1609,6 +1619,8 @@ impl FlowlistApp {
             store,
             theme,
             language,
+            solid_chrome,
+            blur_view_hidden: false,
             app_icon,
             view,
             focus_targets,
@@ -1944,7 +1956,12 @@ impl FlowlistApp {
     /// Build the window palette from the saved family, mode and Plain accent.
     fn build_theme(&self, kind: theme::ThemeKind, appearance: theme::Appearance) -> Theme {
         let accent = accent_for(appearance, self.plain_accent_light, self.plain_accent_dark);
-        Theme::with_accent(kind, appearance, accent)
+        let theme = Theme::with_accent(kind, appearance, accent);
+        if self.solid_chrome {
+            theme.solidified()
+        } else {
+            theme
+        }
     }
 
     /// The palette a Settings control should preview. While the sheet is open
@@ -1955,7 +1972,7 @@ impl FlowlistApp {
         kind: theme::ThemeKind,
         appearance: theme::Appearance,
     ) -> Theme {
-        if let Some(modals::Modal::Settings {
+        let theme = if let Some(modals::Modal::Settings {
             accent_light,
             accent_dark,
             ..
@@ -1965,6 +1982,11 @@ impl FlowlistApp {
             Theme::with_accent(kind, appearance, accent)
         } else {
             self.build_theme(kind, appearance)
+        };
+        if self.solid_chrome {
+            theme.solidified()
+        } else {
+            theme
         }
     }
 
@@ -2353,6 +2375,7 @@ impl FlowlistApp {
             theme: Some(self.theme.kind().slug().to_string()),
             appearance: Some(self.theme.appearance().slug().to_string()),
             language: Some(self.language.slug().to_string()),
+            solid_chrome: Some(self.solid_chrome),
             plain_accent_light: self.plain_accent_light.map(theme::hex),
             plain_accent_dark: self.plain_accent_dark.map(theme::hex),
             window: self.window_size,
@@ -13149,9 +13172,19 @@ impl Render for FlowlistApp {
         }
         // Keep the window's vibrancy in step with the palette: light glass for
         // a light theme, dark for a dark one, whatever macOS itself is set to.
-        if self.blur_mode != Some(self.theme.appearance()) {
-            if blur::sync(window, self.theme.appearance()).is_some() {
-                self.blur_mode = Some(self.theme.appearance());
+        // Solid chrome hides the blur view instead and skips the sync.
+        if self.solid_chrome {
+            if !self.blur_view_hidden && blur::set_enabled(window, false) {
+                self.blur_view_hidden = true;
+                self.blur_mode = None;
+            }
+        } else {
+            self.blur_view_hidden = false;
+            if self.blur_mode != Some(self.theme.appearance()) {
+                if blur::sync(window, self.theme.appearance()).is_some() {
+                    blur::set_enabled(window, true);
+                    self.blur_mode = Some(self.theme.appearance());
+                }
             }
         }
         let theme = self.theme;

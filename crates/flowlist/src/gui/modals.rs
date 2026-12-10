@@ -8537,6 +8537,35 @@ impl FlowlistApp {
                 })),
         );
 
+        let solid_card = self.settings_card(
+            self.strings().no_transparency,
+            Some(self.strings().no_transparency_hint),
+            div().flex().items_center().gap_2().child(
+                div()
+                    .id("modal-solid-chrome")
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .cursor_pointer()
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(theme.text)
+                            .child(self.strings().no_transparency),
+                    )
+                    .child(widgets::switch(theme, self.solid_chrome))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.solid_chrome = !this.solid_chrome;
+                        this.blur_view_hidden = false;
+                        this.blur_mode = None;
+                        let (kind, appearance) = (this.theme.kind(), this.theme.appearance());
+                        this.theme = this.build_theme(kind, appearance);
+                        this.save_session();
+                        cx.notify();
+                    })),
+            ),
+        );
+
         let accent = if selected == ThemeKind::Plain {
             self.render_plain_accent(cx)
         } else {
@@ -9099,6 +9128,7 @@ impl FlowlistApp {
             .gap_3()
             .child(theme_card)
             .child(language_card)
+            .child(solid_card)
             .when(cfg!(target_os = "macos"), |this| this.child(icon_card))
             .child(layout_card)
             .child(toolbar_card)
