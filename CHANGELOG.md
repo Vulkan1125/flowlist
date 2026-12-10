@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.14.1
+
+The macOS patch after 0.14.0. It adds the Review calendar and restores the
+0.14.0 title bar. The Windows beta remains 0.15.0.
 
 - **The Nearby map follows the app appearance.** MapKit snapshots now set a
   light or dark appearance explicitly instead of inheriting the system
