@@ -10,6 +10,11 @@
   language picker itself, with a full `Português (Brasil)` row. The CLI, MCP
   server, quick-entry syntax and library stay in English.
 
+- **Archive and completed cleanup.** The Archive and Completed views have an
+  undoable “Clean up” action that moves items older than 30 days to Trash.
+  Deleting a project or folder now names how many completed tasks will go
+  with it.
+
 ## 0.14.1
 
 The macOS patch after 0.14.0. It adds the Review calendar and restores the
