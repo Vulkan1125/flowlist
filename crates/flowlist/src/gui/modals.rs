@@ -13,7 +13,9 @@ use gpui::{
 
 use flowlist_core::command::Command;
 use flowlist_core::db::DateConflict;
-use flowlist_core::ids::{ContainerId, FolderId, PerspectiveId, ProjectId, TagId, TaskId};
+use flowlist_core::ids::{
+    ContainerId, FolderId, HeadingId, PerspectiveId, ProjectId, TagId, TaskId,
+};
 use flowlist_core::model::{
     AlertEvent, AvailabilityFilter, BuiltinPerspective, Condition, DateField, DateRangeFilter,
     DateUnit, DueWindow, FilterStatus, GroupBy, IconSpec, ItemKindFilter, Priority, ProjectIcon,
@@ -140,6 +142,13 @@ pub enum Modal {
     AdjustDates {
         command: Command,
         conflicts: Vec<DateConflict>,
+    },
+    /// A project heading: the same sheet creates a new one and renames an
+    /// existing one.
+    Heading {
+        project: ProjectId,
+        heading: Option<HeadingId>,
+        title: TextBuffer,
     },
     /// A small sheet for choosing one project glyph.
     IconPicker {
@@ -573,6 +582,32 @@ impl Modal {
         Modal::DeleteFolder { id, name }
     }
 
+    pub fn new_heading(project: ProjectId) -> Self {
+        Modal::Heading {
+            project,
+            heading: None,
+            title: TextBuffer::empty(),
+        }
+    }
+
+    pub fn edit_heading(app: &FlowlistApp, project: ProjectId, heading: HeadingId) -> Self {
+        let title = app
+            .store
+            .db()
+            .projects
+            .get(&project)
+            .and_then(|project| project.headings.iter().find(|item| item.id == heading))
+            .map(|item| item.title.clone())
+            .unwrap_or_default();
+        let mut title = TextBuffer::new(title);
+        title.select_all();
+        Modal::Heading {
+            project,
+            heading: Some(heading),
+            title,
+        }
+    }
+
     pub fn new_project(app: &FlowlistApp) -> Self {
         Modal::NewProject {
             editing: None,
@@ -965,6 +1000,8 @@ impl Modal {
                     "New project"
                 }
             }
+            Modal::Heading { heading: Some(_), .. } => "Rename heading",
+            Modal::Heading { .. } => "New heading",
             Modal::IconPicker { .. } => "Project icon",
             Modal::AdjustDates { .. } => "Adjust dates?",
             Modal::CreateProject { .. } => "Create project",
@@ -1011,6 +1048,7 @@ impl Modal {
                     "Projects hold tasks; folders group projects."
                 }
             }
+            Modal::Heading { .. } => "A convenience group inside this project.",
             Modal::IconPicker { .. } => "Choose an icon or emoji.",
             Modal::AdjustDates { command, .. } => match command {
                 Command::UpdateTaskAdjusted { .. } => "Adjust the task date to fit the project?",
@@ -1089,6 +1127,8 @@ impl Modal {
             Modal::PriorityScope { .. } => "Apply",
             Modal::RemoveAttachment { .. } => "Remove",
             Modal::Uninstall { .. } => "Uninstall",
+            Modal::Heading { heading: Some(_), .. } => "Rename",
+            Modal::Heading { .. } => "Create",
             Modal::IconPicker { .. } => "Close",
             Modal::PlaceSearch { .. } => "Search",
             Modal::AdjustDates { command, .. } => match command {
@@ -1107,6 +1147,7 @@ impl Modal {
     pub fn field_count(&self) -> usize {
         match self {
             Modal::Rename { .. } => 1,
+            Modal::Heading { .. } => 1,
             Modal::ReviewInterval { .. } => 2,
             Modal::NewProject { icon_open, .. } => {
                 if *icon_open {
@@ -1160,6 +1201,7 @@ impl Modal {
                 _ => None,
             },
             Modal::Rename { name, .. } => (index == 0).then_some(name),
+            Modal::Heading { title, .. } => (index == 0).then_some(title),
             Modal::ReviewInterval {
                 days, next_review, ..
             } => match index {
@@ -1275,6 +1317,7 @@ impl Modal {
                 _ => None,
             },
             Modal::Rename { name, .. } => (index == 0).then_some(name),
+            Modal::Heading { title, .. } => (index == 0).then_some(title),
             Modal::ReviewInterval {
                 days, next_review, ..
             } => match index {
@@ -1377,6 +1420,7 @@ impl Modal {
     pub fn field_label(&self, index: usize) -> &'static str {
         match self {
             Modal::Rename { .. } => "Name",
+            Modal::Heading { .. } => "Heading",
             Modal::ReviewInterval { .. } => match index {
                 0 => "Every (days)",
                 1 => "Next review (YYYY-MM-DD)",
