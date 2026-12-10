@@ -866,6 +866,10 @@ pub struct FlowlistApp {
     forecast_week: chrono::NaiveDate,
     /// A clicked calendar date; `None` shows the normal Forecast buckets.
     forecast_date: Option<chrono::NaiveDate>,
+    /// First day of the month the Review calendar shows.
+    review_month: chrono::NaiveDate,
+    /// A clicked Review date; `None` shows every project.
+    review_date: Option<chrono::NaiveDate>,
     /// The Past tile is selected.
     forecast_past: bool,
     /// The Future tile is selected.
@@ -1612,6 +1616,9 @@ impl FlowlistApp {
                 today - chrono::Duration::days(monday)
             },
             forecast_date: None,
+            review_month: chrono::NaiveDate::from_ymd_opt(today.year(), today.month(), 1)
+                .unwrap_or(today),
+            review_date: None,
             forecast_past: false,
             forecast_future: false,
             forecast_calendar_open,

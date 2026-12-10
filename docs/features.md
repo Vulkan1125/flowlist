@@ -64,7 +64,9 @@ working domain and GUI. This page tracks what is implemented and verified.
       several days. The collapsed strip has Past and Future end tiles; the far
       horizon starts folded, and a Planned chip hides planned-only rows)
 - [x] Flagged
-- [x] Review
+- [x] Review (a month grid above the list marks each day with the projects
+      coming up for review and a count; clicking a day filters the list,
+      clicking it again clears, and reviewing a project moves its marker)
 - [x] Tags
 - [x] Completed
 - [x] Archive (archived projects in folder sections, with Reopen

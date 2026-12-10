@@ -477,6 +477,15 @@ impl FlowlistApp {
             });
         }
 
+        if matches!(self.view, View::Builtin(BuiltinPerspective::Review)) {
+            let (window_width, window_height) = self.window_size.unwrap_or((1254.0, 1404.0));
+            if forecast_pane_width(window_width, self.show_inspector) >= 620.0
+                && window_height >= 820.0
+            {
+                column = column.child(self.render_review_calendar(cx));
+            }
+        }
+
         if let View::Project(id) = self.view.clone() {
             column = column.child(self.render_project_banner(&id, cx));
         }
@@ -1491,27 +1500,8 @@ impl FlowlistApp {
         let day_boxes = self.forecast_day_boxes.clone();
         let chip_boxes = self.forecast_chip_boxes.clone();
 
-        let mut weekdays = div().flex().w_full();
-        for label in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] {
-            weekdays = weekdays.child(
-                div()
-                    .flex_1()
-                    .h(px(18.))
-                    .text_center()
-                    .text_xs()
-                    .text_color(theme.text_faint)
-                    .child(label),
-            );
-        }
-
-        let mut grid = div()
-            .flex()
-            .flex_col()
-            .w_full()
-            .rounded_lg()
-            .border_1()
-            .border_color(theme.border_soft)
-            .overflow_hidden();
+        let weekdays = calendar_weekdays(theme);
+        let mut grid = calendar_grid(theme);
 
         for week in 0..weeks {
             let mut row = div().flex().w_full().when(week + 1 < weeks, |this| {
@@ -1578,29 +1568,7 @@ impl FlowlistApp {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .size(px(20.))
-                                .rounded_full()
-                                .when(is_today, |this| this.bg(theme.accent))
-                                .text_xs()
-                                .font_weight(if is_today {
-                                    gpui::FontWeight::SEMIBOLD
-                                } else {
-                                    gpui::FontWeight::NORMAL
-                                })
-                                .text_color(if is_today {
-                                    theme.bg
-                                } else if in_month {
-                                    theme.text
-                                } else {
-                                    theme.text_dim
-                                })
-                                .child(date.day().to_string()),
-                        )
+                        .child(calendar_day_number(theme, date, in_month, is_today))
                         .when(count > 0, |this| {
                             this.child(
                                 div()
@@ -1855,6 +1823,7 @@ impl FlowlistApp {
             self.view_subtitle()
         };
         let is_archive = matches!(self.view, View::Builtin(BuiltinPerspective::Archive));
+        let is_review = matches!(self.view, View::Builtin(BuiltinPerspective::Review));
         // A Forecast day filter names the day in the header count, so the
         // header reads "1 task for 23 Nov" while a date is picked.
         let forecast_day = if matches!(self.view, View::Builtin(BuiltinPerspective::Forecast))
@@ -1870,6 +1839,18 @@ impl FlowlistApp {
             query::archived_projects(self.store.db())
                 .into_iter()
                 .filter(|project| self.focus_allows_project(project))
+                .count()
+        } else if is_review {
+            self.store
+                .db()
+                .projects
+                .values()
+                .filter(|project| project.status.is_open())
+                .filter(|project| self.focus_allows_project(&project.id))
+                .filter(|project| {
+                    self.review_date
+                        .is_none_or(|date| project.next_review == date)
+                })
                 .count()
         } else {
             groups
@@ -2306,13 +2287,28 @@ impl FlowlistApp {
                             )
                         },
                     )
-                    .child(view_count_label(
-                        is_archive,
-                        count,
-                        forecast_day,
-                        has_project_rows,
-                        hidden_completed,
-                    )),
+                    .child(if is_review {
+                        match self.review_date {
+                            Some(date) if count == 0 => {
+                                format!("No reviews on {}", date.format("%-d %b"))
+                            }
+                            Some(date) => format!(
+                                "{} for {}",
+                                super::plural(count, "project", "projects"),
+                                date.format("%-d %b")
+                            ),
+                            None if count == 0 => "No projects".to_string(),
+                            None => super::plural(count, "project", "projects"),
+                        }
+                    } else {
+                        view_count_label(
+                            is_archive,
+                            count,
+                            forecast_day,
+                            has_project_rows,
+                            hidden_completed,
+                        )
+                    }),
             )
     }
 
@@ -5342,26 +5338,279 @@ impl FlowlistApp {
             })
     }
 
+    /// Projects grouped by the day their review comes due. The Review
+    /// calendar and the list both read this, so completing a review moves the
+    /// marker in one place.
+    fn review_projects_by_day(&self) -> BTreeMap<NaiveDate, Vec<ProjectId>> {
+        let db = self.store.db();
+        let mut days: BTreeMap<NaiveDate, Vec<ProjectId>> = BTreeMap::new();
+        for project in db.projects.values() {
+            if !project.status.is_open() || !self.focus_allows_project(&project.id) {
+                continue;
+            }
+            days.entry(project.next_review)
+                .or_default()
+                .push(project.id.clone());
+        }
+        for ids in days.values_mut() {
+            ids.sort_by_cached_key(|id| db.projects[id].name.to_lowercase());
+        }
+        days
+    }
+
+    /// The Review month grid. It reuses the Forecast weekday header, grid
+    /// shell and day marker, but marks project review dates instead of task
+    /// dates.
+    fn render_review_calendar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let db = self.store.db();
+        let today = local_date(now());
+        let first = self.review_month;
+        let days = self.review_projects_by_day();
+        let (grid_start, _, weeks) = month_grid(first);
+        // The Review grid is a planning aid, not a resized Forecast pane.
+        // Keep it compact even when the user has stretched the Forecast
+        // calendar.
+        let cell_height = self.forecast_cell_height(first).clamp(48.0, 72.0);
+        let selected = self.review_date;
+
+        let month_count = days
+            .iter()
+            .filter(|(date, _)| date.month() == first.month() && date.year() == first.year())
+            .map(|(_, ids)| ids.len())
+            .sum::<usize>();
+
+        let title = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(first.format("%B %Y").to_string()),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.text_faint)
+                    .child(super::plural(month_count, "review", "reviews")),
+            );
+
+        let controls = div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_1()
+            .child(
+                div()
+                    .id("review-prev")
+                    .flow_tip(self, cx, theme, "Previous month")
+                    .child(widgets::button(theme, "‹", false))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.review_month = add_months(this.review_month, -1);
+                        this.review_date = None;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                div()
+                    .id("review-today")
+                    .flow_tip(self, cx, theme, "Jump to today")
+                    .child(widgets::button(theme, "Today", false))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let today = local_date(now());
+                        this.review_month =
+                            NaiveDate::from_ymd_opt(today.year(), today.month(), 1)
+                                .unwrap_or(today);
+                        this.review_date = Some(today);
+                        cx.notify();
+                    })),
+            )
+            .child(
+                div()
+                    .id("review-next")
+                    .flow_tip(self, cx, theme, "Next month")
+                    .child(widgets::button(theme, "›", false))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.review_month = add_months(this.review_month, 1);
+                        this.review_date = None;
+                        cx.notify();
+                    })),
+            );
+
+        let header = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .pb_1()
+            .child(title)
+            .child(controls);
+
+        let mut grid = calendar_grid(theme);
+        for week in 0..weeks {
+            let mut row = div().flex().w_full().when(week + 1 < weeks, |this| {
+                this.border_b_1().border_color(theme.border_soft)
+            });
+            for weekday in 0..7 {
+                let date = grid_start + Duration::days((week * 7 + weekday) as i64);
+                let in_month = date.month() == first.month() && date.year() == first.year();
+                let is_today = date == today;
+                let is_selected = selected == Some(date);
+                let ids = days.get(&date).cloned().unwrap_or_default();
+                let count = ids.len();
+                let select_month =
+                    NaiveDate::from_ymd_opt(date.year(), date.month(), 1).unwrap_or(date);
+                let mut cell = div()
+                    .id(super::sid(format!("review-date:{date}")))
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .h(px(cell_height))
+                    .gap_1()
+                    .px_1()
+                    .py_1()
+                    .when(weekday < 6, |this| {
+                        this.border_r_1().border_color(theme.border_soft)
+                    })
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.hover))
+                    .when(is_selected, |this| this.bg(theme.selection))
+                    .when(!in_month, |this| this.opacity(0.42))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if this.review_date == Some(date) {
+                            this.review_date = None;
+                        } else {
+                            this.review_date = Some(date);
+                            this.review_month = select_month;
+                        }
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(calendar_day_number(theme, date, in_month, is_today))
+                            .when(count > 0, |this| {
+                                this.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.text_faint)
+                                        .child(count.to_string()),
+                                )
+                            }),
+                    );
+
+                for project_id in ids.iter().take(2) {
+                    let Some(project) = db.projects.get(project_id) else {
+                        continue;
+                    };
+                    let open_id = project_id.clone();
+                    let project_name = project.name.clone();
+                    let project_icon = project.icon.clone();
+                    let open_date = date;
+                    let open_month = select_month;
+                    cell = cell.child(
+                        calendar_pill(theme, theme.selection, theme.text)
+                            .id(super::sid(format!("review-project:{project_id}")))
+                            .child(widgets::icon_spec(&project_icon, 10.0, theme.text_faint))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_ellipsis()
+                                    .child(project_name),
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.review_date = Some(open_date);
+                                this.review_month = open_month;
+                                this.open_view(View::Project(open_id.clone()), cx);
+                            })),
+                    );
+                }
+                if count > 2 {
+                    cell = cell.child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.text_faint)
+                            .child(format!("+{} more", count - 2)),
+                    );
+                }
+
+                row = row.child(div().flex_1().min_w_0().h_full().child(cell));
+            }
+            grid = grid.child(row);
+        }
+
+        div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .gap_1()
+            .px_4()
+            .pt_2()
+            .pb_3()
+            .border_b_1()
+            .border_color(theme.border_soft)
+            .child(header)
+            .child(calendar_weekdays(theme))
+            .child(grid)
+    }
+
     fn render_review(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let db = self.store.db();
         let at = now();
         let today = local_date(at);
+        let selected = self.review_date;
         let mut projects: Vec<ProjectId> = db
             .projects
             .values()
             .filter(|project| project.status.is_open())
             .map(|project| project.id.clone())
             .filter(|project| self.focus_allows_project(project))
+            .filter(|id| selected.is_none_or(|date| db.projects[id].next_review == date))
             .collect();
-        projects.sort_by_key(|id| db.projects[id].next_review);
+        projects.sort_by(|a, b| {
+            let left = &db.projects[a];
+            let right = &db.projects[b];
+            left.next_review
+                .cmp(&right.next_review)
+                .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
+        });
 
         let mut list = div().flex().flex_col().gap_2().p_4();
+        if let Some(date) = selected {
+            list = list.child(
+                div()
+                    .id("review-all-dates")
+                    .child(widgets::button(
+                        theme,
+                        format!("All reviews · {}", date.format("%b %-d")),
+                        true,
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.review_date = None;
+                        cx.notify();
+                    })),
+            );
+        }
         if projects.is_empty() {
-            return list.child(self.render_empty(
-                "No projects to review",
-                "Projects appear here on their review date.",
-            ));
+            let (title, detail) = match selected {
+                Some(date) => (
+                    format!("No reviews on {}", date.format("%-d %b")),
+                    "Pick another day, or clear the day filter.".to_string(),
+                ),
+                None => (
+                    "No projects to review".to_string(),
+                    "Projects appear here on their review date.".to_string(),
+                ),
+            };
+            return list.child(self.render_empty(title, detail));
         }
         for id in projects {
             let project = &db.projects[&id];
@@ -6576,6 +6825,87 @@ fn forecast_pane_width(window_width: f32, show_inspector: bool) -> f32 {
             0.0
         })
     .max(0.0)
+}
+
+/// The Monday-first weekday header shared by the Forecast and Review
+/// calendars.
+fn calendar_weekdays(theme: super::theme::Theme) -> gpui::Div {
+    let mut weekdays = div().flex().w_full();
+    for label in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] {
+        weekdays = weekdays.child(
+            div()
+                .flex_1()
+                .h(px(18.))
+                .text_center()
+                .text_xs()
+                .text_color(theme.text_faint)
+                .child(label),
+        );
+    }
+    weekdays
+}
+
+/// The bordered month shell shared by the Forecast and Review calendars.
+fn calendar_grid(theme: super::theme::Theme) -> gpui::Div {
+    div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .rounded_lg()
+        .border_1()
+        .border_color(theme.border_soft)
+        .overflow_hidden()
+}
+
+/// One day's number, with the today marker, shared by both calendars.
+fn calendar_day_number(
+    theme: super::theme::Theme,
+    date: NaiveDate,
+    in_month: bool,
+    is_today: bool,
+) -> gpui::Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(20.))
+        .rounded_full()
+        .when(is_today, |this| this.bg(theme.accent))
+        .text_xs()
+        .font_weight(if is_today {
+            gpui::FontWeight::SEMIBOLD
+        } else {
+            gpui::FontWeight::NORMAL
+        })
+        .text_color(if is_today {
+            theme.bg
+        } else if in_month {
+            theme.text
+        } else {
+            theme.text_dim
+        })
+        .child(date.day().to_string())
+}
+
+/// The geometry shared by the Forecast and Review calendar pills.
+fn calendar_pill(
+    theme: super::theme::Theme,
+    bg: gpui::Hsla,
+    text: gpui::Hsla,
+) -> gpui::Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_1()
+        .h(px(15.))
+        .w_full()
+        .min_w_0()
+        .px_1()
+        .rounded_sm()
+        .bg(bg)
+        .text_xs()
+        .text_color(text)
+        .cursor_pointer()
 }
 
 /// The count under a view title. A picked Forecast day names the day, so the

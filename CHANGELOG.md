@@ -10,6 +10,11 @@
   pointer offset, the bar blocks clicks and drags from reaching the rows
   behind it, and the wheel still scrolls the list.
 
+- **Review calendar.** The Review view now has a month grid above the project
+  list, marking each day with the projects coming up for review. Clicking a
+  day filters the list; clicking it again clears. Reviewing a project moves
+  its marker forward by its review interval.
+
 ## 0.15.0 — Windows beta
 
 The first public Windows build, for x64 and ARM64. It is a **beta**: the
