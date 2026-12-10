@@ -224,9 +224,9 @@ integrations are tracked separately and are not part of this phase.
 - [x] **Review calendar** — a compact month grid beside the queue marks each
       project's next review; clicking a day filters the list and dragging a
       project onto a day reschedules its review.
-- [ ] **Archive and resolved-item cleanup** — a true compacted archive
-      database, a clean-up policy for completed rows, and warnings before
-      deleting containers that hide completed children.
+- [~] **Archive and resolved-item cleanup** — delete warnings and the
+      30-day Clean up actions for archived projects and completed tasks are
+      in place. The separate compacted archive database remains.
 
 ### CLI polish (filed 2026-12-02, completed 2026-12-03)
 
