@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Interface language (Settings → Appearance → Language).** The window now
+  has a per-device language choice, saved with the session and guessed from
+  the system locale on first launch. English is unchanged; the first
+  catalogue covers the sidebar (perspectives, priorities and section
+  headings), the header (search, Add task, Help and Settings) and the
+  language picker itself, with a full `Português (Brasil)` row. The CLI, MCP
+  server, quick-entry syntax and library stay in English.
+
 ## 0.14.1
 
 The macOS patch after 0.14.0. It adds the Review calendar and restores the

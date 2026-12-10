@@ -9,6 +9,7 @@ use flowlist_core::db::Db;
 use flowlist_core::ids::{FolderId, PerspectiveId, ProjectId, TagId, TaskId};
 use flowlist_core::model::{BuiltinPerspective, Priority};
 
+use super::i18n::Language;
 use super::theme::{Appearance, ThemeKind, parse_hex};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -424,6 +425,10 @@ pub struct Session {
     pub theme: Option<String>,
     #[serde(default)]
     pub appearance: Option<String>,
+    /// GUI language slug (`en`, `pt-br`), per device. Absent on first launch:
+    /// the system locale decides (see [`Language::system`]).
+    #[serde(default)]
+    pub language: Option<String>,
     /// Plain's custom accent, saved separately per appearance so the chosen
     /// tone stays readable in both light and dark. Absent means the family ink.
     #[serde(default)]
@@ -646,6 +651,14 @@ impl Session {
             .or_else(|| self.appearance.as_deref().and_then(Appearance::from_slug))
             .unwrap_or_else(|| kind.default_appearance());
         (kind, appearance)
+    }
+
+    /// The saved GUI language, or the system locale on a first launch.
+    pub fn language(&self) -> Language {
+        self.language
+            .as_deref()
+            .and_then(Language::from_slug)
+            .unwrap_or_else(Language::system)
     }
 
     pub fn plain_accent(&self, appearance: Appearance) -> Option<u32> {

@@ -2051,7 +2051,7 @@ impl FlowlistApp {
                                         .flow_tip(self, cx, theme, "Show next available task")
                                         .child(widgets::toggle_chip(
                                             theme,
-                                            "Available",
+                                            self.strings().available_only,
                                             self.only_available,
                                         ))
                                         .on_click(cx.listener(|this, _, _, cx| {
@@ -2083,7 +2083,7 @@ impl FlowlistApp {
                                                 )
                                                 .child(toolbar_chip(
                                                     theme,
-                                                    "View",
+                                                    self.strings().view_chip,
                                                     self.view_menu_open || order_changed,
                                                     order_changed,
                                                     64.0,
@@ -2118,18 +2118,24 @@ impl FlowlistApp {
                                     let count = self.priority_filters.len();
                                     let active = self.priority_menu_open || count > 0;
                                     let label = if count == 0 {
-                                        "Priority".to_string()
+                                        self.strings().priority_chip.to_string()
                                     } else if count == 1 {
                                         format!(
-                                            "Priority · {}",
+                                            "{} · {}",
+                                            self.strings().priority_chip,
                                             self.priority_filters
                                                 .iter()
                                                 .next()
-                                                .map(|priority| priority.label())
+                                                .map(|priority| {
+                                                    super::i18n::priority_label(
+                                                        self.language,
+                                                        *priority,
+                                                    )
+                                                })
                                                 .unwrap_or("")
                                         )
                                     } else {
-                                        format!("Priority · {count}")
+                                        format!("{} · {count}", self.strings().priority_chip)
                                     };
                                     let summary = if count == 0 {
                                         "All priorities".to_string()
@@ -2139,7 +2145,7 @@ impl FlowlistApp {
                                             .filter(|priority| {
                                                 self.priority_filters.contains(priority)
                                             })
-                                            .map(|priority| priority.label())
+                                            .map(|priority| super::i18n::priority_label(self.language, *priority))
                                             .collect::<Vec<_>>()
                                             .join(" · ")
                                     };
@@ -2940,7 +2946,7 @@ impl FlowlistApp {
                         .child(widgets::text_field(
                             theme,
                             &self.capture,
-                            "Add a task…  #tag  ::Project  due:tomorrow  est:15m",
+                            self.strings().add_task_placeholder,
                             self.focus == super::FocusArea::Capture,
                         ))
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -3140,7 +3146,9 @@ impl FlowlistApp {
                 return empty;
             }
             let (title, detail) = match &self.view {
-                View::Builtin(BuiltinPerspective::Inbox) => ("Inbox zero", "Nothing captured."),
+                View::Builtin(BuiltinPerspective::Inbox) => {
+                    (self.strings().inbox_zero, self.strings().nothing_captured)
+                }
                 View::Builtin(BuiltinPerspective::Today) => (
                     "Nothing planned or due today",
                     if self.hide_past {
@@ -3317,7 +3325,7 @@ impl FlowlistApp {
                                 .py_2()
                                 .text_sm()
                                 .text_color(theme.text_faint)
-                                .child("No tasks yet"),
+                                .child(self.strings().no_tasks_yet),
                         );
                     }
                 }

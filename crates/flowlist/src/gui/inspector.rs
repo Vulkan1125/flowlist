@@ -609,7 +609,7 @@ impl FlowlistApp {
                         .text_xs()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(theme.text_faint)
-                        .child("INSPECTOR"),
+                        .child(self.strings().inspector),
                 ),
         );
 
@@ -864,13 +864,13 @@ impl FlowlistApp {
                 div()
                     .text_color(theme.text_dim)
                     .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child("Nothing selected"),
+                    .child(self.strings().nothing_selected),
             )
             .child(
                 div()
                     .text_sm()
                     .text_color(theme.text_faint)
-                    .child("Select a task."),
+                    .child(self.strings().select_a_task),
             )
     }
 

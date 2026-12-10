@@ -1297,7 +1297,7 @@ impl FlowlistApp {
 
         // Perspectives are the rail's backbone: Inbox, Today and Trash cannot
         // be hidden, and the rest come from the per-item Settings matrix.
-        rail = rail.child(widgets::section_label(theme, "PERSPECTIVES"));
+        rail = rail.child(widgets::section_label(theme, self.strings().perspectives));
         for perspective in BuiltinPerspective::ALL {
             let target = SidebarTarget::Builtin(perspective);
             if !SidebarOptions::can_hide(&target.key()) || !options.is_hidden(&target.key()) {
@@ -1310,7 +1310,7 @@ impl FlowlistApp {
             .filter(|priority| !options.is_hidden(&SidebarTarget::Priority(*priority).key()))
             .collect();
         if !visible.is_empty() {
-            rail = rail.child(self.sidebar_section("priorities", "PRIORITIES", cx));
+            rail = rail.child(self.sidebar_section("priorities", self.strings().priorities, cx));
             if self.is_open("section:priorities", true) {
                 for priority in visible {
                     rail = rail.child(self.priority_row(priority, cx));
@@ -1370,7 +1370,7 @@ impl FlowlistApp {
             })
             .collect();
         if !custom.is_empty() {
-            lower = lower.child(self.sidebar_section("saved", "SAVED", cx));
+            lower = lower.child(self.sidebar_section("saved", self.strings().saved, cx));
             if self.is_open("section:saved", true) {
                 for row in custom {
                     lower = lower.child(self.custom_perspective_row(row, cx));
@@ -1436,7 +1436,7 @@ impl FlowlistApp {
                         div()
                             .id("sidebar-library")
                             .when(library_active, |this| this.rounded_md().bg(theme.selection))
-                            .child(self.sidebar_section("library", "LIBRARY", cx)),
+                            .child(self.sidebar_section("library", self.strings().library, cx)),
                     ),
             );
             if self.is_open("section:library", true) {
@@ -1452,7 +1452,7 @@ impl FlowlistApp {
                 .any(|id| !sidebar.is_hidden(&format!("tag:{id}")))
         };
         if visible_tags {
-            lower = lower.child(self.sidebar_section("tags", "TAGS", cx));
+            lower = lower.child(self.sidebar_section("tags", self.strings().tags, cx));
             if self.is_open("section:tags", true) {
                 let (empty, has_general, has_geotags) = {
                     let db = self.store.db();
@@ -1479,7 +1479,7 @@ impl FlowlistApp {
                             .pb_2()
                             .text_xs()
                             .text_color(theme.text_faint)
-                            .child("No tags yet — add one with #tag in quick entry."),
+                            .child(self.strings().no_tags_yet),
                     );
                 } else {
                     // Only label the split when both kinds exist. A library
@@ -1488,13 +1488,13 @@ impl FlowlistApp {
                     let show_group_labels = has_general && has_geotags;
                     if has_general {
                         if show_group_labels {
-                            lower = lower.child(tag_group_label("GENERAL", theme));
+                            lower = lower.child(tag_group_label(self.strings().general, theme));
                         }
                         lower = lower.children(self.tag_rows_filtered(None, Some(false), cx));
                     }
                     if has_geotags {
                         if show_group_labels {
-                            lower = lower.child(tag_group_label("GEOTAGS", theme));
+                            lower = lower.child(tag_group_label(self.strings().geotags, theme));
                         }
                         lower = lower.children(self.tag_rows_filtered(None, Some(true), cx));
                     }
@@ -1522,7 +1522,9 @@ impl FlowlistApp {
         let sticky = {
             let top = self.sidebar_viewport_top.get();
             let boxes = self.sidebar_section_boxes.borrow();
-            let measured: Vec<(&'static str, f32)> = [("saved", "SAVED"), ("library", "LIBRARY"), ("tags", "TAGS")]
+            let strings = self.strings();
+            let measured: Vec<(&'static str, f32)> =
+                [("saved", strings.saved), ("library", strings.library), ("tags", strings.tags)]
                 .into_iter()
                 .filter_map(|(key, label)| boxes.get(key).map(|bounds| (label, bounds[1])))
                 .collect();
@@ -1579,7 +1581,7 @@ impl FlowlistApp {
                         .child(widgets::ghost_button_with_icon(
                             theme,
                             Icon::Plus,
-                            "Project",
+                            self.strings().new_project,
                         ))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.open_modal(super::modals::Modal::new_project(this), cx)
@@ -1587,7 +1589,11 @@ impl FlowlistApp {
                         .into_any_element(),
                     div()
                         .id("new-folder")
-                        .child(widgets::ghost_button_with_icon(theme, Icon::Plus, "Folder"))
+                        .child(widgets::ghost_button_with_icon(
+                                theme,
+                                Icon::Plus,
+                                self.strings().new_folder,
+                            ))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.open_modal(super::modals::Modal::new_folder(this), cx)
                         }))
@@ -1596,7 +1602,11 @@ impl FlowlistApp {
                 .child(foot_row(
                     div()
                         .id("new-tag")
-                        .child(widgets::ghost_button_with_icon(theme, Icon::Plus, "Tag"))
+                        .child(widgets::ghost_button_with_icon(
+                                theme,
+                                Icon::Plus,
+                                self.strings().new_tag,
+                            ))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.open_modal(super::modals::Modal::new_tag(this), cx)
                         }))
@@ -1606,7 +1616,7 @@ impl FlowlistApp {
                         .child(widgets::ghost_button_with_icon(
                             theme,
                             Icon::Perspective,
-                            "View",
+                            self.strings().new_view,
                         ))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.open_modal(super::modals::Modal::new_perspective(this), cx)
@@ -1731,7 +1741,7 @@ impl FlowlistApp {
                     .justify_center()
                     .child(icons::icon(glyph(perspective), 15.0, icon_color)),
             )
-            .child(div().flex_1().min_w_0().child(perspective.label()))
+            .child(div().flex_1().min_w_0().child(self.perspective_label(perspective)))
             .when(show_count && count > 0, |this| {
                 this.child(self.count_box(key.clone(), count, widgets::count(theme, count)))
             })
@@ -1789,7 +1799,7 @@ impl FlowlistApp {
                     .justify_center()
                     .child(icons::icon(Icon::Flagged, 14.0, icon_color)),
             )
-            .child(div().flex_1().min_w_0().child(priority.label()))
+            .child(div().flex_1().min_w_0().child(super::i18n::priority_label(self.language, priority)))
             .when(show_count && count > 0, |this| {
                 this.child(self.count_box(key.clone(), count, widgets::count(theme, count)))
             })
