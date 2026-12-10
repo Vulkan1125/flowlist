@@ -10,6 +10,10 @@
   pointer offset, the bar blocks clicks and drags from reaching the rows
   behind it, and the wheel still scrolls the list.
 
+- **The macOS title bar is back to its 0.14.0 layout.** Help, Settings and
+  the appearance toggle are visible buttons again, and the More menu and its
+  shortcut are Windows-only.
+
 ## 0.15.0 — Windows beta
 
 The first public Windows build, for x64 and ARM64. It is a **beta**: the
@@ -100,10 +104,10 @@ macOS stays on 0.14.0.
   sits against the control instead of floating at the top of the window. The View popover's Sort/Group/Layout tabs now have a
   tinted active background, accent underline and semibold label.
 
-- **The title bar has a More menu.** Help, Settings, Appearance and their
-  shortcuts now live behind a single `⋯` button in the leading group. The
-  toolbar keeps Add task, undo/redo and the inspector, while the window
-  controls stay in their own zone.
+- **The Windows title bar has a More menu.** On Windows, Help, Settings,
+  Appearance and their shortcuts live behind a single `⋯` button in the
+  leading group. The toolbar keeps Add task, undo/redo and the inspector,
+  while the window controls stay in their own zone.
 
 - **The Windows icon fills its tile.** The Windows ICO is generated from a
   trimmed copy of the artwork scaled to 96% of the canvas, so the Start menu,

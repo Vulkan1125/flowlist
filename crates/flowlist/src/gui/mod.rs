@@ -8396,7 +8396,11 @@ impl FlowlistApp {
             self.open_modal(modals::Modal::place_search(self), cx);
             return;
         }
-        if command_modifier(&mods) && stroke.key == "." && self.modal.is_none() {
+        if cfg!(target_os = "windows")
+            && command_modifier(&mods)
+            && stroke.key == "."
+            && self.modal.is_none()
+        {
             self.header_menu_open = !self.header_menu_open;
             self.header_menu_cursor = 0;
             self.view_menu_open = false;
@@ -8753,7 +8757,7 @@ impl FlowlistApp {
                 cx.notify();
                 return;
             }
-            if self.header_menu_open {
+            if cfg!(target_os = "windows") && self.header_menu_open {
                 match stroke.key.as_str() {
                     "escape" => {
                         self.header_menu_open = false;
@@ -12482,6 +12486,92 @@ impl FlowlistApp {
         let can_back = self.can_go_back();
         let can_forward = self.can_go_forward();
         let header_height = if self.show_toolbar_labels { 66. } else { 46. };
+        let header_gap = if self.show_toolbar_labels { 14. } else { 4. };
+        // The More menu is a Windows title-bar affordance. macOS keeps the
+        // 0.14.0 buttons in the trailing group.
+        let more_button = {
+            let anchor = self.header_menu_anchor.clone();
+            div()
+                .ml_1()
+                .on_children_prepainted(move |bounds, _, _| {
+                    if let Some(bounds) = bounds.first() {
+                        anchor.set(Some(*bounds));
+                    }
+                })
+                .child(
+                    div()
+                        .id("header-more")
+                        .flow_tip(self, cx, theme, platform_keys("More (⌘.)"))
+                        .child(widgets::icon_button(
+                            theme,
+                            Icon::More,
+                            self.header_menu_open,
+                        ))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.header_menu_open = !this.header_menu_open;
+                            this.header_menu_cursor = 0;
+                            this.view_menu_open = false;
+                            this.priority_menu_open = false;
+                            this.sidebar_menu = None;
+                            cx.notify();
+                        })),
+                )
+        };
+        let mac_utilities = div()
+            .flex()
+            .items_center()
+            .gap(px(header_gap))
+            .child(
+                div()
+                    .id("help")
+                    .flow_tip(self, cx, theme, "Keyboard and mouse help (?)")
+                    .child(self.with_header_label(
+                        widgets::icon_button(theme, Icon::Help, false),
+                        "Help",
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.open_modal(modals::Modal::Help, cx)
+                    })),
+            )
+            .child(
+                div()
+                    .id("settings")
+                    .flow_tip(self, cx, theme, "Settings (⌘,)")
+                    .child(self.with_header_label(
+                        widgets::icon_button(theme, Icon::Settings, false),
+                        "Settings",
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.open_modal(modals::Modal::settings(this), cx)
+                    })),
+            )
+            .child({
+                let dark = self.theme.appearance() == theme::Appearance::Dark;
+                div()
+                    .id("theme-mode")
+                    .flow_tip(
+                        self,
+                        cx,
+                        theme,
+                        if dark {
+                            "Switch to light mode (⌘T)"
+                        } else {
+                            "Switch to dark mode (⌘T)"
+                        },
+                    )
+                    .child(self.with_header_label(
+                        widgets::icon_button(
+                            theme,
+                            if dark { Icon::Sun } else { Icon::Moon },
+                            false,
+                        ),
+                        if dark { "Light" } else { "Dark" },
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.toggle_appearance();
+                        cx.notify();
+                    }))
+            });
         div()
             .flex()
             .items_center()
@@ -12550,33 +12640,8 @@ impl FlowlistApp {
                             )),
                     )
                     .child(self.focus_eye_button(cx))
-                    .child({
-                        let anchor = self.header_menu_anchor.clone();
-                        div()
-                            .ml_1()
-                            .on_children_prepainted(move |bounds, _, _| {
-                                if let Some(bounds) = bounds.first() {
-                                    anchor.set(Some(*bounds));
-                                }
-                            })
-                            .child(
-                                div()
-                                    .id("header-more")
-                                    .flow_tip(self, cx, theme, platform_keys("More (⌘.)"))
-                                    .child(widgets::icon_button(
-                                        theme,
-                                        Icon::More,
-                                        self.header_menu_open,
-                                    ))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.header_menu_open = !this.header_menu_open;
-                                        this.header_menu_cursor = 0;
-                                        this.view_menu_open = false;
-                                        this.priority_menu_open = false;
-                                        this.sidebar_menu = None;
-                                        cx.notify();
-                                    })),
-                            )
+                    .when(cfg!(target_os = "windows"), |this| {
+                        this.child(more_button)
                     }),
             )
             .child(
@@ -12687,6 +12752,9 @@ impl FlowlistApp {
                             ))
                             .on_click(cx.listener(|this, _, _, cx| this.redo(cx))),
                     )
+                    .when(cfg!(not(target_os = "windows")), |this| {
+                        this.child(mac_utilities)
+                    })
                     .child(
                         div()
                             .id("inspector")
@@ -13104,7 +13172,7 @@ impl Render for FlowlistApp {
         root = root.child(self.render_status(window, cx));
         // Any open dropdown gets a full-window scrim, so a click anywhere
         // closes it instead of leaving an orphan menu behind.
-        if self.header_menu_open
+        if (cfg!(target_os = "windows") && self.header_menu_open)
             || self.view_menu_open
             || self.priority_menu_open
             || self.notification_menu.is_some()
@@ -13194,7 +13262,8 @@ impl Render for FlowlistApp {
                     .child(self.render_priority_menu(cx)),
             ));
         }
-        if self.header_menu_open
+        if cfg!(target_os = "windows")
+            && self.header_menu_open
             && let Some(anchor) = self.header_menu_anchor.get()
         {
             let (x, y) = menu_position(anchor, viewport, 230.0, 130.0);
