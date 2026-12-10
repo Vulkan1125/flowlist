@@ -1835,6 +1835,7 @@ impl FlowlistApp {
             self.view_subtitle()
         };
         let is_archive = matches!(self.view, View::Builtin(BuiltinPerspective::Archive));
+        let is_completed = matches!(self.view, View::Builtin(BuiltinPerspective::Completed));
         let is_review = matches!(self.view, View::Builtin(BuiltinPerspective::Review));
         // A Forecast day filter names the day in the header count, so the
         // header reads "1 task for 23 Nov" while a date is picked.
@@ -1937,6 +1938,23 @@ impl FlowlistApp {
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.nearby_map_full = !this.nearby_map_full;
                                             cx.notify();
+                                        })),
+                                )
+                            })
+                            .when(is_archive || is_completed, |this| {
+                                this.child(
+                                    div()
+                                        .id("cleanup-old")
+                                        .flex_shrink_0()
+                                        .flow_tip(
+                                            self,
+                                            cx,
+                                            theme,
+                                            "Move archived projects or completed tasks older than 30 days to Trash (undoable)",
+                                        )
+                                        .child(widgets::button(theme, "Clean up", false))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.cleanup_old_items(cx)
                                         })),
                                 )
                             })
@@ -3443,6 +3461,57 @@ impl FlowlistApp {
     /// folder they lived in. Each row opens the project, and
     /// its Reopen button sets the project back to Active through the normal
     /// command, so the change is undoable.
+    /// Move old archived projects or completed tasks out of the working set.
+    /// Both paths go through the command layer, so one Undo restores the
+    /// whole batch. Thirty days is the default policy for this first pass.
+    fn cleanup_old_items(&mut self, cx: &mut Context<Self>) {
+        let cutoff = now() - Duration::days(30);
+        match &self.view {
+            View::Builtin(BuiltinPerspective::Archive) => {
+                let ids: Vec<ProjectId> = {
+                    let db = self.store.db();
+                    query::archived_projects(db)
+                        .into_iter()
+                        .filter(|id| {
+                            db.projects
+                                .get(id)
+                                .is_some_and(|project| project.modified_at < cutoff)
+                        })
+                        .collect()
+                };
+                if ids.is_empty() {
+                    self.toast = Some("No archived projects older than 30 days".to_string());
+                } else {
+                    self.execute(Command::DeleteContainers {
+                        projects: ids,
+                        folders: Vec::new(),
+                    });
+                }
+            }
+            View::Builtin(BuiltinPerspective::Completed) => {
+                let ids: Vec<TaskId> = {
+                    let db = self.store.db();
+                    db.tasks
+                        .values()
+                        .filter(|task| {
+                            task.completed
+                                && !task.is_trashed()
+                                && task.completed_at.is_some_and(|at| at < cutoff)
+                        })
+                        .map(|task| task.id.clone())
+                        .collect()
+                };
+                if ids.is_empty() {
+                    self.toast = Some("No completed tasks older than 30 days".to_string());
+                } else {
+                    self.execute(Command::DeleteTasks { ids });
+                }
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
     fn render_archive(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         if self.archive_sections().is_empty() {

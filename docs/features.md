@@ -70,9 +70,11 @@ working domain and GUI. This page tracks what is implemented and verified.
       and the panel resizes, collapses to a summary strip, and hides on a
       narrow window)
 - [x] Tags
-- [x] Completed
-- [x] Archive (archived projects in folder sections, with Reopen
-      and a guarded Delete that Undo can restore)
+- [x] Completed (Clean up moves completed tasks older than 30 days to
+      Trash; Undo restores them)
+- [x] Archive (archived projects in folder sections, with Reopen,
+      a guarded Delete, and a Clean up action for projects older than
+      30 days; Undo restores them)
 - [x] Changed (recently edited and still open, configurable window)
 - [x] Attachments (open tasks with file paths)
 - [x] Nearby (location + radius)

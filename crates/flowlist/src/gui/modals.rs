@@ -2409,9 +2409,20 @@ impl FlowlistApp {
                         ),
                 );
             }
-            if let Modal::DeleteProject { name, .. } = modal {
+            if let Modal::DeleteProject { id, name, .. } = modal {
+                let (done, total) = self.store.db().project_progress(id);
+                let detail = if total == 0 {
+                    "It has no tasks.".to_string()
+                } else if done == 0 {
+                    "No completed tasks will be removed.".to_string()
+                } else {
+                    format!("{done} of {total} tasks are complete and will move to Trash too.")
+                };
                 body = body.child(
                     div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
                         .p_2()
                         .rounded_md()
                         .border_1()
@@ -2420,7 +2431,14 @@ impl FlowlistApp {
                         .text_sm()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(theme.text)
-                        .child(name.clone()),
+                        .child(name.clone())
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(gpui::FontWeight::NORMAL)
+                                .text_color(theme.text_faint)
+                                .child(detail),
+                        ),
                 );
             }
             if let Modal::AdjustDates { conflicts, .. } = modal {
@@ -2512,7 +2530,21 @@ impl FlowlistApp {
             if let Modal::DeleteFolder { id, name } = modal {
                 // Name the folder and say how much goes with it, so the
                 // cascade is never a surprise.
-                let projects = self.store.db().project_count(id);
+                let db = self.store.db();
+                let projects = db.project_count(id);
+                let mut folder_ids = db.folder_descendants(id);
+                folder_ids.push(id.clone());
+                let completed = db
+                    .projects
+                    .values()
+                    .filter(|project| {
+                        project
+                            .folder
+                            .as_ref()
+                            .is_some_and(|folder| folder_ids.contains(folder))
+                    })
+                    .map(|project| db.project_progress(&project.id).0)
+                    .sum::<usize>();
                 let detail = match projects {
                     0 => "It has no projects inside.".to_string(),
                     1 => "Includes 1 project and its tasks.".to_string(),
@@ -2537,7 +2569,17 @@ impl FlowlistApp {
                                 .text_color(theme.text)
                                 .child(name.clone()),
                         )
-                        .child(div().text_xs().text_color(theme.text_faint).child(detail)),
+                        .child(div().text_xs().text_color(theme.text_faint).child(detail))
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.text_faint)
+                                .child(if completed == 0 {
+                                    "No completed tasks will be removed.".to_string()
+                                } else {
+                                    format!("{completed} completed tasks will move to Trash too.")
+                                }),
+                        ),
                 );
             }
             if let Modal::DeleteTask {

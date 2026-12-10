@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Archive and completed cleanup.** The Archive and Completed views have an
+  undoable “Clean up” action that moves items older than 30 days to Trash.
+  Deleting a project or folder now names how many completed tasks will go
+  with it.
+
 ## 0.14.1
 
 The macOS patch after 0.14.0. It adds the Review calendar and restores the
