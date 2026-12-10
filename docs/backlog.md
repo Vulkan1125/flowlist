@@ -221,8 +221,9 @@ integrations are tracked separately and are not part of this phase.
       windows put the tasks on the left and the map on the right. MapKit
       snapshot, one pin per located tag with task counts, selection sync and
       an offline schematic fallback (`NFGS8RQE`, 5h).
-- [~] **Review calendar** — a calendar of upcoming review dates beside the
-      review list. Implemented on `feat/review-calendar`; awaiting review.
+- [x] **Review calendar** — a compact month grid beside the queue marks each
+      project's next review; clicking a day filters the list and dragging a
+      project onto a day reschedules its review.
 - [ ] **Archive and resolved-item cleanup** — a true compacted archive
       database, a clean-up policy for completed rows, and warnings before
       deleting containers that hide completed children.
