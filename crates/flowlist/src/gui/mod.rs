@@ -60,7 +60,9 @@ use flowlist_core::command::{
     TagPatch, TaskPatch, TaskPlacement,
 };
 use flowlist_core::db::{ContainerPosition, DateConflict, Db, OrderKey, Position};
-use flowlist_core::ids::{ChecklistId, ContainerId, FolderId, ProjectId, TagId, TaskId};
+use flowlist_core::ids::{
+    ChecklistId, ContainerId, FolderId, HeadingId, ProjectId, TagId, TaskId,
+};
 use flowlist_core::model::{
     BuiltinPerspective, GroupBy, Priority, ProjectKind, ProjectStatus, RepeatEnd, SortBy, TagStatus,
     TaskAlert, tag::Geo,
@@ -1012,6 +1014,8 @@ pub struct FlowlistApp {
     header_menu_open: bool,
     header_menu_cursor: usize,
     header_menu_anchor: Rc<Cell<Option<Bounds<gpui::Pixels>>>>,
+    /// The project heading row's ... menu.
+    heading_menu: Option<(ProjectId, HeadingId, Bounds<gpui::Pixels>)>,
     /// The content-header View popover. Sorting, grouping and layout share it.
     view_menu_open: bool,
     view_menu_tab: ViewMenuTab,
@@ -1687,6 +1691,7 @@ impl FlowlistApp {
             view_options,
             header_menu_open: false,
             header_menu_cursor: 0,
+            heading_menu: None,
             header_menu_anchor: Rc::new(Cell::new(None)),
             view_menu_open: false,
             view_menu_tab: ViewMenuTab::Sort,
@@ -8360,6 +8365,18 @@ impl FlowlistApp {
         let stroke = &event.keystroke;
         let mods = stroke.modifiers;
 
+        // Things-style New Heading, scoped to a project.
+        if command_modifier(&mods)
+            && mods.shift
+            && stroke.key == "n"
+            && self.modal.is_none()
+            && let View::Project(id) = &self.view
+        {
+            let id = id.clone();
+            self.open_modal(modals::Modal::new_heading(id), cx);
+            return;
+        }
+
         // GPUI does not install an application menu, so macOS never gets a
         // Quit item to bind ⌘Q to. Handle the standard chord here instead.
         if command_modifier(&mods) && !mods.shift && stroke.key == "q" {
@@ -13224,6 +13241,7 @@ impl Render for FlowlistApp {
         // Any open dropdown gets a full-window scrim, so a click anywhere
         // closes it instead of leaving an orphan menu behind.
         if (cfg!(target_os = "windows") && self.header_menu_open)
+            || self.heading_menu.is_some()
             || self.view_menu_open
             || self.priority_menu_open
             || self.notification_menu.is_some()
@@ -13249,6 +13267,7 @@ impl Render for FlowlistApp {
                             this.priority_closed_on_up = this.priority_menu_open;
                             this.header_menu_open = false;
                             this.header_menu_cursor = 0;
+                            this.heading_menu = None;
                             this.view_menu_open = false;
                             this.priority_menu_open = false;
                             this.notification_menu = None;
@@ -13264,6 +13283,7 @@ impl Render for FlowlistApp {
                         cx.listener(|this, _, _, cx| {
                             this.header_menu_open = false;
                             this.header_menu_cursor = 0;
+                            this.heading_menu = None;
                             this.view_menu_open = false;
                             this.priority_menu_open = false;
                             this.notification_menu = None;
@@ -13327,6 +13347,19 @@ impl Render for FlowlistApp {
                     .left(px(x))
                     .top(px(y))
                     .child(self.render_header_menu(cx)),
+            ));
+        }
+        if let Some((project, heading, anchor)) = self.heading_menu.clone() {
+            let (x, y) = menu_position(anchor, viewport, 150.0, 90.0);
+            root = root.child(fade_in(
+                "heading-menu-fade",
+                div()
+                    .id("heading-menu-layer")
+                    .absolute()
+                    .occlude()
+                    .left(px(x))
+                    .top(px(y))
+                    .child(self.render_heading_menu(&project, &heading, cx)),
             ));
         }
         if let Some(target) = self.notification_menu.clone()

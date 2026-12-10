@@ -1,6 +1,6 @@
 //! The main task list, project dashboards, review queue and nearby places.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
@@ -1837,6 +1837,11 @@ impl FlowlistApp {
         let is_archive = matches!(self.view, View::Builtin(BuiltinPerspective::Archive));
         let is_completed = matches!(self.view, View::Builtin(BuiltinPerspective::Completed));
         let is_review = matches!(self.view, View::Builtin(BuiltinPerspective::Review));
+        let project_id = if let View::Project(id) = &self.view {
+            Some(id.clone())
+        } else {
+            None
+        };
         // A Forecast day filter names the day in the header count, so the
         // header reads "1 task for 23 Nov" while a date is picked.
         let forecast_day = if matches!(self.view, View::Builtin(BuiltinPerspective::Forecast))
@@ -1938,6 +1943,25 @@ impl FlowlistApp {
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.nearby_map_full = !this.nearby_map_full;
                                             cx.notify();
+                                        })),
+                                )
+                            })
+                            .when_some(project_id, |this, project| {
+                                this.child(
+                                    div()
+                                        .id("new-heading")
+                                        .flex_shrink_0()
+                                        .flow_tip(
+                                            self,
+                                            cx,
+                                            theme,
+                                            platform_keys("New heading (⌘⇧N)"),
+                                        )
+                                        .child(widgets::button(theme, "New heading", false))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let modal =
+                                                super::modals::Modal::new_heading(project.clone());
+                                            this.open_modal(modal, cx);
                                         })),
                                 )
                             })
@@ -3060,52 +3084,90 @@ impl FlowlistApp {
             .into_any_element()
     }
 
-    /// Project headings are a local convenience: they only render inside a
-    /// project view and never change queries or folder views.
-    fn render_heading_add(&self, project: &ProjectId, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.theme;
-        let project = project.clone();
-        div()
-            .id("add-heading")
-            .flex()
-            .items_center()
-            .gap_2()
-            .px_4()
-            .py_2()
-            .text_xs()
-            .text_color(theme.text_faint)
-            .cursor_pointer()
-            .hover(|style| style.text_color(theme.text).bg(theme.hover))
-            .child(icons::icon(Icon::Plus, 12.0, theme.text_faint))
-            .child("Add heading")
-            .on_click(cx.listener(move |this, _, _, cx| {
-                let modal = super::modals::Modal::new_heading(project.clone());
-                this.open_modal(modal, cx);
-            }))
-            .into_any_element()
-    }
-
-    fn render_heading_row(
+    pub(super) fn render_heading_menu(
         &self,
         project: &ProjectId,
-        heading: Option<&ProjectHeading>,
-        direct_count: usize,
+        heading: &HeadingId,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.theme;
-        let state_key = heading_state_key(project, heading.map(|item| &item.id));
-        let open = self.is_open(&state_key, true);
-        let title = heading
-            .map(|item| item.title.clone())
-            .unwrap_or_else(|| "No heading".to_string());
-        let heading_id = heading.map(|item| item.id.clone());
-        let toggle_key = state_key.clone();
-        let drop_project = project.clone();
-        let drop_heading = heading_id.clone();
+        let mut menu = div()
+            .w(px(150.))
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .p_1()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.raised)
+            .shadow_lg();
         let rename_project = project.clone();
-        let rename_heading = heading_id.clone();
+        let rename_heading = heading.clone();
+        menu = menu.child(
+            div()
+                .id("heading-menu-rename")
+                .px_2()
+                .py_1()
+                .rounded_sm()
+                .text_xs()
+                .text_color(theme.text_dim)
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.hover))
+                .child("Rename")
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.heading_menu = None;
+                    let modal = super::modals::Modal::edit_heading(
+                        this,
+                        rename_project.clone(),
+                        rename_heading.clone(),
+                    );
+                    this.open_modal(modal, cx);
+                })),
+        );
         let delete_project = project.clone();
-        let delete_heading = heading_id.clone();
+        let delete_heading = heading.clone();
+        menu = menu.child(
+            div()
+                .id("heading-menu-delete")
+                .px_2()
+                .py_1()
+                .rounded_sm()
+                .text_xs()
+                .text_color(theme.danger)
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.hover))
+                .child("Delete")
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.heading_menu = None;
+                    this.execute(Command::DeleteHeading {
+                        project: delete_project.clone(),
+                        heading: delete_heading.clone(),
+                    });
+                    cx.notify();
+                })),
+        );
+        menu.into_any_element()
+    }
+
+    /// A Things-style heading: a quiet accent title with a dashed hairline,
+    /// a disclosure chevron and a ... menu. No box, count or permanent
+    /// action text.
+    fn render_heading_row(
+        &self,
+        project: &ProjectId,
+        heading: &ProjectHeading,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = self.theme;
+        let state_key = heading_state_key(project, Some(&heading.id));
+        let open = self.is_open(&state_key, true);
+        let toggle_key = state_key.clone();
+        let drop_heading = heading.id.clone();
+        let menu_project = project.clone();
+        let menu_heading = heading.id.clone();
+        let anchor = Rc::new(Cell::new(None::<gpui::Bounds<gpui::Pixels>>));
+        let anchor_sink = anchor.clone();
         div()
             .id(super::sid(state_key))
             .flex()
@@ -3115,17 +3177,17 @@ impl FlowlistApp {
             .pt_3()
             .pb_1()
             .border_b_1()
-            .border_color(theme.border_soft)
+            .border_dashed()
+            .border_color(theme.separator())
             .cursor_pointer()
             .hover(|style| style.bg(theme.hover))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.toggle_group_collapsed(toggle_key.clone(), cx)
             }))
             .on_drop::<DragTask>(cx.listener(move |this, payload: &DragTask, _, cx| {
-                let _ = &drop_project;
                 this.execute(Command::SetTaskHeading {
                     id: payload.id.clone(),
-                    heading: drop_heading.clone(),
+                    heading: Some(drop_heading.clone()),
                 });
                 cx.notify();
             }))
@@ -3144,68 +3206,52 @@ impl FlowlistApp {
                     .min_w_0()
                     .truncate()
                     .text_ellipsis()
-                    .text_sm()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(if heading.is_some() {
-                        theme.text
-                    } else {
-                        theme.text_dim
-                    })
-                    .child(title),
+                    .text_base()
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .text_color(theme.accent)
+                    .child(heading.title.clone()),
             )
-            .child(widgets::count(theme, direct_count))
-            .when(heading.is_some(), |this| {
-                this.child(
-                    div()
-                        .id("heading-rename")
-                        .flex_shrink_0()
-                        .px_1()
-                        .rounded_sm()
-                        .text_xs()
-                        .text_color(theme.text_faint)
-                        .cursor_pointer()
-                        .hover(|style| style.text_color(theme.accent).bg(theme.hover))
-                        .child("Rename")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            if let Some(heading) = rename_heading.clone() {
-                                let modal = super::modals::Modal::edit_heading(
-                                    this,
-                                    rename_project.clone(),
-                                    heading,
-                                );
-                                this.open_modal(modal, cx);
-                            }
-                        })),
-                )
-                .child(
-                    div()
-                        .id("heading-delete")
-                        .flex_shrink_0()
-                        .px_1()
-                        .rounded_sm()
-                        .text_xs()
-                        .text_color(theme.text_faint)
-                        .cursor_pointer()
-                        .hover(|style| style.text_color(theme.danger).bg(theme.hover))
-                        .child("Delete")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            if let Some(heading) = delete_heading.clone() {
-                                this.execute(Command::DeleteHeading {
-                                    project: delete_project.clone(),
-                                    heading,
-                                });
-                                cx.notify();
-                            }
-                        })),
-                )
-            })
+            .child(
+                div()
+                    .on_children_prepainted(move |bounds, _, _| {
+                        if let Some(bounds) = bounds.first() {
+                            anchor_sink.set(Some(*bounds));
+                        }
+                    })
+                    .child(
+                        div()
+                            .id(super::sid(format!("heading-menu:{}", heading.id)))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(20.))
+                            .rounded_md()
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.hover))
+                            .child(icons::icon(Icon::More, 12.0, theme.text_faint))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                if let Some(bounds) = anchor.get() {
+                                    this.heading_menu = Some((
+                                        menu_project.clone(),
+                                        menu_heading.clone(),
+                                        bounds,
+                                    ));
+                                    this.header_menu_open = false;
+                                    this.view_menu_open = false;
+                                    this.priority_menu_open = false;
+                                    this.sidebar_menu = None;
+                                    cx.notify();
+                                }
+                            })),
+                    ),
+            )
             .into_any_element()
     }
 
     /// Split a project's rows into the unheaded section followed by each
-    /// heading in project order. Subtasks travel with their root task.
+    /// heading in project order. Unheaded tasks sit above the first heading,
+    /// as in Things. Subtasks travel with their root task.
     fn render_project_sections(
         &self,
         project_id: &ProjectId,
@@ -3220,7 +3266,6 @@ impl FlowlistApp {
         };
         let headings = project.headings.clone();
         let mut list = div().flex().flex_col().w_full();
-        list = list.child(self.render_heading_add(project_id, cx));
         let expanded = self.expanded_rows(rows);
         if headings.is_empty() {
             let mut first_root = true;
@@ -3267,20 +3312,31 @@ impl FlowlistApp {
             let heading = heading_id
                 .as_ref()
                 .and_then(|id| headings.iter().find(|item| &item.id == id));
-            if heading.is_none() && section_rows.is_empty() {
-                continue;
-            }
-            let direct_count = section_rows.iter().filter(|row| row.depth == 0).count();
-            list = list.child(self.render_heading_row(project_id, heading, direct_count, cx));
-            let open = self.is_open(
-                &heading_state_key(project_id, heading.map(|item| &item.id)),
-                true,
-            );
-            if open {
+            if let Some(heading) = heading {
+                list = list.child(self.render_heading_row(project_id, heading, cx));
+                let open = self.is_open(
+                    &heading_state_key(project_id, Some(&heading.id)),
+                    true,
+                );
+                if open {
+                    let mut first_root = true;
+                    for row in section_rows {
+                        if row.depth == 0 && first_root {
+                            list = list.child(
+                                self.render_root_drop_zone(Some(row.id.clone()), cx),
+                            );
+                            first_root = false;
+                        }
+                        list =
+                            list.child(self.render_task_row(&row, indented, requirements, cx));
+                    }
+                }
+            } else {
                 let mut first_root = true;
                 for row in section_rows {
                     if row.depth == 0 && first_root {
-                        list = list.child(self.render_root_drop_zone(Some(row.id.clone()), cx));
+                        list =
+                            list.child(self.render_root_drop_zone(Some(row.id.clone()), cx));
                         first_root = false;
                     }
                     list = list.child(self.render_task_row(&row, indented, requirements, cx));
