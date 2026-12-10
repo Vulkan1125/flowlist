@@ -112,6 +112,45 @@ mod platform {
         })
     }
 
+    /// Show or hide GPUI's behind-window blur view itself. Hiding it (the
+    /// solid-chrome preference) leaves only the theme's opaque surfaces.
+    pub(super) fn set_enabled(window: &gpui::Window, enabled: bool) -> bool {
+        use raw_window_handle::RawWindowHandle;
+
+        let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window) else {
+            return false;
+        };
+        let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
+            return false;
+        };
+        let view = appkit.ns_view.as_ptr().cast::<Object>();
+
+        // SAFETY: same main-thread AppKit assumptions as `sync` above.
+        unsafe {
+            let ns_window: *mut Object = msg_send![view, window];
+            if ns_window.is_null() {
+                return false;
+            }
+            let content: *mut Object = msg_send![ns_window, contentView];
+            if content.is_null() {
+                return false;
+            }
+            let subviews: *mut Object = msg_send![content, subviews];
+            if subviews.is_null() {
+                return false;
+            }
+            let count: usize = msg_send![subviews, count];
+            for index in 0..count {
+                let candidate: *mut Object = msg_send![subviews, objectAtIndex: index];
+                if class_name(candidate) == "BlurredView" {
+                    let _: () = msg_send![candidate, setHidden: !enabled];
+                    return true;
+                }
+            }
+            false
+        }
+    }
+
     /// Show or hide the three standard window buttons.
     ///
     /// The window keeps its native titlebar buttons, so the header has to
@@ -179,5 +218,16 @@ pub(super) fn set_traffic_lights(window: &gpui::Window, visible: bool) -> bool {
 
 #[cfg(not(target_os = "macos"))]
 pub(super) fn set_traffic_lights(_window: &gpui::Window, _visible: bool) -> bool {
+    true
+}
+
+/// Show or hide the behind-window blur view (solid-chrome preference).
+#[cfg(target_os = "macos")]
+pub(super) fn set_enabled(window: &gpui::Window, enabled: bool) -> bool {
+    platform::set_enabled(window, enabled)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) fn set_enabled(_window: &gpui::Window, _enabled: bool) -> bool {
     true
 }

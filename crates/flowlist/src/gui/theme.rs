@@ -970,6 +970,22 @@ impl Theme {
         self.kind
     }
 
+    /// The same palette with every chrome surface opaque: the "no
+    /// transparency" preference swaps the glass tints for their solid form
+    /// instead of forking every palette above.
+    pub fn solidified(mut self) -> Self {
+        for surface in [
+            &mut self.glass,
+            &mut self.glass_top,
+            &mut self.glass_bottom,
+            &mut self.sticky_fill,
+            &mut self.field,
+        ] {
+            surface.a = 1.0;
+        }
+        self
+    }
+
     pub fn appearance(&self) -> Appearance {
         self.appearance
     }
@@ -1094,6 +1110,21 @@ mod tests {
                 assert_ne!(theme.glass_top, theme.glass_bottom);
             }
         }
+    }
+
+    #[test]
+    fn solidified_chrome_is_fully_opaque() {
+        for kind in ThemeKind::ALL {
+            for appearance in Appearance::ALL {
+                let theme = Theme::new(kind, appearance).solidified();
+                assert_eq!(theme.glass.a, 1.0, "{kind:?}/{appearance:?} glass");
+                assert_eq!(theme.glass_top.a, 1.0, "{kind:?}/{appearance:?} glass_top");
+                assert_eq!(theme.glass_bottom.a, 1.0, "{kind:?}/{appearance:?} glass_bottom");
+                assert_eq!(theme.field.a, 1.0, "{kind:?}/{appearance:?} field");
+            }
+        }
+        // The untouched palette stays translucent: that is the default look.
+        assert!(Theme::new(ThemeKind::Plain, Appearance::Light).glass.a < 1.0);
     }
 
     #[test]
