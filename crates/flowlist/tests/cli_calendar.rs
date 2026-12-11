@@ -58,7 +58,10 @@ struct Dates {
 
 fn dates() -> Dates {
     let today = Local::now().date_naive();
-    let past = today - Duration::days(10);
+    // Keep the overdue task in the previous month. A fixed `today - 10`
+    // lands in the current month for most of the month, and the past
+    // calendar then legitimately contains today's marker.
+    let past = today.with_day(1).unwrap() - Duration::days(1);
     let soon = today + Duration::days(2);
     let far = today + Duration::days(60);
     let first = far.with_day(1).unwrap();
