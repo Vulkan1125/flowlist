@@ -985,6 +985,9 @@ pub struct FlowlistApp {
     content_row_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
     /// Project heading rows, measured for the reorder animation.
     heading_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
+    /// Which section each painted task row belongs to, for the drag section
+    /// highlight and the floating target chip.
+    task_sections: Rc<RefCell<BTreeMap<String, Option<HeadingId>>>>,
     /// The reorder pass currently easing rows into their new places.
     reorder_animation: Option<ReorderAnimation>,
     reorder_seq: u64,
@@ -1703,6 +1706,7 @@ impl FlowlistApp {
             redundant_fields: Rc::new(RefCell::new(BTreeSet::new())),
             content_row_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             heading_boxes: Rc::new(RefCell::new(BTreeMap::new())),
+            task_sections: Rc::new(RefCell::new(BTreeMap::new())),
             reorder_animation: None,
             reorder_seq: 0,
             content_project_boxes: Rc::new(RefCell::new(BTreeMap::new())),

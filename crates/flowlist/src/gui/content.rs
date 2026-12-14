@@ -377,6 +377,64 @@ impl FlowlistApp {
         requirements
     }
 
+    /// The project section under a window-space y, used by the drag highlight
+    /// and the floating target chip. Heading rows win over task rows.
+    fn heading_at_y(&self, y: f32) -> Option<HeadingId> {
+        if let Some((key, _)) = self
+            .heading_boxes
+            .borrow()
+            .iter()
+            .find(|(_, boxes)| y >= boxes[1] && y <= boxes[1] + boxes[3])
+        {
+            if let View::Project(project) = &self.view {
+                if let Some(project) = self.store.db().projects.get(project) {
+                    return project
+                        .headings
+                        .iter()
+                        .find(|heading| heading.id.to_string() == *key)
+                        .map(|heading| heading.id.clone());
+                }
+            }
+            return None;
+        }
+        let sections = self.task_sections.borrow();
+        let boxes = self.content_row_boxes.borrow();
+        boxes
+            .iter()
+            .find(|(_, boxes)| y >= boxes[1] && y <= boxes[1] + boxes[3])
+            .and_then(|(id, _)| sections.get(id).cloned().flatten())
+    }
+
+    /// The section a task drop is currently landing in. The insertion target
+    /// is the most precise cue; the pointer section is the fallback when the
+    /// pointer is over a heading row or a plain gap.
+    fn active_task_section(&self) -> Option<HeadingId> {
+        self.drop_target_section()
+            .or_else(|| self.task_section_hover.clone())
+    }
+
+    fn drop_target_section(&self) -> Option<HeadingId> {
+        let key = self.content_drop_target.as_deref()?;
+        let task_id = key
+            .strip_prefix("root-after:")
+            .or_else(|| key.strip_prefix("root-before:"))?;
+        self.task_sections.borrow().get(task_id).cloned().flatten()
+    }
+
+    fn heading_title(&self, heading: &HeadingId) -> Option<String> {
+        let View::Project(project) = &self.view else {
+            return None;
+        };
+        self.store
+            .db()
+            .projects
+            .get(project)?
+            .headings
+            .iter()
+            .find(|item| &item.id == heading)
+            .map(|item| item.title.clone())
+    }
+
     pub(super) fn render_content(
         &mut self,
         window: &mut Window,
@@ -401,6 +459,9 @@ impl FlowlistApp {
         // Rebuilt as rows paint, so the test state lists only what is on
         // screen, including the subtasks an expanded parent reveals.
         self.content_rows.borrow_mut().clear();
+        self.content_row_boxes.borrow_mut().clear();
+        self.heading_boxes.borrow_mut().clear();
+        self.task_sections.borrow_mut().clear();
         self.empty_note.borrow_mut().take();
 
         // Map snapshots are large. Keep the pane cheap when Nearby is not the
@@ -455,6 +516,12 @@ impl FlowlistApp {
             // A message dragged from Mail, Thunderbird or Finder becomes a
             // task with its attachments. Other files are left to their own
             // drop targets.
+            .on_drag_move::<DragTask>(cx.listener(
+                |this, event: &DragMoveEvent<DragTask>, _, cx| {
+                    let heading = this.heading_at_y(f32::from(event.event.position.y));
+                    this.set_task_section_hover(heading, cx);
+                },
+            ))
             .on_drop::<gpui::ExternalPaths>(cx.listener(
                 |this, paths: &gpui::ExternalPaths, _, cx| {
                     let files: Vec<String> = paths
@@ -564,7 +631,7 @@ impl FlowlistApp {
         };
         list = list.child(body);
 
-        let stack = div()
+        let mut stack = div()
             .relative()
             .flex_1()
             .min_h_0()
@@ -593,6 +660,32 @@ impl FlowlistApp {
             ))
             .child(list)
             .child(self.content_scrollbar(theme, cx));
+        if let Some(heading) = self.active_task_section() {
+            if let Some(title) = self.heading_title(&heading) {
+                stack = stack.child(
+                    div()
+                        .absolute()
+                        .bottom(px(14.))
+                        .left_0()
+                        .right_0()
+                        .flex()
+                        .justify_center()
+                        .child(
+                            div()
+                                .px_3()
+                                .py_1()
+                                .rounded_full()
+                                .border_1()
+                                .border_color(theme.border)
+                                .bg(theme.raised)
+                                .shadow_lg()
+                                .text_xs()
+                                .text_color(theme.accent)
+                                .child(format!("Move to {title}")),
+                        ),
+                );
+            }
+        }
         if matches!(self.view, View::Builtin(BuiltinPerspective::Review)) {
             let (window_width, window_height) = self.window_size.unwrap_or((1254.0, 1404.0));
             let pane_width = forecast_pane_width(window_width, self.show_inspector);
@@ -3184,7 +3277,7 @@ impl FlowlistApp {
         let drop_active = self.content_drop_target.as_deref() == Some(drop_key.as_str());
         let move_key = drop_key.clone();
         let reorder_key = format!("heading-before:{}", heading.id);
-        let task_hover = self.task_section_hover.as_ref() == Some(&heading.id);
+        let task_hover = self.active_task_section().as_ref() == Some(&heading.id);
         let hover_heading = heading.id.clone();
         let reorder_key_move = reorder_key.clone();
         let reorder_before = heading.id.clone();
@@ -5904,6 +5997,9 @@ impl FlowlistApp {
                 .into_any_element(),
             None => base.into_any_element(),
         };
+        self.task_sections
+            .borrow_mut()
+            .insert(id.to_string(), section.clone().flatten());
         self.content_rows.borrow_mut().push((
             id.to_string(),
             row.depth,
