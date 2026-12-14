@@ -377,32 +377,45 @@ impl FlowlistApp {
         requirements
     }
 
-    /// The project section under a window-space y, used by the drag highlight
-    /// and the floating target chip. Heading rows win over task rows.
-    fn heading_at_y(&self, y: f32) -> Option<HeadingId> {
-        if let Some((key, _)) = self
-            .heading_boxes
-            .borrow()
-            .iter()
-            .find(|(_, boxes)| y >= boxes[1] && y <= boxes[1] + boxes[3])
-        {
-            if let View::Project(project) = &self.view {
-                if let Some(project) = self.store.db().projects.get(project) {
-                    return project
-                        .headings
-                        .iter()
-                        .find(|heading| heading.id.to_string() == *key)
-                        .map(|heading| heading.id.clone());
-                }
-            }
+    /// The visible section at a window-space y: heading rows map to
+    /// themselves, task rows to their heading, and gaps to the next row. This
+    /// is the one source of truth for the task drag highlight and chip.
+    fn section_at_y(&self, y: f32) -> Option<HeadingId> {
+        let headings = self.heading_boxes.borrow();
+        let tasks = self.content_row_boxes.borrow();
+        let sections = self.task_sections.borrow();
+        let project = if let View::Project(project) = &self.view {
+            self.store.db().projects.get(project)
+        } else {
+            None
+        };
+        let mut rows: Vec<(f32, f32, Option<HeadingId>)> =
+            Vec::with_capacity(headings.len() + tasks.len());
+        for (key, boxes) in headings.iter() {
+            let id = project.and_then(|project| {
+                project
+                    .headings
+                    .iter()
+                    .find(|heading| heading.id.to_string() == *key)
+                    .map(|heading| heading.id.clone())
+            });
+            rows.push((boxes[1], boxes[3], id));
+        }
+        for (key, boxes) in tasks.iter() {
+            rows.push((boxes[1], boxes[3], sections.get(key).cloned().flatten()));
+        }
+        rows.sort_by(|a, b| {
+            a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal)
+        });
+        if rows.is_empty() {
             return None;
         }
-        let sections = self.task_sections.borrow();
-        let boxes = self.content_row_boxes.borrow();
-        boxes
-            .iter()
-            .find(|(_, boxes)| y >= boxes[1] && y <= boxes[1] + boxes[3])
-            .and_then(|(id, _)| sections.get(id).cloned().flatten())
+        for (top, height, section) in &rows {
+            if y < top + height - 0.5 {
+                return section.clone();
+            }
+        }
+        rows.last().and_then(|row| row.2.clone())
     }
 
     /// The section a task drop is currently landing in. The insertion target
@@ -518,7 +531,7 @@ impl FlowlistApp {
             // drop targets.
             .on_drag_move::<DragTask>(cx.listener(
                 |this, event: &DragMoveEvent<DragTask>, _, cx| {
-                    let heading = this.heading_at_y(f32::from(event.event.position.y));
+                    let heading = this.section_at_y(f32::from(event.event.position.y));
                     this.set_task_section_hover(heading, cx);
                 },
             ))
@@ -3278,33 +3291,14 @@ impl FlowlistApp {
         let move_key = drop_key.clone();
         let reorder_key = format!("heading-before:{}", heading.id);
         let task_hover = self.active_task_section().as_ref() == Some(&heading.id);
-        let hover_heading = heading.id.clone();
         let reorder_key_move = reorder_key.clone();
         let reorder_before = heading.id.clone();
         let reorder_project = project.clone();
-        let heading_boxes = self.heading_boxes.clone();
         let heading_key = heading.id.to_string();
         let slide = self.reorder_offset(&heading_key);
         let anchor = Rc::new(Cell::new(None::<gpui::Bounds<gpui::Pixels>>));
         let anchor_sink = anchor.clone();
         let row = div()
-            .on_children_prepainted({
-                let boxes = heading_boxes.clone();
-                let key = heading_key.clone();
-                move |bounds, _, _| {
-                    if let Some(bounds) = bounds.first() {
-                        boxes.borrow_mut().insert(
-                            key.clone(),
-                            [
-                                f32::from(bounds.origin.x),
-                                f32::from(bounds.origin.y),
-                                f32::from(bounds.size.width),
-                                f32::from(bounds.size.height),
-                            ],
-                        );
-                    }
-                }
-            })
             .id(super::sid(state_key))
             .group(group)
             .relative()
@@ -3323,7 +3317,6 @@ impl FlowlistApp {
             .on_drag_move::<DragTask>(cx.listener(
                 move |this, event: &DragMoveEvent<DragTask>, _, cx| {
                     if event.bounds.contains(&event.event.position) {
-                        this.set_task_section_hover(Some(hover_heading.clone()), cx);
                         this.set_content_drop_target(Some(move_key.clone()), cx);
                     }
                 },
@@ -3490,7 +3483,7 @@ impl FlowlistApp {
             } else {
                 theme.separator()
             }));
-        match slide {
+        let row = match slide {
             Some((offset, seq)) => row
                 .with_animation(
                     gpui::ElementId::Name(
@@ -3502,7 +3495,27 @@ impl FlowlistApp {
                 )
                 .into_any_element(),
             None => row.into_any_element(),
-        }
+        };
+        // Measure the heading row itself, not its first child. The drag
+        // section lookup uses these boxes, so a row's full height matters.
+        let boxes = self.heading_boxes.clone();
+        let key = heading.id.to_string();
+        div()
+            .on_children_prepainted(move |bounds, _, _| {
+                if let Some(bounds) = bounds.first() {
+                    boxes.borrow_mut().insert(
+                        key.clone(),
+                        [
+                            f32::from(bounds.origin.x),
+                            f32::from(bounds.origin.y),
+                            f32::from(bounds.size.width),
+                            f32::from(bounds.size.height),
+                        ],
+                    );
+                }
+            })
+            .child(row)
+            .into_any_element()
     }
 
     /// A thin gap before a heading (or after the last one) that accepts a
@@ -5063,7 +5076,6 @@ impl FlowlistApp {
         let root_id = id.clone();
         let drop_root_id = id.clone();
         let drop_section = section.clone();
-        let hover_section = drop_section.clone();
         let row_depth = row.depth;
         // A compact row trims the air, not the content. Nothing here changes
         // the title, circle, chevron or drag targets.
@@ -5958,11 +5970,6 @@ impl FlowlistApp {
                     let near_bottom = row_depth == 0
                         && event.event.position.y > bottom - event.bounds.size.height * 0.30;
                     let target = near_bottom.then(|| format!("root-after:{root_id}"));
-                    let heading = match &hover_section {
-                        Some(Some(heading)) => Some(heading.clone()),
-                        _ => None,
-                    };
-                    this.set_task_section_hover(heading, cx);
                     this.set_content_drop_target(target, cx);
                 },
             ))
