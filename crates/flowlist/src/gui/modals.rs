@@ -1048,7 +1048,7 @@ impl Modal {
                     "Projects hold tasks; folders group projects."
                 }
             }
-            Modal::Heading { .. } => "A convenience group inside this project.",
+            Modal::Heading { .. } => "Group related items inside this project.",
             Modal::IconPicker { .. } => "Choose an icon or emoji.",
             Modal::AdjustDates { command, .. } => match command {
                 Command::UpdateTaskAdjusted { .. } => "Adjust the task date to fit the project?",
@@ -3421,7 +3421,13 @@ impl FlowlistApp {
     }
 
     fn render_modal_field(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
-        self.render_modal_field_with(index, "", false, None, cx)
+        let placeholder = match self.modal.as_ref() {
+            Some(Modal::Heading { .. }) if index == 0 => {
+                "e.g. Q1 Tasks or Design Specs"
+            }
+            _ => "",
+        };
+        self.render_modal_field_with(index, placeholder, false, None, cx)
     }
 
     /// A field with an optional placeholder and the roomier dialog chrome.
@@ -3471,7 +3477,7 @@ impl FlowlistApp {
             widgets::text_field_with_cursor(
                 theme,
                 buffer,
-                "",
+                placeholder,
                 focused,
                 cx.listener(move |this, hit: &widgets::TextHit, _, cx| {
                     this.set_modal_cursor(index, hit.index, hit.extend, hit.click_count, cx);
