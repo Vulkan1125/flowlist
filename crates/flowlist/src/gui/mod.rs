@@ -6721,11 +6721,12 @@ impl FlowlistApp {
 
     fn set_content_drop_target(&mut self, target: Option<String>, cx: &mut Context<Self>) {
         // Heading reorders are siblings: only the insertion line should show,
-        // never a section fill. Leaving the rows clears both cues.
-        if target.is_none()
-            || target
-                .as_deref()
-                .is_some_and(|key| key.starts_with("heading-before:") || key == "heading-end")
+        // never a section fill. Task rows set the section cue themselves, so
+        // clearing on a plain `None` drop target would wipe it on the next
+        // mouse move.
+        if target
+            .as_deref()
+            .is_some_and(|key| key.starts_with("heading-before:") || key == "heading-end")
         {
             self.task_section_hover = None;
         }
