@@ -968,6 +968,9 @@ pub struct FlowlistApp {
     /// The root-level gap under the pointer while a task is dragged in the
     /// middle pane, so the drop line can show where it will land.
     content_drop_target: Option<String>,
+    /// The section heading a dragged task is currently over, so the heading
+    /// can show the landing section without suggesting a heading reorder.
+    task_section_hover: Option<HeadingId>,
     /// Task rows painted on the last frame, in order, with their depth. The
     /// list reflects which subtasks are visible, not just what the query
     /// matched.
@@ -1693,6 +1696,7 @@ impl FlowlistApp {
             view_history_index: 0,
             sidebar_drag_target: None,
             content_drop_target: None,
+            task_section_hover: None,
             content_rows: Rc::new(RefCell::new(Vec::new())),
             content_group_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             content_group_titles: Rc::new(RefCell::new(BTreeMap::new())),
@@ -6716,8 +6720,28 @@ impl FlowlistApp {
     }
 
     fn set_content_drop_target(&mut self, target: Option<String>, cx: &mut Context<Self>) {
+        // Heading reorders are siblings: only the insertion line should show,
+        // never a section fill. Leaving the rows clears both cues.
+        if target.is_none()
+            || target
+                .as_deref()
+                .is_some_and(|key| key.starts_with("heading-before:") || key == "heading-end")
+        {
+            self.task_section_hover = None;
+        }
         if self.content_drop_target != target {
             self.content_drop_target = target;
+            cx.notify();
+        }
+    }
+
+    fn set_task_section_hover(
+        &mut self,
+        heading: Option<HeadingId>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.task_section_hover != heading {
+            self.task_section_hover = heading;
             cx.notify();
         }
     }
@@ -7023,6 +7047,7 @@ impl FlowlistApp {
         cx: &mut Context<Self>,
     ) {
         self.begin_reorder_animation(cx);
+        self.task_section_hover = None;
         let conflicts =
             flowlist_core::command::date_conflicts_for_move(self.store.db(), &ids, &placement);
         if conflicts.is_empty() {
@@ -7148,6 +7173,7 @@ impl FlowlistApp {
         };
         let ids = self.drag_ids(payload);
         self.begin_reorder_animation(cx);
+        self.task_section_hover = None;
         let conflicts =
             flowlist_core::command::date_conflicts_for_move(self.store.db(), &ids, &placement);
         if conflicts.is_empty() {

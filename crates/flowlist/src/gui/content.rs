@@ -3184,7 +3184,8 @@ impl FlowlistApp {
         let drop_active = self.content_drop_target.as_deref() == Some(drop_key.as_str());
         let move_key = drop_key.clone();
         let reorder_key = format!("heading-before:{}", heading.id);
-        let reorder_active = self.content_drop_target.as_deref() == Some(reorder_key.as_str());
+        let task_hover = self.task_section_hover.as_ref() == Some(&heading.id);
+        let hover_heading = heading.id.clone();
         let reorder_key_move = reorder_key.clone();
         let reorder_before = heading.id.clone();
         let reorder_project = project.clone();
@@ -3229,12 +3230,14 @@ impl FlowlistApp {
             .on_drag_move::<DragTask>(cx.listener(
                 move |this, event: &DragMoveEvent<DragTask>, _, cx| {
                     if event.bounds.contains(&event.event.position) {
+                        this.set_task_section_hover(Some(hover_heading.clone()), cx);
                         this.set_content_drop_target(Some(move_key.clone()), cx);
                     }
                 },
             ))
             .on_drop::<DragTask>(cx.listener(move |this, payload: &DragTask, _, cx| {
                 this.begin_reorder_animation(cx);
+                this.task_section_hover = None;
                 this.execute(Command::SetTaskHeading {
                     id: payload.id.clone(),
                     heading: Some(drop_heading.clone()),
@@ -3245,6 +3248,7 @@ impl FlowlistApp {
             .on_drag_move::<DragHeading>(cx.listener(
                 move |this, event: &DragMoveEvent<DragHeading>, _, cx| {
                     if event.bounds.contains(&event.event.position) {
+                        this.set_task_section_hover(None, cx);
                         this.set_content_drop_target(Some(reorder_key_move.clone()), cx);
                     }
                 },
@@ -3299,8 +3303,8 @@ impl FlowlistApp {
                     .px_2()
                     .mx(px(-8.))
                     .rounded_md()
-                    .when(drop_active || reorder_active, |this| this.bg(theme.accent_soft))
-                    .when(!drop_active && !reorder_active, |this| {
+                    .when(drop_active || task_hover, |this| this.bg(theme.accent_soft))
+                    .when(!drop_active && !task_hover, |this| {
                         this.hover(|style| style.bg(theme.hover))
                     })
                     .flow_tip(
@@ -3370,7 +3374,7 @@ impl FlowlistApp {
                             ),
                     ),
             )
-            .child(div().h(px(1.)).w_full().bg(if drop_active {
+            .child(div().h(px(1.)).w_full().bg(if drop_active || task_hover {
                 heading_color
             } else {
                 theme.separator()
@@ -4925,6 +4929,7 @@ impl FlowlistApp {
         let root_id = id.clone();
         let drop_root_id = id.clone();
         let drop_section = section.clone();
+        let hover_section = drop_section.clone();
         let row_depth = row.depth;
         // A compact row trims the air, not the content. Nothing here changes
         // the title, circle, chevron or drag targets.
@@ -5819,10 +5824,16 @@ impl FlowlistApp {
                     let near_bottom = row_depth == 0
                         && event.event.position.y > bottom - event.bounds.size.height * 0.30;
                     let target = near_bottom.then(|| format!("root-after:{root_id}"));
+                    let heading = match &hover_section {
+                        Some(Some(heading)) => Some(heading.clone()),
+                        _ => None,
+                    };
+                    this.set_task_section_hover(heading, cx);
                     this.set_content_drop_target(target, cx);
                 },
             ))
             .on_drop::<DragTask>(cx.listener(move |this, payload: &DragTask, _, cx| {
+                this.task_section_hover = None;
                 let key = format!("root-after:{drop_root_id}");
                 if this.content_drop_target.as_deref() == Some(key.as_str()) {
                     match drop_section.clone() {
