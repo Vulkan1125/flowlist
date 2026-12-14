@@ -3271,6 +3271,21 @@ impl FlowlistApp {
                 this.content_drop_target = None;
                 cx.notify();
             }))
+            // A task dragged over any part of this section gets a quiet
+            // section rail plus a tint, so the landing section is clear even
+            // when the pointer is over a task row rather than the heading.
+            .when(!drop_active && task_hover, |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .left(px(0.))
+                        .top(px(16.))
+                        .bottom(px(4.))
+                        .w(px(3.))
+                        .rounded_full()
+                        .bg(heading_color),
+                )
+            })
             // The disclosure only shows while the heading is hovered, so the
             // resting list is just quiet blue titles and hairlines.
             .child(
@@ -3303,7 +3318,10 @@ impl FlowlistApp {
                     .px_2()
                     .mx(px(-8.))
                     .rounded_md()
-                    .when(drop_active || task_hover, |this| this.bg(theme.accent_soft))
+                    .when(drop_active, |this| this.bg(theme.accent_soft))
+                    .when(!drop_active && task_hover, |this| {
+                        this.bg(theme.accent_soft)
+                    })
                     .when(!drop_active && !task_hover, |this| {
                         this.hover(|style| style.bg(theme.hover))
                     })
@@ -3321,8 +3339,8 @@ impl FlowlistApp {
                     )
                     .child(
                         div()
-                            .w(px(3.))
-                            .h(px(14.))
+                            .w(px(if task_hover { 4. } else { 3. }))
+                            .h(px(if task_hover { 18. } else { 14. }))
                             .rounded_full()
                             .bg(heading_color)
                             .flex_shrink_0(),
@@ -3408,24 +3426,47 @@ impl FlowlistApp {
             None => "heading-end".to_string(),
         };
         let active = self.content_drop_target.as_deref() == Some(key.as_str());
+        let marker_key = key.clone();
         let hover_key = key.clone();
         let move_before = before.clone();
         let drop_project = project.clone();
         // The end gap is a large, forgiving target: moving a heading to the
         // bottom should not require hitting a 9px strip.
         let height = if before.is_none() { 140.0 } else { 9.0 };
+        let marker = div()
+            .flex()
+            .items_center()
+            .w_full()
+            .px_6()
+            .child(
+                div()
+                    .size(px(5.))
+                    .rounded_full()
+                    .bg(theme.accent)
+                    .flex_shrink_0(),
+            )
+            .child(div().h(px(1.)).flex_1().bg(theme.accent));
+        let marker = if active {
+            marker
+                .with_animation(
+                    gpui::ElementId::Name(
+                        format!("heading-insert:{marker_key}").into(),
+                    ),
+                    Animation::new(std::time::Duration::from_millis(120))
+                        .with_easing(ease_out_quint()),
+                    |element, delta| element.opacity(delta),
+                )
+                .into_any_element()
+        } else {
+            marker.opacity(0.0).into_any_element()
+        };
         div()
             .id(super::sid(key))
             .h(px(height))
             .w_full()
             .flex()
             .items_center()
-            .child(
-                div()
-                    .h(px(2.))
-                    .w_full()
-                    .when(active, |this| this.bg(theme.accent)),
-            )
+            .child(marker)
             .on_drag_move::<DragHeading>(cx.listener(
                 move |this, event: &DragMoveEvent<DragHeading>, _, cx| {
                     if event.bounds.contains(&event.event.position) {
