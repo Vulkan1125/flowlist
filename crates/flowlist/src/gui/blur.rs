@@ -151,6 +151,43 @@ mod platform {
         }
     }
 
+    /// Match the native window background to a solid theme colour. GPUI's
+    /// opaque appearance uses black; at the rounded corners and titlebar that
+    /// black band is what made solid chrome look wrong in light and dark
+    /// themes.
+    pub(super) fn set_background(window: &gpui::Window, color: gpui::Hsla) -> bool {
+        use raw_window_handle::RawWindowHandle;
+
+        let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window) else {
+            return false;
+        };
+        let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
+            return false;
+        };
+        let view = appkit.ns_view.as_ptr().cast::<Object>();
+        let rgba = color.to_rgb();
+
+        // SAFETY: same main-thread AppKit assumptions as `sync` above.
+        unsafe {
+            let ns_window: *mut Object = msg_send![view, window];
+            if ns_window.is_null() {
+                return false;
+            }
+            let ns_color: *mut Object = msg_send![
+                class!(NSColor),
+                colorWithSRGBRed: rgba.r as f64
+                green: rgba.g as f64
+                blue: rgba.b as f64
+                alpha: 1.0f64
+            ];
+            if ns_color.is_null() {
+                return false;
+            }
+            let _: () = msg_send![ns_window, setBackgroundColor: ns_color];
+        }
+        true
+    }
+
     /// Show or hide the three standard window buttons.
     ///
     /// The window keeps its native titlebar buttons, so the header has to
@@ -229,5 +266,16 @@ pub(super) fn set_enabled(window: &gpui::Window, enabled: bool) -> bool {
 
 #[cfg(not(target_os = "macos"))]
 pub(super) fn set_enabled(_window: &gpui::Window, _enabled: bool) -> bool {
+    true
+}
+
+/// Match the native window background to the solid theme colour.
+#[cfg(target_os = "macos")]
+pub(super) fn set_background(window: &gpui::Window, color: gpui::Hsla) -> bool {
+    platform::set_background(window, color)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) fn set_background(_window: &gpui::Window, _color: gpui::Hsla) -> bool {
     true
 }

@@ -8629,19 +8629,28 @@ impl FlowlistApp {
                 })),
         );
 
-        let solid_card = self.settings_card(
-            self.strings().no_transparency,
-            Some(self.strings().no_transparency_hint),
-            div().flex().items_center().gap_2().child(
+        let solid_card = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_2()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.border_soft)
+            .bg(theme.field)
+            .child(
                 div()
                     .id("modal-solid-chrome")
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .w_full()
                     .cursor_pointer()
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
                             .text_sm()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(theme.text)
                             .child(self.strings().no_transparency),
                     )
@@ -8649,14 +8658,20 @@ impl FlowlistApp {
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.solid_chrome = !this.solid_chrome;
                         this.blur_view_hidden = false;
+                        this.solid_bg = None;
                         this.blur_mode = None;
                         let (kind, appearance) = (this.theme.kind(), this.theme.appearance());
                         this.theme = this.build_theme(kind, appearance);
                         this.save_session();
                         cx.notify();
                     })),
-            ),
-        );
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.text_faint)
+                    .child(self.strings().no_transparency_hint),
+            );
 
         let accent = if selected == ThemeKind::Plain {
             self.render_plain_accent(cx)

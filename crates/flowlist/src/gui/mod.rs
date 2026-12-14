@@ -863,6 +863,8 @@ pub struct FlowlistApp {
     solid_chrome: bool,
     /// Whether the native blur view has been hidden for solid chrome.
     blur_view_hidden: bool,
+    /// The palette last pushed as the native solid window background.
+    solid_bg: Option<(theme::ThemeKind, theme::Appearance)>,
     /// Alternate Dock icon, saved with the session.
     app_icon: AppIcon,
     view: View,
@@ -1644,6 +1646,7 @@ impl FlowlistApp {
             language,
             solid_chrome,
             blur_view_hidden: false,
+            solid_bg: None,
             app_icon,
             view,
             focus_targets,
@@ -13586,15 +13589,26 @@ impl Render for FlowlistApp {
         }
         // Keep the window's vibrancy in step with the palette: light glass for
         // a light theme, dark for a dark one, whatever macOS itself is set to.
-        // Solid chrome hides the blur view instead and skips the sync.
+        // Solid chrome switches the native window to an opaque background in
+        // the theme colour, so hiding the blur never leaves a black band or a
+        // transparent titlebar behind.
         if self.solid_chrome {
-            if !self.blur_view_hidden && blur::set_enabled(window, false) {
+            let key = (self.theme.kind(), self.theme.appearance());
+            if !self.blur_view_hidden {
+                window.set_background_appearance(WindowBackgroundAppearance::Opaque);
+                blur::set_background(window, self.theme.bg);
                 self.blur_view_hidden = true;
                 self.blur_mode = None;
+                self.solid_bg = Some(key);
+            } else if self.solid_bg != Some(key) {
+                blur::set_background(window, self.theme.bg);
+                self.solid_bg = Some(key);
             }
         } else {
             self.blur_view_hidden = false;
+            self.solid_bg = None;
             if self.blur_mode != Some(self.theme.appearance()) {
+                window.set_background_appearance(WindowBackgroundAppearance::Blurred);
                 if blur::sync(window, self.theme.appearance()).is_some() {
                     blur::set_enabled(window, true);
                     self.blur_mode = Some(self.theme.appearance());
