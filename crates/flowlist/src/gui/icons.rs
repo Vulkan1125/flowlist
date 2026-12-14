@@ -42,6 +42,7 @@ pub enum Icon {
     PanelRight,
     Info,
     Plus,
+    NewHeading,
     Minus,
     Pause,
     ArrowUp,
@@ -122,7 +123,7 @@ pub enum Icon {
 }
 
 impl Icon {
-    pub const ALL: [Icon; 108] = [
+    pub const ALL: [Icon; 109] = [
         Icon::Inbox,
         Icon::Projects,
         Icon::Forecast,
@@ -154,6 +155,7 @@ impl Icon {
         Icon::PanelRight,
         Icon::Info,
         Icon::Plus,
+        Icon::NewHeading,
         Icon::Minus,
         Icon::Pause,
         Icon::ArrowUp,
@@ -266,6 +268,7 @@ impl Icon {
             Icon::PanelRight => "icons/panel-right.svg",
             Icon::Info => "icons/info.svg",
             Icon::Plus => "icons/plus.svg",
+            Icon::NewHeading => "icons/new-heading.svg",
             Icon::Minus => "icons/minus.svg",
             Icon::Pause => "icons/pause.svg",
             Icon::ArrowUp => "icons/arrow-up.svg",
@@ -427,6 +430,9 @@ impl Icon {
                 r#"<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>"#
             }
             Icon::Plus => r#"<path d="M5 12h14"/><path d="M12 5v14"/>"#,
+            Icon::NewHeading => {
+                r#"<path d="M4 6a2 2 0 0 1 2-2h9.5L21 12l-5.5 8H6a2 2 0 0 1-2-2z" /> <path d="M9 12h6" /> <path d="M12 9v6" />"#
+            }
             Icon::Minus => r#"<path d="M5 12h14"/>"#,
             Icon::Pause => {
                 r#"<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>"#
@@ -706,7 +712,7 @@ mod tests {
 
     #[test]
     fn icon_set_is_complete_and_unique() {
-        assert_eq!(Icon::ALL.len(), 108);
+        assert_eq!(Icon::ALL.len(), 109);
         let mut paths: Vec<&str> = Icon::ALL.iter().map(|icon| icon.path()).collect();
         paths.sort_unstable();
         paths.dedup();

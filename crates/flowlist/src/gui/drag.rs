@@ -4,7 +4,7 @@ use gpui::{
     App, Context, CursorStyle, IntoElement, Pixels, Point, Render, Window, div, prelude::*, px,
 };
 
-use flowlist_core::ids::{ChecklistId, FolderId, ProjectId, TaskId};
+use flowlist_core::ids::{ChecklistId, FolderId, HeadingId, ProjectId, TaskId};
 
 use super::icons::{self, Icon};
 use super::theme::Theme;
@@ -32,6 +32,24 @@ pub struct DragChecklist {
     pub task: TaskId,
     pub item: ChecklistId,
     pub label: String,
+}
+
+/// A project heading being dragged to reorder it within its project.
+#[derive(Clone, Debug)]
+pub struct DragHeading {
+    pub project: ProjectId,
+    pub id: HeadingId,
+    pub label: String,
+}
+
+impl DragHeading {
+    pub fn heading(project: ProjectId, id: HeadingId, label: impl Into<String>) -> Self {
+        Self {
+            project,
+            id,
+            label: label.into(),
+        }
+    }
 }
 
 /// A project row being dragged onto a folder. Projects cannot nest, so this
@@ -386,6 +404,17 @@ pub fn ghost(
         Icon::Project
     };
     cx.new(|_| DragGhost::new(label, icon, position, theme))
+}
+
+/// Constructor used by a heading row's `.on_drag`.
+pub fn heading_ghost(
+    payload: &DragHeading,
+    position: Point<Pixels>,
+    _window: &mut Window,
+    cx: &mut App,
+    theme: Theme,
+) -> gpui::Entity<DragGhost> {
+    cx.new(|_| DragGhost::new(payload.label.clone(), Icon::ListChecks, position, theme))
 }
 
 /// Constructor used by a project row's `.on_drag`.

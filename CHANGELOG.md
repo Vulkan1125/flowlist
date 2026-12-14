@@ -10,14 +10,19 @@
   language picker itself, with a full `Português (Brasil)` row. The CLI, MCP
   server, quick-entry syntax and library stay in English.
 
+- **No transparency (Settings → Appearance).** The window chrome can be made
+  opaque and the desktop blur hidden, per device. It ships off, so the
+  translucent look is unchanged.
+
 - **Archive and completed cleanup.** The Archive and Completed views have an
   undoable “Clean up” action that moves items older than 30 days to Trash.
   Deleting a project or folder now names how many completed tasks will go
   with it.
 
 - **Project headings.** A project view can add named sections, drag tasks
-  under them, collapse, rename or delete them, and find them from Quick Open.
-  Headings stay local to the project and do not appear in folder views.
+  under them, indent their tasks, collapse or reorder them, rename or delete
+  them, and find them from Quick Open. Headings stay local to the project and
+  do not appear in folder views or in the CLI/MCP surfaces.
 
 ## 0.14.1
 

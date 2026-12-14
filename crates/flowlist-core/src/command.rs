@@ -377,6 +377,13 @@ pub enum Command {
         ids: Vec<TaskId>,
         placement: TaskPlacement,
     },
+    /// Move tasks and file them under one project heading in the same undo
+    /// step. `heading: None` clears the heading for the project section.
+    MoveTasksToHeading {
+        ids: Vec<TaskId>,
+        placement: TaskPlacement,
+        heading: Option<HeadingId>,
+    },
     SetTaskTags {
         ids: Vec<TaskId>,
         add: Vec<TagId>,
@@ -488,6 +495,12 @@ pub enum Command {
     SetTaskHeading {
         id: TaskId,
         heading: Option<HeadingId>,
+    },
+    /// Reorder a project heading before another heading, or to the end.
+    MoveHeading {
+        project: ProjectId,
+        heading: HeadingId,
+        before: Option<HeadingId>,
     },
     CompleteReview {
         id: ProjectId,
@@ -696,7 +709,9 @@ impl Command {
             Command::DeleteTaskSeries { ids } => {
                 format!("Move {} in the series to Trash", task_count(ids.len()))
             }
-            Command::MoveTasks { ids, .. } | Command::MoveTasksAdjusted { ids, .. } => {
+            Command::MoveTasks { ids, .. }
+            | Command::MoveTasksAdjusted { ids, .. }
+            | Command::MoveTasksToHeading { ids, .. } => {
                 format!("Move {}", task_count(ids.len()))
             }
             Command::UpdateTaskAdjusted { .. } => "Change task".to_string(),
@@ -774,6 +789,10 @@ impl Command {
             Command::SetTaskHeading { id, .. } => match task_name(id) {
                 Some(name) => format!("Move “{name}” to a heading"),
                 None => "Move task to a heading".to_string(),
+            },
+            Command::MoveHeading { project, .. } => match project_name(project) {
+                Some(name) => format!("Move heading in “{name}”"),
+                None => "Move heading".to_string(),
             },
             Command::CompleteReview { id, .. } => match project_name(id) {
                 Some(name) => format!("Review project “{name}”"),
@@ -1468,6 +1487,36 @@ impl Command {
                 db.touch();
                 outcome.message = Some(format!("Moved {}", task_count(ids.len())));
             }
+            Command::MoveTasksToHeading {
+                ids,
+                placement,
+                heading,
+            } => {
+                let project = match &placement {
+                    TaskPlacement::Project { project, .. } => Some(project.clone()),
+                    _ => None,
+                };
+                if let (Some(project), Some(heading)) = (&project, &heading) {
+                    let project = db.project(project)?;
+                    if !project.headings.iter().any(|item| &item.id == heading) {
+                        return Err(Error::invalid("heading does not belong to this project"));
+                    }
+                }
+                move_tasks(db, &ids, placement)?;
+                if project.is_some() {
+                    for id in &ids {
+                        let task = db.task_mut(id)?;
+                        task.heading = heading.clone();
+                        task.modified_at = at;
+                    }
+                }
+                outcome.affected.extend(ids.iter().map(|id| id.to_string()));
+                db.touch();
+                outcome.message = Some(format!(
+                    "Moved {} to a heading",
+                    task_count(ids.len())
+                ));
+            }
             Command::MoveTasksAdjusted { ids, placement } => {
                 let conflicts = date_conflicts_for_move(db, &ids, &placement);
                 for conflict in &conflicts {
@@ -2128,6 +2177,33 @@ impl Command {
                 task.modified_at = at;
                 db.touch();
                 outcome.message = Some("Task heading updated".to_string());
+            }
+            Command::MoveHeading {
+                project,
+                heading,
+                before,
+            } => {
+                let project = db.project_mut(&project)?;
+                let Some(index) = project.headings.iter().position(|item| item.id == heading)
+                else {
+                    return Err(Error::invalid("heading not found"));
+                };
+                let item = project.headings.remove(index);
+                let insert = match before {
+                    Some(before) if before != heading => project
+                        .headings
+                        .iter()
+                        .position(|item| item.id == before)
+                        .ok_or_else(|| Error::invalid("target heading not found"))?,
+                    Some(_) => index,
+                    None => project.headings.len(),
+                };
+                project
+                    .headings
+                    .insert(insert.min(project.headings.len()), item);
+                project.modified_at = at;
+                db.touch();
+                outcome.message = Some("Heading moved".to_string());
             }
             Command::ArchiveProjects { ids, archived } => {
                 let mut changed = 0usize;

@@ -6,7 +6,7 @@ use flowlist_core::command::{
     TaskPatch, TaskPlacement,
 };
 use flowlist_core::db::{ContainerPosition, Position};
-use flowlist_core::ids::{FolderId, ProjectId, TagId, TaskId};
+use flowlist_core::ids::{FolderId, HeadingId, ProjectId, TagId, TaskId};
 use flowlist_core::model::{
     BuiltinPerspective, Condition, FilterNode, GroupBy, IconSpec, Perspective, Priority,
     ProjectKind, ProjectStatus, RepeatMode, RepeatPattern, RepeatRule, SortBy, TagStatus, Task,
@@ -4725,4 +4725,72 @@ fn the_shipped_running_view_is_renamed_without_touching_a_custom_one() {
         1,
         "a custom Running view keeps its name: {names:?}"
     );
+}
+
+#[test]
+fn headings_reorder_and_file_tasks_in_one_step() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths).unwrap();
+    let project = add_project_in(&mut store, "Work", None);
+    let task = add_task(&mut store, "Task");
+    store
+        .execute(Command::MoveTasks {
+            ids: vec![task.clone()],
+            placement: TaskPlacement::Project {
+                project: project.clone(),
+                position: Position::End,
+            },
+        })
+        .unwrap();
+    for title in ["Now", "Later", "Top"] {
+        store
+            .execute(Command::CreateHeading {
+                project: project.clone(),
+                title: title.into(),
+            })
+            .unwrap();
+    }
+    let ids: Vec<HeadingId> = store
+        .db()
+        .project(&project)
+        .unwrap()
+        .headings
+        .iter()
+        .map(|heading| heading.id.clone())
+        .collect();
+    assert_eq!(ids.len(), 3);
+
+    store
+        .execute(Command::MoveHeading {
+            project: project.clone(),
+            heading: ids[2].clone(),
+            before: Some(ids[0].clone()),
+        })
+        .unwrap();
+    let order: Vec<&str> = store
+        .db()
+        .project(&project)
+        .unwrap()
+        .headings
+        .iter()
+        .map(|heading| heading.title.as_str())
+        .collect();
+    assert_eq!(order, ["Top", "Now", "Later"]);
+
+    store
+        .execute(Command::MoveTasksToHeading {
+            ids: vec![task.clone()],
+            placement: TaskPlacement::Project {
+                project: project.clone(),
+                position: Position::End,
+            },
+            heading: Some(ids[1].clone()),
+        })
+        .unwrap();
+    assert_eq!(
+        store.db().tasks.get(&task).unwrap().heading,
+        Some(ids[1].clone())
+    );
+    store.undo().unwrap();
+    assert_eq!(store.db().tasks.get(&task).unwrap().heading, None);
 }

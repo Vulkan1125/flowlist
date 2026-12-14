@@ -21,9 +21,10 @@ use flowlist_core::query::{self, Group, TaskRow};
 use flowlist_core::time::{Stamp, format_duration, human_date, local_date, now};
 
 use super::drag::{
-    DragColumn, DragColumnResize, DragContentScroll, DragForecastResize, DragReviewProject,
-    DragReviewResize, DragTask, column_ghost, column_resize_ghost, content_scroll_ghost, ghost,
-    resize_ghost, review_project_ghost, review_resize_ghost,
+    DragColumn, DragColumnResize, DragContentScroll, DragForecastResize, DragHeading,
+    DragReviewProject, DragReviewResize, DragTask, column_ghost, column_resize_ghost,
+    content_scroll_ghost, ghost, heading_ghost, resize_ghost, review_project_ghost,
+    review_resize_ghost,
 };
 use super::icons::{self, Icon};
 use super::platform_keys;
@@ -1957,7 +1958,7 @@ impl FlowlistApp {
                                             theme,
                                             platform_keys("New heading (⌘⇧N)"),
                                         )
-                                        .child(widgets::button(theme, "New heading", false))
+                                        .child(widgets::icon_button(theme, Icon::NewHeading, false))
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             let modal =
                                                 super::modals::Modal::new_heading(project.clone());
@@ -3173,8 +3174,14 @@ impl FlowlistApp {
         let drop_heading = heading.id.clone();
         let menu_project = project.clone();
         let menu_heading = heading.id.clone();
+        let drag_project = project.clone();
+        let drag_heading = heading.id.clone();
+        let drag_label = heading.title.clone();
         let group = super::sid(format!("heading-row:{}", heading.id));
         let chevron_group = group.clone();
+        let drop_key = format!("heading-drop:{}", heading.id);
+        let drop_active = self.content_drop_target.as_deref() == Some(drop_key.as_str());
+        let move_key = drop_key.clone();
         let anchor = Rc::new(Cell::new(None::<gpui::Bounds<gpui::Pixels>>));
         let anchor_sink = anchor.clone();
         div()
@@ -3186,16 +3193,26 @@ impl FlowlistApp {
             // Line the heading up with the task circles; rows inset the
             // circle another 8px past their own padding.
             .px_6()
+            .pt_4()
+            .pb_1()
             .cursor_pointer()
-            .hover(|style| style.bg(theme.hover))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.toggle_group_collapsed(toggle_key.clone(), cx)
+                this.toggle_open(toggle_key.clone(), true);
+                cx.notify();
             }))
+            .on_drag_move::<DragTask>(cx.listener(
+                move |this, event: &DragMoveEvent<DragTask>, _, cx| {
+                    if event.bounds.contains(&event.event.position) {
+                        this.set_content_drop_target(Some(move_key.clone()), cx);
+                    }
+                },
+            ))
             .on_drop::<DragTask>(cx.listener(move |this, payload: &DragTask, _, cx| {
                 this.execute(Command::SetTaskHeading {
                     id: payload.id.clone(),
                     heading: Some(drop_heading.clone()),
                 });
+                this.content_drop_target = None;
                 cx.notify();
             }))
             // The disclosure only shows while the heading is hovered, so the
@@ -3204,8 +3221,8 @@ impl FlowlistApp {
                 div()
                     .absolute()
                     .left(px(1.))
-                    .top_0()
-                    .bottom_0()
+                    .top(px(16.))
+                    .h(px(28.))
                     .flex()
                     .items_center()
                     .opacity(0.0)
@@ -3222,11 +3239,36 @@ impl FlowlistApp {
             )
             .child(
                 div()
+                    .id(super::sid(format!("heading-drag:{}", heading.id)))
                     .flex()
                     .items_center()
                     .gap_2()
-                    .pt_4()
-                    .pb_1()
+                    .h(px(28.))
+                    .px_2()
+                    .mx(px(-8.))
+                    .rounded_md()
+                    .when(drop_active, |this| this.bg(theme.accent_soft))
+                    .when(!drop_active, |this| this.hover(|style| style.bg(theme.hover)))
+                    .flow_tip(
+                        self,
+                        cx,
+                        theme,
+                        "Heading — click to collapse, drag to reorder",
+                    )
+                    .on_drag(
+                        DragHeading::heading(drag_project, drag_heading, drag_label),
+                        move |payload, position, window, cx| {
+                            heading_ghost(payload, position, window, cx, theme)
+                        },
+                    )
+                    .child(
+                        div()
+                            .w(px(3.))
+                            .h(px(14.))
+                            .rounded_full()
+                            .bg(heading_color)
+                            .flex_shrink_0(),
+                    )
                     .child(
                         div()
                             .flex_1()
@@ -3274,7 +3316,62 @@ impl FlowlistApp {
                             ),
                     ),
             )
-            .child(div().h(px(1.)).w_full().bg(theme.separator()))
+            .child(div().h(px(1.)).w_full().bg(if drop_active {
+                heading_color
+            } else {
+                theme.separator()
+            }))
+            .into_any_element()
+    }
+
+    /// A thin gap before a heading (or after the last one) that accepts a
+    /// dragged heading, so headings can be reordered with a visible line.
+    fn render_heading_drop_zone(
+        &self,
+        project: &ProjectId,
+        before: Option<HeadingId>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = self.theme;
+        let key = match &before {
+            Some(id) => format!("heading-before:{id}"),
+            None => "heading-end".to_string(),
+        };
+        let active = self.content_drop_target.as_deref() == Some(key.as_str());
+        let hover_key = key.clone();
+        let move_before = before.clone();
+        let drop_project = project.clone();
+        div()
+            .id(super::sid(key))
+            .h(px(9.))
+            .w_full()
+            .flex()
+            .items_center()
+            .child(
+                div()
+                    .h(px(2.))
+                    .w_full()
+                    .when(active, |this| this.bg(theme.accent)),
+            )
+            .on_drag_move::<DragHeading>(cx.listener(
+                move |this, event: &DragMoveEvent<DragHeading>, _, cx| {
+                    if event.bounds.contains(&event.event.position) {
+                        this.set_content_drop_target(Some(hover_key.clone()), cx);
+                    }
+                },
+            ))
+            .on_drop::<DragHeading>(cx.listener(move |this, payload: &DragHeading, _, cx| {
+                if payload.project != drop_project {
+                    return;
+                }
+                this.execute(Command::MoveHeading {
+                    project: drop_project.clone(),
+                    heading: payload.id.clone(),
+                    before: move_before.clone(),
+                });
+                this.content_drop_target = None;
+                cx.notify();
+            }))
             .into_any_element()
     }
 
@@ -3303,10 +3400,20 @@ impl FlowlistApp {
                     continue;
                 }
                 if row.depth == 0 && first_root {
-                    list = list.child(self.render_root_drop_zone(Some(row.id.clone()), cx));
+                    list = list.child(self.render_root_drop_zone(
+                        Some(row.id.clone()),
+                        None,
+                        cx,
+                    ));
                     first_root = false;
                 }
-                list = list.child(self.render_task_row(&row, indented, requirements, cx));
+                list = list.child(self.render_task_row(
+                    &row,
+                    indented,
+                    None,
+                    requirements,
+                    cx,
+                ));
             }
             return list.into_any_element();
         }
@@ -3342,36 +3449,60 @@ impl FlowlistApp {
                 .as_ref()
                 .and_then(|id| headings.iter().find(|item| &item.id == id));
             if let Some(heading) = heading {
+                list = list.child(self.render_heading_drop_zone(
+                    project_id,
+                    Some(heading.id.clone()),
+                    cx,
+                ));
                 list = list.child(self.render_heading_row(project_id, heading, cx));
                 let open = self.is_open(
                     &heading_state_key(project_id, Some(&heading.id)),
                     true,
                 );
                 if open {
+                    let section = Some(heading_id.clone());
                     let mut first_root = true;
                     for row in section_rows {
                         if row.depth == 0 && first_root {
-                            list = list.child(
-                                self.render_root_drop_zone(Some(row.id.clone()), cx),
-                            );
+                            list = list.child(self.render_root_drop_zone(
+                                Some(row.id.clone()),
+                                section.clone(),
+                                cx,
+                            ));
                             first_root = false;
                         }
-                        list =
-                            list.child(self.render_task_row(&row, indented, requirements, cx));
+                        list = list.child(self.render_task_row(
+                            &row,
+                            true,
+                            section.clone(),
+                            requirements,
+                            cx,
+                        ));
                     }
                 }
             } else {
+                let section = Some(None);
                 let mut first_root = true;
                 for row in section_rows {
                     if row.depth == 0 && first_root {
-                        list =
-                            list.child(self.render_root_drop_zone(Some(row.id.clone()), cx));
+                        list = list.child(self.render_root_drop_zone(
+                            Some(row.id.clone()),
+                            section.clone(),
+                            cx,
+                        ));
                         first_root = false;
                     }
-                    list = list.child(self.render_task_row(&row, indented, requirements, cx));
+                    list = list.child(self.render_task_row(
+                        &row,
+                        indented,
+                        section.clone(),
+                        requirements,
+                        cx,
+                    ));
                 }
             }
         }
+        list = list.child(self.render_heading_drop_zone(project_id, None, cx));
         list.into_any_element()
     }
 
@@ -3576,7 +3707,7 @@ impl FlowlistApp {
                             if self.row_is_hidden(&row.id) {
                                 continue;
                             }
-                            list = list.child(self.render_task_row(row, indented, requirements, cx));
+                            list = list.child(self.render_task_row(row, indented, None, requirements, cx));
                         }
                     }
                     for row in nested_rows.iter().filter(|row| {
@@ -3587,7 +3718,7 @@ impl FlowlistApp {
                         if self.row_is_hidden(&row.id) {
                             continue;
                         }
-                        list = list.child(self.render_task_row(row, indented, requirements, cx));
+                        list = list.child(self.render_task_row(row, indented, None, requirements, cx));
                     }
                 } else {
                     // Forecast puts a project's own deadline above the day's
@@ -3646,12 +3777,12 @@ impl FlowlistApp {
                             }
                             if row.depth == 0 && first_root {
                                 list = list.child(
-                                    self.render_root_drop_zone(Some(row.id.clone()), cx),
+                                    self.render_root_drop_zone(Some(row.id.clone()), None, cx),
                                 );
                                 first_root = false;
                             }
                             list =
-                                list.child(self.render_task_row(&row, indented, requirements, cx));
+                                list.child(self.render_task_row(&row, indented, None, requirements, cx));
                         }
                     }
                     if group.rows.is_empty()
@@ -3678,7 +3809,7 @@ impl FlowlistApp {
             list = list.child(self.render_completed_footer(done, cx));
         }
         if end_gap {
-            list = list.child(self.render_root_drop_zone(None, cx));
+            list = list.child(self.render_root_drop_zone(None, None, cx));
         }
         list.into_any_element()
     }
@@ -3732,7 +3863,12 @@ impl FlowlistApp {
 
     /// A thin root-level gap that accepts a dragged task. It only shows a
     /// line while the pointer is over it, so it costs almost no space.
-    fn render_root_drop_zone(&self, before: Option<TaskId>, cx: &mut Context<Self>) -> AnyElement {
+    fn render_root_drop_zone(
+        &self,
+        before: Option<TaskId>,
+        section: Option<Option<HeadingId>>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = self.theme;
         let key = match &before {
             Some(id) => format!("root-before:{id}"),
@@ -3761,7 +3897,15 @@ impl FlowlistApp {
                 },
             ))
             .on_drop::<DragTask>(cx.listener(move |this, payload: &DragTask, _, cx| {
-                this.drop_on_root(move_before.clone(), payload, cx)
+                match section.clone() {
+                    Some(heading) => this.drop_on_root_in_section(
+                        move_before.clone(),
+                        heading,
+                        payload,
+                        cx,
+                    ),
+                    None => this.drop_on_root(move_before.clone(), payload, cx),
+                }
             }))
             .into_any_element()
     }
@@ -4583,6 +4727,7 @@ impl FlowlistApp {
         &self,
         row: &TaskRow,
         indented: bool,
+        section: Option<Option<HeadingId>>,
         requirements: &BTreeMap<String, f32>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -4703,6 +4848,7 @@ impl FlowlistApp {
         let root_after = self.content_drop_target.as_deref() == Some(root_key.as_str());
         let root_id = id.clone();
         let drop_root_id = id.clone();
+        let drop_section = section.clone();
         let row_depth = row.depth;
         // A compact row trims the air, not the content. Nothing here changes
         // the title, circle, chevron or drag targets.
@@ -5602,7 +5748,15 @@ impl FlowlistApp {
             .on_drop::<DragTask>(cx.listener(move |this, payload: &DragTask, _, cx| {
                 let key = format!("root-after:{drop_root_id}");
                 if this.content_drop_target.as_deref() == Some(key.as_str()) {
-                    this.drop_on_root(Some(drop_root_id.clone()), payload, cx);
+                    match drop_section.clone() {
+                        Some(heading) => this.drop_on_root_in_section(
+                            Some(drop_root_id.clone()),
+                            heading,
+                            payload,
+                            cx,
+                        ),
+                        None => this.drop_on_root(Some(drop_root_id.clone()), payload, cx),
+                    }
                 } else {
                     this.drop_on_task(drop_id.clone(), payload, cx);
                 }
@@ -6565,6 +6719,7 @@ impl FlowlistApp {
                         .child(self.render_task_row(
                             &row,
                             false,
+                            None,
                             &self.column_requirements,
                             cx,
                         )),
