@@ -845,6 +845,14 @@ struct QuickOpenEntry {
     rank: u8,
 }
 
+/// A short FLIP pass after a drag reorder: the painted rows keep their old
+/// positions for one beat, then ease into the new layout.
+struct ReorderAnimation {
+    started: Instant,
+    offsets: BTreeMap<String, f32>,
+    seq: u64,
+}
+
 pub struct FlowlistApp {
     store: Store,
     theme: Theme,
@@ -972,6 +980,11 @@ pub struct FlowlistApp {
     redundant_fields: Rc<RefCell<BTreeSet<String>>>,
     /// Task row boxes, keyed by task id.
     content_row_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
+    /// Project heading rows, measured for the reorder animation.
+    heading_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
+    /// The reorder pass currently easing rows into their new places.
+    reorder_animation: Option<ReorderAnimation>,
+    reorder_seq: u64,
     /// Forecast project row boxes, keyed by project id.
     content_project_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
     /// Site favicons keyed by host, fetched once per session.
@@ -1685,6 +1698,9 @@ impl FlowlistApp {
             content_group_titles: Rc::new(RefCell::new(BTreeMap::new())),
             redundant_fields: Rc::new(RefCell::new(BTreeSet::new())),
             content_row_boxes: Rc::new(RefCell::new(BTreeMap::new())),
+            heading_boxes: Rc::new(RefCell::new(BTreeMap::new())),
+            reorder_animation: None,
+            reorder_seq: 0,
             content_project_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             favicons: Rc::new(RefCell::new(BTreeMap::new())),
             favicon_requests: Rc::new(RefCell::new(BTreeSet::new())),
@@ -6706,6 +6722,70 @@ impl FlowlistApp {
         }
     }
 
+    /// The signed offset a row starts its reorder slide from, while the FLIP
+    /// window is open.
+    fn reorder_offset(&self, key: &str) -> Option<(f32, u64)> {
+        let animation = self.reorder_animation.as_ref()?;
+        if animation.started.elapsed() > Duration::from_millis(280) {
+            return None;
+        }
+        animation
+            .offsets
+            .get(key)
+            .copied()
+            .filter(|offset| offset.abs() > 0.5)
+            .map(|offset| (offset, animation.seq))
+    }
+
+    /// Capture the painted rows, then compare them with the layout after the
+    /// move lands and start a short FLIP slide. Called just before a drag drop
+    /// executes its command.
+    fn begin_reorder_animation(&mut self, cx: &mut Context<Self>) {
+        let old_tasks = self.content_row_boxes.borrow().clone();
+        let old_headings = self.heading_boxes.borrow().clone();
+        let seq = self.reorder_seq.wrapping_add(1);
+        self.reorder_seq = seq;
+        let tasks = self.content_row_boxes.clone();
+        let headings = self.heading_boxes.clone();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(24))
+                .await;
+            this.update(cx, |this, cx| {
+                let new_tasks = tasks.borrow().clone();
+                let new_headings = headings.borrow().clone();
+                let mut offsets = BTreeMap::new();
+                for (key, old) in &old_tasks {
+                    if let Some(new) = new_tasks.get(key) {
+                        let offset = old[1] - new[1];
+                        if offset.abs() > 0.5 {
+                            offsets.insert(key.clone(), offset);
+                        }
+                    }
+                }
+                for (key, old) in &old_headings {
+                    if let Some(new) = new_headings.get(key) {
+                        let offset = old[1] - new[1];
+                        if offset.abs() > 0.5 {
+                            offsets.insert(key.clone(), offset);
+                        }
+                    }
+                }
+                if offsets.is_empty() {
+                    return;
+                }
+                this.reorder_animation = Some(ReorderAnimation {
+                    started: Instant::now(),
+                    offsets,
+                    seq,
+                });
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     /// A drop fires during mouse-up while the window is mid-frame, so a plain
     /// `notify` records the change without scheduling the redraw that shows it.
     /// Notify again from a background tick, once the frame has finished. This
@@ -6836,6 +6916,7 @@ impl FlowlistApp {
         placement: TaskPlacement,
         cx: &mut Context<Self>,
     ) {
+        self.begin_reorder_animation(cx);
         let conflicts =
             flowlist_core::command::date_conflicts_for_move(self.store.db(), &ids, &placement);
         if conflicts.is_empty() {
@@ -6960,6 +7041,7 @@ impl FlowlistApp {
             return;
         };
         let ids = self.drag_ids(payload);
+        self.begin_reorder_animation(cx);
         let conflicts =
             flowlist_core::command::date_conflicts_for_move(self.store.db(), &ids, &placement);
         if conflicts.is_empty() {
