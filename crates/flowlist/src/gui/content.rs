@@ -6,8 +6,9 @@ use std::rc::Rc;
 
 use chrono::{Datelike, Duration, NaiveDate};
 use gpui::{
-    AnyElement, Context, CursorStyle, DragMoveEvent, IntoElement, MouseButton, ScrollDelta,
-    SharedString, TextAlign, TextRun, Window, div, font, prelude::*, px,
+    Animation, AnimationExt, AnyElement, Context, CursorStyle, DragMoveEvent, IntoElement,
+    MouseButton, ScrollDelta, SharedString, TextAlign, TextRun, Window, div, ease_out_quint,
+    font, prelude::*, px,
 };
 
 use flowlist_core::command::{Command, ProjectPatch};
@@ -3182,9 +3183,34 @@ impl FlowlistApp {
         let drop_key = format!("heading-drop:{}", heading.id);
         let drop_active = self.content_drop_target.as_deref() == Some(drop_key.as_str());
         let move_key = drop_key.clone();
+        let reorder_key = format!("heading-before:{}", heading.id);
+        let reorder_active = self.content_drop_target.as_deref() == Some(reorder_key.as_str());
+        let reorder_key_move = reorder_key.clone();
+        let reorder_before = heading.id.clone();
+        let reorder_project = project.clone();
+        let heading_boxes = self.heading_boxes.clone();
+        let heading_key = heading.id.to_string();
+        let slide = self.reorder_offset(&heading_key);
         let anchor = Rc::new(Cell::new(None::<gpui::Bounds<gpui::Pixels>>));
         let anchor_sink = anchor.clone();
-        div()
+        let row = div()
+            .on_children_prepainted({
+                let boxes = heading_boxes.clone();
+                let key = heading_key.clone();
+                move |bounds, _, _| {
+                    if let Some(bounds) = bounds.first() {
+                        boxes.borrow_mut().insert(
+                            key.clone(),
+                            [
+                                f32::from(bounds.origin.x),
+                                f32::from(bounds.origin.y),
+                                f32::from(bounds.size.width),
+                                f32::from(bounds.size.height),
+                            ],
+                        );
+                    }
+                }
+            })
             .id(super::sid(state_key))
             .group(group)
             .relative()
@@ -3208,9 +3234,30 @@ impl FlowlistApp {
                 },
             ))
             .on_drop::<DragTask>(cx.listener(move |this, payload: &DragTask, _, cx| {
+                this.begin_reorder_animation(cx);
                 this.execute(Command::SetTaskHeading {
                     id: payload.id.clone(),
                     heading: Some(drop_heading.clone()),
+                });
+                this.content_drop_target = None;
+                cx.notify();
+            }))
+            .on_drag_move::<DragHeading>(cx.listener(
+                move |this, event: &DragMoveEvent<DragHeading>, _, cx| {
+                    if event.bounds.contains(&event.event.position) {
+                        this.set_content_drop_target(Some(reorder_key_move.clone()), cx);
+                    }
+                },
+            ))
+            .on_drop::<DragHeading>(cx.listener(move |this, payload: &DragHeading, _, cx| {
+                if payload.project != reorder_project {
+                    return;
+                }
+                this.begin_reorder_animation(cx);
+                this.execute(Command::MoveHeading {
+                    project: reorder_project.clone(),
+                    heading: payload.id.clone(),
+                    before: Some(reorder_before.clone()),
                 });
                 this.content_drop_target = None;
                 cx.notify();
@@ -3247,8 +3294,10 @@ impl FlowlistApp {
                     .px_2()
                     .mx(px(-8.))
                     .rounded_md()
-                    .when(drop_active, |this| this.bg(theme.accent_soft))
-                    .when(!drop_active, |this| this.hover(|style| style.bg(theme.hover)))
+                    .when(drop_active || reorder_active, |this| this.bg(theme.accent_soft))
+                    .when(!drop_active && !reorder_active, |this| {
+                        this.hover(|style| style.bg(theme.hover))
+                    })
                     .flow_tip(
                         self,
                         cx,
@@ -3320,8 +3369,20 @@ impl FlowlistApp {
                 heading_color
             } else {
                 theme.separator()
-            }))
-            .into_any_element()
+            }));
+        match slide {
+            Some((offset, seq)) => row
+                .with_animation(
+                    gpui::ElementId::Name(
+                        format!("flip-heading:{}:{}", heading.id, seq).into(),
+                    ),
+                    Animation::new(std::time::Duration::from_millis(220))
+                        .with_easing(ease_out_quint()),
+                    move |element, delta| element.top(px(offset * (1.0 - delta))),
+                )
+                .into_any_element(),
+            None => row.into_any_element(),
+        }
     }
 
     /// A thin gap before a heading (or after the last one) that accepts a
@@ -3364,6 +3425,7 @@ impl FlowlistApp {
                 if payload.project != drop_project {
                     return;
                 }
+                this.begin_reorder_animation(cx);
                 this.execute(Command::MoveHeading {
                     project: drop_project.clone(),
                     heading: payload.id.clone(),
@@ -4836,6 +4898,7 @@ impl FlowlistApp {
         // Hover reveals the quiet row actions without leaving a ghost icon
         // in every line of the list.
         let row_group = format!("task-row:{id}");
+        let slide = self.reorder_offset(id.as_str());
         let title_color = if completed {
             theme.text_faint
         } else if availability.is_available() {
@@ -5681,6 +5744,7 @@ impl FlowlistApp {
         let base = div()
             .id(super::sid(format!("task:{}", id)))
             .group(row_group.clone())
+            .relative()
             .flex()
             .items_start()
             .gap_2()
@@ -5762,6 +5826,19 @@ impl FlowlistApp {
                 }
             }))
             .child(content);
+        let base = match slide {
+            Some((offset, seq)) => base
+                .with_animation(
+                    gpui::ElementId::Name(
+                        format!("flip-task:{}:{}", id, seq).into(),
+                    ),
+                    Animation::new(std::time::Duration::from_millis(220))
+                        .with_easing(ease_out_quint()),
+                    move |element, delta| element.top(px(offset * (1.0 - delta))),
+                )
+                .into_any_element(),
+            None => base.into_any_element(),
+        };
         self.content_rows.borrow_mut().push((
             id.to_string(),
             row.depth,
