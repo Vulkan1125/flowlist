@@ -1227,6 +1227,9 @@ pub struct FlowlistApp {
     reminder_dismissal_seq: u64,
     /// Appearance's default-layout menu, painted as a root dropdown.
     settings_layout_menu_open: bool,
+    /// The Settings language dropdown and the trigger it hangs from.
+    settings_language_open: bool,
+    settings_language_anchor: Rc<Cell<Option<Bounds<gpui::Pixels>>>>,
     /// Columns alignment menu, painted as a root dropdown. `Some(true)` edits
     /// the header alignment, `Some(false)` the value alignment.
     settings_align_menu: Option<bool>,
@@ -1820,6 +1823,8 @@ impl FlowlistApp {
             reminder_open: false,
             reminder_dismissal_seq: 0,
             settings_layout_menu_open: false,
+            settings_language_open: false,
+            settings_language_anchor: Rc::new(Cell::new(None)),
             settings_align_menu: None,
             reminder_polled_at: None,
             last_reminder_backdrop: None,
@@ -7718,6 +7723,8 @@ impl FlowlistApp {
         self.view_menu_open = false;
         self.priority_menu_open = false;
         self.settings_layout_menu_open = false;
+        self.settings_language_open = false;
+        self.settings_language_anchor.set(None);
         self.settings_align_menu = None;
         self.sidebar_menu = None;
         self.focus = FocusArea::Modal;
@@ -7752,6 +7759,8 @@ impl FlowlistApp {
         }
         self.modal = None;
         self.modal_focus = 0;
+        self.settings_language_open = false;
+        self.settings_language_anchor.set(None);
         self.pending_modal = None;
         self.modal_error = None;
         self.pending_emails.clear();
@@ -13885,6 +13894,9 @@ impl Render for FlowlistApp {
             root = root.child(layer);
         }
         if let Some(layer) = self.render_settings_align_menu_layer(cx) {
+            root = root.child(layer);
+        }
+        if let Some(layer) = self.render_settings_language_menu_layer(cx) {
             root = root.child(layer);
         }
         if let Some(layer) = self.render_view_menu_layer(cx) {
