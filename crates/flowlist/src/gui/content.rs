@@ -3322,6 +3322,19 @@ impl FlowlistApp {
                 },
             ))
             .on_drop::<DragTask>(cx.listener(move |this, payload: &DragTask, _, cx| {
+                let same_heading = this
+                    .store
+                    .db()
+                    .tasks
+                    .get(&payload.id)
+                    .and_then(|task| task.heading.clone())
+                    == Some(drop_heading.clone());
+                if same_heading {
+                    this.content_drop_target = None;
+                    this.task_section_hover = None;
+                    cx.notify();
+                    return;
+                }
                 this.begin_reorder_animation(cx);
                 this.task_section_hover = None;
                 this.execute(Command::SetTaskHeading {
@@ -3343,6 +3356,15 @@ impl FlowlistApp {
                 if payload.project != reorder_project {
                     return;
                 }
+                if this.heading_move_is_noop(
+                    &reorder_project,
+                    &payload.id,
+                    Some(&reorder_before),
+                ) {
+                    this.content_drop_target = None;
+                    cx.notify();
+                    return;
+                }
                 this.begin_heading_reorder_animation(
                     &reorder_project,
                     &payload.id,
@@ -3357,21 +3379,6 @@ impl FlowlistApp {
                 this.content_drop_target = None;
                 cx.notify();
             }))
-            // A task dragged over any part of this section gets a quiet
-            // section rail plus a tint, so the landing section is clear even
-            // when the pointer is over a task row rather than the heading.
-            .when(!drop_active && task_hover, |this| {
-                this.child(
-                    div()
-                        .absolute()
-                        .left(px(0.))
-                        .top(px(16.))
-                        .bottom(px(4.))
-                        .w(px(3.))
-                        .rounded_full()
-                        .bg(heading_color),
-                )
-            })
             // The disclosure only shows while the heading is hovered, so the
             // resting list is just quiet blue titles and hairlines.
             .child(
@@ -3582,6 +3589,15 @@ impl FlowlistApp {
             ))
             .on_drop::<DragHeading>(cx.listener(move |this, payload: &DragHeading, _, cx| {
                 if payload.project != drop_project {
+                    return;
+                }
+                if this.heading_move_is_noop(
+                    &drop_project,
+                    &payload.id,
+                    move_before.as_ref(),
+                ) {
+                    this.content_drop_target = None;
+                    cx.notify();
                     return;
                 }
                 this.begin_heading_reorder_animation(

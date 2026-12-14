@@ -7045,12 +7045,79 @@ impl FlowlistApp {
     /// Move tasks, but preflight the container's dates first. If the move
     /// would have to change stored dates, nothing moves until the user
     /// confirms the adjustment.
+    /// True when a heading drop would leave the project's heading order as it
+    /// is, so a no-op drop never prints a “heading moved” toast.
+    fn heading_move_is_noop(
+        &self,
+        project: &ProjectId,
+        heading: &HeadingId,
+        before: Option<&HeadingId>,
+    ) -> bool {
+        let Some(project) = self.store.db().projects.get(project) else {
+            return true;
+        };
+        let order = &project.headings;
+        let Some(index) = order.iter().position(|item| &item.id == heading) else {
+            return true;
+        };
+        match before {
+            Some(before) => {
+                if before == heading {
+                    return true;
+                }
+                let Some(target) = order.iter().position(|item| &item.id == before) else {
+                    return true;
+                };
+                target == index + 1
+            }
+            None => index + 1 == order.len(),
+        }
+    }
+
+    /// True when a single-task move would leave the root order unchanged.
+    fn task_move_is_noop(&self, ids: &[TaskId], placement: &TaskPlacement) -> bool {
+        if ids.len() != 1 {
+            return false;
+        }
+        let id = &ids[0];
+        let db = self.store.db();
+        let Some(task) = db.tasks.get(id) else {
+            return true;
+        };
+        let TaskPlacement::Project { project, position } = placement else {
+            return false;
+        };
+        let Some(project) = db.projects.get(project) else {
+            return true;
+        };
+        let Some(index) = project.task_order.iter().position(|task| task == id) else {
+            return false;
+        };
+        match position {
+            Position::Start => index == 0,
+            Position::Before(before) => {
+                before == id || project.task_order.get(index + 1) == Some(before)
+            }
+            Position::After(after) => {
+                after == id || project.task_order.get(index.wrapping_sub(1)) == Some(after)
+            }
+            Position::End => index + 1 == project.task_order.len(),
+            Position::Index(target) => *target == index,
+        }
+    }
+
     fn move_tasks_checked(
         &mut self,
         ids: Vec<TaskId>,
         placement: TaskPlacement,
         cx: &mut Context<Self>,
     ) {
+        if self.task_move_is_noop(&ids, &placement) {
+            self.content_drop_target = None;
+            self.task_section_hover = None;
+            cx.notify();
+            return;
+        }
         self.begin_reorder_animation(cx);
         self.task_section_hover = None;
         let conflicts =
@@ -7089,6 +7156,9 @@ impl FlowlistApp {
 
     fn drop_on_task(&mut self, target: TaskId, payload: &DragTask, cx: &mut Context<Self>) {
         if payload.tag || payload.id == target {
+            self.content_drop_target = None;
+            self.task_section_hover = None;
+            cx.notify();
             return;
         }
         let db = self.store.db();
@@ -7177,6 +7247,20 @@ impl FlowlistApp {
             return;
         };
         let ids = self.drag_ids(payload);
+        let same_heading = ids.iter().all(|id| {
+            self.store
+                .db()
+                .tasks
+                .get(id)
+                .and_then(|task| task.heading.clone())
+                == heading
+        });
+        if same_heading && self.task_move_is_noop(&ids, &placement) {
+            self.content_drop_target = None;
+            self.task_section_hover = None;
+            cx.notify();
+            return;
+        }
         self.begin_reorder_animation(cx);
         self.task_section_hover = None;
         let conflicts =
