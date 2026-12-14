@@ -1001,10 +1001,9 @@ impl Theme {
     /// than another row, and stays blue in the neutral Plain themes where the
     /// chrome accent would otherwise be black or white.
     pub fn heading(&self) -> Hsla {
-        match self.appearance {
-            Appearance::Light => rgb(0x2C7BDE).into(),
-            Appearance::Dark => rgb(0x81AFFC).into(),
-        }
+        // Headings follow the theme accent, like a section marker inside the
+        // current palette, instead of a fixed blue that fights every theme.
+        self.accent
     }
 
     /// The translucent chrome fill. Panes run this gradient instead of a flat

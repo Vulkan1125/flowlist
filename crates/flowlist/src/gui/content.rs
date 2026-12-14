@@ -3253,7 +3253,12 @@ impl FlowlistApp {
                 if payload.project != reorder_project {
                     return;
                 }
-                this.begin_reorder_animation(cx);
+                this.begin_heading_reorder_animation(
+                    &reorder_project,
+                    &payload.id,
+                    Some(&reorder_before),
+                    cx,
+                );
                 this.execute(Command::MoveHeading {
                     project: reorder_project.clone(),
                     heading: payload.id.clone(),
@@ -3402,9 +3407,12 @@ impl FlowlistApp {
         let hover_key = key.clone();
         let move_before = before.clone();
         let drop_project = project.clone();
+        // The end gap is a large, forgiving target: moving a heading to the
+        // bottom should not require hitting a 9px strip.
+        let height = if before.is_none() { 140.0 } else { 9.0 };
         div()
             .id(super::sid(key))
-            .h(px(9.))
+            .h(px(height))
             .w_full()
             .flex()
             .items_center()
@@ -3425,7 +3433,12 @@ impl FlowlistApp {
                 if payload.project != drop_project {
                     return;
                 }
-                this.begin_reorder_animation(cx);
+                this.begin_heading_reorder_animation(
+                    &drop_project,
+                    &payload.id,
+                    move_before.as_ref(),
+                    cx,
+                );
                 this.execute(Command::MoveHeading {
                     project: drop_project.clone(),
                     heading: payload.id.clone(),
