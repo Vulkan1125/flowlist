@@ -59,9 +59,10 @@ intentionally outside Phase 5.
 ### Phase 4 — Larger product bets
 
 - [~] **Project sections / real headings** — project-view headings, drag
-      assignment, rename/delete, undo and Quick Open search landed on
-      `feat/archive-headings`. Folder views, CLI/MCP and Android rendering
-      remain out of scope, as agreed.
+      assignment, indentation, collapse/reorder, rename/delete, undo and
+      Quick Open search landed on `feat/archive-headings`. CLI/MCP and
+      folder views are explicitly out of scope; Android rendering is still
+      open.
 - [x] **Things 3-style quick capture popup** — `⌃⌥Space` opens a compact
       620×150 floating panel in the middle of the screen. The main window keeps
       its view, selection and scroll. The panel previews the parsed title and

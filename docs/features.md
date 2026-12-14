@@ -60,8 +60,9 @@ working domain and GUI. This page tracks what is implemented and verified.
       or due today” message)
 - [x] Projects
 - [x] Project headings (in a project view, add named sections, drag tasks
-      under them, collapse, rename or delete them, and find them with ⌘O;
-      headings do not appear in folder views)
+      under them, indent, collapse or reorder them, rename or delete them,
+      and find them with ⌘O; headings do not appear in folder views or the
+      CLI/MCP surfaces)
 - [x] Forecast (Past / overdue / today / tomorrow / later / next month and
       later; Due, Defer and Planned are independent, so one task can appear on
       several days. The collapsed strip has Past and Future end tiles; the far

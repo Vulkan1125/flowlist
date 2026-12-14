@@ -6893,15 +6893,10 @@ impl FlowlistApp {
         self.repaint_after_drop(cx);
     }
 
-    /// Dropping a task in a gap between root rows moves it out of any parent
-    /// and into the project or Inbox at that position.
-    fn drop_on_root(&mut self, before: Option<TaskId>, payload: &DragTask, cx: &mut Context<Self>) {
-        if payload.tag {
-            return;
-        }
-        // A gap before a row files the task beside that row, in that row's
-        // project. The end gap in a project or Inbox files at the end.
-        let placement = match &before {
+    /// Where a root gap files a task: beside a row's project, or at the end
+    /// of a project or Inbox.
+    fn root_placement(&self, before: Option<TaskId>) -> Option<TaskPlacement> {
+        match &before {
             Some(before) => match self
                 .store
                 .db()
@@ -6909,30 +6904,91 @@ impl FlowlistApp {
                 .get(before)
                 .and_then(|task| task.project.clone())
             {
-                Some(project) => TaskPlacement::Project {
+                Some(project) => Some(TaskPlacement::Project {
                     project,
                     position: Position::Before(before.clone()),
-                },
-                None => TaskPlacement::Inbox(Position::Before(before.clone())),
+                }),
+                None => Some(TaskPlacement::Inbox(Position::Before(before.clone()))),
             },
             None => match &self.view {
-                View::Project(project) => TaskPlacement::Project {
+                View::Project(project) => Some(TaskPlacement::Project {
                     project: project.clone(),
                     position: Position::End,
-                },
-                View::Builtin(BuiltinPerspective::Inbox) => TaskPlacement::Inbox(Position::End),
-                _ => {
-                    self.content_drop_target = None;
-                    cx.notify();
-                    return;
+                }),
+                View::Builtin(BuiltinPerspective::Inbox) => {
+                    Some(TaskPlacement::Inbox(Position::End))
                 }
+                _ => None,
             },
+        }
+    }
+
+    /// Dropping a task in a gap between root rows moves it out of any parent
+    /// and into the project or Inbox at that position.
+    fn drop_on_root(&mut self, before: Option<TaskId>, payload: &DragTask, cx: &mut Context<Self>) {
+        if payload.tag {
+            return;
+        }
+        let Some(placement) = self.root_placement(before) else {
+            self.content_drop_target = None;
+            cx.notify();
+            return;
         };
         let ids = self.drag_ids(payload);
         self.move_tasks_checked(ids, placement, cx);
         self.content_drop_target = None;
         cx.notify();
         self.repaint_after_drop(cx);
+    }
+
+    /// Dropping a task into a headed section files it there in one step, so a
+    /// bottom-of-section drop actually moves it under that heading instead of
+    /// only reordering it in its old section.
+    fn drop_on_root_in_section(
+        &mut self,
+        before: Option<TaskId>,
+        heading: Option<HeadingId>,
+        payload: &DragTask,
+        cx: &mut Context<Self>,
+    ) {
+        if payload.tag {
+            return;
+        }
+        let Some(placement) = self.root_placement(before) else {
+            self.content_drop_target = None;
+            cx.notify();
+            return;
+        };
+        let ids = self.drag_ids(payload);
+        let conflicts =
+            flowlist_core::command::date_conflicts_for_move(self.store.db(), &ids, &placement);
+        if conflicts.is_empty() {
+            self.execute(Command::MoveTasksToHeading {
+                ids,
+                placement,
+                heading,
+            });
+            cx.notify();
+            self.repaint_after_drop(cx);
+        } else {
+            // The date-adjustment sheet only mutates dates and placement, so
+            // file the heading first and let the sheet finish the move.
+            for id in &ids {
+                self.execute(Command::SetTaskHeading {
+                    id: id.clone(),
+                    heading: heading.clone(),
+                });
+            }
+            self.open_modal(
+                modals::Modal::adjust_dates(
+                    Command::MoveTasksAdjusted { ids, placement },
+                    conflicts,
+                ),
+                cx,
+            );
+        }
+        self.content_drop_target = None;
+        cx.notify();
     }
 
     /// Reorder or reparent a dragged task beside an inspector subtask row.
