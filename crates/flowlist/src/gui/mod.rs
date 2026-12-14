@@ -6737,6 +6737,112 @@ impl FlowlistApp {
             .map(|offset| (offset, animation.seq))
     }
 
+    /// A heading reorder can predict its row offsets from the painted boxes
+    /// and the old section height, so the moved section and the rows between
+    /// start in their old places on the very first frame instead of jumping
+    /// and then sliding.
+    fn begin_heading_reorder_animation(
+        &mut self,
+        project: &ProjectId,
+        heading: &HeadingId,
+        before: Option<&HeadingId>,
+        cx: &mut Context<Self>,
+    ) {
+        const HEADING_GAP: f32 = 9.0;
+        let db = self.store.db();
+        let Some(project_data) = db.projects.get(project) else {
+            return;
+        };
+        let order = project_data.headings.clone();
+        let Some(index) = order.iter().position(|item| &item.id == heading) else {
+            return;
+        };
+        if before.is_none() && order.last().map(|item| &item.id) == Some(heading) {
+            return;
+        }
+        let headings = self.heading_boxes.borrow().clone();
+        let tasks = self.content_row_boxes.borrow().clone();
+        let Some(moved) = headings.get(&heading.to_string()).copied() else {
+            return;
+        };
+        let moved_y = moved[1];
+        let mut section_bottom = moved_y + moved[3];
+        let mut moved_task_keys = BTreeSet::new();
+        for task in db.tasks.values() {
+            if task.project.as_ref() == Some(project) && task.heading.as_ref() == Some(heading) {
+                if let Some(boxes) = tasks.get(&task.id.to_string()) {
+                    section_bottom = section_bottom.max(boxes[1] + boxes[3]);
+                    moved_task_keys.insert(task.id.to_string());
+                }
+            }
+        }
+        let next_y = order[index + 1..]
+            .iter()
+            .find_map(|item| headings.get(&item.id.to_string()).map(|boxes| boxes[1]));
+        let section_h = next_y
+            .map(|y| (y - moved_y - HEADING_GAP).max(moved[3]))
+            .unwrap_or((section_bottom - moved_y).max(moved[3]));
+        let last_bottom = headings
+            .values()
+            .chain(tasks.values())
+            .map(|boxes| boxes[1] + boxes[3])
+            .fold(0.0, f32::max);
+        let (target_y, to_end) = match before {
+            Some(before) => {
+                let Some(target) = headings.get(&before.to_string()) else {
+                    return;
+                };
+                (target[1], false)
+            }
+            None => ((last_bottom - section_h).max(moved_y), true),
+        };
+        if (target_y - moved_y).abs() < 1.0 && !to_end {
+            return;
+        }
+        let down = target_y > moved_y;
+        let moved_offset = if down {
+            moved_y - target_y + if to_end { 0.0 } else { section_h }
+        } else {
+            moved_y - target_y
+        };
+        let mut moved_keys = moved_task_keys.clone();
+        moved_keys.insert(heading.to_string());
+        let mut offsets = BTreeMap::new();
+        offsets.insert(heading.to_string(), moved_offset);
+        for key in &moved_task_keys {
+            offsets.insert(key.clone(), moved_offset);
+        }
+        if down {
+            let start = moved_y + section_h;
+            let end = if to_end { last_bottom } else { target_y };
+            for (key, boxes) in headings.iter().chain(tasks.iter()) {
+                if moved_keys.contains(key) {
+                    continue;
+                }
+                if boxes[1] >= start - 0.5 && boxes[1] < end - 0.5 {
+                    offsets.entry(key.clone()).or_insert(section_h);
+                }
+            }
+        } else {
+            for (key, boxes) in headings.iter().chain(tasks.iter()) {
+                if moved_keys.contains(key) {
+                    continue;
+                }
+                if boxes[1] >= target_y - 0.5 && boxes[1] < moved_y - 0.5 {
+                    offsets.entry(key.clone()).or_insert(-section_h);
+                }
+            }
+        }
+        let seq = self.reorder_seq.wrapping_add(1);
+        self.reorder_seq = seq;
+        self.reorder_animation = Some(ReorderAnimation {
+            started: Instant::now(),
+            offsets,
+            seq,
+        });
+        cx.notify();
+    }
+
     /// Capture the painted rows, then compare them with the layout after the
     /// move lands and start a short FLIP slide. Called just before a drag drop
     /// executes its command.
@@ -6749,7 +6855,7 @@ impl FlowlistApp {
         let headings = self.heading_boxes.clone();
         cx.spawn(async move |this, cx| {
             cx.background_executor()
-                .timer(Duration::from_millis(24))
+                .timer(Duration::from_millis(16))
                 .await;
             this.update(cx, |this, cx| {
                 let new_tasks = tasks.borrow().clone();
