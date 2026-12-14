@@ -414,7 +414,7 @@ pub fn heading_ghost(
     cx: &mut App,
     theme: Theme,
 ) -> gpui::Entity<DragGhost> {
-    cx.new(|_| DragGhost::new(payload.label.clone(), Icon::ListChecks, position, theme))
+    cx.new(|_| DragGhost::new(payload.label.clone(), Icon::NewHeading, position, theme))
 }
 
 /// Constructor used by a project row's `.on_drag`.
