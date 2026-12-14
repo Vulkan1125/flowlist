@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.14.2
+
+A macOS feature release: interface language, optional solid chrome, archive cleanup, and project headings.
 
 - **Interface language (Settings → Appearance → Language).** The window now
   has a per-device language choice, saved with the session and guessed from
