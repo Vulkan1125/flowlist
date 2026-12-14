@@ -5,7 +5,7 @@
 //! backdrop, so macOS can show the desktop through the sidebar and inspector
 //! without putting wallpaper contrast behind task text.
 
-use gpui::{Hsla, rgb, rgba, transparent_black};
+use gpui::{Hsla, Rgba, rgb, rgba, transparent_black};
 
 use flowlist_core::model::Priority;
 
@@ -485,6 +485,20 @@ fn tint_toward(base: u32, other: u32, weight: f32) -> u32 {
         ((from * (1.0 - weight) + to * weight).round() as u32) << shift
     };
     (base & 0xFF) | channel(8) | channel(16) | channel(24)
+}
+
+/// Resolve a translucent surface to the opaque colour it reads as over the
+/// reading background. Used by the solid-chrome preference.
+fn opaque_over(foreground: Hsla, background: Hsla) -> Hsla {
+    let fg = foreground.to_rgb();
+    let bg = background.to_rgb();
+    let alpha = fg.a.clamp(0.0, 1.0);
+    Hsla::from(Rgba {
+        r: fg.r * alpha + bg.r * (1.0 - alpha),
+        g: fg.g * alpha + bg.g * (1.0 - alpha),
+        b: fg.b * alpha + bg.b * (1.0 - alpha),
+        a: 1.0,
+    })
 }
 
 impl Colors {
@@ -974,6 +988,11 @@ impl Theme {
     /// transparency" preference swaps the glass tints for their solid form
     /// instead of forking every palette above.
     pub fn solidified(mut self) -> Self {
+        // Setting alpha to 1.0 is only right for an already opaque tint. In
+        // dark themes `field` is a low-alpha white overlay; making it opaque
+        // produced white cards and invisible light text. Composite every
+        // translucent surface over the reading background instead.
+        let background = self.bg;
         for surface in [
             &mut self.glass,
             &mut self.glass_top,
@@ -981,7 +1000,7 @@ impl Theme {
             &mut self.sticky_fill,
             &mut self.field,
         ] {
-            surface.a = 1.0;
+            *surface = opaque_over(*surface, background);
         }
         self
     }
@@ -1132,6 +1151,15 @@ mod tests {
                 assert_eq!(theme.field.a, 1.0, "{kind:?}/{appearance:?} field");
             }
         }
+        // A low-alpha white field in a dark palette must not become white.
+        let field = Theme::new(ThemeKind::Nord, Appearance::Dark)
+            .solidified()
+            .field
+            .to_rgb();
+        assert!(
+            field.r < 0.5 && field.g < 0.5 && field.b < 0.5,
+            "solid dark field stayed light: {field:?}"
+        );
         // The untouched palette stays translucent: that is the default look.
         assert!(Theme::new(ThemeKind::Plain, Appearance::Light).glass.a < 1.0);
     }

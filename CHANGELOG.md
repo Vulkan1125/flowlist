@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.3
+
+A macOS patch for solid chrome and Settings polish.
+
+- **Solid chrome respects the palette.** Opaque surfaces are composited from the theme instead of turning low-alpha dark fields white, and the native window uses the theme background.
+- **Language is a compact dropdown** in Settings → Appearance, grouped with the theme and background controls.
+
 ## 0.14.2
 
 A macOS feature release: interface language, optional solid chrome, archive cleanup, and project headings.

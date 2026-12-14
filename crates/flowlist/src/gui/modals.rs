@@ -4571,6 +4571,103 @@ impl FlowlistApp {
         )
     }
 
+    /// The language dropdown is a root layer, like the layout dropdown, so
+    /// it floats above the Settings cards instead of being painted under
+    /// them. The scrim closes it on any outside click.
+    pub(super) fn render_settings_language_menu_layer(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !self.settings_language_open {
+            return None;
+        }
+        let Some(Modal::Settings {
+            section: SettingsSection::Appearance,
+            ..
+        }) = &self.modal
+        else {
+            return None;
+        };
+        let anchor = self.settings_language_anchor.get()?;
+        let (x, y) = super::menu_position(
+            anchor,
+            self.window_size.unwrap_or((1254.0, 1404.0)),
+            220.0,
+            92.0,
+        );
+        let theme = self.theme;
+        let mut menu = div()
+            .id("settings-language-menu")
+            .absolute()
+            .occlude()
+            .left(px(x))
+            .top(px(y))
+            .w(px(220.))
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .p_1()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.raised)
+            .shadow_lg();
+        for language in Language::ALL {
+            let active = self.language == language;
+            menu = menu.child(
+                div()
+                    .id(super::sid(format!("settings-language-{}", language.slug())))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_2()
+                    .py_1()
+                    .rounded_sm()
+                    .text_sm()
+                    .text_color(if active { theme.accent } else { theme.text_dim })
+                    .bg(if active { theme.selection } else { theme.clear })
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.hover))
+                    .when(active, |this| {
+                        this.child(icons::icon(Icon::Check, 11.0, theme.accent))
+                    })
+                    .when(!active, |this| this.child(div().w(px(11.))))
+                    .child(language.endonym())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.language = language;
+                        this.save_session();
+                        this.settings_language_open = false;
+                        cx.notify();
+                    })),
+            );
+        }
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .child(
+                    div()
+                        .id("settings-language-scrim")
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .occlude()
+                        .on_mouse_up(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.settings_language_open = false;
+                                cx.notify();
+                            }),
+                        ),
+                )
+                .child(menu)
+                .into_any_element(),
+        )
+    }
+
     /// The default-layout dropdown is a root layer, so it floats over the
     /// card instead of expanding it and pushing the rest of Settings down.
     pub(super) fn render_settings_layout_menu_layer(
@@ -8590,58 +8687,101 @@ impl FlowlistApp {
         // Language applies immediately (unlike the theme preview) because
         // every repaint reads it from the app; there is nothing to restore
         // on Cancel that the next frame would not repaint anyway.
-        let language_card = self.settings_card(
-            self.strings().language,
-            Some("Interface language. Applies immediately."),
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .p_0p5()
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
-                .bg(theme.field)
-                .children(Language::ALL.into_iter().map(|language| {
-                    let active = self.language == language;
-                    div()
-                        .id(gpui::ElementId::Name(
-                            format!("language:{}", language.slug()).into(),
-                        ))
-                        .h(px(24.))
-                        .px_3()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_sm()
-                        .bg(if active { theme.raised } else { theme.clear })
-                        .text_color(if active { theme.text } else { theme.text_dim })
-                        .text_xs()
-                        .when(active, |this| this.font_weight(gpui::FontWeight::SEMIBOLD))
-                        .cursor_pointer()
-                        .hover(|style| style.text_color(theme.text))
-                        .child(language.endonym())
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.language = language;
-                            this.save_session();
-                            cx.notify();
-                        }))
-                })),
-        );
+        let language_anchor = self.settings_language_anchor.clone();
+        let language_trigger = div()
+            .id("settings-language-trigger")
+            .h(px(28.))
+            .w_full()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .px_2()
+            .rounded_md()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.field)
+            .cursor_pointer()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_ellipsis()
+                    .text_xs()
+                    .text_color(theme.text)
+                    .child(self.language.endonym()),
+            )
+            .child(icons::icon(Icon::ChevronDown, 11.0, theme.text_dim))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.settings_language_open = !this.settings_language_open;
+                cx.notify();
+            }));
+        let language_card = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_2()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.border_soft)
+            .bg(theme.field)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_sm()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme.text)
+                            .child(self.strings().language),
+                    )
+                    .child(
+                        div()
+                            .relative()
+                            .w(px(190.))
+                            .on_children_prepainted(move |bounds, _, _| {
+                                if let Some(bounds) = bounds.first() {
+                                    language_anchor.set(Some(*bounds));
+                                }
+                            })
+                            .child(language_trigger),
+                    ),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.text_faint)
+                    .child("Interface language. Applies immediately."),
+            );
 
-        let solid_card = self.settings_card(
-            self.strings().no_transparency,
-            Some(self.strings().no_transparency_hint),
-            div().flex().items_center().gap_2().child(
+        let solid_card = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_2()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.border_soft)
+            .bg(theme.field)
+            .child(
                 div()
                     .id("modal-solid-chrome")
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .w_full()
                     .cursor_pointer()
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
                             .text_sm()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(theme.text)
                             .child(self.strings().no_transparency),
                     )
@@ -8649,14 +8789,20 @@ impl FlowlistApp {
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.solid_chrome = !this.solid_chrome;
                         this.blur_view_hidden = false;
+                        this.solid_bg = None;
                         this.blur_mode = None;
                         let (kind, appearance) = (this.theme.kind(), this.theme.appearance());
                         this.theme = this.build_theme(kind, appearance);
                         this.save_session();
                         cx.notify();
                     })),
-            ),
-        );
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.text_faint)
+                    .child(self.strings().no_transparency_hint),
+            );
 
         let accent = if selected == ThemeKind::Plain {
             self.render_plain_accent(cx)
@@ -9219,15 +9365,15 @@ impl FlowlistApp {
             .flex_col()
             .gap_3()
             .child(theme_card)
+            .child(accent)
+            .when(cfg!(target_os = "macos"), |this| {
+                this.child(app_background_card)
+            })
             .child(language_card)
             .child(solid_card)
             .when(cfg!(target_os = "macos"), |this| this.child(icon_card))
             .child(layout_card)
             .child(toolbar_card)
-            .child(accent)
-            .when(cfg!(target_os = "macos"), |this| {
-                this.child(app_background_card)
-            })
             .when(cfg!(target_os = "macos"), |this| this.child(window_card))
             .into_any_element()
     }
