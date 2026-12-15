@@ -315,7 +315,10 @@ the section on screen.
   passphrase, new recovery key, Lock now, Remove lock and Reset lock. Right-click
   a folder or project → Lock… to set up the vault; locked rows show a lock
   glyph and an opaque placeholder unless titles are shown. Lost passphrase: use the
-  credential-store quick unlock, the one-time recovery key, or Reset lock (permanently deletes locked items).
+  credential-store quick unlock, the one-time recovery key, or Reset lock
+  (permanently deletes locked items). The recovery sheet can copy the key or
+  save it as a plain text file; Cancel leaves the lock or recovery-key rotation
+  unchanged, and Done applies it after the key is acknowledged.
 
 Theme, accent and window-button choices preview live on the whole window.
 Esc restores the theme, appearance, accent pair and window buttons

@@ -5019,6 +5019,73 @@ fn locked_folder_encrypts_content_and_survives_unlock_edit_and_undo() {
 }
 
 #[test]
+fn cancelled_first_lock_leaves_the_library_untouched() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths.clone()).unwrap();
+    let folder = add_folder_in(&mut store, "Private Folder", None);
+    let before = std::fs::read_to_string(paths.data()).unwrap();
+    let container = flowlist_core::ids::ContainerId::Folder(folder.clone());
+
+    let prepared = store
+        .prepare_first_lock(container.clone(), "correct horse battery", true)
+        .unwrap();
+    assert!(!prepared.recovery_key.is_empty());
+    assert_eq!(std::fs::read_to_string(paths.data()).unwrap(), before);
+    assert!(!store.has_vault());
+    assert!(store.db().folders.contains_key(&folder));
+
+    // Cancelling leaves the library and disk exactly as they were.
+    store.cancel_prepared_lock();
+    assert!(store.commit_prepared_lock().is_err());
+    assert_eq!(std::fs::read_to_string(paths.data()).unwrap(), before);
+    assert!(!store.has_vault());
+    assert!(store.db().folders.contains_key(&folder));
+
+    // Preparing again and confirming performs the lock with that key.
+    let prepared = store
+        .prepare_first_lock(container, "correct horse battery", true)
+        .unwrap();
+    let outcome = store.commit_prepared_lock().unwrap();
+    assert!(outcome.containers >= 1);
+    assert!(store.has_vault());
+    assert!(!store.is_unlocked());
+    let data = std::fs::read_to_string(paths.data()).unwrap();
+    assert!(data.contains("Private Folder"), "public names stay on");
+    assert!(!store.db().folders.contains_key(&folder));
+    store.unlock_recovery(&prepared.recovery_key).unwrap();
+    assert!(store.db().folders.contains_key(&folder));
+}
+
+#[test]
+fn recovery_regeneration_waits_for_confirmation() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths.clone()).unwrap();
+    let folder = add_folder_in(&mut store, "Private Folder", None);
+    let outcome = store
+        .lock_item(
+            flowlist_core::ids::ContainerId::Folder(folder.clone()),
+            Some("passphrase123"),
+        )
+        .unwrap();
+    let old = outcome.recovery_key.unwrap();
+
+    store.unlock("passphrase123").unwrap();
+    let new_code = store.prepare_recovery_regeneration().unwrap();
+    assert_ne!(new_code, old);
+    store.cancel_prepared_recovery();
+    store.lock_now().unwrap();
+    assert!(store.unlock_recovery(&new_code).is_err());
+    assert!(store.unlock_recovery(&old).is_ok());
+
+    let new_code = store.prepare_recovery_regeneration().unwrap();
+    store.commit_prepared_recovery().unwrap();
+    store.lock_now().unwrap();
+    assert!(store.unlock_recovery(&old).is_err());
+    assert!(store.unlock_recovery(&new_code).is_ok());
+    assert!(store.db().folders.contains_key(&folder));
+}
+
+#[test]
 fn reset_lock_deletes_locked_items_without_passphrase() {
     let (_dir, paths) = setup();
     let mut store = Store::open(paths.clone()).unwrap();

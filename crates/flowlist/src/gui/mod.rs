@@ -7911,6 +7911,20 @@ impl FlowlistApp {
     }
 
     fn close_modal(&mut self, cx: &mut Context<Self>) {
+        // Cancelling a recovery sheet aborts the vault change it belongs to;
+        // nothing was persisted yet. This also covers Esc and the close button.
+        let recovery_origin = match &self.modal {
+            Some(modals::Modal::RecoveryKey { origin, .. }) => Some(*origin),
+            _ => None,
+        };
+        if let Some(origin) = recovery_origin {
+            match origin {
+                modals::RecoveryKeyOrigin::FirstLock => self.store.cancel_prepared_lock(),
+                modals::RecoveryKeyOrigin::Regenerated => {
+                    self.store.cancel_prepared_recovery()
+                }
+            }
+        }
         if let Some((light, dark)) = self.accent_on_open.take() {
             self.plain_accent_light = light;
             self.plain_accent_dark = dark;
@@ -8250,6 +8264,17 @@ impl FlowlistApp {
             } else {
                 self.start_save_nearby_key(true, cx);
             }
+            return;
+        }
+        // The recovery sheet's Done stays quiet until the key is acknowledged
+        // (or saved, which ticks the box). Return does nothing until then.
+        if matches!(
+            self.modal,
+            Some(modals::Modal::RecoveryKey {
+                acknowledged: false,
+                ..
+            })
+        ) {
             return;
         }
         let Some(modal) = self.modal.take() else {
@@ -9219,7 +9244,7 @@ impl FlowlistApp {
                 needs_unlock,
             } => {
                 let pass = passphrase.text().to_string();
-                let outcome = if *first_lock {
+                if *first_lock {
                     if pass.is_empty() {
                         let message = "Enter a passphrase.".to_string();
                         self.modal_field_error = Some((0, message.clone()));
@@ -9240,19 +9265,30 @@ impl FlowlistApp {
                         self.modal_field_error = Some((0, message.clone()));
                         return Err(message);
                     }
-                    match self.store.lock_item_with_names(
+                    // Prepare the vault but write nothing until the recovery
+                    // key has been acknowledged on the next sheet.
+                    match self.store.prepare_first_lock(
                         target.clone(),
-                        Some(&pass),
+                        &pass,
                         self.locked_show_names,
                     ) {
-                        Ok(outcome) => outcome,
+                        Ok(prepared) => {
+                            self.pending_modal = Some(modals::Modal::RecoveryKey {
+                                code: prepared.recovery_key,
+                                acknowledged: false,
+                                copied: false,
+                                origin: modals::RecoveryKeyOrigin::FirstLock,
+                            });
+                            return Ok(());
+                        }
                         Err(error) => {
                             let message = plain_error(error);
                             self.modal_error = Some(message.clone());
                             return Err(message);
                         }
                     }
-                } else if *needs_unlock {
+                }
+                let outcome = if *needs_unlock {
                     if pass.is_empty() {
                         let message = "Enter your passphrase.".to_string();
                         self.modal_field_error = Some((0, message.clone()));
@@ -9301,6 +9337,7 @@ impl FlowlistApp {
                         code,
                         acknowledged: false,
                         copied: false,
+                        origin: modals::RecoveryKeyOrigin::FirstLock,
                     });
                 } else {
                     self.toast = Some("Locked. Unlock to see it again.".to_string());
@@ -9342,9 +9379,29 @@ impl FlowlistApp {
                 self.notified_revision = None;
                 self.calendar_last_refresh = None;
             }
-            modals::Modal::RecoveryKey { acknowledged, .. } => {
+            modals::Modal::RecoveryKey {
+                acknowledged,
+                origin,
+                ..
+            } => {
                 if !acknowledged {
                     return Err("Confirm that you saved the recovery key".to_string());
+                }
+                match origin {
+                    modals::RecoveryKeyOrigin::FirstLock => {
+                        self.store.commit_prepared_lock().map_err(plain_error)?;
+                        self.vault_active_at = None;
+                        self.after_vault_changed(cx);
+                        self.notified_revision = None;
+                        self.calendar_last_refresh = None;
+                        self.toast = Some("Locked. Unlock to see it again.".to_string());
+                    }
+                    modals::RecoveryKeyOrigin::Regenerated => {
+                        self.store
+                            .commit_prepared_recovery()
+                            .map_err(plain_error)?;
+                        self.toast = Some("Recovery key updated".to_string());
+                    }
                 }
             }
             modals::Modal::ChangePassphrase { new, confirm } => {

@@ -55,6 +55,19 @@ pub struct Store {
     /// Present only while the vault is unlocked for this process. The key is
     /// zeroized on drop and never persisted to the library or session.
     vault_key: Option<VaultKey>,
+    /// Key material for a first lock waiting on recovery-key confirmation.
+    /// Nothing is written until `commit_prepared_lock`.
+    pending_first_lock: Option<PendingFirstLock>,
+    /// Fresh recovery code waiting on confirmation before old recovery keys
+    /// are invalidated.
+    pending_recovery_code: Option<String>,
+}
+
+struct PendingFirstLock {
+    target: crate::ids::ContainerId,
+    show_names: bool,
+    vault: Vault,
+    key: VaultKey,
 }
 
 /// Summary returned after locking one folder or project.
@@ -63,6 +76,12 @@ pub struct LockOutcome {
     pub recovery_key: Option<String>,
     pub containers: usize,
     pub tasks: usize,
+}
+
+/// Recovery key generated for the first lock before anything is persisted.
+#[derive(Clone, Debug)]
+pub struct PreparedLockOutcome {
+    pub recovery_key: String,
 }
 
 /// Summary returned after unlocking the vault in this process.
@@ -195,6 +214,8 @@ impl Store {
             last_mtime,
             warning,
             vault_key: None,
+            pending_first_lock: None,
+            pending_recovery_code: None,
         };
         // The shipped view is called Running tasks now. Rename it before the
         // seed check so an older library keeps its one saved view.
@@ -548,7 +569,7 @@ impl Store {
     ) -> Result<LockOutcome> {
         let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
         let (disk, warning) = self.load_latest_locked()?;
-        let (key, recovery_key, mut runtime) = if disk.vault.is_some() {
+        let (key, recovery_key, runtime) = if disk.vault.is_some() {
             let key = self.vault_key.clone().ok_or_else(|| {
                 Error::invalid("Unlock the library before locking another folder or project")
             })?;
@@ -562,6 +583,81 @@ impl Store {
             runtime.vault = Some(vault);
             (key, recovery, runtime)
         };
+        let mut outcome =
+            self.finish_lock(disk, warning, runtime, &key, container, show_names)?;
+        outcome.recovery_key = recovery_key;
+        Ok(outcome)
+    }
+
+    /// Build the vault for the first lock without writing anything. The GUI
+    /// shows the recovery key first; `commit_prepared_lock` finishes the lock
+    /// and `cancel_prepared_lock` leaves the library untouched.
+    pub fn prepare_first_lock(
+        &mut self,
+        container: crate::ids::ContainerId,
+        passphrase: &str,
+        show_names: bool,
+    ) -> Result<PreparedLockOutcome> {
+        crate::vault::check_passphrase(passphrase)?;
+        let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+        let (disk, _warning) = self.load_latest_locked()?;
+        if disk.vault.is_some() {
+            return Err(Error::invalid(
+                "Unlock the library before locking another folder or project",
+            ));
+        }
+        // Validate the target before paying for the KDF.
+        let mut probe = disk.db.clone();
+        vault_lock::mark_locked(&mut probe, container.clone())?;
+        let (vault, key, recovery) = Vault::setup(passphrase, true)?;
+        let recovery_key =
+            recovery.ok_or_else(|| Error::invalid("Could not create a recovery key"))?;
+        self.pending_first_lock = Some(PendingFirstLock {
+            target: container,
+            show_names,
+            vault,
+            key,
+        });
+        Ok(PreparedLockOutcome { recovery_key })
+    }
+
+    pub fn cancel_prepared_lock(&mut self) {
+        self.pending_first_lock = None;
+    }
+
+    /// Persist a first lock after the recovery key was shown and confirmed.
+    pub fn commit_prepared_lock(&mut self) -> Result<LockOutcome> {
+        let Some(pending) = self.pending_first_lock.as_ref() else {
+            return Err(Error::invalid("No lock is waiting to finish"));
+        };
+        let target = pending.target.clone();
+        let show_names = pending.show_names;
+        let vault = pending.vault.clone();
+        let key = pending.key.clone();
+        let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+        let (disk, warning) = self.load_latest_locked()?;
+        if disk.vault.is_some() {
+            return Err(Error::invalid(
+                "The library was locked elsewhere. Close this sheet and try again.",
+            ));
+        }
+        let mut runtime = disk.clone();
+        runtime.vault = Some(vault);
+        let outcome =
+            self.finish_lock(disk, warning, runtime, &key, target, show_names)?;
+        self.pending_first_lock = None;
+        Ok(outcome)
+    }
+
+    fn finish_lock(
+        &mut self,
+        disk: DataFile,
+        warning: Option<String>,
+        mut runtime: DataFile,
+        key: &VaultKey,
+        container: crate::ids::ContainerId,
+        show_names: bool,
+    ) -> Result<LockOutcome> {
         vault_lock::mark_locked(&mut runtime.db, container)?;
         if let Some(vault) = runtime.vault.as_mut() {
             if show_names {
@@ -588,15 +684,15 @@ impl Store {
         runtime.db.validate()?;
         runtime.revision = disk.revision.saturating_add(1);
         runtime.updated_at = now();
-        let sealed = Self::seal_with_key(&runtime, Some(&key))?;
+        let sealed = Self::seal_with_key(&runtime, Some(key))?;
         sealed.db.validate()?;
         let payload = sealed
             .vault
             .as_ref()
             .ok_or_else(|| Error::invalid("The vault is missing"))?
-            .decrypt_payload(&key)?;
+            .decrypt_payload(key)?;
         let outcome = LockOutcome {
-            recovery_key,
+            recovery_key: None,
             containers: vault_lock::locked_containers(&payload).len(),
             tasks: payload.tasks.len(),
         };
@@ -840,10 +936,36 @@ impl Store {
         Ok(())
     }
 
-    /// Generate a new one-time recovery key and invalidate the old one.
-    pub fn regenerate_recovery(&mut self) -> Result<String> {
+    /// Generate a fresh recovery code without invalidating the current key.
+    /// The GUI shows it first and calls `commit_prepared_recovery` on Done.
+    pub fn prepare_recovery_regeneration(&mut self) -> Result<String> {
         let Some(key) = self.vault_key.clone() else {
             return Err(Error::invalid("Unlock the library first"));
+        };
+        let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+        let (disk, _warning) = self.load_latest_locked()?;
+        if disk.vault.is_none() {
+            return Err(Error::invalid("No locked folders or projects are set up"));
+        }
+        // Make sure the in-memory key still opens the latest vault before
+        // promising a replacement recovery key.
+        let _ = Self::reveal_with_key(&disk, &key)?;
+        let code = crate::vault::generate_recovery_code()?;
+        self.pending_recovery_code = Some(code.clone());
+        Ok(code)
+    }
+
+    pub fn cancel_prepared_recovery(&mut self) {
+        self.pending_recovery_code = None;
+    }
+
+    /// Install the recovery key shown by `prepare_recovery_regeneration`.
+    pub fn commit_prepared_recovery(&mut self) -> Result<()> {
+        let Some(key) = self.vault_key.clone() else {
+            return Err(Error::invalid("Unlock the library first"));
+        };
+        let Some(code) = self.pending_recovery_code.clone() else {
+            return Err(Error::invalid("No recovery key is waiting to finish"));
         };
         let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
         let (disk, warning) = self.load_latest_locked()?;
@@ -863,14 +985,14 @@ impl Store {
         runtime.revision = disk.revision.saturating_add(1);
         runtime.updated_at = now();
         let mut sealed = Self::seal_with_key(&runtime, Some(&key))?;
-        let code = sealed
+        sealed
             .vault
             .as_mut()
             .ok_or_else(|| Error::invalid("No locked folders or projects are set up"))?
-            .regenerate_recovery(&key)?;
+            .rewrap_recovery_code(&key, &code)?;
         for entry in &mut history.entries {
             if let Some(vault) = entry.vault.as_mut() {
-                let _ = vault.regenerate_recovery(&key)?;
+                vault.rewrap_recovery_code(&key, &code)?;
             }
         }
         persist::save_data_clean(&self.paths, &sealed)?;
@@ -883,6 +1005,14 @@ impl Store {
         self.history = history;
         self.last_mtime = mtime(&self.paths.data());
         self.warning = warning;
+        self.pending_recovery_code = None;
+        Ok(())
+    }
+
+    /// Generate a new one-time recovery key and invalidate the old one.
+    pub fn regenerate_recovery(&mut self) -> Result<String> {
+        let code = self.prepare_recovery_regeneration()?;
+        self.commit_prepared_recovery()?;
         Ok(code)
     }
 

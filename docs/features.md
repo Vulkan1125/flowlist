@@ -501,7 +501,8 @@ working domain and GUI. This page tracks what is implemented and verified.
       library passphrase (Argon2id + XChaCha20-Poly1305, optional platform
       credential-store quick unlock). Clear JSON keeps only opaque placeholders;
       locked items are omitted from views, search, counts, reminders and
-      exports, with a one-time recovery key, optional clear titles, optional
+      exports, with a one-time recovery key (copy or save as a plain text
+      file; Cancel leaves the library unchanged), optional clear titles, optional
       locked-task notifications, auto-lock (default 15 min, configurable),
       change passphrase, new recovery key, Lock now, Remove lock and Reset lock.
       Locking clears old undo history and automatic backups containing

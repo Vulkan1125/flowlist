@@ -203,7 +203,7 @@ impl Vault {
         let key = random_vault_key()?;
         let wrapped_key = wrap_key(&kdf.derive(passphrase.as_bytes())?, &key, KEY_AAD)?;
         let (recovery_wrapped_key, recovery) = if with_recovery {
-            let code = generate_recovery_key()?;
+            let code = generate_recovery_code()?;
             let recovery_key = recovery_derive(&code)?;
             let wrapped = wrap_key(&recovery_key, &key, RECOVERY_AAD)?;
             (Some(wrapped), Some(code))
@@ -321,11 +321,18 @@ impl Vault {
         Ok(())
     }
 
+    /// Wrap the vault key with a specific recovery code. Used when the fresh
+    /// code was shown first and is only committed after the user confirms.
+    pub fn rewrap_recovery_code(&mut self, key: &VaultKey, code: &str) -> Result<()> {
+        let recovery_key = recovery_derive(code)?;
+        self.recovery_wrapped_key = Some(wrap_key(&recovery_key, key, RECOVERY_AAD)?);
+        Ok(())
+    }
+
     /// Replace the recovery key with a freshly generated one and return it.
     pub fn regenerate_recovery(&mut self, key: &VaultKey) -> Result<String> {
-        let code = generate_recovery_key()?;
-        let recovery_key = recovery_derive(&code)?;
-        self.recovery_wrapped_key = Some(wrap_key(&recovery_key, key, RECOVERY_AAD)?);
+        let code = generate_recovery_code()?;
+        self.rewrap_recovery_code(key, &code)?;
         Ok(code)
     }
 }
@@ -368,7 +375,9 @@ fn wrap_key(wrapping_key: &VaultKey, key: &VaultKey, aad: &[u8]) -> Result<Strin
     Ok(B64.encode(out))
 }
 
-fn generate_recovery_key() -> Result<String> {
+/// Generate a fresh display-ready one-time recovery key. The caller is
+/// responsible for wrapping the vault key with it.
+pub fn generate_recovery_code() -> Result<String> {
     let mut bytes = [0u8; RECOVERY_LEN];
     random_bytes(&mut bytes)?;
     let encoded = base32_encode(&bytes);
@@ -507,7 +516,7 @@ mod tests {
 
     #[test]
     fn recovery_key_format_is_grouped_and_normalizes_ambiguous_chars() {
-        let code = generate_recovery_key().unwrap();
+        let code = generate_recovery_code().unwrap();
         let plain = normalize_recovery_key(&code);
         assert_eq!(plain.len(), 32);
         assert_eq!(code.split('-').count(), 8);

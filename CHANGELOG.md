@@ -7,7 +7,10 @@
   (Argon2id + XChaCha20-Poly1305). Locked items disappear from views, search,
   counts and reminders, and show an opaque placeholder until unlocked.
   A one-time recovery key is shown at setup, and the platform credential store
-  can remember the vault key for quick unlock on the device. Full JSON exports
+  can remember the vault key for quick unlock on the device. The recovery sheet
+  can copy the key or save it as a plain text file; Cancel leaves the library
+  unchanged, and Done commits the lock or recovery-key rotation only after the
+  key is acknowledged. Full JSON exports
   keep the vault encrypted; TaskPaper and partial exports omit locked items.
   Locking an existing item clears undo history and automatic backups that
   contain it so no plain-text copy remains (external backups and manual exports

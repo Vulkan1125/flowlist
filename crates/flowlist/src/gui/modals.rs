@@ -106,6 +106,14 @@ pub(super) enum PlaceTarget {
     Tag(flowlist_core::ids::TagId),
 }
 
+/// Where a recovery key came from. Confirming completes the matching vault
+/// change; cancelling drops it and leaves the library as it was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecoveryKeyOrigin {
+    FirstLock,
+    Regenerated,
+}
+
 pub enum Modal {
     Rename {
         entity: EntityRef,
@@ -413,6 +421,7 @@ pub enum Modal {
         code: String,
         acknowledged: bool,
         copied: bool,
+        origin: RecoveryKeyOrigin,
     },
     ChangePassphrase {
         new: TextBuffer,
@@ -1201,7 +1210,9 @@ impl Modal {
                     "Enter your passphrase to see locked folders and projects."
                 }
             }
-            Modal::RecoveryKey { .. } => "Save this now. It is shown only once.",
+            Modal::RecoveryKey { .. } => {
+                "Keep a copy somewhere safe. It won’t be shown again."
+            }
             Modal::ChangePassphrase { .. } => {
                 "The vault key is rewrapped with the new passphrase."
             }
@@ -1951,6 +1962,7 @@ impl FlowlistApp {
         let width = modal.width();
         let field_count = modal.field_count();
         let confirm_label = modal.confirm_label();
+        let confirm_blocked = matches!(modal, Modal::RecoveryKey { acknowledged: false, .. });
         let is_help = matches!(modal, Modal::Help);
         let is_perspective = matches!(modal, Modal::Perspective { .. });
         let is_icon_picker = matches!(modal, Modal::IconPicker { .. });
@@ -3143,80 +3155,120 @@ impl FlowlistApp {
                 code,
                 acknowledged,
                 copied,
+                ..
             } = modal
             {
                 let code = code.clone();
                 let acknowledged = *acknowledged;
                 let copied = *copied;
+                let copy_code = code.clone();
                 body = body.child(
                     div()
-                        .p_3()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .p(px(16.))
                         .rounded(px(12.))
                         .border_1()
                         .border_color(theme.border)
                         .bg(theme.field)
-                        .flex()
-                        .flex_col()
-                        .gap_1()
                         .child(
                             div()
                                 .flex()
                                 .items_center()
-                                .gap_2()
-                                .child(icons::icon(Icon::Key, 14.0, theme.accent))
+                                .justify_between()
+                                .gap_3()
                                 .child(
                                     div()
-                                        .text_sm()
-                                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .text_color(theme.text)
-                                        .child("One-time recovery key"),
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(icons::icon(Icon::Key, 14.0, theme.accent))
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                .text_color(theme.text)
+                                                .child("One-time recovery key"),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .on_children_prepainted(
+                                                    self.view_probe("recovery-copy".to_string()),
+                                                )
+                                                .id("recovery-copy")
+                                                .cursor_pointer()
+                                                .child(widgets::button(
+                                                    theme,
+                                                    if copied { "Copied" } else { "Copy" },
+                                                    false,
+                                                ))
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    cx.write_to_clipboard(
+                                                        gpui::ClipboardItem::new_string(
+                                                            copy_code.clone(),
+                                                        ),
+                                                    );
+                                                    if let Some(Modal::RecoveryKey {
+                                                        copied, ..
+                                                    }) = &mut this.modal
+                                                    {
+                                                        *copied = true;
+                                                    }
+                                                    cx.notify();
+                                                })),
+                                        )
+                                        .child(
+                                            div()
+                                                .on_children_prepainted(
+                                                    self.view_probe("recovery-save".to_string()),
+                                                )
+                                                .id("recovery-save")
+                                                .cursor_pointer()
+                                                .child(widgets::button(
+                                                    theme,
+                                                    "Save as Text File…",
+                                                    false,
+                                                ))
+                                                .on_click({
+                                                    let code = code.clone();
+                                                    cx.listener(move |this, _, _, cx| {
+                                                        this.save_recovery_key_file(
+                                                            code.clone(),
+                                                            cx,
+                                                        );
+                                                    })
+                                                }),
+                                        ),
                                 ),
                         )
                         .child(
                             div()
-                                .mt_1()
+                                .pt(px(2.))
                                 .text_lg()
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .text_color(theme.text)
-                                .child(code.clone()),
+                                .child(code),
                         ),
                 );
                 body = body.child(
                     div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.text_faint)
-                                .child("Store it somewhere safe and separate from the library."),
+                        .text_sm()
+                        .whitespace_normal()
+                        .text_color(theme.text_dim)
+                        .child("Use it once to unlock your library if you forget your passphrase."),
+                );
+                body = body.child(
+                    div()
+                        .on_children_prepainted(
+                            self.view_probe("recovery-ack".to_string()),
                         )
-                        .child(
-                            div()
-                                .id("recovery-copy")
-                                .cursor_pointer()
-                                .child(widgets::button(
-                                    theme,
-                                    if copied { "Copied" } else { "Copy" },
-                                    false,
-                                ))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    cx.write_to_clipboard(
-                                        gpui::ClipboardItem::new_string(code.clone()),
-                                    );
-                                    if let Some(Modal::RecoveryKey { copied, .. }) =
-                                        &mut this.modal
-                                    {
-                                        *copied = true;
-                                    }
-                                    cx.notify();
-                                })),
-                        ),
-                );
-                body = body.child(
-                    div()
                         .id("recovery-ack")
                         .flex()
                         .items_center()
@@ -3227,7 +3279,7 @@ impl FlowlistApp {
                             div()
                                 .text_sm()
                                 .text_color(theme.text)
-                                .child("I saved this recovery key"),
+                                .child("I’ve saved this recovery key"),
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Some(Modal::RecoveryKey { acknowledged, .. }) =
@@ -3237,13 +3289,6 @@ impl FlowlistApp {
                             }
                             cx.notify();
                         })),
-                );
-                body = body.child(
-                    div()
-                        .text_xs()
-                        .whitespace_normal()
-                        .text_color(theme.text_faint)
-                        .child("Without your passphrase or this recovery key, locked items cannot be recovered."),
                 );
             }
             if let Modal::ResetLock = modal {
@@ -3675,6 +3720,7 @@ impl FlowlistApp {
                                     .on_children_prepainted(
                                         self.theme_probe("modal-save".to_string()),
                                     )
+                                    .when(confirm_blocked, |this| this.opacity(0.45))
                                     .id("modal-save")
                                     .child(if is_vault_modal {
                                         widgets::sheet_button(theme, confirm_label, true)
@@ -9453,6 +9499,53 @@ impl FlowlistApp {
         .detach();
     }
 
+    /// Save the shown recovery key as a plain text file. Saving ticks the
+    /// acknowledgement because a durable copy now exists.
+    fn save_recovery_key_file(&mut self, code: String, cx: &mut Context<Self>) {
+        use std::path::PathBuf;
+        let directory = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_dir())
+            .unwrap_or_else(|| self.store.paths().root.clone());
+        let picked =
+            cx.prompt_for_new_path(&directory, Some("Flowlist Recovery Key.txt"));
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(path))) = picked.await else {
+                return;
+            };
+            let contents = format!(
+                "Flowlist recovery key\n\n{code}\n\nUse this key once to unlock your library if you forget your passphrase.\n"
+            );
+            let result = std::fs::write(&path, contents).and_then(|()| {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+                }
+                Ok(())
+            });
+            this.update(cx, |this, cx| {
+                match result {
+                    Ok(()) => {
+                        if let Some(Modal::RecoveryKey { acknowledged, .. }) = &mut this.modal {
+                            *acknowledged = true;
+                        }
+                        this.toast = Some(format!(
+                            "Recovery key saved to {}",
+                            path.to_string_lossy()
+                        ));
+                    }
+                    Err(error) => {
+                        this.toast = Some(format!("Could not save the recovery key: {error}"));
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn render_settings_controls(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let (selected, appearance) = match &self.modal {
@@ -13578,13 +13671,16 @@ impl FlowlistApp {
                                         cx.notify();
                                         return;
                                     }
-                                    match this.store.regenerate_recovery() {
+                                    match this.store.prepare_recovery_regeneration() {
                                         Ok(code) => {
                                             this.modal = Some(Modal::RecoveryKey {
                                                 code,
                                                 acknowledged: false,
                                                 copied: false,
+                                                origin: RecoveryKeyOrigin::Regenerated,
                                             });
+                                            this.modal_secret_reveal = None;
+                                            this.modal_field_error = None;
                                             this.modal_focus = 0;
                                             this.modal_error = None;
                                         }
