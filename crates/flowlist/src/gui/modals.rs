@@ -4193,15 +4193,15 @@ impl FlowlistApp {
                 this.child(
                     div()
                         .flex()
-                        .items_start()
+                        .items_center()
                         .gap_1p5()
-                        .pt(px(1.))
                         .child(icons::icon(Icon::AlertCircle, 14.0, theme.danger))
                         .child(
                             div()
                                 .flex_1()
                                 .min_w_0()
                                 .text_sm()
+                                .line_height(px(18.))
                                 .font_weight(gpui::FontWeight::MEDIUM)
                                 .text_color(theme.danger)
                                 .whitespace_normal()
