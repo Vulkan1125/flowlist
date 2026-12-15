@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.14.4
+
+A macOS feature release: archive cleanup rules and keyed map providers for Nearby.
 
 - **Nearby map provider.** Settings → Nearby can use Apple Maps (built in, no
   key) or a keyed provider (MapTiler, Mapbox). The API key is masked,
