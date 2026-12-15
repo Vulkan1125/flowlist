@@ -1,6 +1,6 @@
 //! End-to-end tests for the command, history and persistence layers.
 
-use chrono::{NaiveTime, Utc};
+use chrono::{Duration, NaiveTime, Utc};
 use flowlist_core::command::{
     Command, ContainerPlacement, ImportMode, NewProject, NewTask, ProjectPatch, SettingsPatch,
     TaskPatch, TaskPlacement,
@@ -4793,4 +4793,40 @@ fn headings_reorder_and_file_tasks_in_one_step() {
     );
     store.undo().unwrap();
     assert_eq!(store.db().tasks.get(&task).unwrap().heading, None);
+}
+
+#[test]
+fn cleanup_plan_respects_age_and_rule_switches() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths).unwrap();
+    let project = add_project_in(&mut store, "Work", None);
+    let task = add_task(&mut store, "Done task");
+    store
+        .execute(Command::SetProjectStatus {
+            id: project.clone(),
+            status: ProjectStatus::Done,
+        })
+        .unwrap();
+    store
+        .execute(Command::CompleteTasks {
+            ids: vec![task.clone()],
+            completed: true,
+        })
+        .unwrap();
+    let now = Utc::now();
+    assert!(
+        flowlist_core::archive_rules::plan(store.db(), now, Some(30), Some(30)).is_empty()
+    );
+    let later = now + Duration::days(40);
+    let both = flowlist_core::archive_rules::plan(store.db(), later, Some(30), Some(30));
+    assert!(both.projects.contains(&project), "done project should be due");
+    assert!(both.tasks.contains(&task), "completed task should be due");
+    let projects_only = flowlist_core::archive_rules::plan(store.db(), later, Some(30), None);
+    assert!(!projects_only.projects.is_empty());
+    assert!(projects_only.tasks.is_empty());
+    let tasks_only = flowlist_core::archive_rules::plan(store.db(), later, None, Some(30));
+    assert!(tasks_only.projects.is_empty());
+    assert!(!tasks_only.tasks.is_empty());
+    // The plan only reports what would move; nothing is trashed by planning.
+    assert!(store.db().tasks.get(&task).is_some());
 }

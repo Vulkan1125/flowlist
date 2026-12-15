@@ -79,6 +79,9 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] Archive (archived projects in folder sections, with Reopen,
       a guarded Delete, and a Clean up action for projects older than
       30 days; Undo restores them)
+- [x] Archive cleanup rules (Settings → Trash: optional auto-clean of
+      archived projects and completed tasks after N days, run on launch and
+      daily or with Run now; off by default, undo restores)
 - [x] Changed (recently edited and still open, configurable window)
 - [x] Attachments (open tasks with file paths)
 - [x] Nearby (location + radius)

@@ -432,6 +432,13 @@ pub struct Session {
     /// Solid window chrome (no transparency/blur), per device.
     #[serde(default)]
     pub solid_chrome: Option<bool>,
+    /// Archive cleanup rules, per device. `None` = that rule is off; the
+    /// value is the number of days old an archived project or completed task
+    /// must be before cleanup moves it to Trash.
+    #[serde(default)]
+    pub cleanup_projects_days: Option<u32>,
+    #[serde(default)]
+    pub cleanup_tasks_days: Option<u32>,
     /// Plain's custom accent, saved separately per appearance so the chosen
     /// tone stays readable in both light and dark. Absent means the family ink.
     #[serde(default)]

@@ -861,6 +861,9 @@ pub struct FlowlistApp {
     language: i18n::Language,
     /// Solid chrome: opaque surfaces and no native blur backdrop.
     solid_chrome: bool,
+    /// Optional archive cleanup rules, per device.
+    cleanup_projects_days: Option<u32>,
+    cleanup_tasks_days: Option<u32>,
     /// Whether the native blur view has been hidden for solid chrome.
     blur_view_hidden: bool,
     /// The palette last pushed as the native solid window background.
@@ -1492,6 +1495,8 @@ impl FlowlistApp {
         let language = session.language();
         let language_needs_save = session.language.is_none();
         let solid_chrome = session.solid_chrome.unwrap_or(false);
+        let cleanup_projects_days = session.cleanup_projects_days;
+        let cleanup_tasks_days = session.cleanup_tasks_days;
         let (theme_kind, theme_appearance) = session.theme_choice();
         let plain_accent_light = session.plain_accent(theme::Appearance::Light);
         let plain_accent_dark = session.plain_accent(theme::Appearance::Dark);
@@ -1604,8 +1609,14 @@ impl FlowlistApp {
         notifications::refresh_permission();
 
         cx.spawn(async move |this, cx| {
+            let mut cleanup_day: Option<chrono::NaiveDate> = None;
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
+                let today = local_date(now());
+                let run_cleanup = cleanup_day != Some(today);
+                if run_cleanup {
+                    cleanup_day = Some(today);
+                }
                 let alive = this.update(cx, |this, cx| {
                     if this.due_notifications
                         || matches!(this.modal, Some(modals::Modal::Settings { .. }))
@@ -1627,6 +1638,9 @@ impl FlowlistApp {
                     notifications::tick();
                     this.check_fullscreen_reminders(cx);
                     this.poll_remote_reminder_dismissals(cx);
+                    if run_cleanup && this.run_archive_cleanup_rules(false) {
+                        cx.notify();
+                    }
                 });
                 if alive.is_err() {
                     break;
@@ -1648,6 +1662,8 @@ impl FlowlistApp {
             theme,
             language,
             solid_chrome,
+            cleanup_projects_days,
+            cleanup_tasks_days,
             blur_view_hidden: false,
             solid_bg: None,
             app_icon,
@@ -2413,6 +2429,8 @@ impl FlowlistApp {
             appearance: Some(self.theme.appearance().slug().to_string()),
             language: Some(self.language.slug().to_string()),
             solid_chrome: Some(self.solid_chrome),
+            cleanup_projects_days: self.cleanup_projects_days,
+            cleanup_tasks_days: self.cleanup_tasks_days,
             plain_accent_light: self.plain_accent_light.map(theme::hex),
             plain_accent_dark: self.plain_accent_dark.map(theme::hex),
             window: self.window_size,
