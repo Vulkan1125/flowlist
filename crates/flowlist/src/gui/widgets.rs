@@ -134,6 +134,33 @@ pub fn dialog_text_field_with_cursor(
     )
 }
 
+/// The roomier password field used by vault sheets: same inputs as the dialog
+/// field, with a leading icon, a trailer for the reveal button, and masking
+/// controlled by `reveal`.
+pub fn dialog_secret_field_with_cursor(
+    theme: Theme,
+    buffer: &TextBuffer,
+    placeholder: &str,
+    focused: bool,
+    reveal: bool,
+    leading: Option<Icon>,
+    trailer: f32,
+    on_cursor: impl Fn(&TextHit, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    text_field_inner(
+        theme,
+        buffer,
+        placeholder,
+        focused,
+        trailer,
+        Some(Rc::new(on_cursor)),
+        true,
+        true,
+        leading,
+        !reveal,
+    )
+}
+
 /// A character offset from a click or drag inside a text field.
 pub struct TextHit {
     pub index: usize,
@@ -872,6 +899,33 @@ pub fn dialog_button(theme: Theme, label: impl Into<String>, primary: bool) -> i
         .bg(if primary { theme.accent } else { theme.raised })
         .text_color(if primary { theme.raised } else { theme.text })
         .text_sm()
+        .cursor_pointer()
+        .hover(move |style| {
+            if primary {
+                style.opacity(0.9)
+            } else {
+                style.bg(theme.hover)
+            }
+        })
+        .child(label)
+}
+
+/// The roomier primary/cancel button used by vault sheets.
+pub fn sheet_button(theme: Theme, label: impl Into<String>, primary: bool) -> impl IntoElement {
+    let label = label.into();
+    div()
+        .h(px(34.))
+        .px(px(18.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(10.))
+        .border_1()
+        .border_color(if primary { theme.accent } else { theme.border })
+        .bg(if primary { theme.accent } else { theme.raised })
+        .text_color(if primary { theme.raised } else { theme.text })
+        .text_sm()
+        .font_weight(gpui::FontWeight::MEDIUM)
         .cursor_pointer()
         .hover(move |style| {
             if primary {

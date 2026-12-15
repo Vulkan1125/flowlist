@@ -1735,8 +1735,10 @@ impl Modal {
             Modal::PriorityScope { .. } => 520.0,
             Modal::Perspective { .. } => 680.0,
             Modal::IconPicker { .. } => 540.0,
-            Modal::RecoveryKey { .. } => 540.0,
-            Modal::ResetLock | Modal::RemoveLock => 500.0,
+            Modal::LockSetup { .. } => 520.0,
+            Modal::Unlock { .. } | Modal::ChangePassphrase { .. } => 500.0,
+            Modal::RecoveryKey { .. } => 560.0,
+            Modal::ResetLock | Modal::RemoveLock => 520.0,
             Modal::AdjustDates { .. } => 560.0,
             Modal::DeleteContainers { .. } => 520.0,
             Modal::CustomNotification { .. } | Modal::RelativeNotification { .. } => 520.0,
@@ -1957,6 +1959,25 @@ impl FlowlistApp {
         let is_settings = matches!(modal, Modal::Settings { .. });
         let is_new_project = matches!(modal, Modal::NewProject { .. });
         let is_uninstall = matches!(modal, Modal::Uninstall { .. });
+        let is_vault_modal = matches!(
+            modal,
+            Modal::LockSetup { .. }
+                | Modal::Unlock { .. }
+                | Modal::RecoveryKey { .. }
+                | Modal::ChangePassphrase { .. }
+                | Modal::ResetLock
+                | Modal::RemoveLock
+        );
+        let modal_icon = match modal {
+            Modal::LockSetup { .. } => Some((Icon::Lock, theme.accent)),
+            Modal::Unlock { .. } => Some((Icon::LockOpen, theme.accent)),
+            Modal::RecoveryKey { .. } | Modal::ChangePassphrase { .. } => {
+                Some((Icon::Key, theme.accent))
+            }
+            Modal::ResetLock => Some((Icon::Lock, theme.danger)),
+            Modal::RemoveLock => Some((Icon::LockOpen, theme.accent)),
+            _ => None,
+        };
         // Project creation already has Cancel and Create at the bottom, so a
         // second close control in the corner is redundant.
         let shows_close = modal.shows_close();
@@ -1973,6 +1994,16 @@ impl FlowlistApp {
                         .flex()
                         .items_center()
                         .gap_2()
+                        .when_some(modal_icon, |this, (icon, color)| {
+                            this.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .size(px(28.))
+                                    .child(icons::icon(icon, 22.0, color)),
+                            )
+                        })
                         .child(
                             div()
                                 .text_lg()
@@ -3017,38 +3048,84 @@ impl FlowlistApp {
                     ContainerId::Folder(_) => "folder",
                     ContainerId::Project(_) => "project",
                 };
-                let mut copy = format!(
-                    "Locking this {kind} encrypts everything inside it with your passphrase. It disappears from views, search, counts, reminders and exports until unlocked."
-                );
-                if *first_lock {
-                    copy.push_str(" Existing undo history and automatic backups that contain it will be erased so no plain-text copy remains.");
-                }
-                if *needs_unlock {
-                    copy = "Enter your passphrase to unlock this session and lock the item. Locking ends the unlocked session."
-                        .to_string();
-                }
-                body = body.child(
+                let bullet = |text: &str| {
                     div()
                         .flex()
-                        .flex_col()
-                        .gap_1()
-                        .p_2()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(if *first_lock { theme.warning } else { theme.border })
-                        .bg(theme.field)
-                        .text_xs()
-                        .whitespace_normal()
-                        .text_color(theme.text_dim)
-                        .child(copy),
-                );
+                        .items_start()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(theme.warning)
+                                .child("•"),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_sm()
+                                .whitespace_normal()
+                                .text_color(theme.text.opacity(0.86))
+                                .child(text.to_string()),
+                        )
+                };
+                let mut callout = div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .p_3()
+                    .rounded(px(12.))
+                    .border_1()
+                    .border_color(theme.warning.opacity(0.32))
+                    .bg(theme.warning.opacity(0.11))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(icons::icon(Icon::Info, 16.0, theme.warning))
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(theme.text)
+                                    .child("What happens when locked:"),
+                            ),
+                    );
+                if *needs_unlock {
+                    callout = callout
+                        .child(bullet("Your passphrase unlocks this session only long enough to lock the item; the session locks again immediately."))
+                        .child(bullet("Existing undo history and automatic unencrypted backups will be permanently erased."));
+                } else if *first_lock {
+                    callout = callout
+                        .child(bullet(&format!(
+                            "Encrypts everything inside this {kind}; hidden from search, counts and exports."
+                        )))
+                        .child(bullet("Existing undo history and automatic unencrypted backups will be permanently erased."));
+                } else {
+                    callout = callout
+                        .child(bullet(&format!(
+                            "Encrypts everything inside this {kind}; hidden from search, counts and exports."
+                        )))
+                        .child(bullet("Existing undo history and automatic unencrypted backups will be permanently erased."));
+                }
+                body = body.child(callout);
                 if *first_lock {
                     body = body.child(
                         div()
-                            .text_xs()
-                            .whitespace_normal()
-                            .text_color(theme.text_faint)
-                            .child("Use at least 8 characters. Flowlist cannot recover a forgotten passphrase without the recovery key you will get next."),
+                            .flex()
+                            .items_start()
+                            .gap_2()
+                            .child(icons::icon(Icon::Key, 16.0, theme.text_dim))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_sm()
+                                    .whitespace_normal()
+                                    .text_color(theme.text_dim)
+                                    .child("Use at least 8 characters. Flowlist cannot recover a forgotten passphrase without the recovery key you will get next."),
+                            ),
                     );
                 }
             }
@@ -3064,7 +3141,7 @@ impl FlowlistApp {
                 body = body.child(
                     div()
                         .p_3()
-                        .rounded_md()
+                        .rounded(px(12.))
                         .border_1()
                         .border_color(theme.border)
                         .bg(theme.field)
@@ -3073,16 +3150,24 @@ impl FlowlistApp {
                         .gap_1()
                         .child(
                             div()
-                                .text_sm()
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .text_color(theme.text)
-                                .child("One-time recovery key"),
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(icons::icon(Icon::Key, 14.0, theme.accent))
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .text_color(theme.text)
+                                        .child("One-time recovery key"),
+                                ),
                         )
                         .child(
                             div()
                                 .mt_1()
-                                .text_sm()
-                                .text_color(theme.accent)
+                                .text_lg()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(theme.text)
                                 .child(code.clone()),
                         ),
                 );
@@ -3215,11 +3300,16 @@ impl FlowlistApp {
                                 div()
                                     .id("unlock-keychain")
                                     .cursor_pointer()
-                                    .child(widgets::button(
-                                        theme,
-                                        format!("Unlock with {}", crate::secrets::STORE_LABEL),
-                                        false,
-                                    ))
+                                    .w_full()
+                                    .child(
+                                        div()
+                                            .w_full()
+                                            .child(widgets::sheet_button(
+                                                theme,
+                                                format!("Unlock with {}", crate::secrets::STORE_LABEL),
+                                                false,
+                                            )),
+                                    )
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         match this.try_quick_unlock(cx) {
                                             Ok(()) => this.close_modal(cx),
@@ -3424,7 +3514,7 @@ impl FlowlistApp {
         } else {
             width
         };
-        let roomy = is_new_tag || is_place_search;
+        let roomy = is_new_tag || is_place_search || is_vault_modal;
         let shadow_alpha = if matches!(theme.appearance, Appearance::Dark) {
             0.5
         } else {
@@ -3557,7 +3647,13 @@ impl FlowlistApp {
                                         self.theme_probe("modal-cancel".to_string()),
                                     )
                                     .id("modal-cancel")
-                                    .child(widgets::dialog_button(theme, "Cancel", false))
+                                    .child(if is_vault_modal {
+                                        widgets::sheet_button(theme, "Cancel", false)
+                                            .into_any_element()
+                                    } else {
+                                        widgets::dialog_button(theme, "Cancel", false)
+                                            .into_any_element()
+                                    })
                                     .on_click(cx.listener(|this, _, _, cx| this.close_modal(cx))),
                             ),
                     )
@@ -3570,7 +3666,13 @@ impl FlowlistApp {
                                         self.theme_probe("modal-save".to_string()),
                                     )
                                     .id("modal-save")
-                                    .child(widgets::dialog_button(theme, confirm_label, true))
+                                    .child(if is_vault_modal {
+                                        widgets::sheet_button(theme, confirm_label, true)
+                                            .into_any_element()
+                                    } else {
+                                        widgets::dialog_button(theme, confirm_label, true)
+                                            .into_any_element()
+                                    })
                                     .on_click(cx.listener(|this, _, _, cx| this.commit_modal(cx))),
                             ),
                     ),
@@ -3906,9 +4008,51 @@ impl FlowlistApp {
         let Some(buffer) = modal.field(index) else {
             return div().into_any_element();
         };
+        let secret = modal.secret_field(index);
         let label = modal.field_label(index).to_string();
         let focused = self.modal_focus == index;
         let multiline = modal.multiline(index);
+        let placeholder_owned = if secret {
+            match modal {
+                Modal::LockSetup {
+                    first_lock,
+                    needs_unlock,
+                    ..
+                } => match index {
+                    0 if *first_lock || *needs_unlock => "Min. 8 characters",
+                    1 if *first_lock => "Repeat passphrase",
+                    _ => "",
+                },
+                Modal::Unlock { recovery, .. } => {
+                    if *recovery {
+                        "Paste recovery key"
+                    } else {
+                        "Enter passphrase"
+                    }
+                }
+                Modal::ChangePassphrase { .. } => {
+                    if index == 0 {
+                        "Min. 8 characters"
+                    } else {
+                        "Repeat new passphrase"
+                    }
+                }
+                _ => "",
+            }
+            .to_string()
+        } else {
+            placeholder.to_string()
+        };
+        let leading = if secret {
+            Some(match modal {
+                Modal::Unlock { recovery: true, .. } => Icon::Key,
+                _ => Icon::Lock,
+            })
+        } else {
+            leading
+        };
+        let dialog = dialog || secret;
+        let reveal = self.modal_secret_reveal;
         let field = if multiline {
             widgets::text_area_with_cursor(
                 theme,
@@ -3921,22 +4065,52 @@ impl FlowlistApp {
                 }),
             )
             .into_any_element()
-        } else if modal.secret_field(index) {
-            widgets::secret_field_with_cursor(
-                theme,
-                buffer,
-                placeholder,
-                focused,
-                cx.listener(move |this, hit: &widgets::TextHit, _, cx| {
-                    this.set_modal_cursor(index, hit.index, hit.extend, hit.click_count, cx);
-                }),
-            )
-            .into_any_element()
+        } else if secret {
+            div()
+                .relative()
+                .w_full()
+                .child(widgets::dialog_secret_field_with_cursor(
+                    theme,
+                    buffer,
+                    &placeholder_owned,
+                    focused,
+                    reveal,
+                    leading,
+                    34.0,
+                    cx.listener(move |this, hit: &widgets::TextHit, _, cx| {
+                        this.set_modal_cursor(index, hit.index, hit.extend, hit.click_count, cx);
+                    }),
+                ))
+                .child(
+                    div()
+                        .id(super::sid(format!("secret-reveal:{index}")))
+                        .absolute()
+                        .right(px(6.))
+                        .top(px(6.))
+                        .size(px(26.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_md()
+                        .cursor_pointer()
+                        .hover(|style| style.bg(theme.hover))
+                        .child(icons::icon(
+                            if reveal { Icon::EyeOff } else { Icon::Eye },
+                            15.0,
+                            theme.text_faint,
+                        ))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.modal_secret_reveal = !this.modal_secret_reveal;
+                            cx.notify();
+                        })),
+                )
+                .into_any_element()
         } else if dialog {
             widgets::dialog_text_field_with_cursor(
                 theme,
                 buffer,
-                placeholder,
+                &placeholder_owned,
                 focused,
                 leading,
                 cx.listener(move |this, hit: &widgets::TextHit, _, cx| {
@@ -3948,7 +4122,7 @@ impl FlowlistApp {
             widgets::text_field_with_cursor(
                 theme,
                 buffer,
-                placeholder,
+                &placeholder_owned,
                 focused,
                 cx.listener(move |this, hit: &widgets::TextHit, _, cx| {
                     this.set_modal_cursor(index, hit.index, hit.extend, hit.click_count, cx);
@@ -3962,8 +4136,27 @@ impl FlowlistApp {
             .id(super::sid(format!("modal-field:{index}")))
             .flex()
             .flex_col()
-            .gap(px(if dialog { 6.0 } else { 4.0 }))
-            .child(div().text_xs().text_color(theme.text_faint).child(label))
+            .gap(px(if secret {
+                7.0
+            } else if dialog {
+                6.0
+            } else {
+                4.0
+            }))
+            .child(if secret {
+                div()
+                    .text_sm()
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(theme.text)
+                    .child(label)
+                    .into_any_element()
+            } else {
+                div()
+                    .text_xs()
+                    .text_color(theme.text_faint)
+                    .child(label)
+                    .into_any_element()
+            })
             .child(
                 div()
                     .on_children_prepainted(move |bounds, _, _| {
