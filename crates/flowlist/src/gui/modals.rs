@@ -1971,9 +1971,8 @@ impl FlowlistApp {
         let modal_icon = match modal {
             Modal::LockSetup { .. } => Some((Icon::Lock, theme.accent)),
             Modal::Unlock { .. } => Some((Icon::LockOpen, theme.accent)),
-            Modal::RecoveryKey { .. } | Modal::ChangePassphrase { .. } => {
-                Some((Icon::Key, theme.accent))
-            }
+            Modal::RecoveryKey { .. } => None,
+            Modal::ChangePassphrase { .. } => Some((Icon::Key, theme.accent)),
             Modal::ResetLock => Some((Icon::Lock, theme.danger)),
             Modal::RemoveLock => Some((Icon::LockOpen, theme.accent)),
             _ => None,
@@ -3244,7 +3243,7 @@ impl FlowlistApp {
                         .text_xs()
                         .whitespace_normal()
                         .text_color(theme.text_faint)
-                        .child("Without the passphrase and this key, locked items cannot be recovered."),
+                        .child("Without your passphrase or this recovery key, locked items cannot be recovered."),
                 );
             }
             if let Modal::ResetLock = modal {
