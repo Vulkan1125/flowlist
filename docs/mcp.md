@@ -147,6 +147,10 @@ unchecked.
 | `get_settings` | read library-wide settings |
 | `update_settings` | change review, Nearby map provider/radius, trash, Forecast, notification, archive and column-alignment defaults |
 
+Locked folders and projects stay hidden from every MCP tool, even when a CLI
+terminal session is unlocked. Full JSON exports preserve the encrypted vault;
+importing a locked library is only supported in replace mode.
+
 ### Review, library and history
 
 | Tool | Purpose |

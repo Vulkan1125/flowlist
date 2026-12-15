@@ -15,10 +15,12 @@ use crate::model::{
     Condition, DueWindow, FilterNode, GroupBy, IconSpec, Perspective, ProjectIcon, SortBy,
     TaskStatus,
 };
+use crate::lock as vault_lock;
 use crate::paths::DataPaths;
 use crate::persist::lock::StoreGuard;
 use crate::persist::{self, DataFile, HistoryEntry, HistoryFile, SCHEMA_VERSION};
 use crate::time::now;
+use crate::vault::{Vault, VaultKey, VaultPayload};
 
 pub const HISTORY_LIMIT: usize = 40 * 2; // 40 undo steps plus redo states
 const LOCK_TIMEOUT: Duration = Duration::from_secs(5);
@@ -50,6 +52,25 @@ pub struct Store {
     history: HistoryFile,
     last_mtime: Option<SystemTime>,
     warning: Option<String>,
+    /// Present only while the vault is unlocked for this process. The key is
+    /// zeroized on drop and never persisted to the library or session.
+    vault_key: Option<VaultKey>,
+}
+
+/// Summary returned after locking one folder or project.
+#[derive(Clone, Debug, Default)]
+pub struct LockOutcome {
+    pub recovery_key: Option<String>,
+    pub containers: usize,
+    pub tasks: usize,
+}
+
+/// Summary returned after unlocking the vault in this process.
+#[derive(Clone, Debug, Default)]
+pub struct UnlockOutcome {
+    pub folders: usize,
+    pub projects: usize,
+    pub tasks: usize,
 }
 
 impl Store {
@@ -173,6 +194,7 @@ impl Store {
             history,
             last_mtime,
             warning,
+            vault_key: None,
         };
         // The shipped view is called Running tasks now. Rename it before the
         // seed check so an older library keeps its one saved view.
@@ -209,7 +231,12 @@ impl Store {
         let (mut data, warning) = self.load_latest_locked()?;
         let mut history = persist::load_history(&self.paths, &data.db, data.revision);
         if history.current() != Some(&data.db) {
-            history = HistoryFile::new(&data.db, data.revision);
+            history = HistoryFile::from_snapshot(
+                "Initial state",
+                data.db.clone(),
+                data.vault.clone(),
+                data.revision,
+            );
         }
         if !rename_running_views(&mut data.db) {
             return Ok(());
@@ -355,6 +382,510 @@ impl Store {
         &self.data.db
     }
 
+    pub fn is_unlocked(&self) -> bool {
+        self.vault_key.is_some()
+    }
+
+    pub fn has_vault(&self) -> bool {
+        self.data.vault.is_some()
+    }
+
+    pub fn vault(&self) -> Option<&Vault> {
+        self.data.vault.as_ref()
+    }
+
+    pub fn vault_key(&self) -> Option<&VaultKey> {
+        self.vault_key.as_ref()
+    }
+
+    /// A disk-shaped copy: clear database with locked placeholders and the
+    /// encrypted vault. Safe to write to a backup or export while unlocked.
+    pub fn sealed_data(&self) -> Result<DataFile> {
+        if self.vault_key.is_some() {
+            self.seal_runtime(&self.data)
+        } else {
+            Ok(self.data.clone())
+        }
+    }
+
+    pub fn export_json(&self) -> Result<String> {
+        let sealed = self.sealed_data()?;
+        Ok(serde_json::to_string_pretty(&sealed)?)
+    }
+
+    fn reveal_with_key(disk: &DataFile, key: &VaultKey) -> Result<DataFile> {
+        let Some(vault) = &disk.vault else {
+            return Ok(disk.clone());
+        };
+        let payload = vault.decrypt_payload(key)?;
+        let db = vault_lock::merge_vault(&disk.db, &payload)?;
+        db.validate()?;
+        let mut runtime = disk.clone();
+        runtime.db = db;
+        Ok(runtime)
+    }
+
+    fn reveal_runtime(&self, disk: &DataFile) -> Result<DataFile> {
+        match &self.vault_key {
+            Some(key) => Self::reveal_with_key(disk, key),
+            None => Ok(disk.clone()),
+        }
+    }
+
+    fn seal_runtime(&self, runtime: &DataFile) -> Result<DataFile> {
+        Self::seal_with_key(runtime, self.vault_key.as_ref())
+    }
+
+    fn seal_with_key(runtime: &DataFile, key: Option<&VaultKey>) -> Result<DataFile> {
+        let Some(key) = key else {
+            return Ok(runtime.clone());
+        };
+        let (clear_db, payload) = vault_lock::extract_locked(&runtime.db)?;
+        let mut sealed = runtime.clone();
+        sealed.db = clear_db;
+        let mut vault = runtime.vault.clone().ok_or_else(|| {
+            Error::invalid("The library has no encrypted vault for its locked items")
+        })?;
+        vault.encrypt_payload(key, &payload)?;
+        sealed.vault = Some(vault);
+        Ok(sealed)
+    }
+
+    pub fn unlock(&mut self, passphrase: &str) -> Result<UnlockOutcome> {
+        let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+        let (disk, warning) = self.load_latest_locked()?;
+        let vault = disk
+            .vault
+            .as_ref()
+            .ok_or_else(|| Error::invalid("No locked folders or projects are set up"))?;
+        let key = vault.unlock_passphrase(passphrase)?;
+        let payload = vault.decrypt_payload(&key)?;
+        let runtime = Self::reveal_with_key(&disk, &key)?;
+        self.history = persist::load_history(&self.paths, &disk.db, disk.revision);
+        self.vault_key = Some(key);
+        self.data = runtime;
+        self.last_mtime = mtime(&self.paths.data());
+        self.warning = warning;
+        Ok(UnlockOutcome {
+            folders: payload.folders.len(),
+            projects: payload.projects.len(),
+            tasks: payload.tasks.len(),
+        })
+    }
+
+    pub fn unlock_recovery(&mut self, code: &str) -> Result<UnlockOutcome> {
+        let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+        let (disk, warning) = self.load_latest_locked()?;
+        let vault = disk
+            .vault
+            .as_ref()
+            .ok_or_else(|| Error::invalid("No locked folders or projects are set up"))?;
+        let key = vault.unlock_recovery(code)?;
+        let payload = vault.decrypt_payload(&key)?;
+        let runtime = Self::reveal_with_key(&disk, &key)?;
+        self.history = persist::load_history(&self.paths, &disk.db, disk.revision);
+        self.vault_key = Some(key);
+        self.data = runtime;
+        self.last_mtime = mtime(&self.paths.data());
+        self.warning = warning;
+        Ok(UnlockOutcome {
+            folders: payload.folders.len(),
+            projects: payload.projects.len(),
+            tasks: payload.tasks.len(),
+        })
+    }
+
+    pub fn unlock_with_key(&mut self, key: &VaultKey) -> Result<UnlockOutcome> {
+        let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+        let (disk, warning) = self.load_latest_locked()?;
+        let vault = disk
+            .vault
+            .as_ref()
+            .ok_or_else(|| Error::invalid("No locked folders or projects are set up"))?;
+        let payload = vault.decrypt_payload(key)?;
+        let runtime = Self::reveal_with_key(&disk, key)?;
+        self.history = persist::load_history(&self.paths, &disk.db, disk.revision);
+        self.vault_key = Some(key.clone());
+        self.data = runtime;
+        self.last_mtime = mtime(&self.paths.data());
+        self.warning = warning;
+        Ok(UnlockOutcome {
+            folders: payload.folders.len(),
+            projects: payload.projects.len(),
+            tasks: payload.tasks.len(),
+        })
+    }
+
+    /// Lock this process again and drop the decrypted key. Changes were
+    /// already sealed on every save.
+    pub fn lock_now(&mut self) -> Result<()> {
+        let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+        let (disk, warning) = self.load_latest_locked()?;
+        let history = persist::load_history(&self.paths, &disk.db, disk.revision);
+        self.vault_key = None;
+        self.data = disk;
+        self.history = history;
+        self.last_mtime = mtime(&self.paths.data());
+        self.warning = warning;
+        Ok(())
+    }
+
+    /// Lock one folder or project. The first lock creates the vault from
+    /// `passphrase` and returns a one-time recovery key.
+    pub fn lock_item(
+        &mut self,
+        container: crate::ids::ContainerId,
+        passphrase: Option<&str>,
+    ) -> Result<LockOutcome> {
+        self.lock_item_with_names(container, passphrase, false)
+    }
+
+    pub fn lock_item_with_names(
+        &mut self,
+        container: crate::ids::ContainerId,
+        passphrase: Option<&str>,
+        show_names: bool,
+    ) -> Result<LockOutcome> {
+        let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+        let (disk, warning) = self.load_latest_locked()?;
+        let (key, recovery_key, mut runtime) = if disk.vault.is_some() {
+            let key = self.vault_key.clone().ok_or_else(|| {
+                Error::invalid("Unlock the library before locking another folder or project")
+            })?;
+            let runtime = Self::reveal_with_key(&disk, &key)?;
+            (key, None, runtime)
+        } else {
+            let passphrase = passphrase
+                .ok_or_else(|| Error::invalid("Set a passphrase to lock the first item"))?;
+            let (vault, key, recovery) = Vault::setup(passphrase, true)?;
+            let mut runtime = disk.clone();
+            runtime.vault = Some(vault);
+            (key, recovery, runtime)
+        };
+        vault_lock::mark_locked(&mut runtime.db, container)?;
+        if let Some(vault) = runtime.vault.as_mut() {
+            if show_names {
+                let roots = vault_lock::locked_root_ids(&runtime.db);
+                vault.public_names.clear();
+                for id in roots {
+                    let name = match &id {
+                        crate::ids::ContainerId::Folder(id) => {
+                            runtime.db.folders.get(id).map(|f| f.name.clone())
+                        }
+                        crate::ids::ContainerId::Project(id) => {
+                            runtime.db.projects.get(id).map(|p| p.name.clone())
+                        }
+                    };
+                    if let Some(name) = name {
+                        vault.public_names.insert(id.to_string(), name);
+                    }
+                }
+            } else {
+                vault.public_names.clear();
+            }
+        }
+        runtime.db.touch();
+        runtime.db.validate()?;
+        runtime.revision = disk.revision.saturating_add(1);
+        runtime.updated_at = now();
+        let sealed = Self::seal_with_key(&runtime, Some(&key))?;
+        sealed.db.validate()?;
+        let payload = sealed
+            .vault
+            .as_ref()
+            .ok_or_else(|| Error::invalid("The vault is missing"))?
+            .decrypt_payload(&key)?;
+        let outcome = LockOutcome {
+            recovery_key,
+            containers: vault_lock::locked_containers(&payload).len(),
+            tasks: payload.tasks.len(),
+        };
+        let history = HistoryFile::from_snapshot(
+            "Locked item",
+            sealed.db.clone(),
+            sealed.vault.clone(),
+            sealed.revision,
+        );
+        persist::save_data_clean(&self.paths, &sealed)?;
+        persist::save_history_clean(&self.paths, &history)?;
+        persist::scrub_plaintext_copies(&self.paths);
+        // Locking ends the unlocked session so the newly locked item (and any
+        // previously locked ones) immediately becomes an opaque placeholder.
+        self.vault_key = None;
+        self.data = sealed;
+        self.history = history;
+        self.last_mtime = mtime(&self.paths.data());
+        self.warning = warning;
+        Ok(outcome)
+    }
+
+    pub fn public_locked_name(&self, id: &crate::ids::ContainerId) -> Option<&str> {
+        self.data
+            .vault
+            .as_ref()?
+            .public_names
+            .get(&id.to_string())
+            .map(String::as_str)
+    }
+
+    /// Persist or clear clear-text titles for locked rows. Enabling needs an
+    /// unlocked session so the names can be read from the vault; disabling
+    /// works locked and scrubs old copies that carried titles.
+    pub fn set_public_locked_names(&mut self, enabled: bool) -> Result<bool> {
+        let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+        let (disk, warning) = self.load_latest_locked()?;
+        let Some(_) = disk.vault.as_ref() else {
+            return Ok(false);
+        };
+        if !enabled {
+            let mut sealed = disk.clone();
+            if let Some(vault) = sealed.vault.as_mut() {
+                vault.public_names.clear();
+            }
+            let mut history = persist::load_history(&self.paths, &disk.db, disk.revision);
+            for entry in &mut history.entries {
+                if let Some(vault) = entry.vault.as_mut() {
+                    vault.public_names.clear();
+                }
+            }
+            sealed.revision = disk.revision.saturating_add(1);
+            sealed.updated_at = now();
+            persist::save_data_clean(&self.paths, &sealed)?;
+            persist::save_history_clean(&self.paths, &history)?;
+            persist::scrub_plaintext_copies(&self.paths);
+            if self.vault_key.is_some() {
+                self.data = self.reveal_runtime(&sealed)?;
+            } else {
+                self.data = sealed;
+            }
+            self.history = history;
+            self.last_mtime = mtime(&self.paths.data());
+            self.warning = warning;
+            return Ok(true);
+        }
+        let Some(key) = self.vault_key.clone() else {
+            // Cannot read the titles while locked. Report whether titles are
+            // already available from an earlier unlocked session.
+            let roots = disk.db.locked.clone();
+            let have_all = !roots.is_empty()
+                && disk
+                    .vault
+                    .as_ref()
+                    .is_some_and(|vault| roots.iter().all(|id| vault.public_names.contains_key(&id.to_string())));
+            return Ok(have_all);
+        };
+        let runtime = Self::reveal_with_key(&disk, &key)?;
+        let mut sealed = disk.clone();
+        let roots = runtime.db.locked.clone();
+        let mut names = std::collections::BTreeMap::new();
+        for id in roots {
+            let name = match &id {
+                crate::ids::ContainerId::Folder(id) => {
+                    runtime.db.folders.get(id).map(|f| f.name.clone())
+                }
+                crate::ids::ContainerId::Project(id) => {
+                    runtime.db.projects.get(id).map(|p| p.name.clone())
+                }
+            };
+            if let Some(name) = name {
+                names.insert(id.to_string(), name);
+            }
+        }
+        if let Some(vault) = sealed.vault.as_mut() {
+            vault.public_names = names;
+        }
+        sealed.revision = disk.revision.saturating_add(1);
+        sealed.updated_at = now();
+        persist::save_data_clean(&self.paths, &sealed)?;
+        // History snapshots do not need titles; keep them clean.
+        let mut history = persist::load_history(&self.paths, &disk.db, disk.revision);
+        for entry in &mut history.entries {
+            if let Some(vault) = entry.vault.as_mut() {
+                vault.public_names.clear();
+            }
+        }
+        persist::save_history_clean(&self.paths, &history)?;
+        let mut runtime = runtime;
+        runtime.vault = sealed.vault;
+        runtime.revision = sealed.revision;
+        runtime.updated_at = sealed.updated_at;
+        self.data = runtime;
+        self.history = history;
+        self.last_mtime = mtime(&self.paths.data());
+        self.warning = warning;
+        Ok(true)
+    }
+
+    /// Permanently decrypt everything and remove the lock. Requires an
+    /// unlocked session because it exposes the formerly locked records.
+    pub fn remove_lock(&mut self) -> Result<()> {
+        if self.vault_key.is_none() {
+            return Err(Error::invalid("Unlock the library first"));
+        }
+        let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+        let (disk, warning) = self.load_latest_locked()?;
+        if disk.vault.is_none() {
+            return Err(Error::invalid("No locked folders or projects are set up"));
+        }
+        let key = self.vault_key.clone().expect("checked above");
+        let mut runtime = Self::reveal_with_key(&disk, &key)?;
+        runtime.db.locked.clear();
+        runtime.db.touch();
+        runtime.db.validate()?;
+        runtime.vault = None;
+        runtime.revision = disk.revision.saturating_add(1);
+        runtime.updated_at = now();
+        let history = HistoryFile::from_snapshot(
+            "Removed lock",
+            runtime.db.clone(),
+            None,
+            runtime.revision,
+        );
+        persist::save_data_clean(&self.paths, &runtime)?;
+        persist::save_history_clean(&self.paths, &history)?;
+        persist::scrub_plaintext_copies(&self.paths);
+        self.vault_key = None;
+        self.data = runtime;
+        self.history = history;
+        self.last_mtime = mtime(&self.paths.data());
+        self.warning = warning;
+        Ok(())
+    }
+
+    /// Forget-lock path: permanently delete every locked item and remove the
+    /// vault. Works while locked and needs no passphrase.
+    pub fn reset_lock(&mut self) -> Result<usize> {
+        let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+        let (mut disk, warning) = self.load_latest_locked()?;
+        if disk.vault.is_none() && disk.db.locked.is_empty() {
+            return Err(Error::invalid("No locked folders or projects are set up"));
+        }
+        let removed = vault_lock::remove_locked_placeholders(&mut disk.db);
+        disk.vault = None;
+        if let Err(problem) = disk.db.validate() {
+            let fixes = disk.db.repair();
+            if disk.db.validate().is_err() {
+                return Err(Error::Corrupt(format!(
+                    "could not clean up the library after resetting the lock: {problem} ({})",
+                    fixes.join(", ")
+                )));
+            }
+        }
+        disk.db.touch();
+        disk.revision = disk.revision.saturating_add(1);
+        disk.updated_at = now();
+        let history = HistoryFile::from_snapshot(
+            "Reset lock",
+            disk.db.clone(),
+            None,
+            disk.revision,
+        );
+        persist::save_data_clean(&self.paths, &disk)?;
+        persist::save_history_clean(&self.paths, &history)?;
+        persist::scrub_plaintext_copies(&self.paths);
+        self.vault_key = None;
+        self.data = disk;
+        self.history = history;
+        self.last_mtime = mtime(&self.paths.data());
+        self.warning = warning;
+        Ok(removed)
+    }
+
+    /// Re-wrap the vault key with a new passphrase. History snapshots are
+    /// re-wrapped too so the old passphrase cannot open old snapshots.
+    pub fn change_passphrase(&mut self, new_passphrase: &str) -> Result<()> {
+        let Some(key) = self.vault_key.clone() else {
+            return Err(Error::invalid("Unlock the library first"));
+        };
+        crate::vault::check_passphrase(new_passphrase)?;
+        let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+        let (disk, warning) = self.load_latest_locked()?;
+        let vault = disk
+            .vault
+            .as_ref()
+            .ok_or_else(|| Error::invalid("No locked folders or projects are set up"))?;
+        let mut runtime = Self::reveal_with_key(&disk, &key)?;
+        let mut history = persist::load_history(&self.paths, &disk.db, disk.revision);
+        if history.current() != Some(&disk.db) {
+            history = HistoryFile::from_snapshot(
+                "Initial state",
+                disk.db.clone(),
+                disk.vault.clone(),
+                disk.revision,
+            );
+        }
+        runtime.revision = disk.revision.saturating_add(1);
+        runtime.updated_at = now();
+        let mut sealed = Self::seal_with_key(&runtime, Some(&key))?;
+        sealed
+            .vault
+            .as_mut()
+            .ok_or_else(|| Error::invalid("No locked folders or projects are set up"))?
+            .rewrap_passphrase(&key, new_passphrase)?;
+        for entry in &mut history.entries {
+            if let Some(vault) = entry.vault.as_mut() {
+                vault.rewrap_passphrase(&key, new_passphrase)?;
+            }
+        }
+        persist::save_data_clean(&self.paths, &sealed)?;
+        persist::save_history_clean(&self.paths, &history)?;
+        persist::scrub_plaintext_copies(&self.paths);
+        self.data = runtime;
+        self.data.vault = sealed.vault;
+        self.data.revision = sealed.revision;
+        self.data.updated_at = sealed.updated_at;
+        self.history = history;
+        self.last_mtime = mtime(&self.paths.data());
+        self.warning = warning;
+        Ok(())
+    }
+
+    /// Generate a new one-time recovery key and invalidate the old one.
+    pub fn regenerate_recovery(&mut self) -> Result<String> {
+        let Some(key) = self.vault_key.clone() else {
+            return Err(Error::invalid("Unlock the library first"));
+        };
+        let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+        let (disk, warning) = self.load_latest_locked()?;
+        if disk.vault.is_none() {
+            return Err(Error::invalid("No locked folders or projects are set up"));
+        }
+        let mut runtime = Self::reveal_with_key(&disk, &key)?;
+        let mut history = persist::load_history(&self.paths, &disk.db, disk.revision);
+        if history.current() != Some(&disk.db) {
+            history = HistoryFile::from_snapshot(
+                "Initial state",
+                disk.db.clone(),
+                disk.vault.clone(),
+                disk.revision,
+            );
+        }
+        runtime.revision = disk.revision.saturating_add(1);
+        runtime.updated_at = now();
+        let mut sealed = Self::seal_with_key(&runtime, Some(&key))?;
+        let code = sealed
+            .vault
+            .as_mut()
+            .ok_or_else(|| Error::invalid("No locked folders or projects are set up"))?
+            .regenerate_recovery(&key)?;
+        for entry in &mut history.entries {
+            if let Some(vault) = entry.vault.as_mut() {
+                let _ = vault.regenerate_recovery(&key)?;
+            }
+        }
+        persist::save_data_clean(&self.paths, &sealed)?;
+        persist::save_history_clean(&self.paths, &history)?;
+        persist::scrub_plaintext_copies(&self.paths);
+        self.data = runtime;
+        self.data.vault = sealed.vault;
+        self.data.revision = sealed.revision;
+        self.data.updated_at = sealed.updated_at;
+        self.history = history;
+        self.last_mtime = mtime(&self.paths.data());
+        self.warning = warning;
+        Ok(code)
+    }
+
     pub fn data(&self) -> &DataFile {
         &self.data
     }
@@ -480,15 +1011,77 @@ impl Store {
         if warning.is_some() {
             data.recovered_from = warning.clone();
         }
-        self.data = data;
-        self.history = persist::load_history(&self.paths, &self.data.db, self.data.revision);
+        let runtime = match self.reveal_runtime(&data) {
+            Ok(runtime) => runtime,
+            Err(_) => {
+                self.vault_key = None;
+                data.clone()
+            }
+        };
+        self.history = persist::load_history(&self.paths, &data.db, data.revision);
+        self.data = runtime;
         self.last_mtime = current;
         self.warning = warning;
         Ok(true)
     }
 
     pub fn execute(&mut self, command: Command) -> Result<Outcome> {
+        if matches!(
+            &command,
+            Command::Import {
+                mode: crate::command::ImportMode::Replace,
+                ..
+            }
+        ) && self.data.vault.is_some()
+        {
+            return self.mutate_inner(|db, at| command.apply(db, at), true);
+        }
         self.mutate(|db, at| command.apply(db, at))
+    }
+
+    /// Replace the whole library with a parsed JSON file, including an
+    /// encrypted vault. Used by `import` for locked backups.
+    pub fn import_data_file(&mut self, mut file: DataFile) -> Result<Outcome> {
+        let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+        let (disk, warning) = self.load_latest_locked()?;
+        file.db.validate()?;
+        if file.db.tasks.is_empty()
+            && file.db.projects.is_empty()
+            && file.db.folders.is_empty()
+            && file.db.tags.is_empty()
+            && file.db.perspectives.is_empty()
+            && file.db.locked.is_empty()
+        {
+            return Err(Error::Import(
+                "not a Flowlist library: no importable items".to_string(),
+            ));
+        }
+        file.schema_version = SCHEMA_VERSION;
+        file.revision = disk.revision.saturating_add(1);
+        file.updated_at = now();
+        let history = HistoryFile::from_snapshot(
+            "Imported library",
+            file.db.clone(),
+            file.vault.clone(),
+            file.revision,
+        );
+        persist::save_data_clean(&self.paths, &file)?;
+        persist::save_history_clean(&self.paths, &history)?;
+        persist::scrub_plaintext_copies(&self.paths);
+        self.vault_key = None;
+        self.data = file;
+        self.history = history;
+        self.last_mtime = mtime(&self.paths.data());
+        self.warning = warning;
+        Ok(Outcome {
+            label: "Import library".to_string(),
+            message: Some(if self.data.vault.is_some() {
+                "Library imported with a locked vault; unlock it with the original passphrase".to_string()
+            } else {
+                "Library imported".to_string()
+            }),
+            ..Outcome::default()
+        })
     }
 
     pub fn undo(&mut self) -> Result<Outcome> {
@@ -503,45 +1096,91 @@ impl Store {
     where
         F: FnOnce(&mut Db, DateTime<Utc>) -> Result<Outcome>,
     {
-        let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
-        let (mut data, warning) = self.load_latest_locked()?;
-        if warning.is_some() {
-            data.recovered_from = warning.clone();
-        }
-        let mut history = persist::load_history(&self.paths, &data.db, data.revision);
-        if history.current() != Some(&data.db) {
-            history = HistoryFile::new(&data.db, data.revision);
-        }
+        self.mutate_inner(apply, false)
+    }
 
+    fn mutate_inner<F>(&mut self, apply: F, clear_vault: bool) -> Result<Outcome>
+    where
+        F: FnOnce(&mut Db, DateTime<Utc>) -> Result<Outcome>,
+    {
+        let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+        let (disk, warning) = self.load_latest_locked()?;
+        let mut history = persist::load_history(&self.paths, &disk.db, disk.revision);
+        if history.current() != Some(&disk.db) {
+            history = HistoryFile::from_snapshot(
+                "Initial state",
+                disk.db.clone(),
+                disk.vault.clone(),
+                disk.revision,
+            );
+        }
+        let mut runtime = self.reveal_runtime(&disk)?;
+        if warning.is_some() {
+            runtime.recovered_from = warning.clone();
+        }
         let at = now();
-        let outcome = apply(&mut data.db, at)?;
-        data.db.touch();
-        data.db.validate()?;
-        data.revision = data.revision.saturating_add(1);
-        data.updated_at = now();
-        push_history(&mut history, outcome.label.clone(), data.revision, data.db.clone());
+        let mut label_terms = if self.vault_key.is_some() {
+            vault_lock::locked_label_terms(&runtime.db)
+        } else {
+            std::collections::BTreeSet::new()
+        };
+        let mut outcome = apply(&mut runtime.db, at)?;
+        if self.vault_key.is_some() {
+            label_terms.extend(vault_lock::locked_label_terms(&runtime.db));
+        }
+        let persisted_label = vault_lock::sanitize_label(&outcome.label, &label_terms);
+        if clear_vault {
+            runtime.db.locked.clear();
+            runtime.vault = None;
+        }
+        runtime.db.touch();
+        runtime.db.validate()?;
+        runtime.revision = disk.revision.saturating_add(1);
+        runtime.updated_at = now();
+        let sealed = Self::seal_with_key(
+            &runtime,
+            if clear_vault {
+                None
+            } else {
+                self.vault_key.as_ref()
+            },
+        )?;
+        sealed.db.validate()?;
+        // Keep the human-friendly label for the caller, but never persist
+        // private titles or ids in the plain-text history/journal labels.
+        push_history(
+            &mut history,
+            persisted_label.clone(),
+            runtime.revision,
+            sealed.db.clone(),
+            sealed.vault.clone(),
+        );
 
         let transaction = persist::TransactionFile {
             schema_version: persist::SCHEMA_VERSION,
-            data: data.clone(),
+            data: sealed.clone(),
             history: history.clone(),
         };
         persist::save_transaction(&self.paths, &transaction)?;
-        persist::save_data(&self.paths, &data)?;
+        persist::save_data(&self.paths, &sealed)?;
         persist::save_history(&self.paths, &history)?;
         let _ = persist::clear_transaction(&self.paths);
         let journal_warning = persist::append_journal(
             &self.paths,
             &persist::JournalEntry {
-                revision: data.revision,
-                at: data.updated_at,
-                label: outcome.label.clone(),
+                revision: sealed.revision,
+                at: sealed.updated_at,
+                label: persisted_label,
             },
         )
         .err()
         .map(|error| format!("change journal could not be written: {error}"));
 
-        self.data = data;
+        runtime.vault = sealed.vault;
+        self.data = runtime;
+        if clear_vault {
+            self.vault_key = None;
+        }
         self.history = history;
         self.last_mtime = mtime(&self.paths.data());
         self.warning = joined_warning(warning, journal_warning);
@@ -550,23 +1189,25 @@ impl Store {
 
     fn time_travel(&mut self, direction: Travel) -> Result<Outcome> {
         let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
-        let (mut data, warning) = self.load_latest_locked()?;
-        if warning.is_some() {
-            data.recovered_from = warning.clone();
-        }
-        let mut history = persist::load_history(&self.paths, &data.db, data.revision);
-        if history.current() != Some(&data.db) {
-            history = HistoryFile::new(&data.db, data.revision);
+        let (disk, warning) = self.load_latest_locked()?;
+        let mut history = persist::load_history(&self.paths, &disk.db, disk.revision);
+        if history.current() != Some(&disk.db) {
+            history = HistoryFile::from_snapshot(
+                "Initial state",
+                disk.db.clone(),
+                disk.vault.clone(),
+                disk.revision,
+            );
         }
 
-        let (label, target) = match direction {
+        let (label, target_index) = match direction {
             Travel::Undo => {
                 if !history.can_undo() {
                     return Err(Error::invalid("nothing to undo"));
                 }
                 let label = history.label_for_undo().unwrap_or("change").to_string();
                 history.cursor -= 1;
-                (label, history.current().cloned())
+                (label, history.cursor)
             }
             Travel::Redo => {
                 if !history.can_redo() {
@@ -574,17 +1215,23 @@ impl Store {
                 }
                 let label = history.label_for_redo().unwrap_or("change").to_string();
                 history.cursor += 1;
-                (label, history.current().cloned())
+                (label, history.cursor)
             }
         };
 
-        let Some(target) = target else {
+        let Some(entry) = history.entries.get(target_index).cloned() else {
             return Err(Error::invalid("history is empty"));
         };
-        target.validate()?;
-        data.db = target;
-        data.revision = data.revision.saturating_add(1);
+        entry.state.validate()?;
+        let mut data = disk.clone();
+        data.db = entry.state;
+        data.vault = entry.vault;
+        if warning.is_some() {
+            data.recovered_from = warning.clone();
+        }
+        data.revision = disk.revision.saturating_add(1);
         data.updated_at = now();
+        let runtime = self.reveal_runtime(&data)?;
 
         let transaction = persist::TransactionFile {
             schema_version: persist::SCHEMA_VERSION,
@@ -612,7 +1259,7 @@ impl Store {
         .err()
         .map(|error| format!("change journal could not be written: {error}"));
 
-        self.data = data;
+        self.data = runtime;
         self.history = history;
         self.last_mtime = mtime(&self.paths.data());
         self.warning = joined_warning(warning, journal_warning);
@@ -659,13 +1306,20 @@ enum Travel {
     Redo,
 }
 
-fn push_history(history: &mut HistoryFile, label: String, revision: u64, state: Db) {
+fn push_history(
+    history: &mut HistoryFile,
+    label: String,
+    revision: u64,
+    state: Db,
+    vault: Option<Vault>,
+) {
     history.entries.truncate(history.cursor + 1);
     history.entries.push(HistoryEntry {
         label,
         at: now(),
         revision,
         state,
+        vault,
     });
     history.cursor = history.entries.len() - 1;
     if history.entries.len() > HISTORY_LIMIT {

@@ -817,6 +817,11 @@ impl FlowlistApp {
             if task.completed || task.is_trashed() || !self.focus_allows_task(id) {
                 continue;
             }
+            if !self.locked_notify_tasks
+                && flowlist_core::lock::task_is_locked(db, id)
+            {
+                continue;
+            }
             if let Some(project_id) = &task.project {
                 match db.projects.get(project_id).map(|project| project.status) {
                     Some(ProjectStatus::Active) | None => {}
@@ -859,6 +864,11 @@ impl FlowlistApp {
         let mut days: BTreeMap<NaiveDate, Vec<ProjectId>> = BTreeMap::new();
         for project in db.projects.values() {
             if !project.status.is_open() || !self.focus_allows_project(&project.id) {
+                continue;
+            }
+            if !self.locked_notify_tasks
+                && flowlist_core::lock::project_is_locked(db, &project.id)
+            {
                 continue;
             }
             let mut dates = vec![project.due.map(|stamp| stamp.local_date())];

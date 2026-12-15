@@ -415,6 +415,22 @@ clears an optional time, tag, home tag or location. `home_tag` takes a tag path
 or id and makes that tag's location the centre Nearby measures from. Alignment keys take `left`, `center`
 (or `centre`) or `right`.
 
+## Locked folders and projects
+
+```sh
+flowlist unlock                 # prompt for the passphrase (hidden input)
+flowlist unlock --for 30m       # keep this terminal unlocked for 30 minutes
+flowlist unlock --recovery      # use the one-time recovery key
+flowlist lock                   # lock the terminal session now
+flowlist lock --reset --yes     # forgotten passphrase: delete locked items
+```
+
+Locked items are hidden from `list`, `search`, `stats` and exports, and direct
+commands targeting them explain how to unlock. The CLI session token lives in
+the platform credential store with a TTL and is separate from the GUI session;
+MCP never reads it and stays locked even while the CLI is unlocked. Full JSON
+exports keep the encrypted vault; TaskPaper exports omit locked items.
+
 ## Search, stats and location
 
 ```sh

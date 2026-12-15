@@ -497,6 +497,16 @@ working domain and GUI. This page tracks what is implemented and verified.
       provider attribution, respect the app's light/dark appearance where the
       provider offers it, and fall back to the schematic rings when the key is
       missing, invalid, rate-limited or offline.
+- [x] Locked folders and projects: lock a folder/project subtree with one
+      library passphrase (Argon2id + XChaCha20-Poly1305, optional platform
+      credential-store quick unlock). Clear JSON keeps only opaque placeholders;
+      locked items are omitted from views, search, counts, reminders and
+      exports, with a one-time recovery key, optional clear titles, optional
+      locked-task notifications, auto-lock (default 15 min, configurable),
+      change passphrase, new recovery key, Lock now, Remove lock and Reset lock.
+      Locking clears old undo history and automatic backups containing
+      plaintext. CLI `unlock` (passphrase/recovery, TTL) and `lock` work in the
+      terminal; MCP stays locked even while the CLI is unlocked.
 - [x] Delete folder/tag/perspective/project from the sidebar (`⌘⌫` or `dd`);
       projects and tags ask first, deleting a project moves its tasks to Trash,
       and every delete is undoable

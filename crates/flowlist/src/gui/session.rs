@@ -439,6 +439,20 @@ pub struct Session {
     pub cleanup_projects_days: Option<u32>,
     #[serde(default)]
     pub cleanup_tasks_days: Option<u32>,
+    /// Show the real title of a locked folder/project in the sidebar instead
+    /// of the generic placeholder, per device.
+    #[serde(default)]
+    pub locked_show_names: Option<bool>,
+    /// Allow due reminders and full-screen reminders for locked tasks while
+    /// the vault is unlocked, per device.
+    #[serde(default)]
+    pub locked_notify: Option<bool>,
+    /// Auto-lock after this many idle minutes. Absent means 15; 0 means never.
+    #[serde(default)]
+    pub lock_auto_minutes: Option<u32>,
+    /// Keep a platform-store copy of the vault key for quick unlock, per device.
+    #[serde(default)]
+    pub vault_quick_unlock: Option<bool>,
     /// Plain's custom accent, saved separately per appearance so the chosen
     /// tone stays readable in both light and dark. Absent means the family ink.
     #[serde(default)]

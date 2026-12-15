@@ -132,6 +132,10 @@ per-command file (add the printed script to $PROFILE).")]
     Undo(UndoArgs),
     /// Redo an undone change.
     Redo(UndoArgs),
+    /// Unlock locked folders and projects for this terminal session.
+    Unlock(UnlockArgs),
+    /// Lock the terminal session, or reset a forgotten lock.
+    Lock(LockArgs),
     /// Manage tags (contexts).
     Tag(TagArgs),
     /// List tags.
@@ -560,6 +564,26 @@ pub struct MvArgs {
     pub after: Option<String>,
     #[arg(long)]
     pub start: bool,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct UnlockArgs {
+    /// Use the one-time recovery key instead of the passphrase.
+    #[arg(long)]
+    pub recovery: bool,
+    /// How long this terminal stays unlocked (for example 15m or 1h).
+    #[arg(long = "for", default_value = "15m")]
+    pub duration: String,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct LockArgs {
+    /// Permanently delete locked items when the passphrase is forgotten.
+    #[arg(long)]
+    pub reset: bool,
+    /// Confirm the destructive --reset operation.
+    #[arg(long)]
+    pub yes: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -1258,6 +1282,8 @@ fn try_run() -> Result<()> {
         CliCommand::Checklist(args) => cmd_checklist(&cli, args, &paint),
         CliCommand::Undo(args) => cmd_undo(&cli, args, false, &paint),
         CliCommand::Redo(args) => cmd_undo(&cli, args, true, &paint),
+        CliCommand::Unlock(args) => cmd_unlock(&cli, args, &paint),
+        CliCommand::Lock(args) => cmd_lock(&cli, args, &paint),
         CliCommand::Tag(args) => cmd_tag(&cli, args, &paint),
         CliCommand::Tags => cmd_tags(&cli, &paint),
         CliCommand::Project(args) => cmd_project(&cli, args, &paint),
@@ -1493,12 +1519,148 @@ fn start_gui(cli: &Cli) -> Result<()> {
 }
 
 fn open_store(cli: &Cli) -> Result<Store> {
+    open_store_with_session(cli, true)
+}
+
+fn open_store_locked(cli: &Cli) -> Result<Store> {
+    open_store_with_session(cli, false)
+}
+
+fn open_store_with_session(cli: &Cli, use_session: bool) -> Result<Store> {
     let paths = DataPaths::discover(cli.data_dir.clone()).context("locating the library")?;
-    let store = Store::open(paths).context("opening the library")?;
+    let mut store = Store::open(paths).context("opening the library")?;
+    if use_session && store.has_vault() && !store.is_unlocked() {
+        if let Some(encoded) = crate::secrets::cli_session(&store.paths().root)
+            && let Ok(key) = flowlist_core::vault::VaultKey::from_base64(&encoded)
+        {
+            let _ = store.unlock_with_key(&key);
+        }
+    }
     if let Some(warning) = store.warning() {
         eprintln!("\x1b[33mwarning:\x1b[0m {warning}");
     }
     Ok(store)
+}
+
+fn cmd_unlock(cli: &Cli, args: UnlockArgs, paint: &Paint) -> Result<()> {
+    let paths = DataPaths::discover(cli.data_dir.clone()).context("locating the library")?;
+    let mut store = Store::open(paths.clone()).context("opening the library")?;
+    if store.warning().is_some() {
+        // Warnings are non-fatal; keep stderr clean for scripts.
+    }
+    if !store.has_vault() {
+        bail!("No locked folders or projects are set up.");
+    }
+    if args.recovery && store.vault().is_some_and(|vault| vault.recovery_wrapped_key.is_none()) {
+        bail!("This library has no recovery key.");
+    }
+    let secret = if args.recovery {
+        rpassword::prompt_password("Recovery key: ")
+            .context("could not read the recovery key")?
+    } else {
+        rpassword::prompt_password("Passphrase: ")
+            .context("could not read the passphrase")?
+    };
+    let clean = |error: flowlist_core::Error| {
+        let text = error.to_string();
+        anyhow!(text
+            .strip_prefix("Invalid operation: ")
+            .unwrap_or(&text)
+            .to_string())
+    };
+    let outcome = if args.recovery {
+        store.unlock_recovery(&secret).map_err(clean)?
+    } else {
+        store.unlock(&secret).map_err(clean)?
+    };
+    let minutes = flowlist_core::parse::parse_duration(args.duration.trim())
+        .map_err(|error| anyhow!("--for: {error}"))? as u64;
+    if minutes == 0 {
+        bail!("--for must be longer than zero");
+    }
+    let key = store
+        .vault_key()
+        .ok_or_else(|| anyhow!("the vault did not unlock"))?
+        .to_base64();
+    crate::secrets::set_cli_session(&paths.root, &key, minutes)
+        .map_err(|error| anyhow!("{error}"))?;
+    if cli.json {
+        inform!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "unlocked": true,
+                "folders": outcome.folders,
+                "projects": outcome.projects,
+                "tasks": outcome.tasks,
+                "minutes": minutes,
+            }))?
+        );
+    } else {
+        let mut parts = Vec::new();
+        let plural = |count: usize, one: &str, many: &str| {
+            if count == 1 {
+                format!("{count} {one}")
+            } else {
+                format!("{count} {many}")
+            }
+        };
+        if outcome.folders > 0 {
+            parts.push(plural(outcome.folders, "folder", "folders"));
+        }
+        if outcome.projects > 0 {
+            parts.push(plural(outcome.projects, "project", "projects"));
+        }
+        if outcome.tasks > 0 {
+            parts.push(plural(outcome.tasks, "task", "tasks"));
+        }
+        if parts.is_empty() {
+            parts.push("locked items".to_string());
+        }
+        inform!(
+            "{} {} for {} minute{}.",
+            paint.green("Unlocked"),
+            parts.join(", "),
+            minutes,
+            if minutes == 1 { "" } else { "s" }
+        );
+    }
+    Ok(())
+}
+
+fn cmd_lock(cli: &Cli, args: LockArgs, paint: &Paint) -> Result<()> {
+    let paths = DataPaths::discover(cli.data_dir.clone()).context("locating the library")?;
+    if args.reset {
+        if !args.yes {
+            bail!(
+                "flowlist lock --reset permanently deletes locked items and cannot be undone. Pass --yes to confirm."
+            );
+        }
+        let mut store = open_store_locked(cli)?;
+        let removed = store.reset_lock()?;
+        crate::secrets::clear_cli_session(&paths.root);
+        crate::secrets::delete_vault_key(&paths.root);
+        if cli.json {
+            inform!(
+                "{}",
+                serde_json::to_string_pretty(&json!({"reset": true, "deleted": removed}))?
+            );
+        } else {
+            inform!(
+                "{} {} locked item{} and removed the lock.",
+                paint.green("Deleted"),
+                removed,
+                if removed == 1 { "" } else { "s" }
+            );
+        }
+        return Ok(());
+    }
+    crate::secrets::clear_cli_session(&paths.root);
+    if cli.json {
+        inform!("{}", serde_json::to_string_pretty(&json!({"locked": true}))?);
+    } else {
+        inform!("{}", paint.green("Locked."));
+    }
+    Ok(())
 }
 
 // ------------------------------------------------------------------ commands
@@ -4965,21 +5127,21 @@ fn parse_setting_time(value: &str, key: &str) -> Result<Option<chrono::NaiveTime
 }
 
 fn cmd_export(cli: &Cli, args: ExportArgs) -> Result<()> {
-    let mut store = open_store(cli)?;
+    let mut store = open_store_locked(cli)?;
     if args.backup {
         store.refresh()?;
         let dir = store.paths().ensure_backups()?;
         let stamp = now().format("%Y%m%d-%H%M%S");
         let destination = dir.join(format!("flowlist-backup-{stamp}.json"));
-        persist::atomic::atomic_write(&destination, &serde_json::to_vec_pretty(store.data())?)?;
+        persist::atomic::atomic_write(&destination, &serde_json::to_vec_pretty(&store.sealed_data()?)?)?;
         println!("Backup written to {}", destination.display());
         if args.output.is_none() {
             return Ok(());
         }
     }
     let contents = match args.format.to_lowercase().as_str() {
-        "json" => export::to_json(store.db())?,
-        "taskpaper" | "tp" => taskpaper::export(store.db()),
+        "json" => store.export_json()?,
+        "taskpaper" | "tp" => taskpaper::export(&store.sealed_data()?.db),
         other => bail!("unknown export format: {other} (use json or taskpaper)"),
     };
     match args.output {
@@ -4994,7 +5156,7 @@ fn cmd_export(cli: &Cli, args: ExportArgs) -> Result<()> {
 }
 
 fn cmd_import(cli: &Cli, args: ImportArgs, paint: &Paint) -> Result<()> {
-    let mut store = open_store(cli)?;
+    let mut store = open_store_locked(cli)?;
     let normalised = args.format.to_lowercase();
     let eml = normalised == "eml"
         || (normalised == "auto" && args.file.to_ascii_lowercase().ends_with(".eml"));
@@ -5047,17 +5209,29 @@ fn cmd_import(cli: &Cli, args: ImportArgs, paint: &Paint) -> Result<()> {
         }
         other => other,
     };
-    let db = match format {
-        "json" => export::from_json(&text)?,
-        "taskpaper" | "tp" => taskpaper::import(&text)?,
-        other => bail!("unknown import format: {other}"),
-    };
     let mode = if args.merge {
         flowlist_core::command::ImportMode::Merge
     } else {
         flowlist_core::command::ImportMode::Replace
     };
-    let outcome = store.execute(CoreCommand::Import { db, mode })?;
+    let outcome = if format == "json" {
+        let file = export::from_json_file(&text)?;
+        if file.vault.is_some() {
+            if mode == flowlist_core::command::ImportMode::Merge {
+                bail!("Importing a locked library in merge mode is not supported; use replace.");
+            }
+            store.import_data_file(file)?
+        } else {
+            store.execute(CoreCommand::Import { db: file.db, mode })?
+        }
+    } else {
+        let db = if format == "taskpaper" || format == "tp" {
+            taskpaper::import(&text)?
+        } else {
+            bail!("unknown import format: {format}")
+        };
+        store.execute(CoreCommand::Import { db, mode })?
+    };
     if cli.json {
         inform!(
             "{}",
@@ -5074,7 +5248,7 @@ fn cmd_import(cli: &Cli, args: ImportArgs, paint: &Paint) -> Result<()> {
 }
 
 fn cmd_doctor(cli: &Cli, args: DoctorArgs, paint: &Paint) -> Result<()> {
-    let mut store = open_store(cli)?;
+    let mut store = open_store_locked(cli)?;
     store.refresh()?;
     let db = store.db().clone();
     let counts = stats::compute(&db, now());
@@ -5096,6 +5270,7 @@ fn cmd_doctor(cli: &Cli, args: DoctorArgs, paint: &Paint) -> Result<()> {
                 at: now(),
                 revision: data.revision,
                 state: data.db.clone(),
+                vault: data.vault.clone(),
             });
             persist::save_history(store.paths(), &history)?;
         }
@@ -5200,21 +5375,42 @@ fn resolve_tasks(db: &Db, specs: &[String]) -> Result<Vec<TaskId>> {
         .collect()
 }
 
+fn locked_spec_match(db: &Db, spec: &str) -> bool {
+    let spec = spec.trim();
+    !spec.is_empty()
+        && db.locked.iter().any(|container| match container {
+            ContainerId::Folder(id) => id.as_str().starts_with(spec) || id.as_str().ends_with(spec),
+            ContainerId::Project(id) => id.as_str().starts_with(spec) || id.as_str().ends_with(spec),
+        })
+}
+
 fn resolve_folder(db: &Db, spec: &str) -> Result<FolderId> {
     if let Ok(id) = db.resolve_folder(spec) {
         return Ok(id);
     }
-    db.find_folder_path(spec)
-        .ok_or_else(|| anyhow!("folder not found: {spec}"))
+    if let Some(id) = db.find_folder_path(spec) {
+        return Ok(id);
+    }
+    if locked_spec_match(db, spec) {
+        bail!("That folder is locked. Run `flowlist unlock` first.");
+    }
+    bail!("folder not found: {spec}")
 }
 
 fn resolve_project(db: &Db, spec: &str) -> Result<ProjectId> {
     if let Ok(id) = db.resolve_project(spec) {
         return Ok(id);
     }
-    db.find_project_by_path(spec)
+    if let Some(id) = db
+        .find_project_by_path(spec)
         .or_else(|| db.find_project_by_name(spec))
-        .ok_or_else(|| anyhow!("project not found: {spec}"))
+    {
+        return Ok(id);
+    }
+    if locked_spec_match(db, spec) {
+        bail!("That project is locked. Run `flowlist unlock` first.");
+    }
+    bail!("project not found: {spec}")
 }
 
 fn resolve_tag(db: &Db, spec: &str) -> Result<TagId> {

@@ -11,20 +11,30 @@ pub fn to_json(db: &Db) -> Result<String> {
     Ok(serde_json::to_string_pretty(&file)?)
 }
 
-/// Accepts a full data file (`{"db": ...}`), a versioned document, or a bare
-/// database object (what older/other tools may produce).
-pub fn from_json(text: &str) -> Result<Db> {
+/// Serialize a complete data file, preserving the encrypted vault exactly.
+pub fn data_to_json(file: &DataFile) -> Result<String> {
+    Ok(serde_json::to_string_pretty(file)?)
+}
+
+/// Parse full library JSON into a data file, keeping its encrypted vault.
+pub fn from_json_file(text: &str) -> Result<DataFile> {
     let value: serde_json::Value = serde_json::from_str(text)?;
-    let db = if value.get("db").is_some() || value.get("schema_version").is_some() {
-        migrate::prepare(value)?.db
+    let mut file = if value.get("db").is_some() || value.get("schema_version").is_some() {
+        migrate::prepare(value)?
     } else {
         let db: Db = serde_json::from_value(value)
             .map_err(|error| Error::Import(format!("could not read library JSON: {error}")))?;
-        db
+        DataFile::new(db)
     };
-    db.validate()
+    file.db.validate()
         .map_err(|error| Error::Import(format!("imported library is invalid: {error}")))?;
-    Ok(db)
+    Ok(file)
+}
+
+/// Accepts a full data file (`{"db": ...}`), a versioned document, or a bare
+/// database object (what older/other tools may produce).
+pub fn from_json(text: &str) -> Result<Db> {
+    Ok(from_json_file(text)?.db)
 }
 
 #[cfg(test)]

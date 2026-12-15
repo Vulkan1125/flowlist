@@ -394,6 +394,32 @@ pub enum Modal {
         lat: TextBuffer,
         lon: TextBuffer,
     },
+    /// Set up the vault, unlock it to lock another item, or confirm locking
+    /// one more folder/project in an already unlocked session.
+    LockSetup {
+        target: ContainerId,
+        passphrase: TextBuffer,
+        confirm: TextBuffer,
+        first_lock: bool,
+        needs_unlock: bool,
+    },
+    /// Unlock the vault with a passphrase or the one-time recovery key.
+    Unlock {
+        input: TextBuffer,
+        recovery: bool,
+    },
+    /// Show a freshly generated recovery key. It cannot be shown again.
+    RecoveryKey {
+        code: String,
+        acknowledged: bool,
+        copied: bool,
+    },
+    ChangePassphrase {
+        new: TextBuffer,
+        confirm: TextBuffer,
+    },
+    ResetLock,
+    RemoveLock,
     Help,
 }
 
@@ -408,12 +434,13 @@ pub enum SettingsSection {
     Calendar,
     Nearby,
     Trash,
+    Privacy,
     Mobile,
     About,
 }
 
 impl SettingsSection {
-    pub const ALL: [SettingsSection; 9] = [
+    pub const ALL: [SettingsSection; 10] = [
         SettingsSection::Appearance,
         SettingsSection::Sidebar,
         SettingsSection::Workflow,
@@ -421,6 +448,7 @@ impl SettingsSection {
         SettingsSection::Calendar,
         SettingsSection::Nearby,
         SettingsSection::Trash,
+        SettingsSection::Privacy,
         SettingsSection::Mobile,
         SettingsSection::About,
     ];
@@ -434,6 +462,7 @@ impl SettingsSection {
             SettingsSection::Calendar => "calendar",
             SettingsSection::Nearby => "nearby",
             SettingsSection::Trash => "trash",
+            SettingsSection::Privacy => "privacy",
             SettingsSection::Mobile => "mobile",
             SettingsSection::About => "about",
         }
@@ -459,6 +488,7 @@ impl SettingsSection {
             SettingsSection::Calendar => "Calendar",
             SettingsSection::Nearby => "Nearby",
             SettingsSection::Trash => "Trash",
+            SettingsSection::Privacy => "Privacy",
             SettingsSection::Mobile => "Mobile",
             SettingsSection::About => "About",
         }
@@ -473,6 +503,7 @@ impl SettingsSection {
             SettingsSection::Calendar => "Forecast Calendar events.",
             SettingsSection::Nearby => "Map provider and distance.",
             SettingsSection::Trash => "Retention and automatic cleanup.",
+            SettingsSection::Privacy => "Locked items, auto-lock and recovery.",
             SettingsSection::Mobile => "Android pairing.",
             SettingsSection::About => "Version and library.",
         }
@@ -490,6 +521,7 @@ impl SettingsSection {
             | SettingsSection::Sidebar
             | SettingsSection::Reminders
             | SettingsSection::Calendar
+            | SettingsSection::Privacy
             | SettingsSection::Mobile
             | SettingsSection::About => &[],
         }
@@ -504,6 +536,7 @@ impl SettingsSection {
             SettingsSection::Calendar => Icon::Calendar,
             SettingsSection::Nearby => Icon::Crosshair,
             SettingsSection::Trash => Icon::Trash,
+            SettingsSection::Privacy => Icon::Lock,
             SettingsSection::Mobile => Icon::Smartphone,
             SettingsSection::About => Icon::Info,
         }
@@ -837,6 +870,32 @@ impl Modal {
         })
     }
 
+    pub fn lock_setup(app: &FlowlistApp, target: ContainerId) -> Self {
+        let first_lock = !app.store.has_vault();
+        let needs_unlock = app.store.has_vault() && !app.store.is_unlocked();
+        Modal::LockSetup {
+            target,
+            passphrase: TextBuffer::empty(),
+            confirm: TextBuffer::empty(),
+            first_lock,
+            needs_unlock,
+        }
+    }
+
+    pub fn unlock() -> Self {
+        Modal::Unlock {
+            input: TextBuffer::empty(),
+            recovery: false,
+        }
+    }
+
+    pub fn change_passphrase() -> Self {
+        Modal::ChangePassphrase {
+            new: TextBuffer::empty(),
+            confirm: TextBuffer::empty(),
+        }
+    }
+
     pub fn settings(app: &FlowlistApp) -> Self {
         let db = app.store.db();
         let settings = &db.settings;
@@ -1040,6 +1099,15 @@ impl Modal {
             Modal::Location { .. } => "Enter coordinates",
             Modal::PlaceSearch { .. } => "Find a place",
             Modal::TagLocation { .. } => "Tag location",
+            Modal::LockSetup { target, .. } => match target {
+                ContainerId::Folder(_) => "Lock folder",
+                ContainerId::Project(_) => "Lock project",
+            },
+            Modal::Unlock { .. } => "Unlock",
+            Modal::RecoveryKey { .. } => "Recovery key",
+            Modal::ChangePassphrase { .. } => "Change passphrase",
+            Modal::ResetLock => "Reset lock?",
+            Modal::RemoveLock => "Remove lock?",
             Modal::Help => "Keyboard & mouse",
             Modal::EmailImport { .. } => "Create task from email",
         }
@@ -1113,6 +1181,34 @@ impl Modal {
                 PlaceTarget::Tag(_) => "Set this tag's spot for Nearby.",
             },
             Modal::TagLocation { .. } => "Latitude and longitude.",
+            Modal::LockSetup {
+                first_lock,
+                needs_unlock,
+                ..
+            } => {
+                if *first_lock {
+                    "Create a passphrase for locked folders and projects."
+                } else if *needs_unlock {
+                    "Enter your passphrase to lock this item."
+                } else {
+                    "Locked items are removed from views, search and reminders."
+                }
+            }
+            Modal::Unlock { recovery, .. } => {
+                if *recovery {
+                    "Enter the one-time recovery key to unlock."
+                } else {
+                    "Enter your passphrase to see locked folders and projects."
+                }
+            }
+            Modal::RecoveryKey { .. } => "Save this now. It is shown only once.",
+            Modal::ChangePassphrase { .. } => {
+                "The vault key is rewrapped with the new passphrase."
+            }
+            Modal::ResetLock => {
+                "Permanently delete every locked item. The rest of the library stays."
+            }
+            Modal::RemoveLock => "Decrypt locked items and turn off the vault.",
             Modal::Help => "",
             Modal::EmailImport { .. } => "",
         }
@@ -1148,6 +1244,12 @@ impl Modal {
             Modal::AttachLink { replace, .. } if replace.is_some() => "Rename",
             Modal::AttachLink { .. } => "Attach",
             Modal::EmailImport { .. } => "Add task",
+            Modal::LockSetup { .. } => "Lock",
+            Modal::Unlock { .. } => "Unlock",
+            Modal::RecoveryKey { .. } => "Done",
+            Modal::ChangePassphrase { .. } => "Change",
+            Modal::ResetLock => "Delete locked items",
+            Modal::RemoveLock => "Remove lock",
             _ => "Save",
         }
     }
@@ -1188,6 +1290,24 @@ impl Modal {
             Modal::Settings { .. } => 9,
             Modal::Location { .. } | Modal::TagLocation { .. } => 2,
             Modal::PlaceSearch { .. } => 1,
+            Modal::LockSetup {
+                first_lock,
+                needs_unlock,
+                ..
+            } => {
+                if *first_lock {
+                    2
+                } else if *needs_unlock {
+                    1
+                } else {
+                    0
+                }
+            }
+            Modal::Unlock { .. } => 1,
+            Modal::RecoveryKey { .. }
+            | Modal::ResetLock
+            | Modal::RemoveLock => 0,
+            Modal::ChangePassphrase { .. } => 2,
             Modal::Help => 0,
             Modal::EmailImport { .. } => 4,
         }
@@ -1304,6 +1424,25 @@ impl Modal {
                 }
                 _ => None,
             },
+            Modal::LockSetup {
+                passphrase,
+                confirm,
+                ..
+            } => match index {
+                0 => Some(passphrase),
+                1 => Some(confirm),
+                _ => None,
+            },
+            Modal::Unlock { input, .. } => (index == 0).then_some(input),
+            Modal::ChangePassphrase { new, confirm } => match index {
+                0 => Some(new),
+                1 => Some(confirm),
+                _ => None,
+            },
+            Modal::RecoveryKey { .. }
+            | Modal::ResetLock
+            | Modal::RemoveLock
+            | Modal::Help => None,
             Modal::Location { lat, lon } | Modal::TagLocation { lat, lon, .. } => match index {
                 0 => Some(lat),
                 1 => Some(lon),
@@ -1425,6 +1564,25 @@ impl Modal {
                 }
                 _ => None,
             },
+            Modal::LockSetup {
+                passphrase,
+                confirm,
+                ..
+            } => match index {
+                0 => Some(passphrase),
+                1 => Some(confirm),
+                _ => None,
+            },
+            Modal::Unlock { input, .. } => (index == 0).then_some(input),
+            Modal::ChangePassphrase { new, confirm } => match index {
+                0 => Some(new),
+                1 => Some(confirm),
+                _ => None,
+            },
+            Modal::RecoveryKey { .. }
+            | Modal::ResetLock
+            | Modal::RemoveLock
+            | Modal::Help => None,
             Modal::Location { lat, lon } | Modal::TagLocation { lat, lon, .. } => match index {
                 0 => Some(lat),
                 1 => Some(lon),
@@ -1522,8 +1680,41 @@ impl Modal {
                 1 => "Longitude",
                 _ => "",
             },
+            Modal::LockSetup {
+                first_lock,
+                needs_unlock,
+                ..
+            } => match index {
+                0 if *first_lock || *needs_unlock => "Passphrase",
+                1 if *first_lock => "Confirm passphrase",
+                _ => "",
+            },
+            Modal::Unlock { recovery, .. } => {
+                if index == 0 {
+                    if *recovery { "Recovery key" } else { "Passphrase" }
+                } else {
+                    ""
+                }
+            }
+            Modal::RecoveryKey { .. }
+            | Modal::ResetLock
+            | Modal::RemoveLock => "",
+            Modal::ChangePassphrase { .. } => match index {
+                0 => "New passphrase",
+                1 => "Confirm passphrase",
+                _ => "",
+            },
             Modal::Help => "",
             Modal::EmailImport { .. } => "",
+        }
+    }
+
+    pub fn secret_field(&self, index: usize) -> bool {
+        match self {
+            Modal::LockSetup { .. } => index <= 1,
+            Modal::Unlock { .. } => index == 0,
+            Modal::ChangePassphrase { .. } => index <= 1,
+            _ => false,
         }
     }
 
@@ -1544,6 +1735,8 @@ impl Modal {
             Modal::PriorityScope { .. } => 520.0,
             Modal::Perspective { .. } => 680.0,
             Modal::IconPicker { .. } => 540.0,
+            Modal::RecoveryKey { .. } => 540.0,
+            Modal::ResetLock | Modal::RemoveLock => 500.0,
             Modal::AdjustDates { .. } => 560.0,
             Modal::DeleteContainers { .. } => 520.0,
             Modal::CustomNotification { .. } | Modal::RelativeNotification { .. } => 520.0,
@@ -2813,6 +3006,179 @@ impl FlowlistApp {
                     },
                 ));
             }
+            if let Modal::LockSetup {
+                target,
+                first_lock,
+                needs_unlock,
+                ..
+            } = modal
+            {
+                let kind = match target {
+                    ContainerId::Folder(_) => "folder",
+                    ContainerId::Project(_) => "project",
+                };
+                let mut copy = format!(
+                    "Locking this {kind} encrypts everything inside it with your passphrase. It disappears from views, search, counts, reminders and exports until unlocked."
+                );
+                if *first_lock {
+                    copy.push_str(" Existing undo history and automatic backups that contain it will be erased so no plain-text copy remains.");
+                }
+                if *needs_unlock {
+                    copy = "Enter your passphrase to unlock this session and lock the item. Locking ends the unlocked session."
+                        .to_string();
+                }
+                body = body.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .p_2()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(if *first_lock { theme.warning } else { theme.border })
+                        .bg(theme.field)
+                        .text_xs()
+                        .whitespace_normal()
+                        .text_color(theme.text_dim)
+                        .child(copy),
+                );
+                if *first_lock {
+                    body = body.child(
+                        div()
+                            .text_xs()
+                            .whitespace_normal()
+                            .text_color(theme.text_faint)
+                            .child("Use at least 8 characters. Flowlist cannot recover a forgotten passphrase without the recovery key you will get next."),
+                    );
+                }
+            }
+            if let Modal::RecoveryKey {
+                code,
+                acknowledged,
+                copied,
+            } = modal
+            {
+                let code = code.clone();
+                let acknowledged = *acknowledged;
+                let copied = *copied;
+                body = body.child(
+                    div()
+                        .p_3()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(theme.border)
+                        .bg(theme.field)
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(theme.text)
+                                .child("One-time recovery key"),
+                        )
+                        .child(
+                            div()
+                                .mt_1()
+                                .text_sm()
+                                .text_color(theme.accent)
+                                .child(code.clone()),
+                        ),
+                );
+                body = body.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.text_faint)
+                                .child("Store it somewhere safe and separate from the library."),
+                        )
+                        .child(
+                            div()
+                                .id("recovery-copy")
+                                .cursor_pointer()
+                                .child(widgets::button(
+                                    theme,
+                                    if copied { "Copied" } else { "Copy" },
+                                    false,
+                                ))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.write_to_clipboard(
+                                        gpui::ClipboardItem::new_string(code.clone()),
+                                    );
+                                    if let Some(Modal::RecoveryKey { copied, .. }) =
+                                        &mut this.modal
+                                    {
+                                        *copied = true;
+                                    }
+                                    cx.notify();
+                                })),
+                        ),
+                );
+                body = body.child(
+                    div()
+                        .id("recovery-ack")
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .cursor_pointer()
+                        .child(view_checkbox(theme, acknowledged))
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(theme.text)
+                                .child("I saved this recovery key"),
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(Modal::RecoveryKey { acknowledged, .. }) =
+                                &mut this.modal
+                            {
+                                *acknowledged = !*acknowledged;
+                            }
+                            cx.notify();
+                        })),
+                );
+                body = body.child(
+                    div()
+                        .text_xs()
+                        .whitespace_normal()
+                        .text_color(theme.text_faint)
+                        .child("Without the passphrase and this key, locked items cannot be recovered."),
+                );
+            }
+            if let Modal::ResetLock = modal {
+                body = body.child(
+                    div()
+                        .p_3()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(theme.danger)
+                        .bg(theme.field)
+                        .text_sm()
+                        .whitespace_normal()
+                        .text_color(theme.text_dim)
+                        .child("Locked folders and projects will be permanently deleted. This cannot be undone. The rest of your library stays."),
+                );
+            }
+            if let Modal::RemoveLock = modal {
+                body = body.child(
+                    div()
+                        .p_3()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(theme.border)
+                        .bg(theme.field)
+                        .text_sm()
+                        .whitespace_normal()
+                        .text_color(theme.text_dim)
+                        .child("Locked folders and projects become ordinary items again. Undo history starts fresh and old automatic backups are cleared."),
+                );
+            }
             if !is_settings {
                 if is_new_project {
                     body = body.child(self.render_new_project_icon(cx));
@@ -2835,6 +3201,81 @@ impl FlowlistApp {
                         body = body.child(self.render_modal_field(index, cx));
                     }
                 }
+            }
+            if let Modal::Unlock { recovery, .. } = modal {
+                let recovery = *recovery;
+                let has_quick = crate::secrets::vault_key(&self.store.paths().root).is_some();
+                if has_quick {
+                    body = body.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .id("unlock-keychain")
+                                    .cursor_pointer()
+                                    .child(widgets::button(
+                                        theme,
+                                        format!("Unlock with {}", crate::secrets::STORE_LABEL),
+                                        false,
+                                    ))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        match this.try_quick_unlock(cx) {
+                                            Ok(()) => this.close_modal(cx),
+                                            Err(message) => {
+                                                this.modal_error = Some(message);
+                                                cx.notify();
+                                            }
+                                        }
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.text_faint)
+                                    .child("Quick unlock is remembered on this device."),
+                            ),
+                    );
+                }
+                let mut links = div().flex().items_center().justify_between().gap_2();
+                links = links.child(
+                    div()
+                        .id(if recovery { "unlock-passphrase-link" } else { "unlock-recovery-link" })
+                        .text_xs()
+                        .text_color(theme.accent)
+                        .cursor_pointer()
+                        .child(if recovery {
+                            "Use passphrase"
+                        } else {
+                            "Forgot passphrase? Use recovery key"
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(Modal::Unlock { input, recovery, .. }) =
+                                &mut this.modal
+                            {
+                                *recovery = !*recovery;
+                                input.clear();
+                            }
+                            this.modal_error = None;
+                            cx.notify();
+                        })),
+                );
+                links = links.child(
+                    div()
+                        .id("unlock-reset-link")
+                        .text_xs()
+                        .text_color(theme.danger)
+                        .cursor_pointer()
+                        .child("Reset lock…")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.modal = Some(Modal::ResetLock);
+                            this.modal_error = None;
+                            this.modal_focus = 0;
+                            cx.notify();
+                        })),
+                );
+                body = body.child(links);
             }
             if let Modal::RelativeNotification { event, .. } = modal {
                 let current = *event;
@@ -3475,6 +3916,17 @@ impl FlowlistApp {
                 "Paste JSON or TaskPaper here",
                 focused,
                 180.0,
+                cx.listener(move |this, hit: &widgets::TextHit, _, cx| {
+                    this.set_modal_cursor(index, hit.index, hit.extend, hit.click_count, cx);
+                }),
+            )
+            .into_any_element()
+        } else if modal.secret_field(index) {
+            widgets::secret_field_with_cursor(
+                theme,
+                buffer,
+                placeholder,
+                focused,
                 cx.listener(move |this, hit: &widgets::TextHit, _, cx| {
                     this.set_modal_cursor(index, hit.index, hit.extend, hit.click_count, cx);
                 }),
@@ -8267,6 +8719,7 @@ impl FlowlistApp {
             SettingsSection::Calendar => self.render_calendar_settings(cx),
             SettingsSection::Nearby => self.render_nearby_settings(cx),
             SettingsSection::Trash => self.render_trash_settings(cx),
+            SettingsSection::Privacy => self.render_privacy_settings(cx),
             SettingsSection::Mobile => self.render_mobile_settings(cx),
             SettingsSection::About => self.render_about_settings(cx),
         };
@@ -12278,7 +12731,7 @@ impl FlowlistApp {
                     .text_xs()
                     .text_color(theme.text_dim)
                     .child(icons::icon(Icon::Check, 11.0, theme.accent))
-                    .child(format!("Saved in {}", super::secrets::STORE_LABEL))
+                    .child(format!("Saved in {}", crate::secrets::STORE_LABEL))
                     .into_any_element()
             } else {
                 div().into_any_element()
@@ -12327,7 +12780,7 @@ impl FlowlistApp {
                         .text_color(theme.text_faint)
                         .child(format!(
                             "Stored in {}, never in your library. Schematic fallback without a valid key.",
-                            super::secrets::STORE_LABEL
+                            crate::secrets::STORE_LABEL
                         )),
                 )
                 .child(
@@ -12553,6 +13006,433 @@ impl FlowlistApp {
                 self.render_modal_field(4, cx),
             ))
             .child(self.render_archive_cleanup_rules(cx))
+            .into_any_element()
+    }
+
+    fn render_privacy_settings(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let has_vault = self.store.has_vault();
+        let unlocked = self.store.is_unlocked();
+        let show_names = self.locked_show_names;
+        let notify_locked = self.locked_notify_tasks;
+        let auto_minutes = self.lock_auto_minutes;
+        let quick_unlock = self.vault_quick_unlock;
+        let keychain_saved = crate::secrets::vault_key(&self.store.paths().root).is_some();
+        let mut locked_card = self.settings_card(
+            "Locked items",
+            Some("Locked folders and projects are encrypted at rest."),
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_0p5()
+                                .flex_1()
+                                .child(div().text_sm().child("Show locked item names"))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.text_faint)
+                                        .child("Otherwise locked rows read “Locked folder” or “Locked project”."),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .on_children_prepainted(self.theme_probe("privacy-show-names".to_string()))
+                                .id("privacy-show-names")
+                                .cursor_pointer()
+                                .child(widgets::switch(theme, show_names))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.locked_show_names = !this.locked_show_names;
+                                    let outcome = if this.locked_show_names {
+                                        this.store.set_public_locked_names(true)
+                                    } else {
+                                        this.store.set_public_locked_names(false)
+                                    };
+                                    match outcome {
+                                        Ok(true) => {}
+                                        Ok(false) => {
+                                            this.toast = Some(
+                                                "Unlock once to save titles for locked rows."
+                                                    .to_string(),
+                                            );
+                                        }
+                                        Err(error) => {
+                                            this.toast = Some(error.to_string());
+                                            this.locked_show_names = !this.locked_show_names;
+                                        }
+                                    }
+                                    this.save_session();
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(widgets::divider(theme))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_0p5()
+                                .flex_1()
+                                .child(div().text_sm().child("Notify for locked tasks"))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.text_faint)
+                                        .child("Off keeps due and full-screen reminders silent for locked tasks."),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .on_children_prepainted(self.theme_probe("privacy-notify-locked".to_string()))
+                                .id("privacy-notify-locked")
+                                .cursor_pointer()
+                                .child(widgets::switch(theme, notify_locked))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.locked_notify_tasks = !this.locked_notify_tasks;
+                                    this.notified_revision = None;
+                                    this.save_session();
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(widgets::divider(theme))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_0p5()
+                                .flex_1()
+                                .child(div().text_sm().child("Auto-lock"))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.text_faint)
+                                        .child("Also locks when Flowlist quits."),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .children([5u32, 15, 30, 60, 0].into_iter().map(|minutes| {
+                                    let active = auto_minutes == minutes;
+                                    div()
+                                        .id(super::sid(format!("privacy-auto-{minutes}")))
+                                        .h(px(24.))
+                                        .px_2()
+                                        .flex()
+                                        .items_center()
+                                        .rounded_md()
+                                        .border_1()
+                                        .border_color(if active {
+                                            theme.accent
+                                        } else {
+                                            theme.border
+                                        })
+                                        .bg(if active { theme.selection } else { theme.raised })
+                                        .text_xs()
+                                        .text_color(if active { theme.accent } else { theme.text_dim })
+                                        .cursor_pointer()
+                                        .hover(|style| style.bg(theme.hover))
+                                        .child(if minutes == 0 {
+                                            "Never".to_string()
+                                        } else {
+                                            format!("{minutes}m")
+                                        })
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.lock_auto_minutes = minutes;
+                                            if this.store.is_unlocked() {
+                                                this.vault_active_at =
+                                                    Some(std::time::Instant::now());
+                                            }
+                                            this.save_session();
+                                            cx.notify();
+                                        }))
+                                })),
+                        ),
+                ),
+        );
+
+        let mut vault_body = div().flex().flex_col().gap_2().w_full();
+        if !has_vault {
+            vault_body = vault_body.child(
+                div()
+                    .text_sm()
+                    .text_color(theme.text_dim)
+                    .child("No locked folders or projects."),
+            );
+            vault_body = vault_body.child(
+                div()
+                    .text_xs()
+                    .text_color(theme.text_faint)
+                    .child("Right-click a folder or project → Lock… to create a vault."),
+            );
+        } else {
+            let status_color = if unlocked { theme.accent } else { theme.text_dim };
+            vault_body = vault_body.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(icons::icon(
+                                if unlocked { Icon::LockOpen } else { Icon::Lock },
+                                14.0,
+                                status_color,
+                            ))
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(if unlocked { theme.accent } else { theme.text })
+                                    .child(if unlocked {
+                                        "Unlocked for this session"
+                                    } else {
+                                        "Locked"
+                                    }),
+                            ),
+                    )
+                    .child({
+                        if unlocked {
+                            div()
+                                .on_children_prepainted(self.theme_probe("privacy-lock-now".to_string()))
+                                .id("privacy-lock-now")
+                                .cursor_pointer()
+                                .child(widgets::button(theme, "Lock now", false))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    match this.lock_vault_now(cx) {
+                                        Ok(()) => {
+                                            this.toast = Some("Locked".to_string());
+                                        }
+                                        Err(error) => this.toast = Some(error),
+                                    }
+                                    cx.notify();
+                                }))
+                        } else {
+                            div()
+                                .on_children_prepainted(self.theme_probe("privacy-unlock".to_string()))
+                                .id("privacy-unlock")
+                                .cursor_pointer()
+                                .child(widgets::button(theme, "Unlock…", true))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.open_modal(Modal::unlock(), cx);
+                                }))
+                        }
+                    }),
+            );
+            vault_body = vault_body.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_0p5()
+                            .flex_1()
+                            .child(div().text_sm().child("Remember key for quick unlock"))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.text_faint)
+                                    .child(format!(
+                                        "Saved in {} on this device only.",
+                                        crate::secrets::STORE_LABEL
+                                    )),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .on_children_prepainted(self.theme_probe("privacy-quick-unlock".to_string()))
+                                .id("privacy-quick-unlock")
+                            .cursor_pointer()
+                            .child(widgets::switch(theme, quick_unlock))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.vault_quick_unlock = !this.vault_quick_unlock;
+                                if this.vault_quick_unlock {
+                                    if this.store.is_unlocked() {
+                                        this.remember_vault_key();
+                                    }
+                                } else {
+                                    this.forget_vault_key();
+                                }
+                                this.save_session();
+                                cx.notify();
+                            })),
+                    ),
+            );
+            vault_body = vault_body
+                .child(div()
+                    .text_xs()
+                    .text_color(theme.text_faint)
+                    .child(if unlocked {
+                        "Unlocked in this window. Manage the passphrase and recovery key below."
+                    } else {
+                        "Unlock the vault to change its passphrase, recovery key or lock."
+                    }))
+                .child(widgets::divider(theme))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .flex_wrap()
+                        .child({
+                            let mut button = div()
+                                .on_children_prepainted(self.theme_probe("privacy-change-passphrase".to_string()))
+                                .id("privacy-change-passphrase")
+                                .cursor_pointer()
+                                .child(widgets::button(theme, "Change passphrase…", false))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if this.store.is_unlocked() {
+                                        this.open_modal(Modal::change_passphrase(), cx);
+                                    } else {
+                                        this.toast = Some(
+                                            "Unlock the vault to change the passphrase."
+                                                .to_string(),
+                                        );
+                                        cx.notify();
+                                    }
+                                }));
+                            if !unlocked {
+                                button = button.opacity(0.55);
+                            }
+                            button
+                        })
+                        .child({
+                            let mut button = div()
+                                .on_children_prepainted(self.theme_probe("privacy-new-recovery".to_string()))
+                                .id("privacy-new-recovery")
+                                .cursor_pointer()
+                                .child(widgets::button(theme, "New recovery key…", false))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !this.store.is_unlocked() {
+                                        this.toast = Some(
+                                            "Unlock the vault to replace the recovery key."
+                                                .to_string(),
+                                        );
+                                        cx.notify();
+                                        return;
+                                    }
+                                    match this.store.regenerate_recovery() {
+                                        Ok(code) => {
+                                            this.modal = Some(Modal::RecoveryKey {
+                                                code,
+                                                acknowledged: false,
+                                                copied: false,
+                                            });
+                                            this.modal_focus = 0;
+                                            this.modal_error = None;
+                                        }
+                                        Err(error) => {
+                                            this.toast = Some(error.to_string());
+                                        }
+                                    }
+                                    cx.notify();
+                                }));
+                            if !unlocked {
+                                button = button.opacity(0.55);
+                            }
+                            button
+                        })
+                        .child({
+                            let mut button = div()
+                                .on_children_prepainted(self.theme_probe("privacy-remove-lock".to_string()))
+                                .id("privacy-remove-lock")
+                                .cursor_pointer()
+                                .child(widgets::button(theme, "Remove lock…", false))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !this.store.is_unlocked() {
+                                        this.toast = Some(
+                                            "Unlock the vault before removing the lock."
+                                                .to_string(),
+                                        );
+                                        cx.notify();
+                                        return;
+                                    }
+                                    this.modal = Some(Modal::RemoveLock);
+                                    this.modal_focus = 0;
+                                    this.modal_error = None;
+                                    cx.notify();
+                                }));
+                            if !unlocked {
+                                button = button.opacity(0.55);
+                            }
+                            button
+                        }),
+                );
+        }
+        let vault_card = self.settings_card("Vault", None, vault_body);
+        let reset_card = if has_vault {
+            self.danger_card(
+                "Forgot passphrase",
+                Some("Without the passphrase or recovery key, locked items can only be deleted."),
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_xs()
+                            .text_color(theme.text_faint)
+                            .child("This permanently deletes every locked item and keeps the rest of the library."),
+                    )
+                    .child(
+                        div()
+                            .on_children_prepainted(self.theme_probe("privacy-reset-lock".to_string()))
+                                .id("privacy-reset-lock")
+                            .cursor_pointer()
+                            .child(widgets::button(theme, "Reset lock…", false))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.modal = Some(Modal::ResetLock);
+                                this.modal_focus = 0;
+                                this.modal_error = None;
+                                cx.notify();
+                            })),
+                    ),
+            )
+        } else {
+            div().into_any_element()
+        };
+        let _ = keychain_saved;
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(locked_card)
+            .child(vault_card)
+            .when(has_vault, |this| this.child(reset_card))
             .into_any_element()
     }
 

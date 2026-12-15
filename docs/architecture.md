@@ -119,6 +119,20 @@ without a daemon.
 Filters are hand-written serde types so the JSON shape stays stable across
 versions and can be authored from the CLI or MCP.
 
+### Locked vault
+
+`vault.rs` defines the encrypted vault: a random 256-bit key encrypts a JSON
+payload of locked folders, projects, tasks and exclusive tags with
+XChaCha20-Poly1305. The key is wrapped by an Argon2id passphrase derivation and
+an optional one-time recovery key; both wraps live in the `vault` object of
+`data.json` and of each history entry. The clear `Db` contains only opaque
+container placeholders in `Db::locked` plus their positions in `root` and folder
+child order. While unlocked, the store merges the decrypted payload in memory
+and re-seals every save; history snapshots always store ciphertext and only
+labels without locked titles. Locking an existing item resets history and
+scrubs local automatic backups/journal copies containing plaintext. See
+`crates/flowlist-core/src/lock.rs`.
+
 ## Import and export
 
 `taskpaper.rs` implements a TaskPaper-compatible outline with fields for dates,

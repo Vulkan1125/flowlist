@@ -13,6 +13,7 @@ pub mod email;
 pub mod error;
 pub mod export;
 pub mod ids;
+pub mod lock;
 pub mod model;
 pub mod outline;
 pub mod parse;
@@ -24,5 +25,6 @@ pub mod stats;
 pub mod store;
 pub mod taskpaper;
 pub mod time;
+pub mod vault;
 
 pub use error::{Error, Result};

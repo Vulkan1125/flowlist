@@ -309,6 +309,13 @@ the section on screen.
   device-local API key stored in the system credential store, and the radius
   for tags with a location.
 - **Trash** — how long deleted tasks stay restorable (`0` keeps them forever).
+- **Privacy** — locked items: show locked titles (off by default), notify for
+  locked tasks (off by default), auto-lock interval (5/15/30/60 minutes or
+  never, default 15), quick unlock with the platform credential store, change
+  passphrase, new recovery key, Lock now, Remove lock and Reset lock. Right-click
+  a folder or project → Lock… to set up the vault; locked rows show a lock
+  glyph and an opaque placeholder unless titles are shown. Lost passphrase: use the
+  credential-store quick unlock, the one-time recovery key, or Reset lock (permanently deletes locked items).
 
 Theme, accent and window-button choices preview live on the whole window.
 Esc restores the theme, appearance, accent pair and window buttons
@@ -328,6 +335,14 @@ Nothing leaves the machine unless you export or sync the library yourself.
 Nearby map provider API keys live in the macOS Keychain (Windows Credential
 Manager on Windows), never in the library or session; the map requests only
 the selected provider's static tiles with the user's own key.
+
+Locked folders and projects are encrypted inside `data.json` and in every
+undo-history snapshot; the clear library keeps only opaque placeholders. The
+vault key is wrapped by the passphrase and an optional one-time recovery key;
+a device-local copy can live in the platform credential store for quick
+unlock. Locking an existing item scrubs old local history, journal and
+automatic backups that contained plaintext. External copies (Time Machine,
+manual exports made before locking) are not modified by Flowlist.
 
 ## Automation
 

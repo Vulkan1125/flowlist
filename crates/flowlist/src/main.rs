@@ -16,6 +16,7 @@ mod gui;
 
 mod mcp;
 mod render;
+mod secrets;
 mod serve;
 #[cfg(target_os = "windows")]
 mod single_instance;

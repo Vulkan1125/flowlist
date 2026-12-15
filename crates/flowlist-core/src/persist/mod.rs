@@ -14,6 +14,7 @@ use crate::db::Db;
 use crate::error::{Error, Result};
 use crate::paths::DataPaths;
 use crate::time::now;
+use crate::vault::Vault;
 
 pub const SCHEMA_VERSION: u32 = 1;
 
@@ -28,6 +29,9 @@ pub struct DataFile {
     pub updated_at: DateTime<Utc>,
     #[serde(default)]
     pub db: Db,
+    /// Encrypted locked folders/projects. Absent for libraries with no lock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault: Option<Vault>,
     /// Set when the primary data file could not be read and this state came
     /// from a backup snapshot. It stays in the recovered file so a later
     /// reader can tell that the state is a recovery, not a normal save.
@@ -46,6 +50,7 @@ impl DataFile {
             revision: 1,
             updated_at: now(),
             db,
+            vault: None,
             recovered_from: None,
         }
     }
@@ -60,7 +65,12 @@ pub struct HistoryEntry {
     /// snapshot and for histories written before revisions were recorded.
     #[serde(default)]
     pub revision: u64,
+    /// Clear database with locked items replaced by opaque placeholders.
     pub state: Db,
+    /// Encrypted locked records for this snapshot. History never stores
+    /// plaintext for locked items, even while the session is unlocked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault: Option<Vault>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -82,6 +92,21 @@ impl HistoryFile {
                 at: now(),
                 revision,
                 state: db.clone(),
+                vault: None,
+            }],
+            cursor: 0,
+        }
+    }
+
+    pub fn from_snapshot(label: &str, state: Db, vault: Option<Vault>, revision: u64) -> Self {
+        Self {
+            schema_version: SCHEMA_VERSION,
+            entries: vec![HistoryEntry {
+                label: label.to_string(),
+                at: now(),
+                revision,
+                state,
+                vault,
             }],
             cursor: 0,
         }
@@ -273,6 +298,47 @@ pub fn apply_transaction(paths: &DataPaths, transaction: &TransactionFile) -> Re
     save_history(paths, &transaction.history)?;
     clear_transaction(paths)?;
     Ok(())
+}
+
+/// Save the library without copying the previous file into `.bak` or the
+/// backup directory. Used when locking an existing item: the previous file is
+/// plaintext and must never be preserved as a backup.
+pub fn save_data_clean(paths: &DataPaths, file: &DataFile) -> Result<()> {
+    atomic::write_json_clean(&paths.data(), file)
+}
+
+pub fn save_history_clean(paths: &DataPaths, history: &HistoryFile) -> Result<()> {
+    atomic::write_json_clean(&paths.history(), history)
+}
+
+/// Delete every local copy that could still contain plaintext for a newly
+/// locked item: rolling `.bak` files, automatic snapshots, the journal and a
+/// pending transaction. External backups (Time Machine, manual exports) are
+/// outside Flowlist's reach.
+pub fn scrub_plaintext_copies(paths: &DataPaths) {
+    let root = &paths.root;
+    if let Ok(entries) = fs::read_dir(root) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            if name.starts_with("data.json.bak")
+                || name.starts_with("history.json.bak")
+                || name == "journal.jsonl"
+                || name == "transaction.json"
+            {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+    if let Ok(entries) = fs::read_dir(paths.backups_dir()) {
+        for entry in entries.flatten() {
+            if entry.path().is_file() {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
 }
 
 /// Preserve the pre-migration document before rewriting it.
