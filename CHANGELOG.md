@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Nearby map provider.** Settings → Nearby can use Apple Maps (built in, no
+  key) or a keyed provider (MapTiler, Mapbox). The API key is masked,
+  validated before saving, stored only in the device credential store (macOS
+  Keychain, Windows Credential Manager), and can be removed per provider. Keys
+  never enter the library, session, exports or logs. Keyed maps carry
+  attribution and fall back to the schematic distance rings when the key is
+  missing, rejected, rate-limited or the network is offline.
 - **Archive cleanup rules.** Settings → Trash can clean archived projects and
   completed tasks to Trash after a configurable number of days. The rules are
   off by default, run on launch and once a day, offer a Run now preview, and

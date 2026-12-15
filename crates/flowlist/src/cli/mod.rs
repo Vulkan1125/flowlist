@@ -4869,6 +4869,12 @@ fn settings_patch_from_pairs(db: &Db, values: &[String]) -> Result<SettingsPatch
                 }
                 patch.nearby_radius_km = Some(radius);
             }
+            "nearby_map_provider" => {
+                patch.nearby_map_provider = Some(
+                    flowlist_core::model::MapProvider::from_slug(value)
+                        .ok_or_else(|| anyhow!("nearby_map_provider must be apple, maptiler or mapbox"))?,
+                )
+            }
             "default_due_time" => patch.default_due_time = Some(parse_setting_time(value, &key)?),
             "default_defer_time" => {
                 patch.default_defer_time = Some(parse_setting_time(value, &key)?)

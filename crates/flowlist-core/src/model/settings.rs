@@ -38,6 +38,67 @@ impl ColumnAlign {
     }
 }
 
+/// Which service paints the Nearby map. The API key itself never lives in the
+/// library; each device keeps it in its own credential store.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MapProvider {
+    #[default]
+    Apple,
+    MapTiler,
+    Mapbox,
+}
+
+impl MapProvider {
+    pub const ALL: [Self; 3] = [Self::Apple, Self::MapTiler, Self::Mapbox];
+
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::Apple => "apple",
+            Self::MapTiler => "maptiler",
+            Self::Mapbox => "mapbox",
+        }
+    }
+
+    pub fn from_slug(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "apple" | "apple-maps" => Some(Self::Apple),
+            "maptiler" => Some(Self::MapTiler),
+            "mapbox" => Some(Self::Mapbox),
+            _ => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Apple => "Apple Maps",
+            Self::MapTiler => "MapTiler",
+            Self::Mapbox => "Mapbox",
+        }
+    }
+
+    pub fn requires_key(self) -> bool {
+        !matches!(self, Self::Apple)
+    }
+
+    /// Keychain account name for this provider's API key.
+    pub fn account(self) -> &'static str {
+        match self {
+            Self::Apple => "",
+            Self::MapTiler => "maptiler",
+            Self::Mapbox => "mapbox",
+        }
+    }
+
+    pub fn attribution(self) -> &'static str {
+        match self {
+            Self::Apple => "© Apple Maps",
+            Self::MapTiler => "© MapTiler © OpenStreetMap contributors",
+            Self::Mapbox => "© Mapbox © OpenStreetMap contributors",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     /// Default review interval applied to new projects, in days.
@@ -73,6 +134,10 @@ pub struct Settings {
     pub home_tag: Option<TagId>,
     #[serde(default = "default_nearby_radius")]
     pub nearby_radius_km: f64,
+    /// Which map service paints Nearby. Apple Maps is built in; keyed
+    /// providers read their API key from the device credential store.
+    #[serde(default)]
+    pub nearby_map_provider: MapProvider,
     /// Days a trashed task is kept before automatic permanent deletion.
     /// `0` keeps trash forever.
     #[serde(default = "default_trash_days")]
@@ -274,6 +339,7 @@ impl Default for Settings {
             current_location_name: None,
             home_tag: None,
             nearby_radius_km: default_nearby_radius(),
+            nearby_map_provider: MapProvider::Apple,
             trash_retention_days: default_trash_days(),
             sidebar: SidebarOptions::default(),
             forecast_due_counts: false,

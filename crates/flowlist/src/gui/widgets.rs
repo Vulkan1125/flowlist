@@ -106,7 +106,7 @@ pub fn text_field_with_trailer(
     focused: bool,
     trailer: f32,
 ) -> impl IntoElement {
-    text_field_inner(theme, buffer, placeholder, focused, trailer, None, true, false, None)
+    text_field_inner(theme, buffer, placeholder, focused, trailer, None, true, false, None, false)
 }
 
 /// A roomier field for sheet forms: taller, softer corners, a leading icon
@@ -130,6 +130,7 @@ pub fn dialog_text_field_with_cursor(
         true,
         true,
         leading,
+        false,
     )
 }
 
@@ -164,6 +165,31 @@ pub fn text_field_with_cursor(
         true,
         false,
         None,
+        false,
+    )
+}
+
+/// A masked field for secrets such as API keys. The buffer stays raw so
+/// selection, paste and editing behave like any other field; only the painted
+/// characters are replaced with dots.
+pub fn secret_field_with_cursor(
+    theme: Theme,
+    buffer: &TextBuffer,
+    placeholder: &str,
+    focused: bool,
+    on_cursor: impl Fn(&TextHit, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    text_field_inner(
+        theme,
+        buffer,
+        placeholder,
+        focused,
+        0.0,
+        Some(Rc::new(on_cursor)),
+        true,
+        false,
+        None,
+        true,
     )
 }
 
@@ -186,6 +212,7 @@ pub fn inline_text_field_with_cursor(
         false,
         false,
         None,
+        false,
     )
 }
 
@@ -199,15 +226,21 @@ fn text_field_inner(
     chrome: bool,
     dialog: bool,
     leading: Option<Icon>,
+    masked: bool,
 ) -> impl IntoElement {
     let chars: Vec<char> = buffer.text().chars().collect();
     let (start, end) = buffer.selection();
     let has_selection = start != end;
-    let before: String = chars[..start.min(chars.len())].iter().collect();
-    let selected: String = chars[start.min(chars.len())..end.min(chars.len())]
-        .iter()
-        .collect();
-    let after: String = chars[end.min(chars.len())..].iter().collect();
+    let visible = |slice: &[char]| -> String {
+        if masked {
+            slice.iter().map(|_| '•').collect()
+        } else {
+            slice.iter().collect()
+        }
+    };
+    let before: String = visible(&chars[..start.min(chars.len())]);
+    let selected: String = visible(&chars[start.min(chars.len())..end.min(chars.len())]);
+    let after: String = visible(&chars[end.min(chars.len())..]);
     let empty = chars.is_empty();
 
     // A transparent copy of the text gives click handling a real layout to

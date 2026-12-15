@@ -1230,6 +1230,34 @@ fn nearby_ranks_tagged_tasks_by_distance() {
 }
 
 #[test]
+fn nearby_map_provider_defaults_and_persists() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths).unwrap();
+    let provider = flowlist_core::model::MapProvider::default();
+    assert_eq!(provider, flowlist_core::model::MapProvider::Apple);
+    assert_eq!(
+        serde_json::to_string(&provider).unwrap(),
+        "\"apple\"",
+        "library JSON stores the provider slug, never a key"
+    );
+    store
+        .execute(Command::UpdateSettings(
+            flowlist_core::command::SettingsPatch {
+                nearby_map_provider: Some(flowlist_core::model::MapProvider::MapTiler),
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+    assert_eq!(
+        store.db().settings.nearby_map_provider,
+        flowlist_core::model::MapProvider::MapTiler
+    );
+    let json = flowlist_core::export::to_json(store.db()).unwrap();
+    assert!(json.contains("\"nearby_map_provider\": \"maptiler\""));
+    assert!(!json.contains("api_key"));
+}
+
+#[test]
 fn located_places_ignores_the_radius_and_ranks_from_an_optional_origin() {
     let (_dir, paths) = setup();
     let mut store = Store::open(paths).unwrap();

@@ -13,6 +13,7 @@ mod emoji;
 mod favicon;
 mod hotkey;
 mod i18n;
+mod secrets;
 mod icons;
 mod inspector;
 mod media;
@@ -853,6 +854,15 @@ struct ReorderAnimation {
     seq: u64,
 }
 
+/// A credential-store operation that temporarily owns the Nearby key
+/// controls. Keychain work always runs off the UI thread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum NearbyKeyBusy {
+    Checking,
+    Saving,
+    Removing,
+}
+
 pub struct FlowlistApp {
     store: Store,
     theme: Theme,
@@ -1006,6 +1016,16 @@ pub struct FlowlistApp {
     favicon_misses: Rc<RefCell<BTreeSet<String>>>,
     /// The Nearby map snapshot, pins and in-flight request.
     nearby_map: Rc<RefCell<nearby_map::MapState>>,
+    /// Keyed map providers whose API key lives in this device's credential
+    /// store. Only presence is remembered here, never the key itself.
+    nearby_key_present: std::collections::HashSet<nearby_map::NearbyProvider>,
+    /// Provider whose key is being checked, saved or removed, and any inline
+    /// feedback. All credential-store calls run off the UI thread.
+    nearby_key_busy: Option<(nearby_map::NearbyProvider, NearbyKeyBusy)>,
+    nearby_key_feedback: Option<(nearby_map::NearbyProvider, bool, String)>,
+    nearby_key_commit_after: bool,
+    nearby_key_request: u64,
+    nearby_key_presence_request: u64,
     /// A session-only place to look around Nearby from, without editing a tag
     /// or the saved location. The home it was opened under is remembered so a
     /// later home change does not leave a stale view in place.
@@ -1241,6 +1261,8 @@ pub struct FlowlistApp {
     /// Columns alignment menu, painted as a root dropdown. `Some(true)` edits
     /// the header alignment, `Some(false)` the value alignment.
     settings_align_menu: Option<bool>,
+    /// Nearby map provider menu, painted as a root dropdown.
+    settings_provider_menu_open: bool,
     /// Last time this device checked for a dismissal from the other device.
     reminder_polled_at: Option<Instant>,
     /// The backdrop of the last test reminder, for the GUI probe.
@@ -1741,6 +1763,12 @@ impl FlowlistApp {
             favicon_requests: Rc::new(RefCell::new(BTreeSet::new())),
             favicon_misses: Rc::new(RefCell::new(BTreeSet::new())),
             nearby_map: Rc::new(RefCell::new(nearby_map::MapState::default())),
+            nearby_key_present: std::collections::HashSet::new(),
+            nearby_key_busy: None,
+            nearby_key_feedback: None,
+            nearby_key_commit_after: false,
+            nearby_key_request: 0,
+            nearby_key_presence_request: 0,
             nearby_view: None,
             nearby_view_home: None,
             nearby_all: false,
@@ -1850,6 +1878,7 @@ impl FlowlistApp {
             settings_cleanup_projects_anchor: Rc::new(Cell::new(None)),
             settings_cleanup_tasks_anchor: Rc::new(Cell::new(None)),
             settings_align_menu: None,
+            settings_provider_menu_open: false,
             reminder_polled_at: None,
             last_reminder_backdrop: None,
             reminder_background,
@@ -7755,6 +7784,13 @@ impl FlowlistApp {
         self.settings_cleanup_projects_anchor.set(None);
         self.settings_cleanup_tasks_anchor.set(None);
         self.settings_align_menu = None;
+        self.settings_provider_menu_open = false;
+        if self.nearby_key_busy.is_some() {
+            self.nearby_key_busy = None;
+            self.nearby_key_request += 1;
+        }
+        self.nearby_key_commit_after = false;
+        self.nearby_key_feedback = None;
         self.sidebar_menu = None;
         self.focus = FocusArea::Modal;
         // A sheet belongs to the window rather than a field session, so the
@@ -7793,6 +7829,14 @@ impl FlowlistApp {
         self.settings_cleanup_days_menu = None;
         self.settings_cleanup_projects_anchor.set(None);
         self.settings_cleanup_tasks_anchor.set(None);
+        self.settings_align_menu = None;
+        self.settings_provider_menu_open = false;
+        if self.nearby_key_busy.is_some() {
+            self.nearby_key_busy = None;
+            self.nearby_key_request += 1;
+        }
+        self.nearby_key_commit_after = false;
+        self.nearby_key_feedback = None;
         self.pending_modal = None;
         self.modal_error = None;
         self.pending_emails.clear();
@@ -7810,7 +7854,303 @@ impl FlowlistApp {
         cx.notify();
     }
 
+    pub(super) fn nearby_key_busy(
+        &self,
+        provider: nearby_map::NearbyProvider,
+    ) -> Option<NearbyKeyBusy> {
+        self.nearby_key_busy
+            .and_then(|(busy_provider, kind)| (busy_provider == provider).then_some(kind))
+    }
+
+    /// Refresh the device-local key presence when Nearby settings opens. The
+    /// credential store is read on a worker thread; the key never enters the
+    /// library, session, or UI thread state.
+    pub(super) fn refresh_nearby_keys(&mut self, cx: &mut Context<Self>) {
+        self.nearby_key_presence_request += 1;
+        let request = self.nearby_key_presence_request;
+        let (sender, receiver) = futures::channel::oneshot::channel();
+        std::thread::spawn(move || {
+            let present: Vec<nearby_map::NearbyProvider> = nearby_map::NearbyProvider::ALL
+                .iter()
+                .copied()
+                .filter(|provider| provider.requires_key() && nearby_map::key_present(*provider))
+                .collect();
+            let _ = sender.send(present);
+        });
+        cx.spawn(async move |this, cx| {
+            let present = receiver.await.unwrap_or_default();
+            this.update(cx, |app, cx| {
+                if app.nearby_key_presence_request != request {
+                    return;
+                }
+                app.nearby_key_present = present.into_iter().collect();
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Drop the current map image and in-flight request so the next Nearby
+    /// repaint asks the selected provider (or falls back to the schematic).
+    pub(super) fn invalidate_nearby_map(&mut self) {
+        let mut state = self.nearby_map.borrow_mut();
+        let snapshotter = state.snapshotter;
+        state.snapshotter = 0;
+        state.request += 1;
+        state.image = None;
+        state.key = None;
+        state.pending = None;
+        state.offset = None;
+        state.drag_start = None;
+        state.failure = None;
+        state.zoom_settle = None;
+        state.cache.clear();
+        drop(state);
+        if snapshotter != 0 {
+            nearby_map::cancel(snapshotter);
+        }
+    }
+
+    pub(super) fn remove_nearby_key(
+        &mut self,
+        provider: nearby_map::NearbyProvider,
+        cx: &mut Context<Self>,
+    ) {
+        if !provider.requires_key() || self.nearby_key_busy.is_some() {
+            return;
+        }
+        self.nearby_key_busy = Some((provider, NearbyKeyBusy::Removing));
+        self.nearby_key_feedback = None;
+        cx.notify();
+        let (sender, receiver) = futures::channel::oneshot::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(secrets::delete(provider.account()));
+        });
+        cx.spawn(async move |this, cx| {
+            let result = receiver
+                .await
+                .unwrap_or_else(|_| Err("The key removal was interrupted.".to_string()));
+            this.update(cx, |app, cx| {
+                if app.nearby_key_busy == Some((provider, NearbyKeyBusy::Removing)) {
+                    app.nearby_key_busy = None;
+                }
+                let visible = matches!(
+                    &app.modal,
+                    Some(modals::Modal::Settings { map_provider, .. })
+                        if *map_provider == provider
+                );
+                match result {
+                    Ok(()) => {
+                        app.nearby_key_presence_request += 1;
+                        app.nearby_key_present.remove(&provider);
+                        if let Some(modals::Modal::Settings {
+                            map_provider,
+                            api_key,
+                            ..
+                        }) = &mut app.modal
+                            && *map_provider == provider
+                        {
+                            api_key.clear();
+                        }
+                        if visible {
+                            app.nearby_key_feedback =
+                                Some((provider, true, "Key removed.".to_string()));
+                        }
+                        app.invalidate_nearby_map();
+                    }
+                    Err(message) => {
+                        if visible {
+                            app.nearby_key_feedback = Some((provider, false, message));
+                        }
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Validate the key from Settings, then store it in the device credential
+    /// store. Network and keychain work stay off the UI thread; a successful
+    /// modal Save waits for both steps and then commits.
+    pub(super) fn start_save_nearby_key(&mut self, commit_after: bool, cx: &mut Context<Self>) {
+        let (provider, key) = {
+            let Some(modals::Modal::Settings {
+                map_provider,
+                api_key,
+                ..
+            }) = &self.modal
+            else {
+                return;
+            };
+            let provider = *map_provider;
+            if !provider.requires_key() {
+                return;
+            }
+            (provider, api_key.text().trim().to_string())
+        };
+        if self.nearby_key_busy.is_some() {
+            return;
+        }
+        if key.is_empty() {
+            self.nearby_key_feedback =
+                Some((provider, false, "Paste an API key first.".to_string()));
+            if let Some(modals::Modal::Settings { section, .. }) = &mut self.modal {
+                *section = modals::SettingsSection::Nearby;
+            }
+            self.modal_focus = 8;
+            cx.notify();
+            return;
+        }
+        self.nearby_key_request += 1;
+        let request = self.nearby_key_request;
+        self.nearby_key_busy = Some((provider, NearbyKeyBusy::Checking));
+        self.nearby_key_feedback = None;
+        self.nearby_key_commit_after = commit_after;
+        cx.notify();
+
+        let (sender, receiver) = futures::channel::oneshot::channel();
+        let probe = key.clone();
+        std::thread::spawn(move || {
+            let result = nearby_map::validate_key(provider, &probe);
+            let _ = sender.send(result);
+        });
+        cx.spawn(async move |this, cx| {
+            let result = receiver
+                .await
+                .unwrap_or_else(|_| Err("The key check was interrupted.".to_string()));
+            let proceed = this
+                .update(cx, |app, cx| {
+                    if app.nearby_key_request != request {
+                        return false;
+                    }
+                    let still_open = matches!(
+                        &app.modal,
+                        Some(modals::Modal::Settings { map_provider, .. })
+                            if *map_provider == provider
+                    );
+                    match result {
+                        Ok(()) if still_open => {
+                            app.nearby_key_busy =
+                                Some((provider, NearbyKeyBusy::Saving));
+                            cx.notify();
+                            true
+                        }
+                        Ok(()) => {
+                            app.nearby_key_busy = None;
+                            app.nearby_key_commit_after = false;
+                            cx.notify();
+                            false
+                        }
+                        Err(message) => {
+                            app.nearby_key_busy = None;
+                            app.nearby_key_commit_after = false;
+                            if still_open {
+                                app.nearby_key_feedback = Some((provider, false, message));
+                                if let Some(modals::Modal::Settings { section, .. }) =
+                                    &mut app.modal
+                                    && *section != modals::SettingsSection::Nearby
+                                {
+                                    *section = modals::SettingsSection::Nearby;
+                                    app.modal_focus = 8;
+                                    app.settings_toggle_boxes.borrow_mut().clear();
+                                }
+                            }
+                            cx.notify();
+                            false
+                        }
+                    }
+                })
+                .unwrap_or(false);
+            if !proceed {
+                return;
+            }
+            let (sender, receiver) = futures::channel::oneshot::channel();
+            let key_to_store = key.clone();
+            std::thread::spawn(move || {
+                let _ = sender.send(secrets::set(provider.account(), &key_to_store));
+            });
+            let save_result = receiver
+                .await
+                .unwrap_or_else(|_| Err("The key could not be saved.".to_string()));
+            this.update(cx, |app, cx| {
+                if save_result.is_ok() {
+                    app.nearby_key_presence_request += 1;
+                    app.nearby_key_present.insert(provider);
+                    app.invalidate_nearby_map();
+                }
+                if app.nearby_key_request != request {
+                    return;
+                }
+                app.nearby_key_busy = None;
+                let commit_after = app.nearby_key_commit_after;
+                app.nearby_key_commit_after = false;
+                let still_open = matches!(
+                    &app.modal,
+                    Some(modals::Modal::Settings { map_provider, .. })
+                        if *map_provider == provider
+                );
+                match save_result {
+                    Ok(()) => {
+                        if still_open {
+                            if let Some(modals::Modal::Settings { api_key, .. }) =
+                                &mut app.modal
+                            {
+                                api_key.clear();
+                            }
+                            app.nearby_key_feedback = Some((
+                                provider,
+                                true,
+                                format!("Key saved in {}.", secrets::STORE_LABEL),
+                            ));
+                            if commit_after {
+                                app.commit_modal(cx);
+                            } else {
+                                cx.notify();
+                            }
+                        } else {
+                            cx.notify();
+                        }
+                    }
+                    Err(message) => {
+                        if still_open {
+                            app.nearby_key_feedback = Some((provider, false, message));
+                            if let Some(modals::Modal::Settings { section, .. }) =
+                                &mut app.modal
+                                && *section != modals::SettingsSection::Nearby
+                            {
+                                *section = modals::SettingsSection::Nearby;
+                                app.modal_focus = 8;
+                                app.settings_toggle_boxes.borrow_mut().clear();
+                            }
+                        }
+                        cx.notify();
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn commit_modal(&mut self, cx: &mut Context<Self>) {
+        if let Some(modals::Modal::Settings {
+            map_provider,
+            api_key,
+            ..
+        }) = &self.modal
+            && map_provider.requires_key()
+            && !api_key.text().trim().is_empty()
+        {
+            if self.nearby_key_busy.is_some() {
+                self.nearby_key_commit_after = true;
+            } else {
+                self.start_save_nearby_key(true, cx);
+            }
+            return;
+        }
         let Some(modal) = self.modal.take() else {
             return;
         };
@@ -8491,6 +8831,7 @@ impl FlowlistApp {
                 changed_days,
                 due_soon_days,
                 radius,
+                map_provider,
                 trash_days,
                 vim_mode,
                 notifications,
@@ -8593,12 +8934,14 @@ impl FlowlistApp {
                             .ok_or_else(|| format!("Tag not found: {tag_path}"))?,
                     )
                 };
+                let previous_map_provider = self.store.db().settings.nearby_map_provider;
                 self.execute(Command::UpdateSettings(SettingsPatch {
                     default_review_days: Some(review),
                     show_completed_days: Some(completed),
                     changed_days: Some(changed),
                     due_soon_days: Some(due_soon),
                     nearby_radius_km: Some(radius),
+                    nearby_map_provider: Some(*map_provider),
                     trash_retention_days: Some(trash),
                     forecast_due_counts: Some(*forecast_due_counts),
                     auto_archive_closed_projects: Some(*auto_archive),
@@ -8614,6 +8957,9 @@ impl FlowlistApp {
                     sidebar: Some(sidebar.clone()),
                     ..Default::default()
                 }));
+                if previous_map_provider != *map_provider {
+                    self.invalidate_nearby_map();
+                }
                 if let Err(error) = self.store.sweep_trash() {
                     self.toast = Some(format!("Could not empty expired trash: {error}"));
                 }
@@ -9543,8 +9889,19 @@ impl FlowlistApp {
                         // Settings only tabs through the fields in the section
                         // on screen; the other defaults stay hidden.
                         let indices: Vec<usize> = match &self.modal {
-                            Some(modals::Modal::Settings { section, .. }) => {
-                                section.fields().to_vec()
+                            Some(modals::Modal::Settings {
+                                section,
+                                map_provider,
+                                ..
+                            }) => {
+                                let mut indices = section.fields().to_vec();
+                                if *section == modals::SettingsSection::Nearby
+                                    && map_provider.requires_key()
+                                {
+                                    indices.push(8);
+                                }
+                                indices.sort_unstable();
+                                indices
                             }
                             Some(modal) => (0..modal.field_count())
                                 .filter(|index| modal.field(*index).is_some())
@@ -9571,6 +9928,11 @@ impl FlowlistApp {
             }
             // Modals without text fields still need Escape and Return.
             if stroke.key == "escape" {
+                if self.settings_provider_menu_open {
+                    self.settings_provider_menu_open = false;
+                    cx.notify();
+                    return;
+                }
                 if self.settings_align_menu.is_some() {
                     self.settings_align_menu = None;
                     cx.notify();
@@ -12050,12 +12412,29 @@ impl FlowlistApp {
             let (start, end) = self.field.selection();
             [start, end]
         };
+        let nearby_key = serde_json::json!({
+            "present": self
+                .nearby_key_present
+                .iter()
+                .map(|provider| provider.slug())
+                .collect::<Vec<_>>(),
+            "busy": self.nearby_key_busy.map(|(provider, kind)| format!("{}:{kind:?}", provider.slug())),
+            "feedback": self.nearby_key_feedback.as_ref().map(
+                |(provider, ok, message)| serde_json::json!({
+                    "provider": provider.slug(),
+                    "ok": ok,
+                    "message": message,
+                }),
+            ),
+        });
         let nearby_map = {
             let map = self.nearby_map.borrow();
             serde_json::json!({
                 "loaded": map.image.is_some(),
                 "pending": map.pending.is_some(),
-                "failed": map.failed,
+                "failed": map.failure.is_some(),
+                "failure": map.failure.map(|error| format!("{error:?}")),
+                "provider": map.key.map(|key| key.provider.slug()),
                 "pins": map.image.as_ref().map_or(0, |image| image.pins.len()),
                 "image": map.image.as_ref().map(|image| [image.width, image.height]),
                 "key": map.key.map(|key| [key.width, key.height]),
@@ -12069,6 +12448,7 @@ impl FlowlistApp {
             })
         };
         let mut state = serde_json::json!({
+            "nearby_key": nearby_key,
             "view": self.view.key(),
             "focus_targets": self
                 .focus_targets
@@ -12293,9 +12673,14 @@ impl FlowlistApp {
             Some(modal) => (0..modal.field_count())
                 .filter(|index| modal.field(*index).is_some())
                 .map(|index| {
+                    let label = modal.field_label(index);
                     serde_json::json!({
-                        "label": modal.field_label(index),
-                        "text": modal.field(index).map(|buffer| buffer.text().to_string()),
+                        "label": label,
+                        "text": if label == "API key" {
+                            "<redacted>".to_string()
+                        } else {
+                            modal.field(index).map(|buffer| buffer.text().to_string()).unwrap_or_default()
+                        },
                     })
                 })
                 .collect::<Vec<_>>(),
@@ -13932,6 +14317,9 @@ impl Render for FlowlistApp {
             root = root.child(layer);
         }
         if let Some(layer) = self.render_settings_cleanup_days_menu_layer(cx) {
+            root = root.child(layer);
+        }
+        if let Some(layer) = self.render_settings_map_provider_menu_layer(cx) {
             root = root.child(layer);
         }
         if let Some(layer) = self.render_view_menu_layer(cx) {

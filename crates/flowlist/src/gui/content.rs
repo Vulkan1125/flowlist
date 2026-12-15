@@ -6899,6 +6899,7 @@ impl FlowlistApp {
         } * zoom.max(0.05) as f64;
         if origin.is_some() || !places.is_empty() {
             let key = nearby_map::MapKey {
+                provider: db.settings.nearby_map_provider,
                 center: map_center,
                 span_km: map_span,
                 span_deg,
@@ -7221,7 +7222,7 @@ impl FlowlistApp {
             current.key = Some(key);
             current.offset = None;
             current.drag_start = None;
-            current.failed = false;
+            current.failure = None;
             return;
         }
         if current.key == Some(key) || current.pending == Some(key) {
@@ -7234,7 +7235,7 @@ impl FlowlistApp {
         current.request += 1;
         let request = current.request;
         current.pending = Some(key);
-        current.failed = false;
+        current.failure = None;
         drop(current);
 
         let started = std::time::Instant::now();
@@ -7250,13 +7251,16 @@ impl FlowlistApp {
         let Some((snapshotter, receiver)) = nearby_map::start(key, pins, overscan) else {
             let mut current = state.borrow_mut();
             current.pending = None;
-            current.failed = true;
+            current.key = Some(key);
+            current.failure = Some(nearby_map::MapError::Unavailable);
             return;
         };
         state.borrow_mut().snapshotter = snapshotter;
 
         cx.spawn(async move |this, cx| {
-            let payload = receiver.await.ok().flatten();
+            let payload = receiver
+                .await
+                .unwrap_or(Err(nearby_map::MapError::Unavailable));
             nearby_map::release(snapshotter);
             this.update(cx, |_app, cx| {
                 let mut current = state.borrow_mut();
@@ -7274,7 +7278,8 @@ impl FlowlistApp {
                     current.overscan
                 };
                 match payload {
-                    Some(payload) => {
+                    Ok(payload) => {
+                        current.failure = None;
                         current.image = Some(std::sync::Arc::new(nearby_map::MapImage {
                             image: std::sync::Arc::new(nearby_map::image(payload.bytes)),
                             width: payload.width,
@@ -7282,6 +7287,7 @@ impl FlowlistApp {
                             pins: payload.pins,
                             center: key.center,
                             span_km: key.span_km,
+                            attribution: payload.attribution,
                         }));
                         current.key = Some(key);
                         current.offset = None;
@@ -7299,7 +7305,12 @@ impl FlowlistApp {
                             }
                         }
                     }
-                    None => current.failed = true,
+                    Err(error) => {
+                        // Hold the failed key so the frame loop does not ask
+                        // again until the provider, key, or view changes.
+                        current.key = Some(key);
+                        current.failure = Some(error);
+                    }
                 }
                 cx.notify();
             })
@@ -7318,12 +7329,12 @@ impl FlowlistApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.theme;
-        let (image, pending, failed, stored_offset) = {
+        let (image, pending, failure, stored_offset) = {
             let state = self.nearby_map.borrow();
             (
                 state.image.clone(),
                 state.pending.is_some(),
-                state.failed,
+                state.failure,
                 state.offset,
             )
         };
@@ -7548,19 +7559,41 @@ impl FlowlistApp {
                     .child("Loading map…"),
             );
         }
-        if failed && image.is_none() {
+        if let Some(failure) = failure
+            && image.is_none()
+        {
+            let provider = self.store.db().settings.nearby_map_provider;
+            let (message, color) = match failure {
+                nearby_map::MapError::MissingKey => (
+                    format!("Add a {} key in Settings", provider.label()),
+                    theme.text_dim,
+                ),
+                nearby_map::MapError::InvalidKey => (
+                    format!("{} key was rejected", provider.label()),
+                    theme.warning,
+                ),
+                nearby_map::MapError::RateLimited => (
+                    format!("{} is rate-limiting requests", provider.label()),
+                    theme.warning,
+                ),
+                nearby_map::MapError::Unavailable => {
+                    ("Map needs a connection".to_string(), theme.warning)
+                }
+            };
             map = map.child(
                 div()
                     .absolute()
-                    .bottom(px(8.))
-                    .left(px(8.))
+                    .bottom(px(74.))
+                    .left(px(10.))
                     .px_2()
                     .py_1()
                     .rounded_md()
                     .bg(theme.raised)
+                    .border_1()
+                    .border_color(theme.border_soft)
                     .text_xs()
-                    .text_color(theme.warning)
-                    .child("Map needs a connection"),
+                    .text_color(color)
+                    .child(message),
             );
         }
         let zoom_in = self.nearby_map.clone();
@@ -7663,11 +7696,11 @@ impl FlowlistApp {
                 .bottom(px(74.))
                 .text_xs()
                 .text_color(theme.text_faint)
-                .child(if image.is_some() {
-                    "© Apple Maps"
-                } else {
-                    "Distance view"
-                }),
+                .child(
+                    image
+                        .as_ref()
+                        .map_or("Distance view", |image| image.attribution),
+                ),
         );
         map.into_any_element()
     }
