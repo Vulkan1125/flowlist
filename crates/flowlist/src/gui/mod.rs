@@ -861,6 +861,9 @@ pub struct FlowlistApp {
     language: i18n::Language,
     /// Solid chrome: opaque surfaces and no native blur backdrop.
     solid_chrome: bool,
+    /// Optional archive cleanup rules, per device.
+    cleanup_projects_days: Option<u32>,
+    cleanup_tasks_days: Option<u32>,
     /// Whether the native blur view has been hidden for solid chrome.
     blur_view_hidden: bool,
     /// The palette last pushed as the native solid window background.
@@ -1230,6 +1233,11 @@ pub struct FlowlistApp {
     /// The Settings language dropdown and the trigger it hangs from.
     settings_language_open: bool,
     settings_language_anchor: Rc<Cell<Option<Bounds<gpui::Pixels>>>>,
+    /// The Settings cleanup-days picker: `Some(true)` for projects, `false`
+    /// for completed tasks.
+    settings_cleanup_days_menu: Option<bool>,
+    settings_cleanup_projects_anchor: Rc<Cell<Option<Bounds<gpui::Pixels>>>>,
+    settings_cleanup_tasks_anchor: Rc<Cell<Option<Bounds<gpui::Pixels>>>>,
     /// Columns alignment menu, painted as a root dropdown. `Some(true)` edits
     /// the header alignment, `Some(false)` the value alignment.
     settings_align_menu: Option<bool>,
@@ -1492,6 +1500,8 @@ impl FlowlistApp {
         let language = session.language();
         let language_needs_save = session.language.is_none();
         let solid_chrome = session.solid_chrome.unwrap_or(false);
+        let cleanup_projects_days = session.cleanup_projects_days;
+        let cleanup_tasks_days = session.cleanup_tasks_days;
         let (theme_kind, theme_appearance) = session.theme_choice();
         let plain_accent_light = session.plain_accent(theme::Appearance::Light);
         let plain_accent_dark = session.plain_accent(theme::Appearance::Dark);
@@ -1604,8 +1614,14 @@ impl FlowlistApp {
         notifications::refresh_permission();
 
         cx.spawn(async move |this, cx| {
+            let mut cleanup_day: Option<chrono::NaiveDate> = None;
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
+                let today = local_date(now());
+                let run_cleanup = cleanup_day != Some(today);
+                if run_cleanup {
+                    cleanup_day = Some(today);
+                }
                 let alive = this.update(cx, |this, cx| {
                     if this.due_notifications
                         || matches!(this.modal, Some(modals::Modal::Settings { .. }))
@@ -1627,6 +1643,9 @@ impl FlowlistApp {
                     notifications::tick();
                     this.check_fullscreen_reminders(cx);
                     this.poll_remote_reminder_dismissals(cx);
+                    if run_cleanup && this.run_archive_cleanup_rules(false) {
+                        cx.notify();
+                    }
                 });
                 if alive.is_err() {
                     break;
@@ -1648,6 +1667,8 @@ impl FlowlistApp {
             theme,
             language,
             solid_chrome,
+            cleanup_projects_days,
+            cleanup_tasks_days,
             blur_view_hidden: false,
             solid_bg: None,
             app_icon,
@@ -1825,6 +1846,9 @@ impl FlowlistApp {
             settings_layout_menu_open: false,
             settings_language_open: false,
             settings_language_anchor: Rc::new(Cell::new(None)),
+            settings_cleanup_days_menu: None,
+            settings_cleanup_projects_anchor: Rc::new(Cell::new(None)),
+            settings_cleanup_tasks_anchor: Rc::new(Cell::new(None)),
             settings_align_menu: None,
             reminder_polled_at: None,
             last_reminder_backdrop: None,
@@ -2413,6 +2437,8 @@ impl FlowlistApp {
             appearance: Some(self.theme.appearance().slug().to_string()),
             language: Some(self.language.slug().to_string()),
             solid_chrome: Some(self.solid_chrome),
+            cleanup_projects_days: self.cleanup_projects_days,
+            cleanup_tasks_days: self.cleanup_tasks_days,
             plain_accent_light: self.plain_accent_light.map(theme::hex),
             plain_accent_dark: self.plain_accent_dark.map(theme::hex),
             window: self.window_size,
@@ -7725,6 +7751,9 @@ impl FlowlistApp {
         self.settings_layout_menu_open = false;
         self.settings_language_open = false;
         self.settings_language_anchor.set(None);
+        self.settings_cleanup_days_menu = None;
+        self.settings_cleanup_projects_anchor.set(None);
+        self.settings_cleanup_tasks_anchor.set(None);
         self.settings_align_menu = None;
         self.sidebar_menu = None;
         self.focus = FocusArea::Modal;
@@ -7761,6 +7790,9 @@ impl FlowlistApp {
         self.modal_focus = 0;
         self.settings_language_open = false;
         self.settings_language_anchor.set(None);
+        self.settings_cleanup_days_menu = None;
+        self.settings_cleanup_projects_anchor.set(None);
+        self.settings_cleanup_tasks_anchor.set(None);
         self.pending_modal = None;
         self.modal_error = None;
         self.pending_emails.clear();
@@ -13897,6 +13929,9 @@ impl Render for FlowlistApp {
             root = root.child(layer);
         }
         if let Some(layer) = self.render_settings_language_menu_layer(cx) {
+            root = root.child(layer);
+        }
+        if let Some(layer) = self.render_settings_cleanup_days_menu_layer(cx) {
             root = root.child(layer);
         }
         if let Some(layer) = self.render_view_menu_layer(cx) {

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Archive cleanup rules.** Settings → Trash can clean archived projects and
+  completed tasks to Trash after a configurable number of days. The rules are
+  off by default, run on launch and once a day, offer a Run now preview, and
+  each move can be undone.
+
 ## 0.14.3
 
 A macOS patch for solid chrome and Settings polish.

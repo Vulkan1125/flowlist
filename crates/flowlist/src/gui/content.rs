@@ -4182,6 +4182,51 @@ impl FlowlistApp {
     /// Move old archived projects or completed tasks out of the working set.
     /// Both paths go through the command layer, so one Undo restores the
     /// whole batch. Thirty days is the default policy for this first pass.
+    /// Apply the per-device archive cleanup rules. Called once at launch,
+    /// when the calendar day changes, and by Settings → Run now. Each move is
+    /// a normal history entry, so Cmd+Z brings it back.
+    pub(super) fn run_archive_cleanup_rules(&mut self, manual: bool) -> bool {
+        let plan = flowlist_core::archive_rules::plan(
+            self.store.db(),
+            now(),
+            self.cleanup_projects_days,
+            self.cleanup_tasks_days,
+        );
+        let project_count = plan.projects.len();
+        let task_count = plan.tasks.len();
+        let mut moved = false;
+        if !plan.tasks.is_empty() {
+            self.execute(Command::DeleteTasks { ids: plan.tasks });
+            moved = true;
+        }
+        if !plan.projects.is_empty() {
+            self.execute(Command::DeleteContainers {
+                projects: plan.projects,
+                folders: Vec::new(),
+            });
+            moved = true;
+        }
+        if moved {
+            let mut parts = Vec::new();
+            if project_count > 0 {
+                parts.push(format!(
+                    "{project_count} archived {}",
+                    if project_count == 1 { "project" } else { "projects" }
+                ));
+            }
+            if task_count > 0 {
+                parts.push(format!(
+                    "{task_count} completed {}",
+                    if task_count == 1 { "task" } else { "tasks" }
+                ));
+            }
+            self.toast = Some(format!("Cleanup rules moved {} to Trash", parts.join(" and ")));
+        } else if manual {
+            self.toast = Some("Nothing to clean up right now".to_string());
+        }
+        moved
+    }
+
     fn cleanup_old_items(&mut self, cx: &mut Context<Self>) {
         let cutoff = now() - Duration::days(30);
         match &self.view {
