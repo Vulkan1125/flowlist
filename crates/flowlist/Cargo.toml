@@ -33,6 +33,7 @@ serde_json.workspace = true
 gpui = { workspace = true, optional = true }
 image.workspace = true
 ureq.workspace = true
+keyring = { version = "3.6", default-features = false, features = ["apple-native", "windows-native", "sync-secret-service"] }
 unicode-width.workspace = true
 terminal_size.workspace = true
 

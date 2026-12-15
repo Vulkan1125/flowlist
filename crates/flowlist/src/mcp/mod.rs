@@ -2137,6 +2137,7 @@ fn tool_definitions() -> Vec<Value> {
                     "default_defer_time": s("HH:MM or null"),
                     "current_location": s("lat,lon or an object with lat and lon, or null"),
                     "nearby_radius_km": json!({"type": "number", "description": "Nearby radius in kilometres"}),
+                    "nearby_map_provider": json!({"type": "string", "enum": ["apple", "maptiler", "mapbox"], "description": "Nearby base map service; API keys stay in the device credential store"}),
                     "trash_retention_days": n("0 keeps Trash forever"),
                     "forecast_due_counts": b("Count only due work in Forecast badges"),
                     "forecast_tag": s("Tag path whose undated actions enter Forecast, or null"),
@@ -2521,6 +2522,15 @@ fn settings_patch(args: &Value, db: &Db) -> Result<SettingsPatch> {
             bail!("nearby_radius_km must be greater than zero");
         }
         patch.nearby_radius_km = Some(radius);
+    }
+    if let Some(value) = args.get("nearby_map_provider").filter(|value| !value.is_null()) {
+        let slug = value
+            .as_str()
+            .ok_or_else(|| anyhow!("nearby_map_provider must be a string"))?;
+        patch.nearby_map_provider = Some(
+            flowlist_core::model::MapProvider::from_slug(slug)
+                .ok_or_else(|| anyhow!("nearby_map_provider must be apple, maptiler or mapbox"))?,
+        );
     }
     if args.get("forecast_tag").is_some() {
         patch.forecast_tag = Some(match string_arg(args, "forecast_tag")? {

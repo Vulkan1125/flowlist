@@ -283,6 +283,7 @@ pub struct SettingsPatch {
     #[serde(deserialize_with = "deserialize_double_option")]
     pub home_tag: Option<Option<TagId>>,
     pub nearby_radius_km: Option<f64>,
+    pub nearby_map_provider: Option<crate::model::MapProvider>,
     pub trash_retention_days: Option<u32>,
     pub changed_days: Option<u32>,
     pub due_soon_days: Option<u32>,
@@ -2519,6 +2520,9 @@ impl Command {
                 }
                 if let Some(value) = patch.nearby_radius_km {
                     settings.nearby_radius_km = value.max(0.1);
+                }
+                if let Some(value) = patch.nearby_map_provider {
+                    settings.nearby_map_provider = value;
                 }
                 if let Some(value) = patch.trash_retention_days {
                     settings.trash_retention_days = value.min(3650);

@@ -489,6 +489,14 @@ working domain and GUI. This page tracks what is implemented and verified.
       across continents; a zoom burst waits for one snapshot, painted views are
       cached, and fast snapshots earn a wider preload margin. No location
       permission is requested; the location stays manual.
+- [x] Nearby map provider: Settings → Nearby chooses Apple Maps (built in,
+      no key) or a keyed provider (MapTiler, Mapbox). A keyed provider's API
+      key is masked while typing, validated with the provider before saving,
+      stored only in the device credential store, and can be removed; keys
+      never enter the library, session, exports or logs. Keyed maps carry
+      provider attribution, respect the app's light/dark appearance where the
+      provider offers it, and fall back to the schematic rings when the key is
+      missing, invalid, rate-limited or offline.
 - [x] Delete folder/tag/perspective/project from the sidebar (`⌘⌫` or `dd`);
       projects and tags ask first, deleting a project moves its tasks to Trash,
       and every delete is undoable

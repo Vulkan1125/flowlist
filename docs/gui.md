@@ -305,7 +305,9 @@ the section on screen.
 - **Sidebar** — which rail sections appear and which rows carry counts.
 - **Workflow** — vim mode, default review days and the completed/changed
   history windows.
-- **Nearby** — the radius for tags with a location.
+- **Nearby** — the base map provider (Apple Maps, MapTiler or Mapbox) with a
+  device-local API key stored in the system credential store, and the radius
+  for tags with a location.
 - **Trash** — how long deleted tasks stay restorable (`0` keeps them forever).
 
 Theme, accent and window-button choices preview live on the whole window.
@@ -323,6 +325,9 @@ command layer, so `⌘Z` and `flowlist undo` can undo it.
 
 The app never copies attachments into the library; it stores their paths.
 Nothing leaves the machine unless you export or sync the library yourself.
+Nearby map provider API keys live in the macOS Keychain (Windows Credential
+Manager on Windows), never in the library or session; the map requests only
+the selected provider's static tiles with the user's own key.
 
 ## Automation
 

@@ -285,6 +285,12 @@ pub enum Modal {
         changed_days: TextBuffer,
         due_soon_days: TextBuffer,
         radius: TextBuffer,
+        /// Nearby base map service. The API key itself is device-local and
+        /// lives in the credential store, never in the modal or library.
+        map_provider: flowlist_core::model::MapProvider,
+        /// A new key typed in Settings, held only on this device until it is
+        /// validated and saved to the credential store.
+        api_key: TextBuffer,
         trash_days: TextBuffer,
         vim_mode: bool,
         /// Close the capture panel after a pasted outline, per device.
@@ -465,7 +471,7 @@ impl SettingsSection {
             SettingsSection::Workflow => "Keyboard, review and history.",
             SettingsSection::Reminders => "Notifications and full-screen reminders.",
             SettingsSection::Calendar => "Forecast Calendar events.",
-            SettingsSection::Nearby => "Distance ranking.",
+            SettingsSection::Nearby => "Map provider and distance.",
             SettingsSection::Trash => "Retention and automatic cleanup.",
             SettingsSection::Mobile => "Android pairing.",
             SettingsSection::About => "Version and library.",
@@ -842,6 +848,8 @@ impl Modal {
             changed_days: TextBuffer::new(settings.changed_days.to_string()),
             due_soon_days: TextBuffer::new(settings.due_soon_days.to_string()),
             radius: TextBuffer::new(settings.nearby_radius_km.to_string()),
+            map_provider: settings.nearby_map_provider,
+            api_key: TextBuffer::empty(),
             trash_days: TextBuffer::new(settings.trash_retention_days.to_string()),
             vim_mode: app.vim_mode,
             close_capture_after_paste: app.close_capture_after_paste,
@@ -1177,7 +1185,7 @@ impl Modal {
             },
             Modal::Perspective { .. } => 10,
             Modal::Import { .. } => 1,
-            Modal::Settings { .. } => 8,
+            Modal::Settings { .. } => 9,
             Modal::Location { .. } | Modal::TagLocation { .. } => 2,
             Modal::PlaceSearch { .. } => 1,
             Modal::Help => 0,
@@ -1275,6 +1283,8 @@ impl Modal {
                 changed_days,
                 due_soon_days,
                 radius,
+                map_provider,
+                api_key,
                 trash_days,
                 forecast_tag,
                 custom_notification_time,
@@ -1289,6 +1299,9 @@ impl Modal {
                 5 if section.fields().contains(&5) => Some(forecast_tag),
                 6 if section.fields().contains(&6) => Some(custom_notification_time),
                 7 if section.fields().contains(&7) => Some(due_soon_days),
+                8 if *section == SettingsSection::Nearby && map_provider.requires_key() => {
+                    Some(api_key)
+                }
                 _ => None,
             },
             Modal::Location { lat, lon } | Modal::TagLocation { lat, lon, .. } => match index {
@@ -1391,6 +1404,8 @@ impl Modal {
                 changed_days,
                 due_soon_days,
                 radius,
+                map_provider,
+                api_key,
                 trash_days,
                 forecast_tag,
                 custom_notification_time,
@@ -1405,6 +1420,9 @@ impl Modal {
                 5 if section.fields().contains(&5) => Some(forecast_tag),
                 6 if section.fields().contains(&6) => Some(custom_notification_time),
                 7 if section.fields().contains(&7) => Some(due_soon_days),
+                8 if *section == SettingsSection::Nearby && map_provider.requires_key() => {
+                    Some(api_key)
+                }
                 _ => None,
             },
             Modal::Location { lat, lon } | Modal::TagLocation { lat, lon, .. } => match index {
@@ -1488,6 +1506,7 @@ impl Modal {
                 5 => "Forecast tag (a tag path, or empty for none)",
                 6 => "Custom notification time (HH:MM)",
                 7 => "Due soon (days)",
+                8 => "API key",
                 _ => "",
             },
             Modal::Location { .. } => match index {
@@ -3510,6 +3529,57 @@ impl FlowlistApp {
             .into_any_element()
     }
 
+    /// A masked field for a device-local secret. Only the painted characters
+    /// are dots; selection, paste and caret movement work like any field. An
+    /// optional trailing control sits beside the field, like a save button.
+    fn render_secret_modal_field(
+        &self,
+        index: usize,
+        placeholder: &str,
+        trailer: Option<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = self.theme;
+        let Some(modal) = self.modal.as_ref() else {
+            return div().into_any_element();
+        };
+        let Some(buffer) = modal.field(index) else {
+            return div().into_any_element();
+        };
+        let label = modal.field_label(index).to_string();
+        let focused = self.modal_focus == index;
+        let field = widgets::secret_field_with_cursor(
+            theme,
+            buffer,
+            placeholder,
+            focused,
+            cx.listener(move |this, hit: &widgets::TextHit, _, cx| {
+                this.set_modal_cursor(index, hit.index, hit.extend, hit.click_count, cx);
+            }),
+        );
+        div()
+            .on_children_prepainted(self.view_probe(format!("modal-field:{index}")))
+            .id(super::sid(format!("modal-field:{index}")))
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .child(div().text_xs().text_color(theme.text_faint).child(label))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().flex_1().min_w_0().child(field))
+                    .when_some(trailer, |this, trailer| this.child(trailer)),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.modal_focus = index;
+                this.focus = super::FocusArea::Modal;
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
     /// A searchable card of named icons and emoji. The search field is a
     /// normal modal field so typing, selection and tab order keep working.
     fn render_icon_picker_card(
@@ -4439,6 +4509,129 @@ impl FlowlistApp {
                     ),
             )
             .into_any_element()
+    }
+
+    /// The Nearby map provider dropdown, painted as a root layer so it floats
+    /// above the Settings cards.
+    pub(super) fn render_settings_map_provider_menu_layer(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !self.settings_provider_menu_open {
+            return None;
+        }
+        let current = match &self.modal {
+            Some(Modal::Settings {
+                section: SettingsSection::Nearby,
+                map_provider,
+                ..
+            }) => *map_provider,
+            _ => return None,
+        };
+        let anchor = {
+            let boxes = self.theme_boxes.borrow();
+            let [x, y, width, height] = *boxes.get("settings-map-provider")?;
+            Bounds {
+                origin: point(px(x), px(y)),
+                size: size(px(width), px(height)),
+            }
+        };
+        let (x, y) = super::menu_position(
+            anchor,
+            self.window_size.unwrap_or((1254.0, 1404.0)),
+            180.0,
+            106.0,
+        );
+        let theme = self.theme;
+        let mut menu = div()
+            .id("settings-map-provider-menu")
+            .absolute()
+            .occlude()
+            .left(px(x))
+            .top(px(y))
+            .w(px(180.))
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .p_1()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.raised)
+            .shadow_lg();
+        for provider in flowlist_core::model::MapProvider::ALL {
+            let active = current == provider;
+            menu = menu.child(
+                div()
+                    .id(super::sid(format!(
+                        "settings-map-provider-{}",
+                        provider.slug()
+                    )))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .px_2()
+                    .py_1()
+                    .rounded_sm()
+                    .text_sm()
+                    .text_color(if active { theme.accent } else { theme.text_dim })
+                    .bg(if active { theme.selection } else { theme.clear })
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.hover))
+                    .child(provider.label())
+                    .when(active, |this| {
+                        this.child(icons::icon(Icon::Check, 11.0, theme.accent))
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let changed = if let Some(Modal::Settings {
+                            map_provider,
+                            api_key,
+                            ..
+                        }) = &mut this.modal
+                        {
+                            let changed = *map_provider != provider;
+                            if changed {
+                                *map_provider = provider;
+                                api_key.clear();
+                            }
+                            changed
+                        } else {
+                            false
+                        };
+                        if changed {
+                            this.nearby_key_feedback = None;
+                        }
+                        this.settings_provider_menu_open = false;
+                        cx.notify();
+                    })),
+            );
+        }
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .child(
+                    div()
+                        .id("settings-map-provider-scrim")
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .occlude()
+                        .on_mouse_up(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.settings_provider_menu_open = false;
+                                cx.notify();
+                            }),
+                        ),
+                )
+                .child(menu)
+                .into_any_element(),
+        )
     }
 
     /// The alignment dropdown is a root layer, like the layout menu, so it
@@ -8182,6 +8375,12 @@ impl FlowlistApp {
                             *section = item;
                         }
                         this.modal_focus = item.fields().first().copied().unwrap_or(0);
+                        this.settings_provider_menu_open = false;
+                        this.settings_align_menu = None;
+                        if item == SettingsSection::Nearby {
+                            this.refresh_nearby_keys(cx);
+                            this.nearby_key_feedback = None;
+                        }
                         this.settings_toggle_boxes.borrow_mut().clear();
                         cx.notify();
                     })),
@@ -11937,10 +12136,219 @@ impl FlowlistApp {
     }
 
     fn render_nearby_settings(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let (provider, api_key_text) = match &self.modal {
+            Some(Modal::Settings {
+                map_provider,
+                api_key,
+                ..
+            }) => (*map_provider, api_key.text().to_string()),
+            _ => (
+                self.store.db().settings.nearby_map_provider,
+                String::new(),
+            ),
+        };
+        let open = self.settings_provider_menu_open;
+        let provider_row = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .child(div().flex_1().text_sm().child("Provider"))
+            .child(
+                div()
+                    .on_children_prepainted(
+                        self.theme_probe("settings-map-provider".to_string()),
+                    )
+                    .child(
+                        div()
+                            .id("settings-map-provider")
+                            .w(px(180.))
+                            .h(px(26.))
+                            .px_2()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(if open { theme.accent } else { theme.border })
+                            .bg(if open { theme.selection } else { theme.field })
+                            .text_sm()
+                            .text_color(if open { theme.accent } else { theme.text })
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.hover))
+                            .child(provider.label())
+                            .child(icons::icon(Icon::ChevronDown, 11.0, theme.text_faint))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.settings_provider_menu_open =
+                                    !this.settings_provider_menu_open;
+                                cx.notify();
+                            })),
+                    ),
+            );
+        let mut map_body = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .w_full()
+            .child(provider_row);
+        if provider.requires_key() {
+            let stored = self.nearby_key_present.contains(&provider);
+            let busy = self.nearby_key_busy(provider);
+            let working = busy.is_some();
+            let has_input = !api_key_text.trim().is_empty();
+            let placeholder = if stored {
+                "Paste a new key to replace"
+            } else {
+                "Paste API key"
+            };
+            let save_label = match busy {
+                Some(super::NearbyKeyBusy::Checking) => "Checking…",
+                Some(super::NearbyKeyBusy::Saving) => "Saving…",
+                _ => "Save key",
+            };
+            let save_button: AnyElement = if working {
+                div()
+                    .on_children_prepainted(
+                        self.theme_probe("settings-map-save-key".to_string()),
+                    )
+                    .id("settings-map-save-key")
+                    .opacity(0.6)
+                    .child(widgets::button(theme, save_label, true))
+                    .into_any_element()
+            } else {
+                div()
+                    .on_children_prepainted(
+                        self.theme_probe("settings-map-save-key".to_string()),
+                    )
+                    .id("settings-map-save-key")
+                    .cursor_pointer()
+                    .when(!has_input, |this| this.opacity(0.65))
+                    .child(widgets::button(theme, "Save key", true))
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.start_save_nearby_key(false, cx)),
+                    )
+                    .into_any_element()
+            };
+            map_body = map_body
+                .child(widgets::divider(theme))
+                .child(self.render_secret_modal_field(8, placeholder, Some(save_button), cx));
+            let feedback = match &self.nearby_key_feedback {
+                Some((feedback_provider, ok, message)) if *feedback_provider == provider => {
+                    Some((*ok, message.clone()))
+                }
+                _ => None,
+            };
+            let status: AnyElement = if let Some(busy) = busy {
+                let label = match busy {
+                    super::NearbyKeyBusy::Checking => "Checking key…",
+                    super::NearbyKeyBusy::Saving => "Saving key…",
+                    super::NearbyKeyBusy::Removing => "Removing key…",
+                };
+                div()
+                    .text_xs()
+                    .text_color(theme.text_dim)
+                    .child(label)
+                    .into_any_element()
+            } else if let Some((ok, message)) = &feedback {
+                if *ok {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .text_xs()
+                        .text_color(theme.text_dim)
+                        .child(icons::icon(Icon::Check, 11.0, theme.accent))
+                        .child(message.clone())
+                        .into_any_element()
+                } else {
+                    div()
+                        .text_xs()
+                        .whitespace_normal()
+                        .text_color(theme.danger)
+                        .child(message.clone())
+                        .into_any_element()
+                }
+            } else if stored {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .text_xs()
+                    .text_color(theme.text_dim)
+                    .child(icons::icon(Icon::Check, 11.0, theme.accent))
+                    .child(format!("Saved in {}", super::secrets::STORE_LABEL))
+                    .into_any_element()
+            } else {
+                div().into_any_element()
+            };
+            let show_status = working || feedback.is_some() || stored;
+            if show_status {
+                let mut status_row = div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(div().flex_1().min_w_0().child(status));
+                if stored && !working {
+                    status_row = status_row.child(
+                        div()
+                            .on_children_prepainted(
+                                self.theme_probe("settings-map-remove-key".to_string()),
+                            )
+                            .id("settings-map-remove-key")
+                            .h(px(26.))
+                            .px_3()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(theme.border)
+                            .bg(theme.raised)
+                            .text_sm()
+                            .text_color(theme.danger)
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.hover))
+                            .child("Remove key")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.remove_nearby_key(provider, cx)
+                            })),
+                    );
+                }
+                map_body = map_body.child(status_row);
+            }
+            map_body = map_body
+                .child(
+                    div()
+                        .text_xs()
+                        .whitespace_normal()
+                        .text_color(theme.text_faint)
+                        .child(format!(
+                            "Stored in {}, never in your library. Schematic fallback without a valid key.",
+                            super::secrets::STORE_LABEL
+                        )),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.text_faint)
+                        .child(provider.attribution()),
+                );
+        } else {
+            map_body = map_body.child(
+                div()
+                    .text_xs()
+                    .text_color(theme.text_faint)
+                    .child("Built in. No key needed."),
+            );
+        }
         div()
             .flex()
             .flex_col()
             .gap_3()
+            .child(self.settings_card("Map", None, map_body))
             .child(self.settings_card(
                 "Distance",
                 Some("Radius around the library location. Set the location from Nearby → Change location."),
