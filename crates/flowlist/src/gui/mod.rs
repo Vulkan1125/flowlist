@@ -1233,6 +1233,11 @@ pub struct FlowlistApp {
     /// The Settings language dropdown and the trigger it hangs from.
     settings_language_open: bool,
     settings_language_anchor: Rc<Cell<Option<Bounds<gpui::Pixels>>>>,
+    /// The Settings cleanup-days picker: `Some(true)` for projects, `false`
+    /// for completed tasks.
+    settings_cleanup_days_menu: Option<bool>,
+    settings_cleanup_projects_anchor: Rc<Cell<Option<Bounds<gpui::Pixels>>>>,
+    settings_cleanup_tasks_anchor: Rc<Cell<Option<Bounds<gpui::Pixels>>>>,
     /// Columns alignment menu, painted as a root dropdown. `Some(true)` edits
     /// the header alignment, `Some(false)` the value alignment.
     settings_align_menu: Option<bool>,
@@ -1841,6 +1846,9 @@ impl FlowlistApp {
             settings_layout_menu_open: false,
             settings_language_open: false,
             settings_language_anchor: Rc::new(Cell::new(None)),
+            settings_cleanup_days_menu: None,
+            settings_cleanup_projects_anchor: Rc::new(Cell::new(None)),
+            settings_cleanup_tasks_anchor: Rc::new(Cell::new(None)),
             settings_align_menu: None,
             reminder_polled_at: None,
             last_reminder_backdrop: None,
@@ -7743,6 +7751,9 @@ impl FlowlistApp {
         self.settings_layout_menu_open = false;
         self.settings_language_open = false;
         self.settings_language_anchor.set(None);
+        self.settings_cleanup_days_menu = None;
+        self.settings_cleanup_projects_anchor.set(None);
+        self.settings_cleanup_tasks_anchor.set(None);
         self.settings_align_menu = None;
         self.sidebar_menu = None;
         self.focus = FocusArea::Modal;
@@ -7779,6 +7790,9 @@ impl FlowlistApp {
         self.modal_focus = 0;
         self.settings_language_open = false;
         self.settings_language_anchor.set(None);
+        self.settings_cleanup_days_menu = None;
+        self.settings_cleanup_projects_anchor.set(None);
+        self.settings_cleanup_tasks_anchor.set(None);
         self.pending_modal = None;
         self.modal_error = None;
         self.pending_emails.clear();
@@ -13915,6 +13929,9 @@ impl Render for FlowlistApp {
             root = root.child(layer);
         }
         if let Some(layer) = self.render_settings_language_menu_layer(cx) {
+            root = root.child(layer);
+        }
+        if let Some(layer) = self.render_settings_cleanup_days_menu_layer(cx) {
             root = root.child(layer);
         }
         if let Some(layer) = self.render_view_menu_layer(cx) {

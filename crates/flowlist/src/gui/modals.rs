@@ -466,7 +466,7 @@ impl SettingsSection {
             SettingsSection::Reminders => "Notifications and full-screen reminders.",
             SettingsSection::Calendar => "Forecast Calendar events.",
             SettingsSection::Nearby => "Distance ranking.",
-            SettingsSection::Trash => "Retention and archive cleanup rules.",
+            SettingsSection::Trash => "Retention and automatic cleanup.",
             SettingsSection::Mobile => "Android pairing.",
             SettingsSection::About => "Version and library.",
         }
@@ -4567,6 +4567,113 @@ impl FlowlistApp {
                         })
                         .child(menu),
                 )
+                .into_any_element(),
+        )
+    }
+
+    /// The cleanup-days picker. A root layer so the menu floats over the
+    /// card, like the language and layout dropdowns.
+    pub(super) fn render_settings_cleanup_days_menu_layer(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let projects = self.settings_cleanup_days_menu?;
+        let Some(Modal::Settings {
+            section: SettingsSection::Trash,
+            ..
+        }) = &self.modal
+        else {
+            return None;
+        };
+        let anchor = if projects {
+            self.settings_cleanup_projects_anchor.get()?
+        } else {
+            self.settings_cleanup_tasks_anchor.get()?
+        };
+        let current = if projects {
+            self.cleanup_projects_days
+        } else {
+            self.cleanup_tasks_days
+        };
+        let (x, y) = super::menu_position(
+            anchor,
+            self.window_size.unwrap_or((1254.0, 1404.0)),
+            110.0,
+            250.0,
+        );
+        let theme = self.theme;
+        let mut menu = div()
+            .id("settings-cleanup-days-menu")
+            .absolute()
+            .occlude()
+            .left(px(x))
+            .top(px(y))
+            .w(px(110.))
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .p_1()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.raised)
+            .shadow_lg();
+        for days in [7u32, 14, 30, 60, 90, 180, 365] {
+            let active = current == Some(days);
+            menu = menu.child(
+                div()
+                    .id(super::sid(format!("cleanup-days-{days}")))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .px_2()
+                    .py_1()
+                    .rounded_sm()
+                    .text_sm()
+                    .text_color(if active { theme.accent } else { theme.text_dim })
+                    .bg(if active { theme.selection } else { theme.clear })
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.hover))
+                    .child(format!("{days} days"))
+                    .when(active, |this| {
+                        this.child(icons::icon(Icon::Check, 11.0, theme.accent))
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if projects {
+                            this.cleanup_projects_days = Some(days);
+                        } else {
+                            this.cleanup_tasks_days = Some(days);
+                        }
+                        this.save_session();
+                        this.settings_cleanup_days_menu = None;
+                        cx.notify();
+                    })),
+            );
+        }
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .child(
+                    div()
+                        .id("settings-cleanup-days-scrim")
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .occlude()
+                        .on_mouse_up(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.settings_cleanup_days_menu = None;
+                                cx.notify();
+                            }),
+                        ),
+                )
+                .child(menu)
                 .into_any_element(),
         )
     }
@@ -11842,113 +11949,106 @@ impl FlowlistApp {
             .into_any_element()
     }
 
-    fn archive_cleanup_row(
+    /// One cleanup rule as an at-a-glance sentence: the action and the
+    /// trailing switch sit on the label line, and the day picker is part of
+    /// the sentence. When the rule is off the sentence stays readable and the
+    /// picker is dimmed, like a dependent macOS settings control.
+    fn cleanup_rule_row(
         &self,
         cx: &mut Context<Self>,
         kind: &'static str,
-        label: &'static str,
+        action: &'static str,
         days: Option<u32>,
         projects: bool,
     ) -> AnyElement {
         let theme = self.theme;
         let on = days.is_some();
-        let key = format!("archive-rule-{kind}");
-        let day_text = match days {
-            Some(1) => "1 day".to_string(),
-            Some(days) => format!("{days} days"),
-            None => String::new(),
+        let day_text = format!("{} days", days.unwrap_or(30));
+        let anchor = if projects {
+            self.settings_cleanup_projects_anchor.clone()
+        } else {
+            self.settings_cleanup_tasks_anchor.clone()
         };
-        let mut row = div()
+        let picker = div()
+            .id(super::sid(format!("cleanup-days-trigger-{kind}")))
+            .h(px(24.))
+            .px_2()
+            .flex()
+            .items_center()
+            .gap_1()
+            .rounded_md()
+            .border_1()
+            .border_color(theme.border)
+            .bg(if on { theme.raised } else { theme.clear })
+            .text_xs()
+            .text_color(if on { theme.text } else { theme.text_faint })
+            .child(day_text)
+            .child(icons::icon(
+                Icon::ChevronDown,
+                10.0,
+                if on { theme.text_dim } else { theme.text_faint },
+            ));
+        let picker = if on {
+            picker
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.hover))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings_cleanup_days_menu = Some(projects);
+                    cx.notify();
+                }))
+        } else {
+            picker.opacity(0.55)
+        };
+        let picker = div()
+            .relative()
+            .on_children_prepainted(move |bounds, _, _| {
+                if let Some(bounds) = bounds.first() {
+                    anchor.set(Some(*bounds));
+                }
+            })
+            .child(picker);
+        div()
             .flex()
             .items_center()
             .gap_2()
-            .child(div().flex_1().min_w_0().text_sm().text_color(theme.text).child(label));
-        if on {
-            let dec_id = super::sid(format!("{key}-dec"));
-            let inc_id = super::sid(format!("{key}-inc"));
-            let dec_days = days.unwrap_or(30).saturating_sub(5).max(1);
-            let inc_days = (days.unwrap_or(30) + 5).min(365);
-            row = row.child(
+            .min_h(px(30.))
+            .child(
                 div()
                     .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .flex_wrap()
                     .items_center()
-                    .gap_1()
-                    .child(
-                        div()
-                            .id(dec_id)
-                            .size(px(22.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded_md()
-                            .cursor_pointer()
-                            .hover(|style| style.bg(theme.hover))
-                            .child(icons::icon(Icon::Minus, 10.0, theme.text_dim))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if projects {
-                                    this.cleanup_projects_days = Some(dec_days);
-                                } else {
-                                    this.cleanup_tasks_days = Some(dec_days);
-                                }
-                                this.save_session();
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        div()
-                            .min_w(px(56.))
-                            .text_center()
-                            .text_xs()
-                            .text_color(theme.text_dim)
-                            .child(day_text),
-                    )
-                    .child(
-                        div()
-                            .id(inc_id)
-                            .size(px(22.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded_md()
-                            .cursor_pointer()
-                            .hover(|style| style.bg(theme.hover))
-                            .child(icons::icon(Icon::Plus, 10.0, theme.text_dim))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if projects {
-                                    this.cleanup_projects_days = Some(inc_days);
-                                } else {
-                                    this.cleanup_tasks_days = Some(inc_days);
-                                }
-                                this.save_session();
-                                cx.notify();
-                            })),
-                    ),
-            );
-        }
-        row.child(
-            div()
-                .id(super::sid(key))
-                .cursor_pointer()
-                .child(widgets::switch(theme, on))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if projects {
-                        this.cleanup_projects_days = if this.cleanup_projects_days.is_some() {
-                            None
+                    .gap_2()
+                    .text_sm()
+                    .text_color(if on { theme.text } else { theme.text_dim })
+                    .child(action)
+                    .child(picker),
+            )
+            .child(
+                div()
+                    .id(super::sid(format!("archive-rule-{kind}")))
+                    .cursor_pointer()
+                    .child(widgets::switch(theme, on))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if projects {
+                            this.cleanup_projects_days = if this.cleanup_projects_days.is_some() {
+                                None
+                            } else {
+                                Some(30)
+                            };
                         } else {
-                            Some(30)
-                        };
-                    } else {
-                        this.cleanup_tasks_days = if this.cleanup_tasks_days.is_some() {
-                            None
-                        } else {
-                            Some(30)
-                        };
-                    }
-                    this.save_session();
-                    cx.notify();
-                })),
-        )
-        .into_any_element()
+                            this.cleanup_tasks_days = if this.cleanup_tasks_days.is_some() {
+                                None
+                            } else {
+                                Some(30)
+                            };
+                        }
+                        this.save_session();
+                        cx.notify();
+                    })),
+            )
+            .into_any_element()
     }
 
     fn render_archive_cleanup_rules(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -11961,77 +12061,76 @@ impl FlowlistApp {
         );
         let projects_on = self.cleanup_projects_days.is_some();
         let tasks_on = self.cleanup_tasks_days.is_some();
-        let preview = if !projects_on && !tasks_on {
-            "Cleanup rules are off.".to_string()
-        } else if plan.is_empty() {
-            "Nothing to clean up right now.".to_string()
-        } else {
-            let mut parts = Vec::new();
-            if projects_on && !plan.projects.is_empty() {
-                parts.push(format!(
-                    "{} archived {}",
-                    plan.projects.len(),
-                    if plan.projects.len() == 1 { "project" } else { "projects" }
-                ));
-            }
-            if tasks_on && !plan.tasks.is_empty() {
-                parts.push(format!(
-                    "{} completed {}",
-                    plan.tasks.len(),
-                    if plan.tasks.len() == 1 { "task" } else { "tasks" }
-                ));
-            }
-            format!("Would move {} to Trash now.", parts.join(" and "))
-        };
-        let mut preview_row = div()
+        let mut body = div()
             .flex()
-            .items_center()
+            .flex_col()
             .gap_2()
-            .child(
+            .w_full()
+            .child(self.cleanup_rule_row(
+                cx,
+                "projects",
+                "Move archived projects to Trash after",
+                self.cleanup_projects_days,
+                true,
+            ))
+            .child(self.cleanup_rule_row(
+                cx,
+                "tasks",
+                "Move completed tasks to Trash after",
+                self.cleanup_tasks_days,
+                false,
+            ));
+        if projects_on || tasks_on {
+            let status = if plan.is_empty() {
+                "Up to date.".to_string()
+            } else {
+                let mut parts = Vec::new();
+                if projects_on && !plan.projects.is_empty() {
+                    parts.push(format!(
+                        "{} archived {}",
+                        plan.projects.len(),
+                        if plan.projects.len() == 1 {
+                            "project"
+                        } else {
+                            "projects"
+                        }
+                    ));
+                }
+                if tasks_on && !plan.tasks.is_empty() {
+                    parts.push(format!(
+                        "{} completed {}",
+                        plan.tasks.len(),
+                        if plan.tasks.len() == 1 { "task" } else { "tasks" }
+                    ));
+                }
+                format!("{} would move to Trash now.", parts.join(" and "))
+            };
+            let mut status_row = div().flex().items_center().gap_2().child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .text_xs()
                     .text_color(theme.text_faint)
-                    .child(preview),
+                    .child(status),
             );
-        if !plan.is_empty() {
-            preview_row = preview_row.child(
-                div()
-                    .id("archive-rules-run")
-                    .cursor_pointer()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.run_archive_cleanup_rules(true);
-                        cx.notify();
-                    }))
-                    .child(widgets::button(theme, "Run now", false)),
-            );
+            if !plan.is_empty() {
+                status_row = status_row.child(
+                    div()
+                        .id("archive-rules-run")
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.run_archive_cleanup_rules(true);
+                            cx.notify();
+                        }))
+                        .child(widgets::button(theme, "Run now", false)),
+                );
+            }
+            body = body.child(status_row);
         }
         self.settings_card(
-            "Archive rules",
-            Some(
-                "Runs on launch and once a day; changes apply immediately. Completed projects are already archived; these rules clean old archived projects and completed tasks into Trash. Undo restores them.",
-            ),
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .w_full()
-                .child(self.archive_cleanup_row(
-                    cx,
-                    "projects",
-                    "Clean archived projects",
-                    self.cleanup_projects_days,
-                    true,
-                ))
-                .child(self.archive_cleanup_row(
-                    cx,
-                    "tasks",
-                    "Clean completed tasks",
-                    self.cleanup_tasks_days,
-                    false,
-                ))
-                .child(preview_row),
+            "Automatic cleanup",
+            Some("Runs at launch and daily. Undo restores anything moved."),
+            body,
         )
     }
 
