@@ -3083,7 +3083,18 @@ impl FlowlistApp {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(icons::icon(Icon::AlertCircle, 16.0, theme.warning))
+                            .child(
+                                // The glyph descender makes the 14px line sit
+                                // slightly below the icon's centre; nudge the
+                                // icon down so the two read on one optical line.
+                                div()
+                                    .relative()
+                                    .top(px(2.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(icons::icon(Icon::AlertCircle, 16.0, theme.warning)),
+                            )
                             .child(
                                 div()
                                     .text_sm()
