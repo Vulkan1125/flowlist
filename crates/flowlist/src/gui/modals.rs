@@ -3084,12 +3084,12 @@ impl FlowlistApp {
                             .items_center()
                             .gap_2()
                             .child(
-                                // The glyph descender makes the 14px line sit
-                                // slightly below the icon's centre; nudge the
-                                // icon down so the two read on one optical line.
+                                // Align the icon to the cap-height centre of
+                                // the 14px heading, not the descender-inclusive
+                                // line box.
                                 div()
                                     .relative()
-                                    .top(px(2.))
+                                    .top(px(0.5))
                                     .flex()
                                     .items_center()
                                     .justify_center()
