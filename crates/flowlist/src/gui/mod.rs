@@ -8332,6 +8332,33 @@ impl FlowlistApp {
         cx.notify();
     }
 
+    /// After a successful unlock from a locked sidebar row, open that folder
+    /// or project. Unlocks started from Settings have no target and stay put.
+    pub(super) fn navigate_after_unlock(
+        &mut self,
+        target: Option<ContainerId>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(target) = target else {
+            return;
+        };
+        let view = match &target {
+            ContainerId::Folder(id) => View::Folder(id.clone()),
+            ContainerId::Project(id) => View::Project(id.clone()),
+        };
+        if !view_exists(self.store.db(), &view) {
+            return;
+        }
+        let sidebar_target = match target {
+            ContainerId::Folder(id) => sidebar::SidebarTarget::Folder(id),
+            ContainerId::Project(id) => sidebar::SidebarTarget::Project(id),
+        };
+        self.sidebar_selection.clear();
+        self.sidebar_cursor = Some(sidebar_target);
+        self.set_view(view);
+        cx.notify();
+    }
+
     pub(super) fn try_quick_unlock(
         &mut self,
         cx: &mut Context<Self>,
@@ -9343,7 +9370,12 @@ impl FlowlistApp {
                     self.toast = Some("Locked. Unlock to see it again.".to_string());
                 }
             }
-            modals::Modal::Unlock { input, recovery } => {
+            modals::Modal::Unlock {
+                input,
+                recovery,
+                target,
+            } => {
+                let target = target.clone();
                 let secret = input.text().to_string();
                 if secret.trim().is_empty() {
                     let message = if *recovery {
@@ -9376,6 +9408,7 @@ impl FlowlistApp {
                 }
                 self.remember_vault_key();
                 self.after_vault_changed(cx);
+                self.navigate_after_unlock(target, cx);
                 self.notified_revision = None;
                 self.calendar_last_refresh = None;
             }

@@ -412,9 +412,12 @@ pub enum Modal {
         needs_unlock: bool,
     },
     /// Unlock the vault with a passphrase or the one-time recovery key.
+    /// `target` is the locked row that opened the sheet; after unlocking,
+    /// Flowlist opens that folder or project instead of staying put.
     Unlock {
         input: TextBuffer,
         recovery: bool,
+        target: Option<ContainerId>,
     },
     /// Show a freshly generated recovery key. It cannot be shown again.
     RecoveryKey {
@@ -891,10 +894,11 @@ impl Modal {
         }
     }
 
-    pub fn unlock() -> Self {
+    pub fn unlock(target: Option<ContainerId>) -> Self {
         Modal::Unlock {
             input: TextBuffer::empty(),
             recovery: false,
+            target,
         }
     }
 
@@ -3366,8 +3370,15 @@ impl FlowlistApp {
                                             )),
                                     )
                                     .on_click(cx.listener(|this, _, _, cx| {
+                                        let target = match &this.modal {
+                                            Some(Modal::Unlock { target, .. }) => target.clone(),
+                                            _ => None,
+                                        };
                                         match this.try_quick_unlock(cx) {
-                                            Ok(()) => this.close_modal(cx),
+                                            Ok(()) => {
+                                                this.navigate_after_unlock(target, cx);
+                                                this.close_modal(cx);
+                                            }
                                             Err(message) => {
                                                 this.modal_error = Some(message);
                                                 cx.notify();
@@ -13570,7 +13581,7 @@ impl FlowlistApp {
                                 .cursor_pointer()
                                 .child(widgets::button(theme, "Unlock…", true))
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.open_modal(Modal::unlock(), cx);
+                                    this.open_modal(Modal::unlock(None), cx);
                                 }))
                         }
                     }),

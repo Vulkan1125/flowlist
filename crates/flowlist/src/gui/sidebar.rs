@@ -408,7 +408,12 @@ impl FlowlistApp {
             }
         };
         if placeholder {
-            self.open_modal(modals::Modal::unlock(), cx);
+            let container = match &target {
+                SidebarTarget::Folder(id) => ContainerId::Folder(id.clone()),
+                SidebarTarget::Project(id) => ContainerId::Project(id.clone()),
+                _ => unreachable!("only folders and projects can be locked"),
+            };
+            self.open_modal(modals::Modal::unlock(Some(container)), cx);
             return;
         }
         self.sidebar_selection.clear();
@@ -632,14 +637,19 @@ impl FlowlistApp {
         };
 
         if locked_placeholder {
+            let unlock_target = match &target {
+                SidebarTarget::Folder(id) => Some(ContainerId::Folder(id.clone())),
+                SidebarTarget::Project(id) => Some(ContainerId::Project(id.clone())),
+                _ => None,
+            };
             items.push(self.sidebar_menu_item(
                 "menu-unlock-item".to_string(),
                 "Unlock…",
                 false,
                 false,
                 cx,
-                |this, cx| {
-                    this.open_modal(modals::Modal::unlock(), cx);
+                move |this, cx| {
+                    this.open_modal(modals::Modal::unlock(unlock_target.clone()), cx);
                 },
             ));
             items.push(self.sidebar_menu_divider());
@@ -2048,6 +2058,7 @@ impl FlowlistApp {
             ContainerId::Folder(id) => format!("folder:{id}"),
             ContainerId::Project(id) => format!("project:{id}"),
         };
+        let unlock_container = container.clone();
         let label = if self.locked_show_names
             && let Some(name) = self.store.public_locked_name(container)
         {
@@ -2089,7 +2100,10 @@ impl FlowlistApp {
             ))
             .child(self.row_name(label))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.open_modal(modals::Modal::unlock(), cx);
+                this.open_modal(
+                    modals::Modal::unlock(Some(unlock_container.clone())),
+                    cx,
+                );
             }));
         let row = div()
             .on_mouse_down(
