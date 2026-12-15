@@ -3083,7 +3083,7 @@ impl FlowlistApp {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(icons::icon(Icon::Info, 16.0, theme.warning))
+                            .child(icons::icon(Icon::AlertCircle, 16.0, theme.warning))
                             .child(
                                 div()
                                     .text_sm()
@@ -4053,6 +4053,12 @@ impl FlowlistApp {
         };
         let dialog = dialog || secret;
         let reveal = self.modal_secret_reveal == Some(index);
+        let field_error = self
+            .modal_field_error
+            .as_ref()
+            .filter(|(field, _)| *field == index)
+            .map(|(_, message)| message.clone());
+        let invalid = field_error.is_some();
         let field = if multiline {
             widgets::text_area_with_cursor(
                 theme,
@@ -4075,6 +4081,7 @@ impl FlowlistApp {
                     &placeholder_owned,
                     focused,
                     reveal,
+                    invalid,
                     leading,
                     34.0,
                     cx.listener(move |this, hit: &widgets::TextHit, _, cx| {
@@ -4171,6 +4178,26 @@ impl FlowlistApp {
                     })
                     .child(field),
             )
+            .when_some(field_error, |this, message| {
+                this.child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap_1p5()
+                        .pt(px(1.))
+                        .child(icons::icon(Icon::AlertCircle, 14.0, theme.danger))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_sm()
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .text_color(theme.danger)
+                                .whitespace_normal()
+                                .child(message),
+                        ),
+                )
+            })
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.modal_focus = index;
                 this.focus = super::FocusArea::Modal;

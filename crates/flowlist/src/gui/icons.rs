@@ -124,10 +124,11 @@ pub enum Icon {
     LockOpen,
     Key,
     EyeOff,
+    AlertCircle,
 }
 
 impl Icon {
-    pub const ALL: [Icon; 113] = [
+    pub const ALL: [Icon; 114] = [
         Icon::Inbox,
         Icon::Projects,
         Icon::Forecast,
@@ -241,6 +242,7 @@ impl Icon {
         Icon::LockOpen,
         Icon::Key,
         Icon::EyeOff,
+        Icon::AlertCircle,
     ];
 
     pub fn path(self) -> &'static str {
@@ -358,6 +360,7 @@ impl Icon {
             Icon::LockOpen => "icons/lock-open.svg",
             Icon::Key => "icons/key.svg",
             Icon::EyeOff => "icons/eye-off.svg",
+            Icon::AlertCircle => "icons/alert-circle.svg",
         }
     }
 
@@ -671,6 +674,9 @@ impl Icon {
             Icon::EyeOff => {
                 r#"<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/>"#
             }
+            Icon::AlertCircle => {
+                r#"<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>"#
+            }
             Icon::More => {
                 r#"<circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/>"#
             }
@@ -736,7 +742,7 @@ mod tests {
 
     #[test]
     fn icon_set_is_complete_and_unique() {
-        assert_eq!(Icon::ALL.len(), 113);
+        assert_eq!(Icon::ALL.len(), 114);
         let mut paths: Vec<&str> = Icon::ALL.iter().map(|icon| icon.path()).collect();
         paths.sort_unstable();
         paths.dedup();

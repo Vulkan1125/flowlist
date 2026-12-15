@@ -106,7 +106,7 @@ pub fn text_field_with_trailer(
     focused: bool,
     trailer: f32,
 ) -> impl IntoElement {
-    text_field_inner(theme, buffer, placeholder, focused, trailer, None, true, false, None, false)
+    text_field_inner(theme, buffer, placeholder, focused, trailer, None, true, false, None, false, false)
 }
 
 /// A roomier field for sheet forms: taller, softer corners, a leading icon
@@ -131,6 +131,7 @@ pub fn dialog_text_field_with_cursor(
         true,
         leading,
         false,
+        false,
     )
 }
 
@@ -143,6 +144,7 @@ pub fn dialog_secret_field_with_cursor(
     placeholder: &str,
     focused: bool,
     reveal: bool,
+    invalid: bool,
     leading: Option<Icon>,
     trailer: f32,
     on_cursor: impl Fn(&TextHit, &mut Window, &mut App) + 'static,
@@ -158,6 +160,7 @@ pub fn dialog_secret_field_with_cursor(
         true,
         leading,
         !reveal,
+        invalid,
     )
 }
 
@@ -193,6 +196,7 @@ pub fn text_field_with_cursor(
         false,
         None,
         false,
+        false,
     )
 }
 
@@ -217,6 +221,7 @@ pub fn secret_field_with_cursor(
         false,
         None,
         true,
+        false,
     )
 }
 
@@ -240,6 +245,7 @@ pub fn inline_text_field_with_cursor(
         false,
         None,
         false,
+        false,
     )
 }
 
@@ -254,6 +260,7 @@ fn text_field_inner(
     dialog: bool,
     leading: Option<Icon>,
     masked: bool,
+    invalid: bool,
 ) -> impl IntoElement {
     let chars: Vec<char> = buffer.text().chars().collect();
     let (start, end) = buffer.selection();
@@ -317,7 +324,9 @@ fn text_field_inner(
         .when(chrome, |this| {
             this.rounded(px(if dialog { 10.0 } else { 6.0 }))
                 .border_1()
-                .border_color(if focused {
+                .border_color(if invalid {
+                    theme.danger
+                } else if focused {
                     theme.accent
                 } else if dialog {
                     theme.border_soft

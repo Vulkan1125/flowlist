@@ -1170,6 +1170,8 @@ pub struct FlowlistApp {
     modal_error: Option<String>,
     /// Which secret field in the open modal (if any) shows its characters.
     modal_secret_reveal: Option<usize>,
+    /// Inline validation error attached to one modal field.
+    modal_field_error: Option<(usize, String)>,
     /// A date warning shown under the inspector field that caused it.
     date_error: Option<(TaskId, DateField, String)>,
     /// The multi-task inspector's staged values.
@@ -1971,6 +1973,7 @@ impl FlowlistApp {
             command_error: None,
             modal_error: None,
             modal_secret_reveal: None,
+            modal_field_error: None,
             date_error: None,
             batch_draft: BatchDraft::default(),
             batch_editing: None,
@@ -7864,6 +7867,7 @@ impl FlowlistApp {
         }
         self.modal = Some(modal);
         self.modal_secret_reveal = None;
+        self.modal_field_error = None;
         self.modal_focus = 0;
         self.view_menu = None;
         self.view_menu_cursor = 0;
@@ -7919,6 +7923,7 @@ impl FlowlistApp {
         }
         self.modal = None;
         self.modal_secret_reveal = None;
+        self.modal_field_error = None;
         self.modal_focus = 0;
         self.settings_language_open = false;
         self.settings_language_anchor.set(None);
@@ -8289,7 +8294,12 @@ impl FlowlistApp {
             }
             Err(message) => {
                 self.modal = Some(modal);
-                self.modal_error = Some(message);
+                if let Some((index, _)) = &self.modal_field_error {
+                    self.modal_focus = *index;
+                    self.modal_error = None;
+                } else {
+                    self.modal_error = Some(message);
+                }
                 self.toast = None;
                 self.focus = FocusArea::Modal;
             }
@@ -8323,6 +8333,7 @@ impl FlowlistApp {
         modal: &modals::Modal,
         cx: &mut Context<Self>,
     ) -> std::result::Result<(), String> {
+        self.modal_field_error = None;
         match modal {
             modals::Modal::Rename { entity, name } => {
                 let name = name.text().trim().to_string();
@@ -9209,34 +9220,78 @@ impl FlowlistApp {
             } => {
                 let pass = passphrase.text().to_string();
                 let outcome = if *first_lock {
-                    if pass != confirm.text() {
-                        return Err("The passphrases do not match".to_string());
+                    if pass.is_empty() {
+                        let message = "Enter a passphrase.".to_string();
+                        self.modal_field_error = Some((0, message.clone()));
+                        return Err(message);
                     }
-                    flowlist_core::vault::check_passphrase(&pass)
-                        .map_err(plain_error)?;
-                    self.store.lock_item_with_names(
+                    if pass.chars().count() < 8 {
+                        let message = "Passphrase must be at least 8 characters.".to_string();
+                        self.modal_field_error = Some((0, message.clone()));
+                        return Err(message);
+                    }
+                    if pass != confirm.text() {
+                        let message = "Passphrases don’t match.".to_string();
+                        self.modal_field_error = Some((1, message.clone()));
+                        return Err(message);
+                    }
+                    if let Err(error) = flowlist_core::vault::check_passphrase(&pass) {
+                        let message = plain_error(error);
+                        self.modal_field_error = Some((0, message.clone()));
+                        return Err(message);
+                    }
+                    match self.store.lock_item_with_names(
                         target.clone(),
                         Some(&pass),
                         self.locked_show_names,
-                    )
+                    ) {
+                        Ok(outcome) => outcome,
+                        Err(error) => {
+                            let message = plain_error(error);
+                            self.modal_error = Some(message.clone());
+                            return Err(message);
+                        }
+                    }
                 } else if *needs_unlock {
                     if pass.is_empty() {
-                        return Err("Enter the passphrase".to_string());
+                        let message = "Enter your passphrase.".to_string();
+                        self.modal_field_error = Some((0, message.clone()));
+                        return Err(message);
                     }
-                    self.store.unlock(&pass).map_err(plain_error)?;
-                    self.store.lock_item_with_names(
+                    if let Err(error) = self.store.unlock(&pass) {
+                        let message =
+                            "That passphrase isn’t correct. Try again or use the recovery key."
+                                .to_string();
+                        let _ = error;
+                        self.modal_field_error = Some((0, message.clone()));
+                        return Err(message);
+                    }
+                    match self.store.lock_item_with_names(
                         target.clone(),
                         None,
                         self.locked_show_names,
-                    )
+                    ) {
+                        Ok(outcome) => outcome,
+                        Err(error) => {
+                            let message = plain_error(error);
+                            self.modal_error = Some(message.clone());
+                            return Err(message);
+                        }
+                    }
                 } else {
-                    self.store.lock_item_with_names(
+                    match self.store.lock_item_with_names(
                         target.clone(),
                         None,
                         self.locked_show_names,
-                    )
-                }
-                .map_err(plain_error)?;
+                    ) {
+                        Ok(outcome) => outcome,
+                        Err(error) => {
+                            let message = plain_error(error);
+                            self.modal_error = Some(message.clone());
+                            return Err(message);
+                        }
+                    }
+                };
                 self.vault_active_at = None;
                 self.after_vault_changed(cx);
                 self.notified_revision = None;
@@ -9254,20 +9309,29 @@ impl FlowlistApp {
             modals::Modal::Unlock { input, recovery } => {
                 let secret = input.text().to_string();
                 if secret.trim().is_empty() {
-                    return Err(if *recovery {
-                        "Enter the recovery key".to_string()
+                    let message = if *recovery {
+                        "Enter the recovery key.".to_string()
                     } else {
-                        "Enter the passphrase".to_string()
-                    });
+                        "Enter your passphrase.".to_string()
+                    };
+                    self.modal_field_error = Some((0, message.clone()));
+                    return Err(message);
                 }
-                if *recovery {
-                    self.store
-                        .unlock_recovery(secret.trim())
-                        .map_err(plain_error)?;
+                let result = if *recovery {
+                    self.store.unlock_recovery(secret.trim())
                 } else {
-                    self.store
-                        .unlock(&secret)
-                        .map_err(plain_error)?;
+                    self.store.unlock(&secret)
+                };
+                if let Err(error) = result {
+                    let _ = error;
+                    let message = if *recovery {
+                        "That recovery key isn’t valid. Check it and try again.".to_string()
+                    } else {
+                        "That passphrase isn’t correct. Try again or use the recovery key."
+                            .to_string()
+                    };
+                    self.modal_field_error = Some((0, message.clone()));
+                    return Err(message);
                 }
                 self.vault_active_at = Some(Instant::now());
                 if self.locked_show_names {
@@ -9285,14 +9349,31 @@ impl FlowlistApp {
             }
             modals::Modal::ChangePassphrase { new, confirm } => {
                 let next = new.text().to_string();
-                if next != confirm.text() {
-                    return Err("The passphrases do not match".to_string());
+                if next.is_empty() {
+                    let message = "Enter a new passphrase.".to_string();
+                    self.modal_field_error = Some((0, message.clone()));
+                    return Err(message);
                 }
-                flowlist_core::vault::check_passphrase(&next)
-                    .map_err(plain_error)?;
-                self.store
-                    .change_passphrase(&next)
-                    .map_err(plain_error)?;
+                if next.chars().count() < 8 {
+                    let message = "Passphrase must be at least 8 characters.".to_string();
+                    self.modal_field_error = Some((0, message.clone()));
+                    return Err(message);
+                }
+                if next != confirm.text() {
+                    let message = "Passphrases don’t match.".to_string();
+                    self.modal_field_error = Some((1, message.clone()));
+                    return Err(message);
+                }
+                if let Err(error) = flowlist_core::vault::check_passphrase(&next) {
+                    let message = plain_error(error);
+                    self.modal_field_error = Some((0, message.clone()));
+                    return Err(message);
+                }
+                if let Err(error) = self.store.change_passphrase(&next) {
+                    let message = plain_error(error);
+                    self.modal_error = Some(message.clone());
+                    return Err(message);
+                }
                 self.toast = Some("Passphrase changed".to_string());
             }
             modals::Modal::ResetLock => {
@@ -10111,6 +10192,9 @@ impl FlowlistApp {
             if let Some(buffer) = self.active_buffer_mut() {
                 match handle_buffer_key(buffer, stroke, paste.as_deref()) {
                     BufferKey::Changed => {
+                        if self.modal_field_error.is_some() {
+                            self.modal_field_error = None;
+                        }
                         self.sync_email_project_menu();
                         self.live_search_on_type(cx);
                         cx.notify();
