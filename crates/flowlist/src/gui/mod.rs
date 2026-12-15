@@ -1168,8 +1168,8 @@ pub struct FlowlistApp {
     command_error: Option<String>,
     /// A refusal shown inside the open sheet, under its title.
     modal_error: Option<String>,
-    /// Whether secret fields in the open modal show their characters.
-    modal_secret_reveal: bool,
+    /// Which secret field in the open modal (if any) shows its characters.
+    modal_secret_reveal: Option<usize>,
     /// A date warning shown under the inspector field that caused it.
     date_error: Option<(TaskId, DateField, String)>,
     /// The multi-task inspector's staged values.
@@ -1970,7 +1970,7 @@ impl FlowlistApp {
             pending_modal: None,
             command_error: None,
             modal_error: None,
-            modal_secret_reveal: false,
+            modal_secret_reveal: None,
             date_error: None,
             batch_draft: BatchDraft::default(),
             batch_editing: None,
@@ -7863,7 +7863,7 @@ impl FlowlistApp {
             self.traffic_lights_on_open = None;
         }
         self.modal = Some(modal);
-        self.modal_secret_reveal = false;
+        self.modal_secret_reveal = None;
         self.modal_focus = 0;
         self.view_menu = None;
         self.view_menu_cursor = 0;
@@ -7918,7 +7918,7 @@ impl FlowlistApp {
             self.traffic_lights_visible = visible;
         }
         self.modal = None;
-        self.modal_secret_reveal = false;
+        self.modal_secret_reveal = None;
         self.modal_focus = 0;
         self.settings_language_open = false;
         self.settings_language_anchor.set(None);

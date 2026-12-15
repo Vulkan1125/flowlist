@@ -3114,7 +3114,7 @@ impl FlowlistApp {
                     body = body.child(
                         div()
                             .flex()
-                            .items_start()
+                            .items_center()
                             .gap_2()
                             .child(icons::icon(Icon::Key, 16.0, theme.text_dim))
                             .child(
@@ -4052,7 +4052,7 @@ impl FlowlistApp {
             leading
         };
         let dialog = dialog || secret;
-        let reveal = self.modal_secret_reveal;
+        let reveal = self.modal_secret_reveal == Some(index);
         let field = if multiline {
             widgets::text_area_with_cursor(
                 theme,
@@ -4099,9 +4099,14 @@ impl FlowlistApp {
                             15.0,
                             theme.text_faint,
                         ))
-                        .on_click(cx.listener(|this, _, _, cx| {
+                        .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
-                            this.modal_secret_reveal = !this.modal_secret_reveal;
+                            this.modal_secret_reveal =
+                                if this.modal_secret_reveal == Some(index) {
+                                    None
+                                } else {
+                                    Some(index)
+                                };
                             cx.notify();
                         })),
                 )
