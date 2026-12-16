@@ -18,6 +18,11 @@ scripts and AI assistants.
 *Pictured in Catppuccin. Plain is the default; all eleven theme families are in
 Settings → Appearance.*
 
+> **Exploring Flowlist Teams:** Flowlist Personal stays local-first and
+> account-free. I’m exploring a separate privacy-first team workspace for small
+> teams and looking for design partners.
+> [Share your team workflow](https://github.com/Vulkan1125/flowlist/discussions/12).
+
 ## Install
 
 1. Download the latest DMG (or the zip) from the
