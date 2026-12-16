@@ -181,6 +181,9 @@ fun TaskEditSheet(
     var title by remember(task.id) { mutableStateOf(task.title) }
     var notes by remember(task.id) { mutableStateOf(task.notes) }
     var project by remember(task.id) { mutableStateOf(task.project) }
+    val singleActionProject = remember(project, projects) {
+        projects.firstOrNull { it.id == project }?.kind == "single_actions"
+    }
     var due by remember(task.id) { mutableStateOf(task.due) }
     var defer by remember(task.id) { mutableStateOf(task.defer) }
     var planned by remember(task.id) { mutableStateOf(task.planned) }
@@ -1120,6 +1123,7 @@ fun TaskEditSheet(
             }
 
             Spacer(modifier = Modifier.height(16.dp))
+            if (!singleActionProject) {
             val activeDone = if (stepMode == StepMode.OneOff) {
                 task.checklist.count { it.completed }
             } else {
@@ -1521,6 +1525,7 @@ fun TaskEditSheet(
                         color = colors.faint,
                     )
                 }
+            }
             }
 
             Spacer(modifier = Modifier.height(14.dp))

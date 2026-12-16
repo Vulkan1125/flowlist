@@ -9,6 +9,10 @@
   Local libraries keep the same quick-entry parsing, validation, undo history,
   trash and attachment handling as the desktop. Settings → Library → Backup
   exports the library as Flowlist JSON and imports a backup or a Mac export.
+  Sequential blocked rows are dimmed, locked and name their blocker; On Hold
+  projects refuse completion with a clear message and show a stalled marker in
+  the project list; Single action projects hide step and subtask controls; and
+  project pages reveal hidden completed roots behind a Completed (n) row.
 
 ## 0.14.5
 

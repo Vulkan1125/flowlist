@@ -63,6 +63,7 @@ import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.HourglassEmpty
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Redo
@@ -163,6 +164,8 @@ import dev.flowlist.android.data.orderedChildTasks
 import dev.flowlist.android.data.isActive
 import dev.flowlist.android.data.projectTaskIds
 import dev.flowlist.android.data.sequenceBlocker
+import dev.flowlist.android.data.effectiveProject
+import dev.flowlist.android.data.tagBlocking
 import dev.flowlist.android.data.isOverdue
 import dev.flowlist.android.data.label
 import dev.flowlist.android.data.linkWithName
@@ -594,13 +597,15 @@ fun MainScreen(
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         }
         scope.launch {
-            repository.complete(task.id, done)
-            toasts.show(
-                message = if (done) "Completed “${task.title}”" else "Reopened “${task.title}”",
-                actionLabel = "Undo",
-                duration = SnackbarDuration.Long,
-                onAction = { repository.complete(task.id, !done) },
-            )
+            val changed = repository.complete(task.id, done)
+            if (changed) {
+                toasts.show(
+                    message = if (done) "Completed “${task.title}”" else "Reopened “${task.title}”",
+                    actionLabel = "Undo",
+                    duration = SnackbarDuration.Long,
+                    onAction = { repository.complete(task.id, !done) },
+                )
+            }
         }
     }
     val trash: (TaskView) -> Unit = { task ->
@@ -629,17 +634,19 @@ fun MainScreen(
             val reopen = moreView == MoreView.Completed
             closeSelection()
             scope.launch {
-                repository.completeMany(ids, !reopen)
-                toasts.show(
-                    message = if (reopen) {
-                        "Reopened ${taskCount(ids.size)}"
-                    } else {
-                        "Completed ${taskCount(ids.size)}"
-                    },
-                    actionLabel = "Undo",
-                    duration = SnackbarDuration.Long,
-                    onAction = { repository.completeMany(ids, reopen) },
-                )
+                val changed = repository.completeMany(ids, !reopen)
+                if (changed) {
+                    toasts.show(
+                        message = if (reopen) {
+                            "Reopened ${taskCount(ids.size)}"
+                        } else {
+                            "Completed ${taskCount(ids.size)}"
+                        },
+                        actionLabel = "Undo",
+                        duration = SnackbarDuration.Long,
+                        onAction = { repository.completeMany(ids, reopen) },
+                    )
+                }
             }
         }
     }
@@ -1999,13 +2006,15 @@ fun MainScreen(
             onBulkComplete = { ids ->
                 search = false
                 scope.launch {
-                    repository.completeMany(ids, true)
-                    toasts.show(
-                        message = "Completed ${taskCount(ids.size)}",
-                        actionLabel = "Undo",
-                        duration = SnackbarDuration.Long,
-                        onAction = { repository.completeMany(ids, false) },
-                    )
+                    val changed = repository.completeMany(ids, true)
+                    if (changed) {
+                        toasts.show(
+                            message = "Completed ${taskCount(ids.size)}",
+                            actionLabel = "Undo",
+                            duration = SnackbarDuration.Long,
+                            onAction = { repository.completeMany(ids, false) },
+                        )
+                    }
                 }
             },
             onBulkTrash = { ids ->
@@ -3715,6 +3724,12 @@ private fun BrowseList(
                         val active = db?.tasks?.values?.count {
                             it.project == entry.project.id && it.isActive
                         } ?: 0
+                        val total = db?.tasks?.values?.count {
+                            it.project == entry.project.id && it.trashedAt == null
+                        } ?: 0
+                        val stalled = entry.project.status == "active" &&
+                            entry.project.kind != "single_actions" &&
+                            total > 0 && active == 0
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -3766,12 +3781,19 @@ private fun BrowseList(
                                     tint = colors.warning,
                                     modifier = Modifier.size(15.dp),
                                 )
-                                else -> if (active > 0) {
-                                    Text(
+                                else -> when {
+                                    stalled -> Icon(
+                                        imageVector = Icons.Rounded.HourglassEmpty,
+                                        contentDescription = "Stalled · all caught up",
+                                        tint = colors.warning,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    active > 0 -> Text(
                                         text = "$active",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = colors.faint,
                                     )
+                                    else -> Unit
                                 }
                             }
                             Box {
@@ -3852,6 +3874,11 @@ private fun ProjectPage(
     val done = remember(db, project.id) {
         db?.tasks?.values?.count {
             it.project == project.id && it.completed && it.trashedAt == null
+        } ?: 0
+    }
+    val completedRoots = remember(db, project.id) {
+        db?.tasks?.values?.count {
+            it.project == project.id && it.parent == null && it.completed && it.trashedAt == null
         } ?: 0
     }
     val views = remember(db, project.id, showCompleted) {
@@ -4006,15 +4033,25 @@ private fun ProjectPage(
             ProjectToggle("Available", availableOnly, onToggleAvailable)
         }
         if (visible.isEmpty()) {
-            Box(
+            Column(
                 modifier = Modifier.fillMaxWidth().weight(1f),
-                contentAlignment = Alignment.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
             ) {
                 Text(
-                    text = if (roots.isEmpty()) "Nothing here yet." else "No tasks match.",
+                    text = when {
+                        roots.isEmpty() && completedRoots > 0 -> "All caught up."
+                        project.status == "on_hold" -> "This project is on hold."
+                        roots.isEmpty() -> "Nothing here yet."
+                        else -> "No tasks match."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.faint,
                 )
+                if (!showCompleted && completedRoots > 0) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    CompletedRootsFooter(completedRoots) { onToggleCompleted(true) }
+                }
             }
         } else {
             LazyColumn(
@@ -4038,8 +4075,39 @@ private fun ProjectPage(
                         )
                     }
                 }
+                if (!showCompleted && completedRoots > 0) {
+                    item(key = "completed-roots-footer") {
+                        CompletedRootsFooter(completedRoots) { onToggleCompleted(true) }
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun CompletedRootsFooter(count: Int, onClick: () -> Unit) {
+    val colors = flow
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = colors.faint,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = "Completed ($count)",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.ink,
+        )
     }
 }
 
@@ -4265,6 +4333,7 @@ private fun dueTaskView(db: Db, id: String, pending: Set<String>): TaskView? {
     val task = db.tasks[id] ?: return null
     if (task.trashedAt != null) return null
     val project = task.project?.let { db.projects[it] }
+    val effective = db.effectiveProject(task)
     return TaskView(
         id = task.id,
         title = task.title,
@@ -4289,6 +4358,9 @@ private fun dueTaskView(db: Db, id: String, pending: Set<String>): TaskView? {
         estimateMin = task.estimateMin,
         createdAt = task.createdAt,
         blockedByTag = db.tagBlocking(task)?.name,
+        blockedByTask = db.sequenceBlocker(task.id)?.title,
+        blockedByProject = effective?.takeIf { it.status == "on_hold" }?.name,
+        singleActionProject = effective?.kind == "single_actions",
     )
 }
 

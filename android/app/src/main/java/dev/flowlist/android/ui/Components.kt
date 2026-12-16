@@ -64,6 +64,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.graphicsLayer
@@ -98,6 +99,7 @@ fun CheckCircle(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     priority: String? = null,
+    enabled: Boolean = true,
 ) {
     val colors = flow
     val background by animateColorAsState(
@@ -121,6 +123,7 @@ fun CheckCircle(
         modifier = modifier
             .size(22.dp)
             .scale(scale)
+            .alpha(if (enabled) 1f else 0.45f)
             .clip(CircleShape)
             .background(background)
             .border(
@@ -128,7 +131,7 @@ fun CheckCircle(
                 color = ring,
                 shape = CircleShape,
             )
-            .clickable(onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         if (checked) {
@@ -184,6 +187,9 @@ fun TaskRow(
     val colors = flow
     val selection = LocalTaskSelection.current
     val selected = selection?.ids?.contains(task.id) == true
+    val sequenceBlocked = !task.completed && task.blockedByTask != null
+    val onHold = !task.completed && task.blockedByProject != null
+    val dimmed = sequenceBlocked || onHold
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -203,6 +209,7 @@ fun TaskRow(
                     Modifier
                 },
             )
+            .alpha(if (dimmed) 0.55f else 1f)
             .clickable {
                 if (selection != null) selection.toggle(task.id) else onClick()
             }
@@ -240,6 +247,7 @@ fun TaskRow(
                 onClick = onToggle,
                 modifier = Modifier.padding(top = 1.dp),
                 priority = task.priority,
+                enabled = !sequenceBlocked,
             )
         }
         Spacer(modifier = Modifier.width(14.dp))
@@ -319,6 +327,12 @@ fun TaskRow(
                 task.projectName?.let { add(DetailPart.Label(it, colors.faint)) }
                 if (task.blockedByTag != null && !task.completed) {
                     add(DetailPart.Label("Blocked by #${task.blockedByTag}", colors.warning))
+                }
+                if (task.blockedByTask != null && !task.completed) {
+                    add(DetailPart.Label("Blocked by “${task.blockedByTask}”", colors.warning))
+                }
+                if (task.blockedByProject != null && !task.completed) {
+                    add(DetailPart.Label("Project on hold", colors.warning))
                 }
                 task.due?.let { add(DetailPart.Label(it.label(), dueColor)) }
                 task.planned?.let { add(DetailPart.Label("Plan ${it.label()}", colors.faint)) }
@@ -413,6 +427,7 @@ fun SwipeTaskRow(
     val selection = LocalTaskSelection.current
     val haptics = LocalHapticFeedback.current
     val hapticsEnabled = LocalHapticsEnabled.current
+    val blockedFromSwipe = !task.completed && (task.blockedByTask != null || task.blockedByProject != null)
     fun tick() {
         if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
     }
@@ -432,9 +447,13 @@ fun SwipeTaskRow(
                     lastActionAt = now
                     val result = when (value) {
                         SwipeToDismissBoxValue.StartToEnd -> {
-                            tick()
-                            onToggle()
-                            true
+                            if (blockedFromSwipe) {
+                                false
+                            } else {
+                                tick()
+                                onToggle()
+                                true
+                            }
                         }
                         else -> {
                             tick()
@@ -451,7 +470,7 @@ fun SwipeTaskRow(
     Column {
         SwipeToDismissBox(
             state = state,
-            enableDismissFromStartToEnd = selection == null,
+            enableDismissFromStartToEnd = selection == null && !blockedFromSwipe,
             enableDismissFromEndToStart = selection == null,
             backgroundContent = {
                 val start = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
@@ -502,7 +521,7 @@ fun TaskTreeItem(
     onTrash: (TaskView) -> Unit,
     onClick: (TaskView) -> Unit,
 ) {
-    val kids = children[task.id].orEmpty()
+    val kids = if (task.singleActionProject) emptyList() else children[task.id].orEmpty()
     var opened by rememberSaveable(task.id) { mutableStateOf(false) }
     val drag = LocalTaskDrag.current
     val expanded = opened || drag?.revealed?.containsKey(task.id) == true

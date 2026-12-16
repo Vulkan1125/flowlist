@@ -291,6 +291,12 @@ data class TaskView(
     val trashed: Boolean = false,
     /// The first unavailable tag (own or inherited) blocking this task.
     val blockedByTag: String? = null,
+    /// The earlier task in a sequential list that must finish first.
+    val blockedByTask: String? = null,
+    /// Project name when this task belongs to an On Hold project.
+    val blockedByProject: String? = null,
+    /// True when the task belongs to a Single action project (no steps).
+    val singleActionProject: Boolean = false,
 )
 
 val TaskDto.isActive: Boolean
@@ -461,6 +467,7 @@ fun Db.taskViews(
                 (includeTrashed || task.trashedAt == null)
         }
         .map { task ->
+            val effective = effectiveProject(task)
             TaskView(
                 id = task.id,
                 title = task.title,
@@ -489,6 +496,11 @@ fun Db.taskViews(
                 modifiedAt = task.modifiedAt,
                 trashed = task.trashedAt != null,
                 blockedByTag = tagBlocking(task)?.name,
+                blockedByTask = sequenceBlocker(task.id)?.title,
+                blockedByProject = effective
+                    ?.takeIf { it.status == "on_hold" }
+                    ?.name,
+                singleActionProject = effective?.kind == "single_actions",
             )
         }
         .toList()
@@ -712,35 +724,41 @@ fun Db.forecastUndated(): Pair<List<TaskView>, List<TaskView>> {
         flagged.sortedBy { it.title.lowercase() }
 }
 
-private fun TaskDto.toView(db: Db) = TaskView(
-    id = id,
-    title = title,
-    notes = notes,
-    projectName = project?.let { db.projects[it]?.name },
-    projectId = project,
-    parent = parent,
-    tags = tags.mapNotNull { db.tags[it]?.name },
-    due = due,
-    defer = defer,
-    planned = planned,
-    repeat = repeat,
-    flagged = flagged,
-    fullscreenReminder = fullscreenReminder,
-    reminderAt = reminderAt,
-    reminderMatchDue = reminderMatchDue,
-    priority = priority,
-    completed = completed,
-    pending = false,
-    checklistDone = checklist.count { it.completed },
-    checklistTotal = checklist.size,
-    estimateMin = estimateMin,
-    attachments = attachments,
-    completedAt = completedAt,
-    createdAt = createdAt,
-    modifiedAt = modifiedAt,
-    trashed = trashedAt != null,
-    blockedByTag = db.tagBlocking(this)?.name,
-)
+private fun TaskDto.toView(db: Db): TaskView {
+    val effective = db.effectiveProject(this)
+    return TaskView(
+        id = id,
+        title = title,
+        notes = notes,
+        projectName = project?.let { db.projects[it]?.name },
+        projectId = project,
+        parent = parent,
+        tags = tags.mapNotNull { db.tags[it]?.name },
+        due = due,
+        defer = defer,
+        planned = planned,
+        repeat = repeat,
+        flagged = flagged,
+        fullscreenReminder = fullscreenReminder,
+        reminderAt = reminderAt,
+        reminderMatchDue = reminderMatchDue,
+        priority = priority,
+        completed = completed,
+        pending = false,
+        checklistDone = checklist.count { it.completed },
+        checklistTotal = checklist.size,
+        estimateMin = estimateMin,
+        attachments = attachments,
+        completedAt = completedAt,
+        createdAt = createdAt,
+        modifiedAt = modifiedAt,
+        trashed = trashedAt != null,
+        blockedByTag = db.tagBlocking(this)?.name,
+        blockedByTask = db.sequenceBlocker(id)?.title,
+        blockedByProject = effective?.takeIf { it.status == "on_hold" }?.name,
+        singleActionProject = effective?.kind == "single_actions",
+    )
+}
 
 fun StampDto.label(): String {
     val moment = local() ?: return ""
@@ -973,6 +991,24 @@ fun Db.tagPath(id: String): String? {
         guard += 1
     }
     return names.takeIf { it.isNotEmpty() }?.joinToString("/")
+}
+
+/// The project a task belongs to, following parents when a subtask omits it.
+fun Db.effectiveProject(task: TaskDto): ProjectDto? {
+    var projectId = task.project
+    var cursor = task.parent
+    while (projectId == null && cursor != null) {
+        val ancestor = tasks[cursor] ?: break
+        projectId = ancestor.project
+        cursor = ancestor.parent
+    }
+    return projectId?.let { projects[it] }
+}
+
+/// The On Hold project that blocks completing this task, if any.
+fun Db.onHoldProjectFor(taskId: String): ProjectDto? {
+    val task = tasks[taskId] ?: return null
+    return effectiveProject(task)?.takeIf { it.status == "on_hold" }
 }
 
 /// Whether a task can be worked on right now, matching the Mac's availability
