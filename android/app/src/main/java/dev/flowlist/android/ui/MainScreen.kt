@@ -4330,11 +4330,14 @@ private fun ProjectPage(
                 )
             }
             if (project.notes.isNotBlank()) {
-                Text(
-                    text = project.notes,
-                    style = MaterialTheme.typography.bodySmall,
+                RichNotes(
+                    notes = project.notes,
                     color = colors.ink,
-                    modifier = Modifier.padding(top = 8.dp),
+                    baseSize = 13.sp,
+                    baseLineHeight = 19.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
                 )
             }
             Text(
@@ -4742,10 +4745,10 @@ private fun DueNowDetail(task: TaskView, modifier: Modifier = Modifier, onToggle
         }
         if (task.notes.isNotBlank()) {
             Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = task.notes,
-                style = MaterialTheme.typography.bodyMedium,
+            RichNotes(
+                notes = task.notes,
                 color = colors.ink,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
         Spacer(modifier = Modifier.height(24.dp))

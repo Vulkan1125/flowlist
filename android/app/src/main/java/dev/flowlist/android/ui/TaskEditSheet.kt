@@ -431,6 +431,22 @@ fun TaskEditSheet(
                     .fillMaxWidth()
                     .padding(top = 2.dp),
             )
+            if (notes.isNotBlank() && isRichNote(notes)) {
+                Text(
+                    text = "PREVIEW",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.faint,
+                    modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                )
+                RichNotes(
+                    notes = notes,
+                    color = colors.ink,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                )
+            }
 
             Spacer(modifier = Modifier.height(12.dp))
             Label("Attachments")

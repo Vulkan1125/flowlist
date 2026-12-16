@@ -24,6 +24,9 @@ import dev.flowlist.android.ui.filterViewTasks
 import dev.flowlist.android.ui.groupSections
 import dev.flowlist.android.ui.matchingProjects
 import dev.flowlist.android.ui.perspectiveHasMatches
+import dev.flowlist.android.ui.RichBlock
+import dev.flowlist.android.ui.isRichNote
+import dev.flowlist.android.ui.parseRichNotes
 import dev.flowlist.android.ui.AppBackground
 import dev.flowlist.android.ui.ThemeSettings
 import dev.flowlist.android.ui.backgroundFor
@@ -740,6 +743,56 @@ class DataTest {
             filter = condition(buildJsonObject { put("type", "text"); put("value", "old") }),
         )
         assertTrue(!perspectiveHasMatches(db, onlyArchived))
+    }
+
+
+    @Test
+    fun rich_notes_parse_the_mac_markdown_subset() {
+        val blocks = parseRichNotes("# Today\n- one\n2. two\n> note\n---")
+        assertTrue(blocks[0] is RichBlock.Heading && (blocks[0] as RichBlock.Heading).level == 1)
+        assertTrue(blocks[1] is RichBlock.Bullet)
+        assertTrue((blocks[2] as RichBlock.Numbered).number == 2)
+        assertTrue(blocks[3] is RichBlock.Quote)
+        assertEquals(RichBlock.Rule, blocks[4])
+
+        val inline = parseRichNotes("plain **bold** *italic* ~~gone~~ ++under++ `code`")
+        val spans = (inline.single() as RichBlock.Paragraph).inlines
+        assertTrue(spans.any { it.text == "bold" && it.style.bold })
+        assertTrue(spans.any { it.text == "italic" && it.style.italic })
+        assertTrue(spans.any { it.text == "gone" && it.style.strike })
+        assertTrue(spans.any { it.text == "under" && it.style.underline })
+        assertTrue(spans.any { it.text == "code" && it.style.code })
+
+        fun plain(notes: String) =
+            parseRichNotes(notes).single().let { block ->
+                when (block) {
+                    is RichBlock.Paragraph -> block.inlines.joinToString("") { it.text }
+                    is RichBlock.Numbered -> block.inlines.joinToString("") { it.text }
+                    else -> ""
+                }
+            }
+        assertEquals(
+            "A paragraph wrapped at eighty characters keeps reflowing in the panel.",
+            plain("A paragraph wrapped at eighty\ncharacters keeps reflowing\nin the panel."),
+        )
+        assertEquals("First line\nSecond line", plain("First line  \nSecond line"))
+        assertEquals(
+            "First line continues here and ends here.",
+            plain("1. First line\ncontinues here\nand ends here."),
+        )
+        val split = parseRichNotes("Intro text wrapped\nover two lines\n- first item")
+        assertEquals(2, split.size)
+        assertTrue(split[1] is RichBlock.Bullet)
+        val nested = parseRichNotes("1. one\n2. two\n3. three\n  4. nested")
+            .filterIsInstance<RichBlock.Numbered>()
+        assertEquals(listOf(1, 2, 3, 1), nested.map { it.number })
+        assertEquals(listOf(0, 0, 0, 1), nested.map { it.level })
+        val image = parseRichNotes("![Cover](/tmp/cover.png)").single() as RichBlock.Image
+        assertEquals("Cover", image.alt)
+        assertEquals("/tmp/cover.png", image.path)
+        assertTrue(!isRichNote("Just a note\nwith two lines"))
+        assertTrue(isRichNote("A **bold** note"))
+        assertTrue(isRichNote("- a list"))
     }
 
 }
