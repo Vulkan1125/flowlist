@@ -78,6 +78,8 @@ data class AppPreferences(
     val calendarHidden: Set<String> = emptySet(),
     /// Device-local focus: `project:<id>` and `folder:<id>` targets.
     val focusTargets: List<String> = emptyList(),
+    /// Last editor tab used per view (`simple` or `comprehensive`).
+    val perspectiveTabs: Map<String, String> = emptyMap(),
 ) {
     fun sortFor(view: String): String = viewSorts[view] ?: sortBy
 
@@ -144,6 +146,7 @@ class PreferencesStore(context: Context) {
             .split('|')
             .filter { it.isNotBlank() }
             .toSet()
+        val perspectiveTabs = settingsMap("perspective_tabs")
         return AppPreferences(
             weekStartsMonday = prefs.getBoolean("week_monday", true),
             defaultTimeMinutes = prefs.getInt("default_time", 9 * 60),
@@ -194,6 +197,7 @@ class PreferencesStore(context: Context) {
             focusTargets = (prefs.getString("focus_targets", null) ?: "")
                 .split('|')
                 .filter { it.isNotBlank() },
+            perspectiveTabs = perspectiveTabs,
         )
     }
 
@@ -246,6 +250,10 @@ class PreferencesStore(context: Context) {
             .putBoolean("calendar_events", value.calendarEvents)
             .putString("calendar_hidden", value.calendarHidden.joinToString("|"))
             .putString("focus_targets", value.focusTargets.joinToString("|"))
+            .putString(
+                "perspective_tabs",
+                value.perspectiveTabs.entries.joinToString("|") { "${it.key}=${it.value}" },
+            )
             .apply()
     }
 }

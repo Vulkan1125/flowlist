@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.flowlist.android.data.Db
 import dev.flowlist.android.data.FolderDto
 import dev.flowlist.android.data.PerspectiveDto
@@ -111,6 +112,8 @@ data class PerspectiveDraft(
     val pinned: Boolean = false,
     val icon: String? = null,
     val description: String = "",
+    /// Filter JSON from the Comprehensive rule tree, when that tab saved.
+    val customFilter: JsonElement? = null,
 )
 
 private fun JsonObject.text(key: String): String? =
@@ -289,6 +292,9 @@ fun PerspectiveEditorSheet(
     target: PerspectiveEditorTarget,
     projects: List<ProjectDto>,
     tags: List<TagDto>,
+    folders: List<FolderDto>,
+    rememberedTab: String?,
+    onTabChange: (String) -> Unit,
     onDismiss: () -> Unit,
     onSave: (PerspectiveDraft) -> Unit,
     onDelete: (() -> Unit)?,
@@ -322,6 +328,65 @@ fun PerspectiveEditorSheet(
     var iconPickerOpen by remember { mutableStateOf(false) }
     var emojiText by remember {
         mutableStateOf(initial.icon?.takeIf { value -> projectIconChoices.none { it.first == value } }.orEmpty())
+    }
+    val initialAdvanced = remember(target.perspective?.id) {
+        isAdvancedFilter(target.perspective?.filter)
+    }
+    var tab by remember(target.perspective?.id) {
+        mutableStateOf(
+            if (rememberedTab == "comprehensive" || (rememberedTab == null && initialAdvanced)) {
+                "comprehensive"
+            } else {
+                "simple"
+            },
+        )
+    }
+    var rootRule by remember(target.perspective?.id) {
+        mutableStateOf(parseRuleTree(target.perspective?.filter))
+    }
+    fun simpleDraft(): PerspectiveDraft = PerspectiveDraft(
+        name = name.trim(),
+        text = text.trim(),
+        projects = projectIds,
+        tags = tagIds,
+        priorities = priorityIds,
+        dues = dueIds,
+        defers = deferIds,
+        inboxOnly = inboxOnly,
+        flaggedOnly = flaggedOnly,
+        status = status,
+        tagChildren = tagChildren,
+        estimateMin = estimateMin.toIntOrNull(),
+        estimateMax = estimateMax.toIntOrNull(),
+        group = group,
+        sort = sort,
+        showCompleted = showCompleted,
+        pinned = pinned,
+        icon = icon,
+        description = description.trim(),
+    )
+    fun switchTab(next: String) {
+        if (next == tab) return
+        if (next == "comprehensive") {
+            rootRule = parseRuleTree(simpleDraft().toFilter())
+        } else {
+            val filter = rootRule.toFilterJson()
+            val simple = draftFrom(PerspectiveDto(filter = filter))
+            text = simple.text
+            projectIds = simple.projects
+            tagIds = simple.tags
+            priorityIds = simple.priorities
+            dueIds = simple.dues
+            deferIds = simple.defers
+            inboxOnly = simple.inboxOnly
+            flaggedOnly = simple.flaggedOnly
+            status = simple.status
+            tagChildren = simple.tagChildren
+            estimateMin = simple.estimateMin?.toString().orEmpty()
+            estimateMax = simple.estimateMax?.toString().orEmpty()
+        }
+        tab = next
+        onTabChange(next)
     }
     val switchColors = SwitchDefaults.colors(
         checkedThumbColor = colors.onAccent,
@@ -368,14 +433,6 @@ fun PerspectiveEditorSheet(
                 value = description,
                 onValueChange = { description = it },
                 placeholder = { Text("Description (optional)", color = colors.faint) },
-                singleLine = true,
-                colors = perspectiveFieldColors(),
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            )
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                placeholder = { Text("Contains text (optional)", color = colors.faint) },
                 singleLine = true,
                 colors = perspectiveFieldColors(),
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -523,6 +580,55 @@ fun PerspectiveEditorSheet(
                     }
                 }
             }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.field)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                listOf("simple" to "Simple", "comprehensive" to "Comprehensive").forEach { (key, label) ->
+                    val active = tab == key
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(if (active) colors.background else Color.Transparent)
+                            .clickable { switchTab(key) }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (active) colors.accent else colors.faint,
+                        )
+                    }
+                }
+            }
+
+            if (tab == "simple") {
+            if (isAdvancedFilter(rootRule.toFilterJson())) {
+                Text(
+                    text = "This view uses advanced rules. Simple edits the basic filters; switch to Comprehensive to keep the rest.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.warning,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp),
+                )
+            }
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                placeholder = { Text("Contains text (optional)", color = colors.faint) },
+                singleLine = true,
+                colors = perspectiveFieldColors(),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            )
 
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
@@ -710,6 +816,23 @@ fun PerspectiveEditorSheet(
                 color = colors.faint,
                 modifier = Modifier.padding(start = 2.dp, top = 4.dp),
             )
+            } else {
+                Text(
+                    text = "Combine rules with All, Any or None. Groups can nest for more precise views.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.faint,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp),
+                )
+                RuleTreeEditor(
+                    root = rootRule,
+                    onChange = { rootRule = it },
+                    projects = projects,
+                    tags = tags,
+                    folders = folders,
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                )
+            }
 
             PerspectiveDropdown(
                 label = "Group by",
@@ -809,6 +932,7 @@ fun PerspectiveEditorSheet(
                                 pinned = pinned,
                                 icon = icon,
                                 description = description.trim(),
+                                customFilter = if (tab == "comprehensive") rootRule.toFilterJson() else null,
                             ),
                         )
                     },
@@ -917,7 +1041,7 @@ private fun PerspectiveDropdown(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PerspectiveMultiSelect(
+fun PerspectiveMultiSelect(
     label: String,
     selected: Set<String>,
     anyLabel: String,

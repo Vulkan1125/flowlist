@@ -25,8 +25,15 @@ import dev.flowlist.android.ui.groupSections
 import dev.flowlist.android.ui.matchingProjects
 import dev.flowlist.android.ui.perspectiveHasMatches
 import dev.flowlist.android.ui.RichBlock
+import dev.flowlist.android.ui.RuleNode
+import dev.flowlist.android.ui.addChild
+import dev.flowlist.android.ui.isAdvancedFilter
 import dev.flowlist.android.ui.isRichNote
 import dev.flowlist.android.ui.parseRichNotes
+import dev.flowlist.android.ui.parseRuleTree
+import dev.flowlist.android.ui.removeNode
+import dev.flowlist.android.ui.replaceNode
+import dev.flowlist.android.ui.toFilterJson
 import dev.flowlist.android.ui.AppBackground
 import dev.flowlist.android.ui.ThemeSettings
 import dev.flowlist.android.ui.backgroundFor
@@ -793,6 +800,53 @@ class DataTest {
         assertTrue(!isRichNote("Just a note\nwith two lines"))
         assertTrue(isRichNote("A **bold** note"))
         assertTrue(isRichNote("- a list"))
+    }
+
+
+    @Test
+    fun rule_tree_round_trips_and_edits_rules() {
+        val filter = Json.parseToJsonElement(
+            """{"type":"all","nodes":[{"type":"comment","comment":"note"},{"type":"condition","condition":{"type":"text","value":"app"}},{"type":"any","nodes":[{"type":"condition","condition":{"type":"project","id":"p1"}},{"type":"condition","condition":{"type":"project","id":"p2"}}]},{"type":"condition","condition":{"type":"planned","window":"today"}}]}""",
+        )
+        val root = parseRuleTree(filter)
+        assertEquals(filter, root.toFilterJson())
+        assertTrue(isAdvancedFilter(filter))
+        assertTrue(
+            !isAdvancedFilter(
+                Json.parseToJsonElement(
+                    """{"type":"all","nodes":[{"type":"condition","condition":{"type":"text","value":"app"}}]}""",
+                ),
+            ),
+        )
+        val conditionId = (root.children[1] as RuleNode.Condition).id
+        val updated = root.replaceNode(conditionId) {
+            RuleNode.Condition(
+                conditionId,
+                buildJsonObject { put("type", "text"); put("value", "ship") },
+            )
+        }
+        assertEquals(
+            "ship",
+            ((updated.children[1] as RuleNode.Condition).condition["value"] as JsonPrimitive).content,
+        )
+        val added = updated.addChild(
+            updated.id,
+            RuleNode.Condition("new-rule", buildJsonObject { put("type", "flagged"); put("value", true) }),
+        )
+        assertEquals(5, added.children.size)
+        val removed = added.removeNode("new-rule")
+        assertEquals(4, removed.children.size)
+        val commentId = (removed.children[0] as RuleNode.Comment).id
+        assertEquals(3, removed.removeNode(commentId).children.size)
+        // A Not node can be represented as a None group and round-trips semantically.
+        val negated = parseRuleTree(
+            Json.parseToJsonElement(
+                """{"type":"all","nodes":[{"type":"not","node":{"type":"condition","condition":{"type":"in_inbox"}}}]}""",
+            ),
+        )
+        val group = negated.children.single() as RuleNode.Group
+        assertEquals("none", group.op)
+        assertEquals(1, group.children.size)
     }
 
 }

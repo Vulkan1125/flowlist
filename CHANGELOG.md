@@ -32,7 +32,10 @@
   matching actions under projects when grouped by folder or project. Rich notes
   render the shared Markdown subset (headings, emphasis, strike, underline,
   inline code, lists, quotes, rules and inline images) in project pages,
-  due-now details and live previews inside task and project editors.
+  due-now details and live previews inside task and project editors. The
+  saved-view editor adds Simple and Comprehensive tabs: Comprehensive edits a
+  nested All / Any / None rule tree while Simple keeps the flat checkbox and
+  pop-up form, and the last tab is remembered per view.
 
 ## 0.14.5
 
