@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.14.5
+
+A macOS feature release: encrypted locked folders and projects, biometric quick unlock and screen-lock auto-lock.
 
 - **Locked folders and projects.** Right-click a folder or project → **Lock…**
   to encrypt it and everything inside it at rest with a library passphrase
