@@ -28,7 +28,8 @@
   heading and choosing another grouping shows regular groups instead. Focus
   mode in the drawer scopes every perspective, count, project/folder list and
   search to chosen projects or folders, with a clear-focus banner under the
-  header.
+  header. Saved views render matching projects as tappable rows, nesting
+  matching actions under projects when grouped by folder or project.
 
 ## 0.14.5
 

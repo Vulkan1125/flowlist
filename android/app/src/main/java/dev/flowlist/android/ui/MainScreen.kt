@@ -989,7 +989,7 @@ fun MainScreen(
                                 "custom:${item.id}" !in sidebarForChrome?.hidden.orEmpty() &&
                                     (item.pinned ||
                                         !preferences.hideEmptyViews ||
-                                        countPerspectiveTasks(snapshot?.db, item) > 0)
+                                        perspectiveHasMatches(snapshot?.db, item))
                             }
                             .orEmpty()
                     },
@@ -1216,6 +1216,7 @@ fun MainScreen(
                     onToggle = { task -> complete(task, !task.completed) },
                     onClick = { detail = it },
                     onTrash = trash,
+                    onProject = { item -> project = item },
                 )
             } else if (activeMore != null) {
                 val db = snapshot?.db
@@ -2601,6 +2602,9 @@ private fun LibraryDrawer(
     val savedCounts = remember(IdentityKey(db)) {
         db?.perspectives?.values?.associate { it.id to countPerspectiveTasks(db, it) }.orEmpty()
     }
+    val savedHasMatches = remember(IdentityKey(db)) {
+        db?.perspectives?.values?.associate { it.id to perspectiveHasMatches(db, it) }.orEmpty()
+    }
     val sidebar = db?.settings?.sidebar ?: dev.flowlist.android.data.SidebarDto()
     val anchors = setOf("builtin:inbox", "builtin:today", "builtin:trash")
     val remaining = order
@@ -2638,6 +2642,7 @@ private fun LibraryDrawer(
             .fillMaxHeight()
             .statusBarsPadding()
             .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 10.dp, vertical = 12.dp),
     ) {
         Row(
@@ -2839,7 +2844,7 @@ private fun LibraryDrawer(
         val pinnedViews = visibleSaved.filter { it.pinned }
         val otherViews = visibleSaved
             .filterNot { it.pinned }
-            .filter { !hideEmptyViews || (savedCounts[it.id] ?: 0) > 0 }
+            .filter { !hideEmptyViews || savedHasMatches[it.id] == true }
         if (pinnedViews.isNotEmpty()) {
             Text(
                 text = "PINNED",

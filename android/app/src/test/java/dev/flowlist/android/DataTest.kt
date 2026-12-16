@@ -22,6 +22,8 @@ import dev.flowlist.android.ui.Perspective
 import dev.flowlist.android.ui.drawerCount
 import dev.flowlist.android.ui.filterViewTasks
 import dev.flowlist.android.ui.groupSections
+import dev.flowlist.android.ui.matchingProjects
+import dev.flowlist.android.ui.perspectiveHasMatches
 import dev.flowlist.android.ui.AppBackground
 import dev.flowlist.android.ui.ThemeSettings
 import dev.flowlist.android.ui.backgroundFor
@@ -49,6 +51,9 @@ import dev.flowlist.android.data.repeatClockMessage
 import dev.flowlist.android.data.repeatNeedsClock
 import dev.flowlist.android.data.repeatRowLabel
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import dev.flowlist.android.data.convertTaskToProjectCommand
 import dev.flowlist.android.data.savePerspectiveCommand
@@ -684,6 +689,57 @@ class DataTest {
         assertEquals(setOf("focused-project"), projectScoped.projects.keys)
         assertEquals(setOf("root-folder", "sub"), projectScoped.folders.keys)
         assertEquals(setOf("p1", "p1-sub", "other"), projectScoped.tasks.keys)
+    }
+
+
+    @Test
+    fun saved_views_match_projects_with_the_same_rules_as_tasks() {
+        val db = Db(
+            folders = mapOf(
+                "work" to FolderDto(id = "work", name = "Work"),
+                "client" to FolderDto(id = "client", name = "Client", parent = "work"),
+            ),
+            projects = mapOf(
+                "app" to ProjectDto(id = "app", name = "Client App", folder = "client"),
+                "home" to ProjectDto(id = "home", name = "Home"),
+                "archived" to ProjectDto(id = "archived", name = "Old App", archived = true),
+                "done" to ProjectDto(id = "done", name = "Done App", status = "done"),
+            ),
+        )
+        fun condition(value: kotlinx.serialization.json.JsonObject) = buildJsonObject {
+            put("type", "all")
+            put("nodes", buildJsonArray {
+                add(buildJsonObject {
+                    put("type", "condition")
+                    put("condition", value)
+                })
+            })
+        }
+        fun ids(perspective: PerspectiveDto) = matchingProjects(db, perspective).map { it.id }
+
+        val text = condition(buildJsonObject { put("type", "text"); put("value", "app") })
+        assertEquals(listOf("app"), ids(PerspectiveDto(filter = text)))
+        assertEquals(
+            listOf("app", "done"),
+            ids(PerspectiveDto(filter = text, showCompleted = true)),
+        )
+        val folder = condition(buildJsonObject {
+            put("type", "folder")
+            put("id", "work")
+            put("include_children", true)
+        })
+        assertEquals(listOf("app"), ids(PerspectiveDto(filter = folder)))
+        val projectsOnly = condition(buildJsonObject {
+            put("type", "item_kind")
+            put("value", "project")
+        })
+        assertEquals(setOf("app", "home"), ids(PerspectiveDto(filter = projectsOnly)).toSet())
+        val any = PerspectiveDto(filter = Json.parseToJsonElement("""{"type":"all","nodes":[]}"""))
+        assertTrue(perspectiveHasMatches(db, any))
+        val onlyArchived = PerspectiveDto(
+            filter = condition(buildJsonObject { put("type", "text"); put("value", "old") }),
+        )
+        assertTrue(!perspectiveHasMatches(db, onlyArchived))
     }
 
 }

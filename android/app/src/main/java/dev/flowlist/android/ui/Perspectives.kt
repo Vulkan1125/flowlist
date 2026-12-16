@@ -70,6 +70,8 @@ import dev.flowlist.android.data.Snapshot
 import dev.flowlist.android.data.TagDto
 import dev.flowlist.android.data.TaskView
 import dev.flowlist.android.data.reminderStamp
+import dev.flowlist.android.data.effectiveProject
+import dev.flowlist.android.data.folderPath
 import dev.flowlist.android.data.isAvailableNow
 import dev.flowlist.android.data.taskViews
 import dev.flowlist.android.data.wantsFullscreenReminder
@@ -1021,6 +1023,14 @@ fun countPerspectiveTasks(db: Db?, perspective: PerspectiveDto): Int {
         .count { task -> matchesFilter(db, task, perspective.filter) }
 }
 
+/// True when a saved view has any task or project to show, so hide-empty keeps
+/// views that currently only match projects.
+fun perspectiveHasMatches(db: Db?, perspective: PerspectiveDto): Boolean {
+    db ?: return false
+    return countPerspectiveTasks(db, perspective) > 0 ||
+        matchingProjects(db, perspective).isNotEmpty()
+}
+
 @Composable
 fun SavedPerspectiveView(
     perspective: PerspectiveDto,
@@ -1032,6 +1042,7 @@ fun SavedPerspectiveView(
     onToggle: (TaskView) -> Unit,
     onClick: (TaskView) -> Unit,
     onTrash: (TaskView) -> Unit,
+    onProject: (ProjectDto) -> Unit,
 ) {
     val colors = flow
     val db = snapshot?.db
@@ -1050,16 +1061,47 @@ fun SavedPerspectiveView(
         }
         sortTasks(filterViewTasks(db, matched, priority, availableOnly), perspective.sort)
     }
-    val sections = remember(tasks, perspective) {
+    val projects = remember(db, perspective) {
+        if (db == null) emptyList() else matchingProjects(db, perspective)
+    }
+    val projectIds = remember(projects) { projects.map { it.id }.toSet() }
+    val nestedByProject = remember(tasks, projectIds, db, perspective.projectGroupBy) {
+        if (db == null || perspective.projectGroupBy == "none" || projectIds.isEmpty()) {
+            emptyMap()
+        } else {
+            tasks
+                .filter { effectiveProjectId(db, it) in projectIds }
+                .groupBy { effectiveProjectId(db, it).orEmpty() }
+        }
+    }
+    val nestedIds = remember(nestedByProject) {
+        nestedByProject.values.flatten().map { it.id }.toSet()
+    }
+    val remaining = remember(tasks, nestedIds) {
+        if (nestedIds.isEmpty()) tasks else tasks.filter { it.id !in nestedIds }
+    }
+    val sections = remember(remaining, perspective) {
         if (perspective.groupBy == "none") {
-            taskSections(tasks, perspective.sort).map { it.label to it.tasks }
+            taskSections(remaining, perspective.sort).map { it.label to it.tasks }
         } else {
             val map = LinkedHashMap<String, MutableList<TaskView>>()
-            tasks.forEach { task ->
+            remaining.forEach { task ->
                 val label = groupLabel(db, task, perspective.groupBy)
                 map.getOrPut(label) { mutableListOf() }.add(task)
             }
             map.map { it.key to it.value.toList() }
+        }
+    }
+    val projectBlocks = remember(projects, perspective.projectGroupBy, db) {
+        when (perspective.projectGroupBy) {
+            "none" -> emptyList()
+            "project" -> projects.map { null to listOf(it) }
+            "folder" -> projects
+                .groupBy { db?.folderPath(it.folder).orEmpty().ifEmpty { "No Folder" } }
+                .entries
+                .sortedBy { it.key.lowercase() }
+                .map { it.key to it.value }
+            else -> listOf("Projects" to projects)
         }
     }
 
@@ -1072,7 +1114,7 @@ fun SavedPerspectiveView(
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 2.dp),
             )
         }
-        if (tasks.isEmpty()) {
+        if (tasks.isEmpty() && projects.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 contentAlignment = Alignment.Center,
@@ -1088,6 +1130,43 @@ fun SavedPerspectiveView(
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(bottom = 100.dp),
             ) {
+                if (projects.isNotEmpty()) {
+                    if (perspective.projectGroupBy == "none") {
+                        item(key = "saved-projects-header") { SectionLabel("Projects") }
+                        items(projects, key = { "saved-project-${it.id}" }) { project ->
+                            ForecastProjectRow(project = project, onOpen = { onProject(project) })
+                        }
+                    } else {
+                        projectBlocks.forEachIndexed { blockIndex, (title, blockProjects) ->
+                            if (title != null) {
+                                item(key = "saved-project-block-$blockIndex-$title") {
+                                    SectionLabel(title)
+                                }
+                            }
+                            blockProjects.forEach { project ->
+                                item(key = "saved-project-${project.id}") {
+                                    ForecastProjectRow(
+                                        project = project,
+                                        onOpen = { onProject(project) },
+                                    )
+                                }
+                                val nested = nestedByProject[project.id].orEmpty()
+                                items(nested, key = { "saved-nested-${it.id}" }) { task ->
+                                    TaskTreeItem(
+                                        task = task,
+                                        children = children,
+                                        pending = task.id in pending,
+                                        swipeActions = swipeActions,
+                                        depth = 1,
+                                        onToggle = onToggle,
+                                        onTrash = onTrash,
+                                        onClick = onClick,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 sections.forEach { (label, items) ->
                     if (label != null) {
                         item(key = "section-$label") { SectionLabel(label) }
@@ -1108,6 +1187,269 @@ fun SavedPerspectiveView(
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Project rows in saved views
+
+fun matchingProjects(db: Db, perspective: PerspectiveDto): List<ProjectDto> {
+    val matched = db.projects.values.filter { project ->
+        if (project.archived) return@filter false
+        if (!perspective.showCompleted && (project.status == "done" || project.status == "dropped")) {
+            return@filter false
+        }
+        matchesProjectFilter(db, project, perspective.filter)
+    }
+    return sortProjects(db, matched, perspective.projectSort)
+}
+
+/// Projects in the library outline order (root and folder child orders).
+fun Db.projectsInLibraryOrder(): List<ProjectDto> {
+    val result = mutableListOf<ProjectDto>()
+    val visited = mutableSetOf<String>()
+    fun visit(element: JsonElement) {
+        val node = element as? JsonObject ?: return
+        val kind = node.text("kind")
+        val id = node.text("id") ?: return
+        when (kind) {
+            "project" -> projects[id]?.let {
+                if (visited.add(it.id)) result.add(it)
+            }
+            "folder" -> {
+                if (!visited.add("folder:$id")) return
+                folders[id]?.childOrder?.forEach(::visit)
+            }
+        }
+    }
+    root.forEach(::visit)
+    projects.values
+        .filter { it.id !in visited }
+        .sortedBy { it.name.lowercase() }
+        .forEach { result.add(it) }
+    return result
+}
+
+private fun sortProjects(db: Db, projects: List<ProjectDto>, sort: String): List<ProjectDto> {
+    if (sort == "manual") {
+        val order = db.projectsInLibraryOrder().withIndex().associate { it.value.id to it.index }
+        return projects.sortedBy { order[it.id] ?: Int.MAX_VALUE }
+    }
+    return when (sort) {
+        "name" -> projects.sortedBy { it.name.lowercase() }
+        "due" -> projects.sortedWith(
+            compareBy<ProjectDto> { it.due?.local()?.toLocalDate() ?: LocalDate.MAX }
+                .thenBy { it.name.lowercase() },
+        )
+        "defer" -> projects.sortedWith(
+            compareBy<ProjectDto> { it.defer?.local()?.toLocalDate() ?: LocalDate.MAX }
+                .thenBy { it.name.lowercase() },
+        )
+        "flagged" -> projects.sortedWith(
+            compareByDescending<ProjectDto> { it.flagged }.thenBy { it.name.lowercase() },
+        )
+        else -> projects.sortedBy { it.name.lowercase() }
+    }
+}
+
+private fun matchesProjectFilter(db: Db, project: ProjectDto, filter: JsonElement?): Boolean {
+    if (filter == null) return true
+    return matchesProjectNode(db, project, filter)
+}
+
+private fun matchesProjectNode(db: Db, project: ProjectDto, element: JsonElement): Boolean {
+    val node = element as? JsonObject ?: return true
+    val children = (node["nodes"] as? JsonArray)?.filterNot(::ignorable) ?: emptyList()
+    return when (node.text("type")) {
+        "all" -> children.all { matchesProjectNode(db, project, it) }
+        "any" -> children.any { matchesProjectNode(db, project, it) }
+        "none" -> children.none { matchesProjectNode(db, project, it) }
+        "not" -> (node["node"] as? JsonElement)?.let { !matchesProjectNode(db, project, it) } ?: true
+        "comment", "disabled" -> true
+        "condition" -> {
+            val condition = node["condition"] as? JsonObject ?: return true
+            matchesProjectCondition(db, project, condition)
+        }
+        else -> true
+    }
+}
+
+private fun matchesProjectCondition(db: Db, project: ProjectDto, condition: JsonObject): Boolean {
+    val today = LocalDate.now()
+    val now = java.time.ZonedDateTime.now()
+    return when (condition.text("type")) {
+        "text" -> {
+            val needle = condition.text("value").orEmpty().trim().lowercase()
+            needle.isBlank() ||
+                project.name.lowercase().contains(needle) ||
+                project.notes.lowercase().contains(needle)
+        }
+        "search" -> {
+            val parts = mutableListOf(project.name, project.notes)
+            db.folderPath(project.folder).takeIf { it.isNotEmpty() }?.let { parts.add(it) }
+            project.tags.forEach { id -> db.tags[id]?.name?.let { parts.add(it) } }
+            val haystack = parts.joinToString("\n").lowercase()
+            stringList(condition, "terms").all { term ->
+                term.isBlank() || haystack.contains(term.trim().lowercase())
+            }
+        }
+        "project" -> project.id == condition.text("id")
+        "folder" -> {
+            val folder = condition.text("id") ?: return true
+            val includeChildren = condition.boolean("include_children") ?: false
+            folderContains(db, project.folder, folder, includeChildren)
+        }
+        "tag" -> {
+            val tagId = condition.text("id") ?: return true
+            val includeChildren = condition.boolean("include_children") ?: false
+            val wanted = tagIds(db, tagId, includeChildren)
+            project.tags.any { it in wanted }
+        }
+        "in_inbox" -> false
+        "flagged" -> project.flagged == (condition.boolean("value") ?: true)
+        "priority" -> false
+        "status" -> when (condition.text("value")) {
+            "any" -> true
+            "completed" -> project.status == "done"
+            "available" -> projectIsAvailable(db, project)
+            "blocked" -> false
+            "deferred" -> project.defer?.local()?.isAfter(now) == true
+            else -> true
+        }
+        "due" -> windowMatches(project.due?.local()?.toLocalDate(), condition.text("window"), today)
+        "deferred" -> windowMatches(project.defer?.local()?.toLocalDate(), condition.text("window"), today)
+        "planned" -> windowMatches(project.planned?.local()?.toLocalDate(), condition.text("window"), today)
+        "has_repeat" -> false
+        "fullscreen_reminder" -> project.fullscreenReminder == (condition.boolean("value") ?: true)
+        "estimate", "estimate_less_than" -> false
+        "has_estimate" -> false
+        "status_kind" -> when (condition.text("value")) {
+            "flagged" -> project.flagged
+            "due_soon" -> {
+                if (project.status == "done" || project.status == "dropped") {
+                    false
+                } else {
+                    val days = db.settings.dueSoonDays.toLong()
+                    val due = project.due?.local()?.toLocalDate()
+                    due != null && !due.isAfter(today.plusDays(days))
+                }
+            }
+            else -> true
+        }
+        "availability" -> when (condition.text("value")) {
+            "first_available", "available" -> projectIsAvailable(db, project)
+            "remaining" -> project.status == "active" || project.status == "on_hold"
+            "completed" -> project.status == "done"
+            "dropped" -> project.status == "dropped"
+            else -> true
+        }
+        "has_date" -> {
+            val field = condition.text("field") ?: return true
+            val expected = condition.boolean("value") ?: true
+            (projectDateFor(project, field) != null) == expected
+        }
+        "date_range" -> {
+            val field = condition.text("field") ?: return true
+            val range = condition["range"] as? JsonObject ?: return true
+            projectDateFor(project, field)?.let { rangeMatches(it, range, today) } == true
+        }
+        "is_untagged" -> {
+            val expected = condition.boolean("value") ?: true
+            project.tags.isEmpty() == expected
+        }
+        "tag_status" -> {
+            val value = condition.text("value")
+            project.tags.any { tagId ->
+                val status = db.tags[tagId]?.status
+                when (value) {
+                    "active_or_on_hold" -> status in listOf("available", "on_hold")
+                    "on_hold" -> status == "on_hold"
+                    "dropped" -> status == "dropped"
+                    "active_with_available_actions" -> status == "available" &&
+                        projectTagHasAvailableAction(db, tagId)
+                    "active_with_no_available_actions" -> status == "available" &&
+                        !projectTagHasAvailableAction(db, tagId)
+                    else -> true
+                }
+            }
+        }
+        "tags_any" -> {
+            val ids = stringList(condition, "ids")
+            val includeChildren = condition.boolean("include_children") ?: false
+            val wanted = ids.flatMap { tagIds(db, it, includeChildren) }.toSet()
+            project.tags.any { it in wanted }
+        }
+        "tags_all" -> {
+            val ids = stringList(condition, "ids")
+            if (ids.isEmpty()) return true
+            val includeChildren = condition.boolean("include_children") ?: false
+            val wanted = ids.flatMap { tagIds(db, it, includeChildren) }.toSet()
+            wanted.all { it in project.tags }
+        }
+        "item_kind" -> when (condition.text("value")) {
+            "project", "project_or_group" -> true
+            "group", "not_project_or_group" -> false
+            else -> true
+        }
+        "in_single_actions_list" -> project.kind == "single_actions"
+        "project_status" -> when (condition.text("value")) {
+            "active" -> project.status == "active"
+            "active_or_on_hold" -> project.status == "active" || project.status == "on_hold"
+            "on_hold" -> project.status == "on_hold"
+            "completed" -> project.status == "done"
+            "dropped" -> project.status == "dropped"
+            "active_with_no_remaining_actions" -> project.status == "active" &&
+                db.tasks.values.none { task ->
+                    !task.completed && task.trashedAt == null &&
+                        db.effectiveProject(task)?.id == project.id
+                }
+            "active_with_future_defer" -> project.status == "active" &&
+                project.defer?.local()?.isAfter(now) == true
+            else -> true
+        }
+        "within" -> {
+            val projectId = condition.text("project")
+            val folder = condition.text("folder")
+            val includeChildren = condition.boolean("include_children") ?: false
+            when {
+                projectId != null -> project.id == projectId
+                folder != null -> folderContains(db, project.folder, folder, includeChildren)
+                else -> true
+            }
+        }
+        else -> true
+    }
+}
+
+private fun projectIsAvailable(db: Db, project: ProjectDto): Boolean {
+    if (project.status != "active") return false
+    if (project.defer?.local()?.isAfter(java.time.ZonedDateTime.now()) == true) return false
+    val active = db.taskViews().filter { view ->
+        db.tasks[view.id]?.let { db.effectiveProject(it)?.id } == project.id
+    }
+    val hasAvailable = active.any { db.isAvailableNow(it) }
+    if (project.kind == "single_actions") return hasAvailable
+    return active.isEmpty() || hasAvailable
+}
+
+private fun projectTagHasAvailableAction(db: Db, tagId: String): Boolean {
+    val wanted = tagIds(db, tagId, true)
+    return db.taskViews().any { view ->
+        val dto = db.tasks[view.id] ?: return@any false
+        dto.tags.any { it in wanted } && db.isAvailableNow(view)
+    }
+}
+
+private fun projectDateFor(project: ProjectDto, field: String): LocalDate? = when (field) {
+    "due" -> project.due?.local()?.toLocalDate()
+    "planned" -> project.planned?.local()?.toLocalDate()
+    "defer" -> project.defer?.local()?.toLocalDate()
+    "completed" -> (project.completedAt ?: project.modifiedAt.takeIf { project.status == "done" })
+        ?.let(::parseDate)
+    "dropped" -> (project.droppedAt ?: project.modifiedAt.takeIf { project.status == "dropped" })
+        ?.let(::parseDate)
+    "added" -> project.createdAt.takeIf { it.isNotBlank() }?.let(::parseDate)
+    "changed" -> project.modifiedAt.takeIf { it.isNotBlank() }?.let(::parseDate)
+    else -> null
 }
 
 private fun matchesFilter(db: Db?, task: TaskView, filter: JsonElement?): Boolean {
