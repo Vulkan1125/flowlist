@@ -196,6 +196,12 @@ pub struct NewProject {
     /// Opt the project's tasks into full-screen reminders.
     #[serde(default)]
     pub fullscreen_reminder: bool,
+    #[serde(default)]
+    pub alerts: Vec<TaskAlert>,
+    #[serde(default)]
+    pub removed_notifications: BTreeSet<DefaultNotification>,
+    #[serde(default)]
+    pub custom_notifications: Vec<Stamp>,
     pub position: ContainerPosition,
 }
 
@@ -217,6 +223,9 @@ impl NewProject {
             icon: IconSpec::default(),
             attachments: Vec::new(),
             fullscreen_reminder: false,
+            alerts: Vec::new(),
+            removed_notifications: BTreeSet::new(),
+            custom_notifications: Vec::new(),
             position: ContainerPosition::End,
         }
     }
@@ -1730,6 +1739,9 @@ impl Command {
                 project.icon = new_project.icon;
                 project.attachments = clean_attachments(new_project.attachments);
                 project.fullscreen_reminder = new_project.fullscreen_reminder;
+                project.alerts = new_project.alerts;
+                project.removed_notifications = new_project.removed_notifications;
+                project.custom_notifications = new_project.custom_notifications;
                 project.modified_at = at;
                 let id = project.id.clone();
                 db.projects.insert(id.clone(), project);

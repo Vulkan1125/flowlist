@@ -1542,6 +1542,7 @@ fun MainScreen(
                 task = dto,
                 projects = db.projects.values.toList(),
                 tags = db.tags.values.toList(),
+                settings = db.settings,
                 subtasks = db.orderedChildTasks(taskView.id),
                 moveTargets = db.tasks.values
                     .filter { it.isActive && it.parent == null && it.id != taskView.id }
@@ -1828,10 +1829,13 @@ fun MainScreen(
             target = target,
             folders = snapshot?.db?.folders?.values?.toList().orEmpty(),
             tags = snapshot?.db?.tags?.values?.toList().orEmpty(),
+            settings = snapshot?.db?.settings ?: dev.flowlist.android.data.SettingsDto(),
+            weekStartsMonday = preferences.weekStartsMonday,
+            defaultTimeMinutes = preferences.defaultTimeMinutes,
             onUploadAttachment = { uri -> repository.uploadSharedFile(uri) },
             defaultReviewDays = snapshot?.db?.settings?.defaultReviewDays ?: 7,
             onDismiss = { projectEditor = null },
-            onSave = { name, folder, status, kind, notes, reviewDays, icon, fullscreen, completeWithLastAction, archived, due, defer, planned, tagIds, attachmentPaths ->
+            onSave = { name, folder, status, kind, notes, reviewDays, icon, fullscreen, completeWithLastAction, archived, due, defer, planned, tagIds, attachmentPaths, alerts, removedNotifications, customNotifications ->
                 projectEditor = null
                 scope.launch {
                     if (editing == null) {
@@ -1849,6 +1853,9 @@ fun MainScreen(
                             planned = planned,
                             tags = tagIds,
                             attachments = attachmentPaths,
+                            alerts = alerts,
+                            removedNotifications = removedNotifications,
+                            customNotifications = customNotifications,
                         )
                     } else {
                         repository.updateProject(
@@ -1868,6 +1875,9 @@ fun MainScreen(
                             planned = planned,
                             tags = tagIds,
                             attachments = attachmentPaths,
+                            alerts = alerts,
+                            removedNotifications = removedNotifications,
+                            customNotifications = customNotifications,
                         )
                     }
                 }

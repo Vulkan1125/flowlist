@@ -9,6 +9,8 @@ import dev.flowlist.android.data.ProjectHeadingDto
 import dev.flowlist.android.data.TagDto
 import dev.flowlist.android.data.TaskDto
 import dev.flowlist.android.data.StampDto
+import dev.flowlist.android.data.TaskAlertDto
+import dev.flowlist.android.notify.itemReminders
 import dev.flowlist.android.data.Ulid
 import dev.flowlist.android.data.tagBlocking
 import dev.flowlist.android.data.tagPath
@@ -847,6 +849,83 @@ class DataTest {
         val group = negated.children.single() as RuleNode.Group
         assertEquals("none", group.op)
         assertEquals(1, group.children.size)
+    }
+
+
+    @Test
+    fun per_item_notifications_follow_defaults_removals_alerts_and_custom_times() {
+        fun stamp(hour: Int) = StampDto(
+            at = java.time.Instant.parse("2026-12-16T${"%02d".format(hour)}:00:00Z").toString(),
+            hasTime = true,
+        )
+        val now = java.time.Instant.parse("2026-12-16T10:00:00Z").toEpochMilli()
+        val db = Db(
+            settings = SettingsDto(
+                defaultDeferNotification = true,
+                defaultPlannedNotification = true,
+                defaultLatestStartNotification = true,
+                defaultDueNotification = true,
+            ),
+            projects = mapOf(
+                "p1" to ProjectDto(
+                    id = "p1",
+                    name = "Project",
+                    due = stamp(15),
+                ),
+                "skipped" to ProjectDto(id = "skipped", name = "Skipped", archived = true, due = stamp(16)),
+            ),
+            tasks = mapOf(
+                "t1" to TaskDto(
+                    id = "t1",
+                    title = "Task",
+                    project = "p1",
+                    due = stamp(12),
+                    defer = stamp(11),
+                    planned = stamp(11),
+                    estimateMin = 30,
+                    alerts = listOf(TaskAlertDto("due", -15)),
+                    removedNotifications = setOf("planned"),
+                    customNotifications = listOf(stamp(13)),
+                ),
+                "done" to TaskDto(
+                    id = "done",
+                    title = "Done",
+                    project = "p1",
+                    completed = true,
+                    due = stamp(12),
+                ),
+            ),
+        )
+        val reminders = itemReminders(db, now)
+        assertEquals(
+            listOf(
+                "task.t1.default.defer",
+                "task.t1.default.latest_start",
+                "task.t1.alert.0",
+                "task.t1.default.due",
+                "task.t1.custom.0",
+                "project.p1.default.due",
+            ),
+            reminders.map { it.key },
+        )
+        assertTrue(reminders.none { it.key.contains("planned") })
+        assertTrue(reminders.none { it.itemId == "done" || it.itemId == "skipped" })
+        val due = reminders.first { it.key == "task.t1.default.due" }
+        assertEquals("Project · Due · now", due.body)
+        val alert = reminders.first { it.key == "task.t1.alert.0" }
+        assertEquals("Project · Due · in 15m", alert.body)
+        // Nothing after the 30-day horizon is scheduled.
+        val far = db.copy(
+            projects = emptyMap(),
+            tasks = mapOf(
+                "far" to TaskDto(
+                    id = "far",
+                    title = "Far",
+                    due = StampDto(java.time.Instant.parse("2027-03-01T12:00:00Z").toString(), true),
+                ),
+            ),
+        )
+        assertTrue(itemReminders(far, now).isEmpty())
     }
 
 }

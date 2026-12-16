@@ -90,6 +90,9 @@ The core builder also reads `ANDROID_NDK_HOME`, `ANDROID_HOME` or
   reminders.
 - Full-screen reminders draw over another app: complete, dismiss or snooze from
   the card, optionally pausing media. Tasks due together merge into one card.
+- Per-item notifications cover Defer, Planned, Latest Start, Due, relative
+  alerts and absolute custom times for tasks and projects, configured in each
+  item's editor and enabled in Settings → Notifications.
 - Cleartext HTTP is enabled for optional LAN Mac sync. Tailscale encrypts
   remote traffic; the bearer token still guards every request.
 - Offline captures get a client-generated ULID, so local and synced modes
