@@ -327,8 +327,12 @@ while CI owns build and test.
       Forecast shows the phone's events under the month grid and in Agenda,
       included in the day and month counts. All-day events keep their UTC
       date; timed events show their local time range.
-- [ ] **Project rows in saved views** — render matching projects as their own
-      rows with nested actions, as the Mac does, instead of listing tasks only.
+- [x] **Project rows in saved views** — saved views evaluate project rules
+      with the Mac semantics and render matching projects as tappable rows
+      above the tasks. Project grouping by folder or project nests matching
+      actions under each project, remaining tasks keep their normal groups,
+      hide-empty views count matching projects, and the drawer scrolls on short
+      screens.
 - [ ] **Saved-view Simple and Comprehensive tabs** — the Mac opens a new view
       on a plain checkbox and pop-up editor and switches to the rule tree on
       Comprehensive; the Android editor only offers the full form. Add both
