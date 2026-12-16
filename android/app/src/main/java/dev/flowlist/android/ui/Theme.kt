@@ -6,7 +6,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -17,11 +24,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import java.io.File
@@ -103,6 +112,11 @@ data class FlowColors(
     val danger: Color,
     val accent: Color,
     val onAccent: Color,
+    /// Tonal surfaces for grouped content and elevated chrome. These are
+    /// derived from the family palette so every theme keeps its own mood
+    /// while cards, sheets and navigation share one calm material language.
+    val card: Color = background,
+    val sheet: Color = background,
 )
 
 private data class Palette(
@@ -182,35 +196,124 @@ fun themePreview(family: Family, dark: Boolean): ThemePreview {
 }
 
 private val typography = Typography(
-    displaySmall = TextStyle(
-        fontSize = 34.sp,
-        lineHeight = 38.sp,
+    displayLarge = TextStyle(
+        fontSize = 44.sp,
+        lineHeight = 48.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.8).sp,
+        letterSpacing = (-1.2).sp,
+    ),
+    displayMedium = TextStyle(
+        fontSize = 40.sp,
+        lineHeight = 44.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-1.0).sp,
+    ),
+    displaySmall = TextStyle(
+        fontSize = 36.sp,
+        lineHeight = 40.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-1.0).sp,
+    ),
+    headlineLarge = TextStyle(
+        fontSize = 32.sp,
+        lineHeight = 36.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.7).sp,
     ),
     headlineMedium = TextStyle(
-        fontSize = 26.sp,
-        lineHeight = 30.sp,
+        fontSize = 28.sp,
+        lineHeight = 33.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.5).sp,
+    ),
+    headlineSmall = TextStyle(
+        fontSize = 24.sp,
+        lineHeight = 29.sp,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = (-0.4).sp,
+        letterSpacing = (-0.3).sp,
     ),
     titleLarge = TextStyle(
-        fontSize = 20.sp,
-        lineHeight = 25.sp,
+        fontSize = 22.sp,
+        lineHeight = 27.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = (-0.2).sp,
     ),
     titleMedium = TextStyle(
-        fontSize = 16.sp,
-        lineHeight = 21.sp,
+        fontSize = 17.sp,
+        lineHeight = 22.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.1).sp,
+    ),
+    titleSmall = TextStyle(
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
         fontWeight = FontWeight.SemiBold,
     ),
-    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 23.sp),
-    bodyMedium = TextStyle(fontSize = 15.sp, lineHeight = 21.sp),
-    labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
-    labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 15.sp),
-    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 14.sp),
+    bodyLarge = TextStyle(
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
+        fontWeight = FontWeight.Normal,
+    ),
+    bodyMedium = TextStyle(
+        fontSize = 15.sp,
+        lineHeight = 22.sp,
+        fontWeight = FontWeight.Normal,
+    ),
+    bodySmall = TextStyle(
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        fontWeight = FontWeight.Normal,
+    ),
+    labelLarge = TextStyle(
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        fontWeight = FontWeight.SemiBold,
+    ),
+    labelMedium = TextStyle(
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        fontWeight = FontWeight.Medium,
+    ),
+    labelSmall = TextStyle(
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        fontWeight = FontWeight.Medium,
+    ),
 )
+
+/** Shared Material 3 Expressive shapes and motion tokens. */
+val FlowCardShape = RoundedCornerShape(24.dp)
+val FlowSmallCardShape = RoundedCornerShape(18.dp)
+val FlowFieldShape = RoundedCornerShape(16.dp)
+val FlowSheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+val FlowFabShape = RoundedCornerShape(20.dp)
+val FlowPillShape = CircleShape
+
+object FlowMotion {
+    val expressive = spring<Float>(
+        dampingRatio = 0.62f,
+        stiffness = Spring.StiffnessMediumLow,
+    )
+    val quick = spring<Float>(
+        dampingRatio = 0.78f,
+        stiffness = Spring.StiffnessMedium,
+    )
+    val effects = tween<Color>(durationMillis = 180)
+}
+
+private val flowShapes = Shapes(
+    extraSmall = FlowFieldShape,
+    small = RoundedCornerShape(16.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = FlowCardShape,
+    extraLarge = FlowSheetShape,
+)
+
+private fun blend(from: Color, to: Color, fraction: Float): Color =
+    lerp(from, to, fraction.coerceIn(0f, 1f))
+
+private fun onColor(color: Color): Color =
+    if (color.luminance() > 0.55f) Color(0xFF111111) else Color.White
 
 fun themeColors(settings: ThemeSettings, dark: Boolean): FlowColors {
     val family = if (dark) settings.darkFamily else settings.family
@@ -222,8 +325,26 @@ fun themeColors(settings: ThemeSettings, dark: Boolean): FlowColors {
             Color(if (dark) settings.customAccent.dark else settings.customAccent.light)
         }
     }
-    val onAccent = if (accent.luminance() > 0.55f) Color(0xFF111111) else Color.White
+    val onAccent = onColor(accent)
     val amoled = dark && settings.amoled
+    val ink = Color(palette.ink)
+    val background = if (amoled) Color.Black else Color(palette.background)
+    val field = if (amoled) Color(0xFF0C0C0C) else Color(palette.field)
+    val raised = when {
+        amoled -> Color(0xFF161616)
+        dark -> blend(background, ink, 0.13f)
+        else -> Color(palette.raised)
+    }
+    val card = when {
+        amoled -> Color(0xFF0F0F0F)
+        dark -> blend(background, ink, 0.07f)
+        else -> blend(background, ink, 0.04f)
+    }
+    val sheet = when {
+        amoled -> Color(0xFF121212)
+        dark -> blend(background, ink, 0.11f)
+        else -> blend(background, ink, 0.02f)
+    }
     // The per-family warning colours drift into brown in light mode, which
     // reads too close to danger red. Keep Tomato's orange and give every other
     // family one legible yellow/gold pair.
@@ -239,18 +360,129 @@ fun themeColors(settings: ThemeSettings, dark: Boolean): FlowColors {
     }
     return FlowColors(
         dark = dark,
-        background = if (amoled) Color.Black else Color(palette.background),
-        field = if (amoled) Color(0xFF0C0C0C) else Color(palette.field),
-        raised = if (amoled) Color(0xFF121212) else Color(palette.raised),
-        ink = Color(palette.ink),
+        background = background,
+        field = field,
+        raised = raised,
+        ink = ink,
         faint = Color(palette.faint),
-        hairline = if (amoled) Color(0xFF222222) else Color(palette.hairline),
+        hairline = if (amoled) Color(0xFF242424) else Color(palette.hairline),
         success = Color(palette.success),
         warning = warning,
         danger = danger,
         accent = accent,
         onAccent = onAccent,
+        card = card,
+        sheet = sheet,
     )
+}
+
+private fun flowColorScheme(
+    dark: Boolean,
+    colors: FlowColors,
+    dynamic: ColorScheme?,
+): ColorScheme {
+    val primaryContainer = dynamic?.primaryContainer
+        ?: blend(colors.background, colors.accent, if (dark) 0.28f else 0.14f)
+    val onPrimaryContainer = dynamic?.onPrimaryContainer
+        ?: if (dark) blend(colors.accent, colors.ink, 0.55f) else blend(colors.accent, colors.ink, 0.35f)
+    val surface = colors.background
+    val onSurface = colors.ink
+    val surfaceVariant = colors.field
+    val onSurfaceVariant = colors.faint
+    val outline = blend(colors.hairline, colors.faint, 0.35f)
+    val surfaceContainer = blend(colors.card, colors.field, 0.5f)
+    val surfaceContainerHigh = colors.field
+    val surfaceContainerHighest = blend(colors.field, colors.ink, 0.04f)
+    val secondary = dynamic?.secondary ?: colors.faint
+    val onSecondary = dynamic?.onSecondary ?: onColor(secondary)
+    val secondaryContainer = dynamic?.secondaryContainer ?: colors.field
+    val onSecondaryContainer = dynamic?.onSecondaryContainer ?: colors.ink
+    val tertiary = dynamic?.tertiary ?: colors.success
+    val onTertiary = dynamic?.onTertiary ?: onColor(tertiary)
+    val tertiaryContainer = dynamic?.tertiaryContainer
+        ?: blend(colors.background, colors.success, if (dark) 0.26f else 0.14f)
+    val onTertiaryContainer = dynamic?.onTertiaryContainer ?: colors.ink
+    val errorContainer = blend(colors.background, colors.danger, if (dark) 0.28f else 0.13f)
+    val base = if (dark) {
+        darkColorScheme(
+            primary = colors.accent,
+            onPrimary = colors.onAccent,
+            primaryContainer = primaryContainer,
+            onPrimaryContainer = onPrimaryContainer,
+            secondary = secondary,
+            onSecondary = onSecondary,
+            secondaryContainer = secondaryContainer,
+            onSecondaryContainer = onSecondaryContainer,
+            tertiary = tertiary,
+            onTertiary = onTertiary,
+            tertiaryContainer = tertiaryContainer,
+            onTertiaryContainer = onTertiaryContainer,
+            background = colors.background,
+            onBackground = colors.ink,
+            surface = surface,
+            onSurface = onSurface,
+            surfaceVariant = surfaceVariant,
+            onSurfaceVariant = onSurfaceVariant,
+            surfaceTint = colors.accent,
+            inverseSurface = colors.ink,
+            inverseOnSurface = colors.background,
+            inversePrimary = colors.accent,
+            error = colors.danger,
+            onError = onColor(colors.danger),
+            errorContainer = errorContainer,
+            onErrorContainer = colors.danger,
+            outline = outline,
+            outlineVariant = colors.hairline,
+            scrim = Color.Black,
+            surfaceBright = surface,
+            surfaceDim = blend(colors.background, colors.ink, 0.08f),
+            surfaceContainerLowest = colors.background,
+            surfaceContainerLow = colors.card,
+            surfaceContainer = surfaceContainer,
+            surfaceContainerHigh = surfaceContainerHigh,
+            surfaceContainerHighest = surfaceContainerHighest,
+        )
+    } else {
+        lightColorScheme(
+            primary = colors.accent,
+            onPrimary = colors.onAccent,
+            primaryContainer = primaryContainer,
+            onPrimaryContainer = onPrimaryContainer,
+            secondary = secondary,
+            onSecondary = onSecondary,
+            secondaryContainer = secondaryContainer,
+            onSecondaryContainer = onSecondaryContainer,
+            tertiary = tertiary,
+            onTertiary = onTertiary,
+            tertiaryContainer = tertiaryContainer,
+            onTertiaryContainer = onTertiaryContainer,
+            background = colors.background,
+            onBackground = colors.ink,
+            surface = surface,
+            onSurface = onSurface,
+            surfaceVariant = surfaceVariant,
+            onSurfaceVariant = onSurfaceVariant,
+            surfaceTint = colors.accent,
+            inverseSurface = colors.ink,
+            inverseOnSurface = colors.background,
+            inversePrimary = colors.accent,
+            error = colors.danger,
+            onError = onColor(colors.danger),
+            errorContainer = errorContainer,
+            onErrorContainer = colors.danger,
+            outline = outline,
+            outlineVariant = colors.hairline,
+            scrim = Color.Black,
+            surfaceBright = surface,
+            surfaceDim = blend(colors.background, colors.ink, 0.08f),
+            surfaceContainerLowest = colors.background,
+            surfaceContainerLow = colors.card,
+            surfaceContainer = surfaceContainer,
+            surfaceContainerHigh = surfaceContainerHigh,
+            surfaceContainerHighest = surfaceContainerHighest,
+        )
+    }
+    return base
 }
 
 @Composable
@@ -268,12 +500,13 @@ fun FlowlistTheme(
         AppearanceMode.Dark -> true
     }
     var colors = themeColors(settings, dark)
+    var dynamicScheme: ColorScheme? = null
     if (settings.accentMode == AccentMode.Wallpaper && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val dynamic = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        val accent = dynamic.primary
+        dynamicScheme = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        val accent = dynamicScheme.primary
         colors = colors.copy(
             accent = accent,
-            onAccent = if (accent.luminance() > 0.55f) Color(0xFF111111) else Color.White,
+            onAccent = onColor(accent),
         )
     }
     val baseColors = colors
@@ -284,38 +517,13 @@ fun FlowlistTheme(
     val ambientScrim = backgroundScrim ?: baseColors.background.copy(
         alpha = if (background is AppBackground.Custom) 0.45f else 0.62f,
     )
-    val surfaceColors = baseColors
-    val scheme = if (dark) {
-        darkColorScheme(
-            primary = surfaceColors.accent,
-            onPrimary = surfaceColors.onAccent,
-            background = surfaceColors.background,
-            onBackground = surfaceColors.ink,
-            surface = surfaceColors.background,
-            onSurface = surfaceColors.ink,
-            surfaceVariant = surfaceColors.field,
-            onSurfaceVariant = surfaceColors.faint,
-            outline = surfaceColors.hairline,
-            error = surfaceColors.danger,
-            onError = Color.White,
-        )
-    } else {
-        lightColorScheme(
-            primary = surfaceColors.accent,
-            onPrimary = surfaceColors.onAccent,
-            background = surfaceColors.background,
-            onBackground = surfaceColors.ink,
-            surface = surfaceColors.background,
-            onSurface = surfaceColors.ink,
-            surfaceVariant = surfaceColors.field,
-            onSurfaceVariant = surfaceColors.faint,
-            outline = surfaceColors.hairline,
-            error = surfaceColors.danger,
-            onError = Color.White,
-        )
-    }
-    CompositionLocalProvider(LocalFlow provides surfaceColors) {
-        MaterialTheme(colorScheme = scheme, typography = typography) {
+    val scheme = flowColorScheme(dark, baseColors, dynamicScheme)
+    CompositionLocalProvider(LocalFlow provides baseColors) {
+        MaterialTheme(
+            colorScheme = scheme,
+            typography = typography,
+            shapes = flowShapes,
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -368,6 +576,8 @@ val LocalFlow = staticCompositionLocalOf {
         danger = Color(0xFFDC4C3E),
         accent = Color(0xFFDC4C3E),
         onAccent = Color.White,
+        card = Color(0xFFF7F7F7),
+        sheet = Color(0xFFFCFCFC),
     )
 }
 

@@ -150,7 +150,8 @@ fun DragPickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
-        containerColor = colors.background,
+        containerColor = colors.sheet,
+        shape = FlowSheetShape,
         dragHandle = { SheetHandle() },
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {

@@ -23,6 +23,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.Button
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Surface
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -131,7 +133,8 @@ fun BatchEditSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
-        containerColor = colors.background,
+        containerColor = colors.sheet,
+        shape = FlowSheetShape,
         dragHandle = { SheetHandle() },
     ) {
         Column(
@@ -154,8 +157,16 @@ fun BatchEditSheet(
                         color = colors.faint,
                     )
                 }
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, "Close", tint = colors.faint)
+                Surface(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(40.dp),
+                    shape = CircleShape,
+                    color = colors.card,
+                    contentColor = colors.ink,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Close, "Close", tint = colors.ink, modifier = Modifier.size(20.dp))
+                    }
                 }
             }
 
@@ -164,10 +175,10 @@ fun BatchEditSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .border(1.dp, colors.hairline, RoundedCornerShape(10.dp))
+                        .clip(FlowFieldShape)
+                        .background(colors.field)
                         .clickable { projectMenu = true }
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -397,20 +408,22 @@ private fun BatchDateRow(label: String, value: String, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .padding(vertical = 3.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.card)
             .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.ink,
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.faint,
             modifier = Modifier.width(92.dp),
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
             color = if (value == "Leave unchanged") colors.faint else colors.ink,
             modifier = Modifier.weight(1f),
         )
@@ -433,25 +446,25 @@ private fun TagPill(
     val colors = flow
     Text(
         text = label,
-        style = MaterialTheme.typography.labelMedium,
+        style = MaterialTheme.typography.labelLarge,
         color = when {
             selected && danger -> colors.danger
             selected -> colors.accent
-            else -> colors.faint
+            else -> colors.ink
         },
         modifier = Modifier
-            .clip(RoundedCornerShape(percent = 50))
-            .background(if (selected) colors.field else colors.background)
+            .clip(CircleShape)
+            .background(if (selected) colors.accent.copy(alpha = 0.14f) else colors.card)
             .border(
                 1.dp,
                 if (selected) {
-                    if (danger) colors.danger else colors.accent
+                    if (danger) colors.danger.copy(alpha = 0.5f) else colors.accent.copy(alpha = 0.45f)
                 } else {
-                    colors.hairline
+                    colors.hairline.copy(alpha = 0.8f)
                 },
-                RoundedCornerShape(percent = 50),
+                CircleShape,
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
     )
 }

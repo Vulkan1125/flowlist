@@ -129,9 +129,10 @@ fun NotificationRulesEditor(
 
     Column(modifier = modifier) {
         Text(
-            text = label,
+            text = label.uppercase(),
             style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.6.sp,
             color = colors.faint,
         )
         Spacer(modifier = Modifier.height(6.dp))

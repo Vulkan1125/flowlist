@@ -70,8 +70,10 @@ import kotlinx.serialization.json.put
 import dev.flowlist.android.data.convertTaskToProjectCommand
 import dev.flowlist.android.data.savePerspectiveCommand
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import androidx.compose.ui.graphics.luminance
 import org.junit.Test
 
 class DataTest {
@@ -512,6 +514,22 @@ class DataTest {
         assertEquals(androidx.compose.ui.graphics.Color(0xFFFACC15), dark.warning)
         val tomato = themeColors(ThemeSettings(family = Family.Tomato), dark = false)
         assertEquals(androidx.compose.ui.graphics.Color(0xFFEB8909), tomato.warning)
+    }
+
+    @Test
+    fun tonal_card_and_sheet_surfaces_follow_the_family_and_darkness() {
+        val light = themeColors(ThemeSettings(family = Family.Tomato), dark = false)
+        assertNotEquals(light.background, light.card)
+        assertNotEquals(light.background, light.sheet)
+        val dark = themeColors(ThemeSettings(darkFamily = Family.Tomato), dark = true)
+        assertTrue(dark.card.luminance() > dark.background.luminance())
+        assertTrue(dark.sheet.luminance() > dark.card.luminance())
+        val amoled = themeColors(
+            ThemeSettings(darkFamily = Family.Midnight, amoled = true),
+            dark = true,
+        )
+        assertEquals(androidx.compose.ui.graphics.Color.Black, amoled.background)
+        assertTrue(amoled.sheet.luminance() > amoled.background.luminance())
     }
 
     @Test

@@ -44,7 +44,15 @@
   code to 64-bit ABIs, and the release script signs both the sideloaded APK and
   a Google Play App Bundle. `docs/android-play.md` records the Play readiness
   audit, declaration text and remaining blockers (background location,
-  privacy-policy hosting and store review).
+  privacy-policy hosting and store review). The Android UI has a modern
+  Material 3 Expressive overhaul: a complete tonal colour scheme and wallpaper
+  dynamic roles for all theme families, larger expressive typography, rounded
+  tonal cards and sheets, filled pill filters, a split search header with
+  circular actions, a floating pill bottom navigation bar, a rounded-square
+  capture button, roomier task rows with 24 dp check rings, grouped Settings
+  cards, a responsive Forecast toggle layout with accent-filled day pills,
+  modern project pages and editors, refreshed More/Search sheets, and updated
+  widgets with larger radii and typography.
 
 ## 0.14.5
 

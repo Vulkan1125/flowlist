@@ -28,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
@@ -88,7 +89,8 @@ fun DueDateSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
-        containerColor = colors.background,
+        containerColor = colors.sheet,
+        shape = FlowSheetShape,
         dragHandle = { SheetHandle() },
     ) {
         Column(
@@ -140,23 +142,34 @@ fun DueDateSheet(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(
+                Surface(
                     onClick = { month = month.minusMonths(1) },
-                    modifier = Modifier.size(32.dp),
+                    modifier = Modifier.size(40.dp),
+                    shape = CircleShape,
+                    color = colors.card,
+                    contentColor = colors.ink,
                 ) {
-                    Icon(Icons.Rounded.ChevronLeft, "Previous month", tint = colors.faint)
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.ChevronLeft, "Previous month", tint = colors.ink, modifier = Modifier.size(22.dp))
+                    }
                 }
                 Text(
                     text = month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())),
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.ink,
                     modifier = Modifier.weight(1f),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
-                IconButton(
+                Surface(
                     onClick = { month = month.plusMonths(1) },
-                    modifier = Modifier.size(32.dp),
+                    modifier = Modifier.size(40.dp),
+                    shape = CircleShape,
+                    color = colors.card,
+                    contentColor = colors.ink,
                 ) {
-                    Icon(Icons.Rounded.ChevronRight, "Next month", tint = colors.faint)
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.ChevronRight, "Next month", tint = colors.ink, modifier = Modifier.size(22.dp))
+                    }
                 }
             }
 
@@ -284,14 +297,14 @@ fun DueDateSheet(
                 }
                 Button(
                     onClick = { onSet(stamp()) },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accent,
                         contentColor = colors.onAccent,
                     ),
                     modifier = Modifier
                         .weight(1.4f)
-                        .height(48.dp),
+                        .height(50.dp),
                 ) {
                     Text("Set")
                 }
@@ -325,7 +338,7 @@ fun DueDateSheet(
                     Text("Cancel", color = colors.faint)
                 }
             },
-            containerColor = colors.background,
+            containerColor = colors.sheet,
         )
     }
 }
@@ -345,15 +358,15 @@ private fun Pill(
     val colors = flow
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(9.dp))
-            .background(if (selected) tone.copy(alpha = 0.14f) else colors.background)
+            .clip(CircleShape)
+            .background(if (selected) tone.copy(alpha = 0.16f) else colors.card)
             .border(
                 width = 1.dp,
-                color = if (selected) tone else colors.hairline,
-                shape = RoundedCornerShape(9.dp),
+                color = if (selected) tone.copy(alpha = 0.45f) else colors.hairline.copy(alpha = 0.8f),
+                shape = CircleShape,
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
     ) {
         Text(
             text = label,

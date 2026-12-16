@@ -50,6 +50,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -131,54 +132,75 @@ fun MoreScreen(db: Db?, onOpen: (MoreView) -> Unit) {
         )
     }
     LazyColumn(
-        contentPadding = PaddingValues(bottom = 110.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 110.dp),
     ) {
-        items(MoreView.entries, key = { it.name }) { view ->
-            Row(
+        item {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onOpen(view) }
-                    .padding(horizontal = 20.dp, vertical = 13.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .clip(FlowCardShape)
+                    .background(colors.card),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(colors.field),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = view.icon,
-                        contentDescription = null,
-                        tint = colors.faint,
-                        modifier = Modifier.size(18.dp),
-                    )
+                MoreView.entries.forEachIndexed { index, view ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpen(view) }
+                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(colors.accent.copy(alpha = 0.11f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = view.icon,
+                                contentDescription = null,
+                                tint = colors.accent,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Text(
+                            text = view.label,
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.ink,
+                            modifier = Modifier.weight(1f),
+                        )
+                        val count = counts[view] ?: 0
+                        if (count > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(colors.sheet)
+                                    .padding(horizontal = 9.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    text = "$count",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.faint,
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(4.dp))
+                        }
+                        Icon(
+                            imageVector = Icons.Outlined.ChevronRight,
+                            contentDescription = null,
+                            tint = colors.faint,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    if (index != MoreView.entries.lastIndex) {
+                        HorizontalDivider(
+                            color = colors.hairline.copy(alpha = 0.7f),
+                            modifier = Modifier.padding(start = 72.dp, end = 16.dp),
+                        )
+                    }
                 }
-                Spacer(modifier = Modifier.width(14.dp))
-                Text(
-                    text = view.label,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.ink,
-                    modifier = Modifier.weight(1f),
-                )
-                val count = counts[view] ?: 0
-                if (count > 0) {
-                    Text(
-                        text = "$count",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.faint,
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                }
-                Icon(
-                    imageVector = Icons.Outlined.ChevronRight,
-                    contentDescription = null,
-                    tint = colors.faint,
-                    modifier = Modifier.size(16.dp),
-                )
             }
-            Hairline(Modifier.padding(start = 68.dp))
         }
     }
 }
@@ -318,20 +340,20 @@ private fun TrashContent(
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                if (selected) colors.accent.copy(alpha = 0.10f) else colors.background,
+                if (selected) colors.accent.copy(alpha = 0.10f) else Color.Transparent,
             )
             .clickable(enabled = selection != null, onClick = onSelect)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (selection != null) {
             Box(
                 modifier = Modifier
-                    .size(22.dp)
+                    .size(24.dp)
                     .clip(CircleShape)
                     .border(
-                        1.5.dp,
-                        if (selected) colors.accent else colors.hairline,
+                        2.dp,
+                        if (selected) colors.accent else colors.faint.copy(alpha = 0.55f),
                         CircleShape,
                     )
                     .background(if (selected) colors.accent else Color.Transparent),
@@ -349,7 +371,11 @@ private fun TrashContent(
             Spacer(modifier = Modifier.width(12.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
-            Text(task.title, style = MaterialTheme.typography.bodyMedium, color = colors.ink)
+            Text(
+                task.title,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                color = colors.ink,
+            )
             Text(
                 text = listOfNotNull(task.projectName, "In Trash").joinToString(" · "),
                 style = MaterialTheme.typography.labelMedium,
@@ -491,22 +517,30 @@ private fun ArchiveProjectContent(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.background)
+            .background(Color.Transparent)
             .clickable { onOpen() }
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = projectIcon(project.icon),
-            contentDescription = null,
-            tint = colors.faint,
-            modifier = Modifier.size(15.dp),
-        )
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(colors.card),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = projectIcon(project.icon),
+                contentDescription = null,
+                tint = colors.faint,
+                modifier = Modifier.size(19.dp),
+            )
+        }
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 project.name,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                 color = colors.ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -617,7 +651,11 @@ fun MoreDestination(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(project.name, style = MaterialTheme.typography.bodyMedium, color = colors.ink)
+                            Text(
+                                project.name,
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                color = colors.ink,
+                            )
                             Text(
                                 text = project.nextReview?.let { "Review due $it" } ?: "Review due",
                                 style = MaterialTheme.typography.labelMedium,
@@ -628,7 +666,6 @@ fun MoreDestination(
                             Text("Reviewed", color = colors.accent)
                         }
                     }
-                    Hairline(Modifier.padding(horizontal = 20.dp))
                 }
             }
             view == MoreView.Flagged -> TaskList(
@@ -686,7 +723,6 @@ fun MoreDestination(
                         },
                         onDelete = { onDeleteProject(project) },
                     )
-                    Hairline(Modifier.padding(start = 20.dp))
                 }
             }
             view == MoreView.Trash -> LazyColumn {
@@ -710,34 +746,45 @@ fun MoreDestination(
                         onRestore = { onRestore(task.id) },
                         onDelete = { purgeTarget = task },
                     )
-                    Hairline(Modifier.padding(horizontal = 20.dp))
                 }
                 }
             }
             view == MoreView.Nearby -> NearbyList(db, onOpenTag)
-            view == MoreView.Tags -> LazyColumn {
+            view == MoreView.Tags -> LazyColumn(
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 item(key = "new-tag") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(FlowSmallCardShape)
+                            .background(colors.card)
                             .clickable(onClick = onNewTag)
-                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                            .padding(horizontal = 14.dp, vertical = 13.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = null,
-                            tint = colors.accent,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.accent.copy(alpha = 0.12f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                tint = colors.accent,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
                         Text(
                             text = "New tag",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.accent,
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                            color = colors.ink,
                         )
                     }
-                    Hairline(Modifier.padding(start = 20.dp))
                 }
                 if (db.tags.isEmpty()) {
                     item(key = "tags-empty") {
@@ -755,19 +802,22 @@ fun MoreDestination(
                     var menu by remember { mutableStateOf(false) }
                     val count = db.tagUsageCount(item.id)
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(FlowSmallCardShape)
+                            .background(colors.card),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(
                             modifier = Modifier
                                 .weight(1f)
                                 .clickable { tag = item }
-                                .padding(start = 20.dp, top = 14.dp, bottom = 14.dp),
+                                .padding(start = 16.dp, top = 13.dp, bottom = 13.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 "#${item.name}",
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                                 color = if (db.tagIsBlocked(item.id)) colors.faint else colors.ink,
                                 modifier = Modifier.weight(1f),
                             )
@@ -779,12 +829,19 @@ fun MoreDestination(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                             }
-                            Text(
-                                "$count",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.faint,
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(colors.sheet)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    "$count",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.faint,
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(4.dp))
                         }
                         Box {
                             IconButton(
@@ -795,7 +852,7 @@ fun MoreDestination(
                                     imageVector = Icons.Rounded.MoreVert,
                                     contentDescription = "Tag actions",
                                     tint = colors.faint,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(19.dp),
                                 )
                             }
                             DropdownMenu(
@@ -820,7 +877,6 @@ fun MoreDestination(
                             }
                         }
                     }
-                    Hairline(Modifier.padding(start = 20.dp))
                 }
             }
             view == MoreView.Priorities -> LazyColumn {
@@ -831,19 +887,7 @@ fun MoreDestination(
                     )
                     if (tasks.isEmpty()) return@forEach
                     item(key = "prio-$label") {
-                        Text(
-                            text = label.uppercase(),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.8.sp,
-                            color = colors.faint,
-                            modifier = Modifier.padding(
-                                start = 20.dp,
-                                end = 20.dp,
-                                top = 18.dp,
-                                bottom = 6.dp,
-                            ),
-                        )
+                        SectionLabel(label)
                     }
                     items(tasks, key = { it.id }) { task ->
                         TaskRow(
@@ -851,7 +895,6 @@ fun MoreDestination(
                             onToggle = { onToggle(task) },
                             onClick = { onTask(task) },
                         )
-                        Hairline(Modifier.padding(start = 58.dp))
                     }
                 }
             }
@@ -939,9 +982,7 @@ fun MoreDestination(
                             )
                         }
                     }
-                    Hairline(
-                        Modifier.padding(start = if (selection != null) 70.dp else 20.dp),
-                    )
+
                 }
                 }
             }
@@ -959,7 +1000,7 @@ fun MoreDestination(
                 }
             },
             dismissButton = { TextButton(onClick = { purgeTarget = null }) { Text("Cancel") } },
-            containerColor = colors.background,
+            containerColor = colors.sheet,
         )
     }
 }
@@ -984,20 +1025,17 @@ private fun AttachmentSectionLabel(label: String) {
                 .fillMaxWidth()
                 .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 6.dp),
         ) {
-            val pillBackground = if (colors.dark) Color.White else colors.field
-            val pillText = if (colors.dark) Color(0xFF707070) else colors.ink
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(pillBackground)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .clip(RoundedCornerShape(50))
+                    .background(colors.card)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
             ) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.8.sp,
-                    color = pillText,
+                    color = colors.faint,
                 )
             }
         }
@@ -1051,7 +1089,6 @@ private fun TaskList(
                     onToggle = { onToggle(task) },
                     onClick = { onTask(task) },
                 )
-                Hairline(Modifier.padding(start = 58.dp))
             }
         }
     }
@@ -1148,21 +1185,32 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
+                    .clip(FlowSmallCardShape)
+                    .background(colors.card)
                     .clickable { onOpenTag(tag) }
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.Tag,
-                    contentDescription = null,
-                    tint = colors.faint,
-                    modifier = Modifier.size(18.dp),
-                )
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(colors.accent.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Tag,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "#${tag.name}",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                         color = colors.ink,
                     )
                     Text(
@@ -1175,10 +1223,9 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
                     imageVector = Icons.Outlined.ChevronRight,
                     contentDescription = null,
                     tint = colors.faint,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
-            Hairline(Modifier.padding(start = 50.dp))
         }
     }
 }
