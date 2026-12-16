@@ -410,10 +410,19 @@ class Repository(context: Context) {
         }.getOrDefault(emptySet())
     }
 
-    suspend fun complete(taskId: String, completed: Boolean) {
-        val snapshot = _state.value.snapshot ?: return
-        val task = snapshot.db.tasks[taskId] ?: return
+    suspend fun complete(taskId: String, completed: Boolean): Boolean {
+        val snapshot = _state.value.snapshot ?: return false
+        val task = snapshot.db.tasks[taskId] ?: return false
         if (completed) {
+            val hold = snapshot.db.onHoldProjectFor(taskId)
+            if (hold != null) {
+                _state.update {
+                    it.copy(
+                        error = "Project “${hold.name}” is on hold. Set it active before completing tasks.",
+                    )
+                }
+                return false
+            }
             val blocker = snapshot.db.sequenceBlocker(taskId)
             if (blocker != null) {
                 _state.update {
@@ -421,7 +430,7 @@ class Repository(context: Context) {
                         error = "Finish “${blocker.title}” first — this is a sequential list.",
                     )
                 }
-                return
+                return false
             }
         }
         val db = snapshot.db
@@ -440,6 +449,7 @@ class Repository(context: Context) {
             ),
         )
         sync()
+        return true
     }
 
     /// Completes or reopens a whole selection with one command and one sync.
@@ -465,13 +475,22 @@ class Repository(context: Context) {
         sync()
     }
 
-    suspend fun completeMany(taskIds: List<String>, completed: Boolean) {
-        if (taskIds.isEmpty()) return
-        val snapshot = _state.value.snapshot ?: return
+    suspend fun completeMany(taskIds: List<String>, completed: Boolean): Boolean {
+        if (taskIds.isEmpty()) return false
+        val snapshot = _state.value.snapshot ?: return false
         val db = snapshot.db
         val ids = taskIds.filter { db.tasks[it] != null }
-        if (ids.isEmpty()) return
+        if (ids.isEmpty()) return false
         if (completed) {
+            val hold = ids.firstNotNullOfOrNull { db.onHoldProjectFor(it) }
+            if (hold != null) {
+                _state.update {
+                    it.copy(
+                        error = "Project “${hold.name}” is on hold. Set it active before completing tasks.",
+                    )
+                }
+                return false
+            }
             val blocker = ids.firstNotNullOfOrNull { db.sequenceBlocker(it) }
             if (blocker != null) {
                 _state.update {
@@ -479,7 +498,7 @@ class Repository(context: Context) {
                         error = "Finish “${blocker.title}” first — this is a sequential list.",
                     )
                 }
-                return
+                return false
             }
         }
         val now = java.time.Instant.now().toString()
@@ -502,6 +521,7 @@ class Repository(context: Context) {
             ),
         )
         sync()
+        return true
     }
 
     /// Applies only the filled-in fields to every selected task in one
