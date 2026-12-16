@@ -226,6 +226,11 @@ in-app updater. `scripts/package.sh --dev` builds `dist/Flowlist Dev.app`
 instead, with its own bundle identifier, so a working build stays a separate app
 from an installed release. `cargo test --workspace` runs the suite.
 
+## Support
+
+Flowlist Personal is free and open source. If it saves you time, you can
+[sponsor development on GitHub](https://github.com/sponsors/Vulkan1125).
+
 ## License
 
 MIT

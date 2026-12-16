@@ -295,6 +295,8 @@ the section on screen.
   close/minimise/zoom buttons (`W` while the section is open). The header
   reserves room for them when they are visible and tightens up when they are
   not.
+- **Support** — a quiet card with the GitHub Sponsors link for Flowlist
+  Personal, kept separate from About so it never competes with controls.
 - **About** — version, library folder, GitHub and wiki links, and a real
   update check against the latest published GitHub release. A newer release
   offers **Install update**: the zip is downloaded, the `.app` is staged and
