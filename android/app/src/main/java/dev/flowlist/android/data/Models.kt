@@ -1050,6 +1050,151 @@ fun Db.onHoldProjectFor(taskId: String): ProjectDto? {
     return effectiveProject(task)?.takeIf { it.status == "on_hold" }
 }
 
+/// A folder's `Parent / Child` path, or an empty string when unknown.
+fun Db.folderPath(id: String?): String {
+    val names = mutableListOf<String>()
+    var cursor = id
+    var guard = 0
+    while (cursor != null && guard < 64) {
+        val folder = folders[cursor] ?: break
+        names.add(0, folder.name)
+        cursor = folder.parent
+        guard += 1
+    }
+    return names.joinToString(" / ")
+}
+
+/// True when a project is inside the current focus. An empty focus allows all.
+fun Db.focusAllowsProject(projectId: String, targets: Collection<String>): Boolean {
+    if (targets.isEmpty()) return true
+    val project = projects[projectId] ?: return false
+    if ("project:$projectId" in targets) return true
+    val focusedFolders = targets
+        .filter { it.startsWith("folder:") }
+        .map { it.removePrefix("folder:") }
+        .toSet()
+    if (focusedFolders.isEmpty()) return false
+    var folder = project.folder
+    var guard = 0
+    while (folder != null && guard < 64) {
+        if (folder in focusedFolders) return true
+        folder = folders[folder]?.parent
+        guard += 1
+    }
+    return false
+}
+
+fun Db.focusAllowsTask(task: TaskDto, targets: Collection<String>): Boolean {
+    if (targets.isEmpty()) return true
+    val project = effectiveProject(task) ?: return false
+    return focusAllowsProject(project.id, targets)
+}
+
+/// The focused folder, its ancestors and its descendants; for project focus
+/// the folders above the project.
+fun Db.focusAllowsFolder(folderId: String, targets: Collection<String>): Boolean {
+    if (targets.isEmpty()) return true
+    fun isAncestor(ancestor: String, node: String?): Boolean {
+        var current = node
+        var guard = 0
+        while (current != null && guard < 64) {
+            if (current == ancestor) return true
+            current = folders[current]?.parent
+            guard += 1
+        }
+        return false
+    }
+    val focusedFolders = targets
+        .filter { it.startsWith("folder:") }
+        .map { it.removePrefix("folder:") }
+    val focusedProjects = targets
+        .filter { it.startsWith("project:") }
+        .map { it.removePrefix("project:") }
+    if (focusedFolders.any { it == folderId || isAncestor(it, folderId) || isAncestor(folderId, it) }) {
+        return true
+    }
+    return focusedProjects.any { projectId ->
+        val folder = projects[projectId]?.folder
+        folder != null && isAncestor(folderId, folder)
+    }
+}
+
+fun Db.focusLabel(key: String): String = when {
+    key.startsWith("project:") -> {
+        val id = key.removePrefix("project:")
+        val project = projects[id] ?: return "Missing project"
+        val folder = folderPath(project.folder)
+        if (folder.isEmpty()) project.name else "$folder / ${project.name}"
+    }
+    key.startsWith("folder:") -> folderPath(key.removePrefix("folder:")).ifEmpty { "Missing folder" }
+    else -> "Focus"
+}
+
+fun Db.focusLabels(targets: Collection<String>): List<String> = targets.map { focusLabel(it) }
+
+/// A copy of the library scoped to focus targets. Every perspective, count
+/// and search reads this copy, while edits still go through the full library.
+fun Db.scopedToFocus(targets: Collection<String>): Db {
+    if (targets.isEmpty()) return this
+    val allowedProjects = projects.values
+        .filter { focusAllowsProject(it.id, targets) }
+        .map { it.id }
+        .toSet()
+    val allowedFolders = folders.values
+        .filter { focusAllowsFolder(it.id, targets) }
+        .map { it.id }
+        .toSet()
+    val allowedTasks = tasks.values
+        .filter { focusAllowsTask(it, targets) }
+        .map { it.id }
+        .toSet()
+    fun filterContainers(list: List<JsonElement>): List<JsonElement> = list.filter { element ->
+        val node = element as? JsonObject ?: return@filter false
+        val kind = (node["kind"] as? JsonPrimitive)?.content
+        val id = (node["id"] as? JsonPrimitive)?.content ?: return@filter false
+        when (kind) {
+            "project" -> id in allowedProjects
+            "folder" -> id in allowedFolders
+            else -> false
+        }
+    }
+    val scopedTasks = tasks
+        .filterKeys { it in allowedTasks }
+        .mapValues { (_, task) ->
+            task.copy(childOrder = task.childOrder.filter { it in allowedTasks })
+        }
+    val scopedProjects = projects
+        .filterKeys { it in allowedProjects }
+        .mapValues { (_, project) ->
+            project.copy(taskOrder = project.taskOrder.filter { it in allowedTasks })
+        }
+    val scopedFolders = folders
+        .filterKeys { it in allowedFolders }
+        .mapValues { (_, folder) ->
+            folder.copy(childOrder = filterContainers(folder.childOrder))
+        }
+    val usedTags = mutableSetOf<String>()
+    fun keepTag(tagId: String) {
+        var current: String? = tagId
+        var guard = 0
+        while (current != null && guard < 64) {
+            if (!usedTags.add(current)) break
+            current = tags[current]?.parent
+            guard += 1
+        }
+    }
+    scopedTasks.values.forEach { task -> task.tags.forEach(::keepTag) }
+    scopedProjects.values.forEach { project -> project.tags.forEach(::keepTag) }
+    return copy(
+        tasks = scopedTasks,
+        projects = scopedProjects,
+        folders = scopedFolders,
+        tags = tags.filterKeys { it in usedTags },
+        root = filterContainers(root),
+        inboxOrder = inboxOrder.filter { it in allowedTasks },
+    )
+}
+
 /// Whether a task can be worked on right now, matching the Mac's availability
 /// rules: open project, defer dates passed, parent available, no blocked tag
 /// and no earlier task in a sequential list.

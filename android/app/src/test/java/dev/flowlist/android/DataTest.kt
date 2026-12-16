@@ -4,6 +4,7 @@ import dev.flowlist.android.data.AppPreferences
 import dev.flowlist.android.data.Db
 import dev.flowlist.android.data.PhoneEvent
 import dev.flowlist.android.data.ProjectDto
+import dev.flowlist.android.data.FolderDto
 import dev.flowlist.android.data.ProjectHeadingDto
 import dev.flowlist.android.data.TagDto
 import dev.flowlist.android.data.TaskDto
@@ -33,6 +34,10 @@ import dev.flowlist.android.data.displayTitle
 import dev.flowlist.android.data.normalizeBase
 import dev.flowlist.android.data.projectTaskIds
 import dev.flowlist.android.data.projectSections
+import dev.flowlist.android.data.scopedToFocus
+import dev.flowlist.android.data.focusAllowsFolder
+import dev.flowlist.android.data.focusAllowsProject
+import dev.flowlist.android.data.focusLabel
 import dev.flowlist.android.data.taskViews
 import dev.flowlist.android.data.SettingsDto
 import dev.flowlist.android.data.SidebarDto
@@ -579,6 +584,106 @@ class DataTest {
         assertEquals(1, plain.size)
         assertNull(plain[0].heading)
         assertEquals(4, plain[0].tasks.size)
+    }
+
+
+    @Test
+    fun focus_scopes_tasks_projects_folders_and_tags() {
+        fun container(kind: String, id: String) = kotlinx.serialization.json.buildJsonObject {
+            put("kind", kind)
+            put("id", id)
+        }
+        val db = Db(
+            folders = mapOf(
+                "root-folder" to FolderDto(
+                    id = "root-folder",
+                    name = "Work",
+                    childOrder = listOf(container("folder", "sub"), container("project", "other-project")),
+                ),
+                "sub" to FolderDto(
+                    id = "sub",
+                    name = "Client",
+                    parent = "root-folder",
+                    childOrder = listOf(container("project", "focused-project")),
+                ),
+                "sibling" to FolderDto(id = "sibling", name = "Home"),
+            ),
+            projects = mapOf(
+                "focused-project" to ProjectDto(
+                    id = "focused-project",
+                    name = "Launch",
+                    folder = "sub",
+                    tags = listOf("child-tag"),
+                    taskOrder = listOf("p1", "p1-sub", "other"),
+                ),
+                "other-project" to ProjectDto(
+                    id = "other-project",
+                    name = "Other",
+                    folder = "root-folder",
+                    taskOrder = listOf("o1"),
+                ),
+            ),
+            tags = mapOf(
+                "parent-tag" to TagDto(id = "parent-tag", name = "Area"),
+                "child-tag" to TagDto(id = "child-tag", name = "Work", parent = "parent-tag"),
+                "unused" to TagDto(id = "unused", name = "Unused"),
+            ),
+            tasks = mapOf(
+                "inbox" to TaskDto(id = "inbox", title = "Inbox item", tags = listOf("unused")),
+                "p1" to TaskDto(id = "p1", title = "Focused", project = "focused-project"),
+                "p1-sub" to TaskDto(
+                    id = "p1-sub",
+                    title = "Subtask",
+                    project = "focused-project",
+                    parent = "p1",
+                    tags = listOf("child-tag"),
+                ),
+                "other" to TaskDto(id = "other", title = "Sibling task", project = "focused-project"),
+                "o1" to TaskDto(id = "o1", title = "Outside", project = "other-project"),
+            ),
+            root = listOf(
+                container("folder", "root-folder"),
+                container("folder", "sibling"),
+            ),
+            inboxOrder = listOf("inbox"),
+        )
+        val targets = listOf("folder:sub")
+        assertTrue(db.focusAllowsProject("focused-project", targets))
+        assertTrue(!db.focusAllowsProject("other-project", targets))
+        assertTrue(db.focusAllowsFolder("root-folder", targets))
+        assertTrue(db.focusAllowsFolder("sub", targets))
+        assertTrue(!db.focusAllowsFolder("sibling", targets))
+        assertEquals("Work / Client / Launch", db.focusLabel("project:focused-project"))
+        assertEquals("Work / Client", db.focusLabel("folder:sub"))
+
+        val scoped = db.scopedToFocus(targets)
+        assertEquals(setOf("p1", "p1-sub", "other"), scoped.tasks.keys)
+        assertEquals(setOf("focused-project"), scoped.projects.keys)
+        assertEquals(setOf("root-folder", "sub"), scoped.folders.keys)
+        assertEquals(setOf("parent-tag", "child-tag"), scoped.tags.keys)
+        assertTrue(scoped.inboxOrder.isEmpty())
+        assertEquals(1, scoped.root.size)
+        assertEquals(
+            "root-folder",
+            (scoped.root.first() as kotlinx.serialization.json.JsonObject)["id"].toString().trim('"'),
+        )
+        val rootFolder = scoped.folders.getValue("root-folder")
+        assertEquals(1, rootFolder.childOrder.size)
+        assertEquals(
+            "sub",
+            (rootFolder.childOrder.first() as kotlinx.serialization.json.JsonObject)["id"].toString().trim('"'),
+        )
+        val sub = scoped.folders.getValue("sub")
+        assertEquals(1, sub.childOrder.size)
+        assertEquals(
+            listOf("p1", "p1-sub", "other"),
+            scoped.projects.getValue("focused-project").taskOrder,
+        )
+        // Project focus keeps only that project and its ancestor folders.
+        val projectScoped = db.scopedToFocus(listOf("project:focused-project"))
+        assertEquals(setOf("focused-project"), projectScoped.projects.keys)
+        assertEquals(setOf("root-folder", "sub"), projectScoped.folders.keys)
+        assertEquals(setOf("p1", "p1-sub", "other"), projectScoped.tasks.keys)
     }
 
 }
