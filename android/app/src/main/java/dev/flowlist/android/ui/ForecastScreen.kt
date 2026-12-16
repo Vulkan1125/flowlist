@@ -43,7 +43,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -56,10 +58,16 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.unit.dp
+import dev.flowlist.android.data.PhoneCalendarStore
+import dev.flowlist.android.data.PhoneEvent
 import dev.flowlist.android.data.Snapshot
 import dev.flowlist.android.data.TaskView
 import dev.flowlist.android.data.forecastProjectDays
@@ -73,6 +81,8 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ForecastScreen(
@@ -94,6 +104,8 @@ fun ForecastScreen(
     onClick: (TaskView) -> Unit,
     onTrash: (TaskView) -> Unit,
     onProject: (dev.flowlist.android.data.ProjectDto) -> Unit,
+    calendarEvents: Boolean = false,
+    calendarHidden: Set<String> = emptySet(),
 ) {
     val colors = flow
     val monthMode = view != "agenda"
@@ -104,6 +116,9 @@ fun ForecastScreen(
     val month = YearMonth.from(selected)
     val monthFormatter = remember { DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()) }
     val dayFormatter = remember { DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault()) }
+    val context = LocalContext.current
+    var calendarRefresh by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { calendarRefresh += 1 }
 
     val visibleIds = remember(snapshot, priority, availableOnly) {
         val db = snapshot?.db ?: return@remember emptySet<String>()
@@ -126,21 +141,51 @@ fun ForecastScreen(
     }
     val tagged = undated.first
     val flagged = undated.second
-    val counts = remember(taskDays, projectDays) {
-        val merged = taskDays.keys + projectDays.keys
+    val agendaHorizon = today.plusDays(30)
+    val eventsFrom = remember(monthMode, today, month, weekStartsMonday) {
+        if (monthMode) startOfWeek(month.atDay(1), weekStartsMonday).minusWeeks(1) else today
+    }
+    val eventsTo = remember(monthMode, today, month, weekStartsMonday) {
+        if (monthMode) {
+            startOfWeek(month.atDay(1), weekStartsMonday).plusWeeks(6).plusDays(6)
+        } else {
+            agendaHorizon
+        }
+    }
+    val phoneEvents by produceState(
+        initialValue = emptyList<PhoneEvent>(),
+        calendarEvents,
+        calendarHidden,
+        eventsFrom,
+        eventsTo,
+        calendarRefresh,
+    ) {
+        value = if (!calendarEvents || !PhoneCalendarStore.hasPermission(context)) {
+            emptyList()
+        } else {
+            withContext(Dispatchers.IO) {
+                PhoneCalendarStore.events(context, eventsFrom, eventsTo, calendarHidden)
+            }
+        }
+    }
+    val eventDays = remember(phoneEvents) { phoneEvents.groupBy { it.localDate() } }
+    val counts = remember(taskDays, projectDays, eventDays) {
+        val merged = taskDays.keys + projectDays.keys + eventDays.keys
         merged.associateWith { date ->
-            (taskDays[date]?.size ?: 0) + (projectDays[date]?.size ?: 0)
+            (taskDays[date]?.size ?: 0) +
+                (projectDays[date]?.size ?: 0) +
+                (eventDays[date]?.size ?: 0)
         }
     }
     val dayTasks = remember(taskDays, selected, sort) {
         sortTasks(taskDays[selected].orEmpty(), sort)
     }
     val dayProjects = projectDays[selected].orEmpty()
-    val agendaHorizon = today.plusDays(30)
-    val agendaDays = remember(taskDays) {
+    val dayEvents = eventDays[selected].orEmpty()
+    val agendaDays = remember(taskDays, agendaHorizon) {
         taskDays.filterKeys { !it.isAfter(agendaHorizon) }
     }
-    val agendaProjects = remember(projectDays) {
+    val agendaProjects = remember(projectDays, agendaHorizon) {
         projectDays.filterKeys { !it.isAfter(agendaHorizon) }
     }
 
@@ -179,6 +224,7 @@ fun ForecastScreen(
                 onClick = onClick,
                 onTrash = onTrash,
                 onProject = onProject,
+                calendarEvents = eventDays,
             )
             return@Column
         }
@@ -283,7 +329,7 @@ fun ForecastScreen(
                         color = colors.ink,
                         modifier = Modifier.weight(1f),
                     )
-                    val total = dayTasks.size + dayProjects.size
+                    val total = dayTasks.size + dayProjects.size + dayEvents.size
                     if (total > 0) {
                         Text(
                             text = "$total",
@@ -293,7 +339,7 @@ fun ForecastScreen(
                     }
                 }
             }
-            if (dayTasks.isEmpty() && dayProjects.isEmpty()) {
+            if (dayTasks.isEmpty() && dayProjects.isEmpty() && dayEvents.isEmpty()) {
                 item(key = "month-day-empty") {
                     Text(
                         text = "Nothing on this day.",
@@ -303,6 +349,17 @@ fun ForecastScreen(
                     )
                 }
             } else {
+                if (dayEvents.isNotEmpty()) {
+                    item(key = "month-day-calendar") { SectionLabel("Calendar") }
+                    items(dayEvents, key = { "event-${it.id}" }) { event ->
+                        CalendarEventRow(event)
+                    }
+                    if (dayProjects.isNotEmpty() || dayTasks.isNotEmpty()) {
+                        item(key = "month-day-calendar-divider") {
+                            Hairline(Modifier.padding(horizontal = 20.dp, vertical = 2.dp))
+                        }
+                    }
+                }
                 if (dayProjects.isNotEmpty()) {
                     item(key = "month-day-projects") { SectionLabel("Projects") }
                     items(dayProjects, key = { "project-${it.id}" }) { project ->
@@ -357,6 +414,56 @@ fun ForecastProjectRow(project: dev.flowlist.android.data.ProjectDto, onOpen: ()
         )
     }
     Hairline(Modifier.padding(start = 47.dp))
+}
+
+@Composable
+fun CalendarEventRow(event: PhoneEvent) {
+    val colors = flow
+    val dot = event.color?.let { Color(it) } ?: colors.accent
+    val sub = listOfNotNull(
+        event.location?.takeIf { it.isNotBlank() },
+        event.calendar.takeIf { it.isNotBlank() },
+    ).joinToString(" · ")
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(dot),
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = event.timeLabel(),
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.faint,
+            maxLines = 1,
+            modifier = Modifier.width(84.dp),
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = event.title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (sub.isNotEmpty()) {
+                Text(
+                    text = sub,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.faint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
 }
 
 @Composable

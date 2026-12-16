@@ -72,6 +72,10 @@ data class AppPreferences(
     val hideEmptyViews: Boolean = false,
     /// Hide the metadata line (project, dates, tags, counts) under task titles.
     val hideRowMetadata: Boolean = false,
+    /// Show the phone's own calendar events in Forecast. Per device.
+    val calendarEvents: Boolean = false,
+    /// Calendars switched off in Settings; missing ids are shown.
+    val calendarHidden: Set<String> = emptySet(),
 ) {
     fun sortFor(view: String): String = viewSorts[view] ?: sortBy
 
@@ -180,6 +184,11 @@ class PreferencesStore(context: Context) {
                 .filter { it.isNotBlank() },
             hideEmptyViews = prefs.getBoolean("hide_empty_views", false),
             hideRowMetadata = prefs.getBoolean("hide_row_metadata", false),
+            calendarEvents = prefs.getBoolean("calendar_events", false),
+            calendarHidden = (prefs.getString("calendar_hidden", null) ?: "")
+                .split('|')
+                .filter { it.isNotBlank() }
+                .toSet(),
         )
     }
 
@@ -229,6 +238,8 @@ class PreferencesStore(context: Context) {
             .putString("perspective_order", value.perspectiveOrder.joinToString("|"))
             .putBoolean("hide_empty_views", value.hideEmptyViews)
             .putBoolean("hide_row_metadata", value.hideRowMetadata)
+            .putBoolean("calendar_events", value.calendarEvents)
+            .putString("calendar_hidden", value.calendarHidden.joinToString("|"))
             .apply()
     }
 }
