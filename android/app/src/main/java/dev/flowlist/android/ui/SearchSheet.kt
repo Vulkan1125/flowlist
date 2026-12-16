@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -44,6 +45,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -156,7 +158,8 @@ fun SearchSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
-        containerColor = colors.background,
+        containerColor = colors.sheet,
+        shape = FlowSheetShape,
         dragHandle = { SheetHandle() },
     ) {
         CompositionLocalProvider(
@@ -248,10 +251,10 @@ fun SearchSheet(
                         }
                     }
                 },
-                shape = RoundedCornerShape(12.dp),
+                shape = FlowFieldShape,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = colors.accent,
-                    unfocusedBorderColor = colors.hairline,
+                    unfocusedBorderColor = Color.Transparent,
                     focusedContainerColor = colors.field,
                     unfocusedContainerColor = colors.field,
                     focusedTextColor = colors.ink,
@@ -303,7 +306,6 @@ fun SearchSheet(
                                 onToggle = { onToggle(task) },
                                 onClick = { onClick(task) },
                             )
-                            Hairline(Modifier.padding(start = 58.dp))
                         }
                     }
                     if (!selecting && projects.isNotEmpty()) {
@@ -378,7 +380,6 @@ private fun EntityRow(icon: ImageVector, title: String, onClick: () -> Unit) {
             modifier = Modifier.size(18.dp),
         )
     }
-    Hairline(Modifier.padding(start = 50.dp))
 }
 
 @Composable
@@ -386,19 +387,17 @@ private fun SearchScopePill(label: String, selected: Boolean, onClick: () -> Uni
     val colors = flow
     Box(
         modifier = Modifier
-            .heightIn(min = 32.dp)
-            .background(
-                color = if (selected) colors.field else Color.Transparent,
-                shape = RoundedCornerShape(9.dp),
-            )
+            .heightIn(min = 38.dp)
+            .clip(CircleShape)
+            .background(if (selected) colors.accent else colors.card)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
-            color = if (selected) colors.ink else colors.faint,
+            color = if (selected) colors.onAccent else colors.ink,
         )
     }
 }
@@ -419,7 +418,8 @@ fun TagTasksSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
-        containerColor = colors.background,
+        containerColor = colors.sheet,
+        shape = FlowSheetShape,
         dragHandle = { SheetHandle() },
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
@@ -461,7 +461,6 @@ fun TagTasksSheet(
                             onToggle = { onToggle(task) },
                             onClick = { onClick(task) },
                         )
-                        Hairline(Modifier.padding(start = 58.dp))
                     }
                 }
             }

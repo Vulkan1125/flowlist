@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -31,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -69,11 +73,11 @@ fun PairingScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 28.dp),
     ) {
-        Spacer(modifier = Modifier.height(88.dp))
+        Spacer(modifier = Modifier.height(72.dp))
         Box(
             modifier = Modifier
-                .size(62.dp)
-                .clip(RoundedCornerShape(20.dp))
+                .size(76.dp)
+                .clip(RoundedCornerShape(26.dp))
                 .background(colors.accent),
             contentAlignment = Alignment.Center,
         ) {
@@ -81,27 +85,27 @@ fun PairingScreen(
                 imageVector = Icons.Rounded.Check,
                 contentDescription = null,
                 tint = colors.onAccent,
-                modifier = Modifier.size(30.dp),
+                modifier = Modifier.size(36.dp),
             )
         }
-        Spacer(modifier = Modifier.height(26.dp))
+        Spacer(modifier = Modifier.height(24.dp))
         Text(
             text = "Flowlist",
-            style = MaterialTheme.typography.displaySmall,
+            style = MaterialTheme.typography.displayLarge,
             color = colors.ink,
         )
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         Text(
             text = "Keep your library on this phone. It works on its own, and can sync with Flowlist on your Mac when you have one. No account and nothing leaves your devices.",
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyLarge,
             color = colors.faint,
-            lineHeight = 21.sp,
+            lineHeight = 24.sp,
         )
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(28.dp))
         Button(
             onClick = onUseLocal,
             enabled = !busy,
-            shape = RoundedCornerShape(12.dp),
+            shape = CircleShape,
             colors = ButtonDefaults.buttonColors(
                 containerColor = colors.accent,
                 contentColor = colors.onAccent,
@@ -110,33 +114,43 @@ fun PairingScreen(
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp),
+                .height(56.dp),
         ) {
             Text(
                 if (busy) "Opening…" else "Use Flowlist on this phone",
-                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.labelLarge,
             )
         }
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         Text(
             text = "Starts a library stored on this phone. You can connect a Mac later in Settings.",
             style = MaterialTheme.typography.labelMedium,
             color = colors.faint,
+            modifier = Modifier.padding(horizontal = 8.dp),
         )
-        Spacer(modifier = Modifier.height(30.dp))
+        Spacer(modifier = Modifier.height(28.dp))
 
-        Text(
-            text = "Or sync with a Mac",
-            style = MaterialTheme.typography.titleMedium,
-            color = colors.ink,
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        MacPairingForm(
-            busy = busy,
-            error = error,
-            onPair = onPair,
-            onPairBases = onPairBases,
-        )
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = FlowCardShape,
+            color = colors.card,
+            border = BorderStroke(1.dp, colors.hairline.copy(alpha = 0.7f)),
+        ) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Text(
+                    text = "Or sync with a Mac",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.ink,
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                MacPairingForm(
+                    busy = busy,
+                    error = error,
+                    onPair = onPair,
+                    onPairBases = onPairBases,
+                )
+            }
+        }
 
         Spacer(modifier = Modifier.height(64.dp))
         Text(
@@ -195,9 +209,13 @@ fun MacPairingForm(
         OutlinedButton(
             onClick = { scan() },
             enabled = !busy,
-            shape = RoundedCornerShape(12.dp),
+            shape = CircleShape,
             border = BorderStroke(1.dp, colors.hairline),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.ink),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = colors.sheet,
+                contentColor = colors.ink,
+            ),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(50.dp),
@@ -208,7 +226,11 @@ fun MacPairingForm(
                 modifier = Modifier.size(18.dp),
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Scan the QR code on your Mac", fontWeight = FontWeight.Medium)
+            Text(
+                "Scan QR code on your Mac",
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+            )
         }
         Spacer(modifier = Modifier.height(8.dp))
         Text(
@@ -228,7 +250,7 @@ fun MacPairingForm(
                 keyboardType = KeyboardType.Uri,
                 imeAction = ImeAction.Next,
             ),
-            shape = RoundedCornerShape(12.dp),
+            shape = FlowFieldShape,
             colors = fieldColors(),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -246,7 +268,7 @@ fun MacPairingForm(
                 keyboardType = KeyboardType.NumberPassword,
                 imeAction = ImeAction.Done,
             ),
-            shape = RoundedCornerShape(12.dp),
+            shape = FlowFieldShape,
             colors = fieldColors(),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -265,7 +287,7 @@ fun MacPairingForm(
         Button(
             onClick = { onPair(address, code) },
             enabled = canPair,
-            shape = RoundedCornerShape(12.dp),
+            shape = CircleShape,
             colors = ButtonDefaults.buttonColors(
                 containerColor = colors.accent,
                 contentColor = colors.onAccent,
@@ -313,8 +335,8 @@ fun MacPairingForm(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.field)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colors.sheet)
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -353,14 +375,16 @@ private fun HelpLine(number: String, text: String) {
 @Composable
 private fun fieldColors() = OutlinedTextFieldDefaults.colors(
     focusedBorderColor = flow.accent,
-    unfocusedBorderColor = flow.hairline,
+    unfocusedBorderColor = Color.Transparent,
+    disabledBorderColor = Color.Transparent,
     focusedLabelColor = flow.faint,
     unfocusedLabelColor = flow.faint,
     cursorColor = flow.accent,
     focusedTextColor = flow.ink,
     unfocusedTextColor = flow.ink,
-    focusedContainerColor = flow.background,
-    unfocusedContainerColor = flow.background,
+    focusedContainerColor = flow.sheet,
+    unfocusedContainerColor = flow.sheet,
+    disabledContainerColor = flow.sheet,
     focusedPlaceholderColor = flow.faint,
     unfocusedPlaceholderColor = flow.faint,
 )

@@ -57,7 +57,8 @@ fun ShareChoiceSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
-        containerColor = colors.background,
+        containerColor = colors.sheet,
+        shape = FlowSheetShape,
         dragHandle = { SheetHandle() },
     ) {
         Column(
@@ -163,7 +164,8 @@ fun ShareTaskPickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
-        containerColor = colors.background,
+        containerColor = colors.sheet,
+        shape = FlowSheetShape,
         dragHandle = { SheetHandle() },
     ) {
         Column(
@@ -192,13 +194,15 @@ fun ShareTaskPickerSheet(
                 onValueChange = { query = it },
                 placeholder = { Text("Search tasks", color = colors.faint) },
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp),
+                shape = FlowFieldShape,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = colors.accent,
-                    unfocusedBorderColor = colors.hairline,
+                    unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
                     cursorColor = colors.accent,
-                    focusedContainerColor = colors.background,
-                    unfocusedContainerColor = colors.background,
+                    focusedContainerColor = colors.field,
+                    unfocusedContainerColor = colors.field,
+                    focusedTextColor = colors.ink,
+                    unfocusedTextColor = colors.ink,
                 ),
                 modifier = Modifier.fillMaxWidth(),
             )

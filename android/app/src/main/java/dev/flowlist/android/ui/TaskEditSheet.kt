@@ -1,5 +1,7 @@
 package dev.flowlist.android.ui
 
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.border
 import android.app.DatePickerDialog
 
 import androidx.compose.animation.core.Animatable
@@ -382,7 +384,8 @@ fun TaskEditSheet(
             WindowInsets.statusBars.only(WindowInsetsSides.Top),
         ),
         sheetState = sheet,
-        containerColor = colors.background,
+        containerColor = colors.sheet,
+        shape = FlowSheetShape,
         dragHandle = { SheetHandle() },
     ) {
         Column(
@@ -406,15 +409,29 @@ fun TaskEditSheet(
                     onValueChange = { title = it },
                     placeholder = { Text("Task name", color = colors.faint) },
                     textStyle = TextStyle(
-                        fontSize = 21.sp,
+                        fontSize = 22.sp,
+                        lineHeight = 28.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.ink,
                     ),
                     colors = borderlessColors(),
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = colors.faint)
+                Surface(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(40.dp),
+                    shape = CircleShape,
+                    color = colors.card,
+                    contentColor = colors.ink,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "Close",
+                            tint = colors.ink,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
             if (pending) {
@@ -561,7 +578,7 @@ fun TaskEditSheet(
                 Text(
                     text = "Add attachment",
                     style = MaterialTheme.typography.labelLarge,
-                    color = colors.faint,
+                    color = colors.accent,
                 )
             }
             Row(
@@ -586,7 +603,7 @@ fun TaskEditSheet(
                 Text(
                     text = "Add link",
                     style = MaterialTheme.typography.labelLarge,
-                    color = colors.faint,
+                    color = colors.accent,
                 )
             }
 
@@ -702,7 +719,7 @@ fun TaskEditSheet(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(9.dp))
+                                .clip(FlowFieldShape)
                                 .background(colors.field)
                                 .clickable { showRepeatPatternMenu = true }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1508,7 +1525,7 @@ fun TaskEditSheet(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submitSubtask() }),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = colors.accent,
                         unfocusedBorderColor = colors.hairline,
@@ -1630,10 +1647,10 @@ fun TaskEditSheet(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .background(colors.field)
                             .clickable { showReminderSheet = true }
-                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                     ) {
                         Text(
                             text = reminderAt?.label()?.ifBlank { "Set reminder date & time" }
@@ -1654,12 +1671,12 @@ fun TaskEditSheet(
                 suffix = { if (estimate.isNotEmpty()) Text("min", color = colors.faint) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
-                shape = RoundedCornerShape(10.dp),
+                shape = FlowFieldShape,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = colors.accent,
-                    unfocusedBorderColor = colors.hairline,
-                    focusedContainerColor = colors.background,
-                    unfocusedContainerColor = colors.background,
+                    unfocusedBorderColor = Color.Transparent,
+                    focusedContainerColor = colors.field,
+                    unfocusedContainerColor = colors.field,
                     focusedTextColor = colors.ink,
                     unfocusedTextColor = colors.ink,
                     cursorColor = colors.accent,
@@ -1699,8 +1716,13 @@ fun TaskEditSheet(
                         val active = tag.id in selectedTags
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(if (active) colors.field else colors.background)
+                                .clip(CircleShape)
+                                .background(if (active) colors.accent.copy(alpha = 0.15f) else colors.card)
+                                .border(
+                                    1.dp,
+                                    if (active) colors.accent.copy(alpha = 0.4f) else colors.hairline.copy(alpha = 0.8f),
+                                    CircleShape,
+                                )
                                 .clickable {
                                     selectedTags = if (active) {
                                         selectedTags - tag.id
@@ -1708,7 +1730,7 @@ fun TaskEditSheet(
                                         selectedTags + tag.id
                                     }
                                 }
-                                .padding(horizontal = 11.dp, vertical = 6.dp),
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (tag.location != null) {
@@ -1723,17 +1745,17 @@ fun TaskEditSheet(
                                 Text(
                                     text = "#${tag.name}",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = if (active) colors.accent else colors.faint,
+                                    color = if (active) colors.accent else colors.ink,
                                 )
                             }
                         }
                     }
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(colors.field)
+                            .clip(CircleShape)
+                            .background(colors.accent.copy(alpha = 0.12f))
                             .clickable { newTagOpen = true }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                            .padding(horizontal = 13.dp, vertical = 7.dp),
                     ) {
                         Text(
                             text = "+",
@@ -1798,7 +1820,7 @@ fun TaskEditSheet(
                     }
                 },
                 enabled = title.isNotBlank(),
-                shape = RoundedCornerShape(12.dp),
+                shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colors.accent,
                     contentColor = colors.onAccent,
@@ -1807,6 +1829,7 @@ fun TaskEditSheet(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(52.dp)
                     .height(50.dp),
             ) {
                 Text("Save")
@@ -1848,7 +1871,7 @@ fun TaskEditSheet(
             dismissButton = {
                 TextButton(onClick = { confirmSeries = false }) { Text("Cancel") }
             },
-            containerColor = colors.background,
+            containerColor = colors.sheet,
         )
     }
 
@@ -1878,7 +1901,7 @@ fun TaskEditSheet(
             dismissButton = {
                 TextButton(onClick = { confirmOneOff = false }) { Text("Cancel") }
             },
-            containerColor = colors.background,
+            containerColor = colors.sheet,
         )
     }
 
@@ -1937,7 +1960,7 @@ fun TaskEditSheet(
                         placeholder = { Text("https://…", color = colors.faint) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(14.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = colors.accent,
                             unfocusedBorderColor = colors.hairline,
@@ -1955,7 +1978,7 @@ fun TaskEditSheet(
                         onValueChange = { linkName = it },
                         placeholder = { Text("Name (optional)", color = colors.faint) },
                         singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(14.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = colors.accent,
                             unfocusedBorderColor = colors.hairline,
@@ -1993,7 +2016,7 @@ fun TaskEditSheet(
             dismissButton = {
                 TextButton(onClick = { linkOpen = false }) { Text("Cancel", color = colors.faint) }
             },
-            containerColor = colors.background,
+            containerColor = colors.sheet,
         )
     }
 
@@ -2010,7 +2033,7 @@ fun TaskEditSheet(
             dismissButton = {
                 TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
             },
-            containerColor = colors.background,
+            containerColor = colors.sheet,
         )
     }
 
@@ -2048,7 +2071,7 @@ fun TaskEditSheet(
                     }
                 }
             },
-            containerColor = colors.background,
+            containerColor = colors.sheet,
         )
     }
 
@@ -2097,7 +2120,7 @@ fun TaskEditSheet(
                         onValueChange = { targetFilter = it },
                         placeholder = { Text("Find a task", color = colors.faint) },
                         singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(14.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = colors.accent,
                             unfocusedBorderColor = colors.hairline,
@@ -2123,7 +2146,7 @@ fun TaskEditSheet(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(9.dp))
+                                        .clip(RoundedCornerShape(14.dp))
                                         .clickable {
                                             onMoveSubtask(child, target)
                                             movingSubtask = null
@@ -2161,7 +2184,7 @@ fun TaskEditSheet(
                     Text("Cancel", color = colors.faint)
                 }
             },
-            containerColor = colors.background,
+            containerColor = colors.sheet,
         )
     }
 }
@@ -2208,7 +2231,7 @@ private fun NamePromptDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel", color = colors.faint) }
         },
-        containerColor = colors.background,
+        containerColor = colors.sheet,
     )
 }
 
@@ -2216,11 +2239,11 @@ private fun NamePromptDialog(
 private fun Label(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text.uppercase(),
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.7.sp,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.6.sp,
         color = flow.faint,
-        modifier = modifier.padding(bottom = 6.dp),
+        modifier = modifier.padding(bottom = 8.dp),
     )
 }
 
@@ -2238,19 +2261,22 @@ private fun EditRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(vertical = 3.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.card)
             .clickable(onClick = onClick)
-            .padding(vertical = 11.dp),
+            .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelMedium,
             color = colors.faint,
-            modifier = Modifier.width(74.dp),
+            modifier = Modifier.width(76.dp),
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
             color = valueColor,
             modifier = Modifier.weight(1f),
             maxLines = 1,
@@ -2267,7 +2293,6 @@ private fun EditRow(
         }
         trailing?.invoke()
     }
-    Hairline()
 }
 
 @Composable
@@ -2280,15 +2305,20 @@ private fun PriorityPill(
     val colors = flow
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(9.dp))
-            .background(if (selected) tone.copy(alpha = 0.14f) else colors.background)
+            .clip(CircleShape)
+            .background(if (selected) tone.copy(alpha = 0.16f) else colors.card)
+            .border(
+                1.dp,
+                if (selected) tone.copy(alpha = 0.45f) else colors.hairline.copy(alpha = 0.8f),
+                CircleShape,
+            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelLarge,
-            color = if (selected) tone else colors.faint,
+            color = if (selected) tone else colors.ink,
             maxLines = 1,
             softWrap = false,
         )
@@ -2299,8 +2329,8 @@ private fun PriorityPill(
 private fun borderlessColors() = OutlinedTextFieldDefaults.colors(
     focusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
     unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
-    focusedContainerColor = flow.background,
-    unfocusedContainerColor = flow.background,
+    focusedContainerColor = flow.sheet,
+    unfocusedContainerColor = flow.sheet,
     cursorColor = flow.accent,
     focusedTextColor = flow.ink,
     unfocusedTextColor = flow.ink,

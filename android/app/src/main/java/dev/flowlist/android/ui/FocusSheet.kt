@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -16,6 +17,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material3.Button
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Surface
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -70,7 +73,8 @@ fun FocusSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
-        containerColor = colors.background,
+        containerColor = colors.sheet,
+        shape = FlowSheetShape,
         dragHandle = { SheetHandle() },
     ) {
         Column(
@@ -87,8 +91,16 @@ fun FocusSheet(
                     color = colors.ink,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, "Close", tint = colors.faint)
+                Surface(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(40.dp),
+                    shape = CircleShape,
+                    color = colors.card,
+                    contentColor = colors.ink,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Close, "Close", tint = colors.ink, modifier = Modifier.size(20.dp))
+                    }
                 }
             }
             Text(
@@ -182,10 +194,11 @@ fun FocusSheet(
 private fun FocusSectionLabel(text: String) {
     Text(
         text = text.uppercase(),
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.SemiBold,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.6.sp,
         color = flow.faint,
-        modifier = Modifier.padding(top = 18.dp, bottom = 4.dp, start = 2.dp),
+        modifier = Modifier.padding(top = 18.dp, bottom = 6.dp, start = 2.dp),
     )
 }
 
@@ -202,9 +215,9 @@ private fun FocusOptionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onToggle)
-            .padding(start = indent, top = 3.dp, bottom = 3.dp, end = 4.dp),
+            .padding(start = indent, top = 4.dp, bottom = 4.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(
@@ -222,7 +235,7 @@ private fun FocusOptionRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                 color = colors.ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

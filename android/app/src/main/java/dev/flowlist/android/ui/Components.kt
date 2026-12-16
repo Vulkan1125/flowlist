@@ -104,24 +104,25 @@ fun CheckCircle(
     val colors = flow
     val background by animateColorAsState(
         if (checked) colors.accent else Color.Transparent,
+        animationSpec = FlowMotion.effects,
         label = "check-background",
     )
     val scale by animateFloatAsState(
-        targetValue = if (checked) 0.92f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 700f),
+        targetValue = if (checked) 1f else 0.94f,
+        animationSpec = FlowMotion.expressive,
         label = "check-scale",
     )
     val priorityTone = when (priority) {
         "high" -> colors.danger
         "medium" -> colors.warning
         "low" -> LowPriorityBlue
-        else -> colors.hairline
+        else -> colors.faint.copy(alpha = 0.55f)
     }
     val ring = if (checked) colors.accent else priorityTone
-    val ringWidth = if (!checked && (priority == "high" || priority == "medium")) 2.dp else 1.5.dp
+    val ringWidth = if (!checked && (priority == "high" || priority == "medium")) 2.5.dp else 2.dp
     Box(
         modifier = modifier
-            .size(22.dp)
+            .size(24.dp)
             .scale(scale)
             .alpha(if (enabled) 1f else 0.45f)
             .clip(CircleShape)
@@ -139,7 +140,7 @@ fun CheckCircle(
                 imageVector = Icons.Rounded.Check,
                 contentDescription = "Completed",
                 tint = colors.onAccent,
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(15.dp),
             )
         }
     }
@@ -193,7 +194,7 @@ fun TaskRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 54.dp)
+            .heightIn(min = 62.dp)
             .background(
                 when {
                     dragging -> colors.raised
@@ -204,7 +205,7 @@ fun TaskRow(
             )
             .then(
                 if (dragging || nestTarget) {
-                    Modifier.border(1.dp, colors.accent, RoundedCornerShape(10.dp))
+                    Modifier.border(1.5.dp, colors.accent, RoundedCornerShape(18.dp))
                 } else {
                     Modifier
                 },
@@ -213,19 +214,17 @@ fun TaskRow(
             .clickable {
                 if (selection != null) selection.toggle(task.id) else onClick()
             }
-            .padding(start = (20 + depth * 18).dp, end = 20.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = (20 + depth * 18).dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Spacer(modifier = Modifier.height(1.dp))
         if (selection != null) {
             Box(
                 modifier = Modifier
-                    .padding(top = 1.dp)
-                    .size(22.dp)
+                    .size(24.dp)
                     .clip(CircleShape)
                     .border(
-                        1.5.dp,
-                        if (selected) colors.accent else colors.hairline,
+                        2.dp,
+                        if (selected) colors.accent else colors.faint.copy(alpha = 0.55f),
                         CircleShape,
                     )
                     .background(if (selected) colors.accent else Color.Transparent)
@@ -237,7 +236,7 @@ fun TaskRow(
                         imageVector = Icons.Rounded.Check,
                         contentDescription = "Selected",
                         tint = colors.onAccent,
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(15.dp),
                     )
                 }
             }
@@ -245,7 +244,6 @@ fun TaskRow(
             CheckCircle(
                 checked = task.completed,
                 onClick = onToggle,
-                modifier = Modifier.padding(top = 1.dp),
                 priority = task.priority,
                 enabled = !sequenceBlocked,
             )
@@ -257,7 +255,10 @@ fun TaskRow(
             Row(verticalAlignment = Alignment.Top) {
                 Text(
                     text = task.title,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontWeight = FontWeight.Medium,
+                        lineHeight = 22.sp,
+                    ),
                     color = if (task.completed) colors.faint else colors.ink,
                     textDecoration = if (task.completed) TextDecoration.LineThrough else null,
                     maxLines = 2,
@@ -350,7 +351,7 @@ fun TaskRow(
                 if (task.tags.isNotEmpty()) add(DetailPart.Label(task.tags.joinToString(" ") { "#$it" }, colors.faint))
             }
             if (LocalShowRowMetadata.current && details.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 val inline = buildMap {
                     details.forEachIndexed { index, part ->
                         if (part is DetailPart.Glyph) {
@@ -506,7 +507,6 @@ fun SwipeTaskRow(
                 rootTarget = rootTarget,
             )
         }
-        Hairline(Modifier.padding(start = 58.dp))
     }
 }
 
@@ -616,7 +616,6 @@ fun TaskTreeItem(
             nestTarget = nestTarget,
             rootTarget = rootTarget,
         )
-        Hairline(Modifier.padding(start = (58 + depth * 18).dp))
     }
     if (expanded) {
         kids.forEach { child ->
@@ -639,9 +638,9 @@ fun PendingChip() {
     val colors = flow
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(colors.field)
-            .padding(horizontal = 7.dp, vertical = 3.dp),
+            .clip(RoundedCornerShape(50))
+            .background(colors.card)
+            .padding(horizontal = 9.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -664,7 +663,7 @@ fun Hairline(modifier: Modifier = Modifier) {
     HorizontalDivider(
         modifier = modifier,
         thickness = 1.dp,
-        color = flow.hairline,
+        color = flow.hairline.copy(alpha = 0.75f),
     )
 }
 
@@ -672,11 +671,11 @@ fun Hairline(modifier: Modifier = Modifier) {
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text.uppercase(),
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.8.sp,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.7.sp,
         color = flow.faint,
-        modifier = modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 6.dp),
+        modifier = modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp),
     )
 }
 
@@ -695,23 +694,26 @@ fun EmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            modifier = Modifier.height(150.dp),
+            modifier = Modifier
+                .size(152.dp)
+                .clip(RoundedCornerShape(44.dp))
+                .background(colors.card),
             contentAlignment = Alignment.Center,
         ) {
             doodle()
         }
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(18.dp))
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleLarge,
             color = colors.ink,
         )
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = body,
             style = MaterialTheme.typography.bodyMedium,
             color = colors.faint,
-            lineHeight = 20.sp,
+            lineHeight = 22.sp,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
     }
@@ -742,9 +744,9 @@ fun FlowSnackbarHost(hostState: SnackbarHostState) {
                     modifier = Modifier
                         .padding(horizontal = 16.dp, vertical = 10.dp)
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(20.dp))
                         .background(colors.ink)
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(start = 18.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(

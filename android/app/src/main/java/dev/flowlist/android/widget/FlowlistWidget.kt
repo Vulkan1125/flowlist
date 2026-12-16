@@ -124,8 +124,8 @@ class FlowlistWidget : GlanceAppWidget() {
                 modifier = GlanceModifier
                     .fillMaxSize()
                     .background(colors.background)
-                    .cornerRadius(20.dp)
-                    .padding(14.dp),
+                    .cornerRadius(28.dp)
+                    .padding(16.dp),
                 verticalAlignment = Alignment.Top,
             ) {
                 Row(
@@ -136,8 +136,8 @@ class FlowlistWidget : GlanceAppWidget() {
                         provider = ImageProvider(AppIcons.current(context).resId),
                         contentDescription = null,
                         modifier = GlanceModifier
-                            .size((24f * headerScale).dp)
-                            .cornerRadius(7.dp),
+                            .size((26f * headerScale).dp)
+                            .cornerRadius(8.dp),
                         contentScale = ContentScale.Fit,
                     )
                     Spacer(modifier = GlanceModifier.width(8.dp))
@@ -145,25 +145,25 @@ class FlowlistWidget : GlanceAppWidget() {
                         text = options.title,
                         style = TextStyle(
                             color = colors.ink,
-                            fontSize = (18f * headerScale).sp,
+                            fontSize = (19f * headerScale).sp,
                             fontWeight = FontWeight.Bold,
                         ),
                         maxLines = 1,
                     )
                     if (openCount > 0) {
-                        Spacer(modifier = GlanceModifier.width(7.dp))
+                        Spacer(modifier = GlanceModifier.width(8.dp))
                         Box(
                             modifier = GlanceModifier
-                                .cornerRadius(8.dp)
+                                .cornerRadius(12.dp)
                                 .background(colors.accentSoft)
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = "$openCount",
                                 style = TextStyle(
                                     color = colors.accent,
-                                    fontSize = (11f * headerScale).sp,
+                                    fontSize = (12f * headerScale).sp,
                                     fontWeight = FontWeight.Bold,
                                 ),
                             )
@@ -173,8 +173,8 @@ class FlowlistWidget : GlanceAppWidget() {
                     if (options.quickAdd) {
                         Box(
                             modifier = GlanceModifier
-                                .size((30f * headerScale).dp)
-                                .cornerRadius((15f * headerScale).dp)
+                                .size((34f * headerScale).dp)
+                                .cornerRadius((17f * headerScale).dp)
                                 .background(colors.accent)
                                 .clickable(actionStartActivity(quickAdd)),
                             contentAlignment = Alignment.Center,
@@ -183,20 +183,14 @@ class FlowlistWidget : GlanceAppWidget() {
                                 text = "+",
                                 style = TextStyle(
                                     color = colors.onAccent,
-                                    fontSize = (20f * headerScale).sp,
+                                    fontSize = (22f * headerScale).sp,
                                     fontWeight = FontWeight.Bold,
                                 ),
                             )
                         }
                     }
                 }
-                Spacer(modifier = GlanceModifier.height(8.dp))
-                Spacer(
-                    modifier = GlanceModifier
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .background(colors.hairline),
-                )
+                Spacer(modifier = GlanceModifier.height(10.dp))
                 if (tasks.isEmpty()) {
                     Column(
                         modifier = GlanceModifier
@@ -215,8 +209,8 @@ class FlowlistWidget : GlanceAppWidget() {
                             ),
                             contentDescription = "No tasks",
                             modifier = GlanceModifier
-                                .width((110f * scale).dp)
-                                .height((84f * scale).dp),
+                                .width((120f * scale).dp)
+                                .height((92f * scale).dp),
                             contentScale = ContentScale.Fit,
                         )
                         if (options.quickAdd) {
@@ -225,7 +219,7 @@ class FlowlistWidget : GlanceAppWidget() {
                                 text = "Tap + to capture",
                                 style = TextStyle(
                                     color = colors.faint,
-                                    fontSize = (13f * scale).sp,
+                                    fontSize = (14f * scale).sp,
                                 ),
                             )
                         }
@@ -235,7 +229,7 @@ class FlowlistWidget : GlanceAppWidget() {
                         modifier = GlanceModifier
                             .fillMaxWidth()
                             .defaultWeight()
-                            .padding(top = 4.dp),
+                            .padding(top = 6.dp),
                     ) {
                         widgetSections(options.mode, tasks).forEach { section ->
                             section.label?.let { label ->
@@ -244,10 +238,10 @@ class FlowlistWidget : GlanceAppWidget() {
                                         text = label,
                                         style = TextStyle(
                                             color = if (label == "Overdue") colors.danger else colors.faint,
-                                            fontSize = (11f * scale).sp,
+                                            fontSize = (12f * scale).sp,
                                             fontWeight = FontWeight.Bold,
                                         ),
-                                        modifier = GlanceModifier.padding(top = 7.dp, bottom = 2.dp),
+                                        modifier = GlanceModifier.padding(top = 8.dp, bottom = 3.dp),
                                         maxLines = 1,
                                     )
                                 }
@@ -256,7 +250,7 @@ class FlowlistWidget : GlanceAppWidget() {
                                 Row(
                                     modifier = GlanceModifier
                                         .fillMaxWidth()
-                                        .padding(vertical = 3.dp),
+                                        .padding(vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     CheckBox(
@@ -285,7 +279,8 @@ class FlowlistWidget : GlanceAppWidget() {
                                             text = task.title,
                                             style = TextStyle(
                                                 color = if (task.completed) colors.faint else colors.ink,
-                                                fontSize = (14f * scale).sp,
+                                                fontSize = (15f * scale).sp,
+                                                fontWeight = FontWeight.Medium,
                                                 textDecoration = if (task.completed) {
                                                     TextDecoration.LineThrough
                                                 } else {
@@ -304,7 +299,7 @@ class FlowlistWidget : GlanceAppWidget() {
                                                 text = due,
                                                 style = TextStyle(
                                                     color = if (overdue) colors.danger else colors.faint,
-                                                    fontSize = (11f * scale).sp,
+                                                    fontSize = (12f * scale).sp,
                                                 ),
                                                 maxLines = 1,
                                             )
@@ -322,7 +317,7 @@ class FlowlistWidget : GlanceAppWidget() {
                                                 text = project,
                                                 style = TextStyle(
                                                     color = colors.faint,
-                                                    fontSize = (10f * scale).sp,
+                                                    fontSize = (11f * scale).sp,
                                                 ),
                                                 maxLines = 1,
                                             )
@@ -362,7 +357,7 @@ private class WidgetColors(
                 val tint = ((if (options.frosted) 0.35f else 0f) + blur * 0.55f)
                     .coerceIn(0f, 0.85f)
                 val effective = (alpha + blur * 0.25f).coerceIn(0.3f, 0.96f)
-                return blend(c.raised, c.field, tint).copy(alpha = effective)
+                return blend(c.sheet, c.field, tint).copy(alpha = effective)
             }
             return androidx.glance.color.ColorProvider(shade(day), shade(night))
         }

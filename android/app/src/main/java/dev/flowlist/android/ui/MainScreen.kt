@@ -21,6 +21,8 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,6 +36,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -747,8 +750,9 @@ fun MainScreen(
         drawerContent = {
             ModalDrawerSheet(
                 modifier = Modifier.width(310.dp).fillMaxHeight(),
-                drawerShape = androidx.compose.ui.graphics.RectangleShape,
-                drawerContainerColor = colors.background,
+                drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
+                drawerContainerColor = colors.sheet,
+                drawerTonalElevation = 0.dp,
             ) {
                 LibraryDrawer(
                     open = drawer.currentValue == DrawerValue.Open,
@@ -849,70 +853,100 @@ fun MainScreen(
                     },
                 )
             } else if (!wide && !(tab == Tab.Settings && settingsSection != null)) {
-            Column {
-            HorizontalDivider(
-                thickness = 1.dp,
-                color = colors.hairline.copy(alpha = 0.65f),
-            )
-            NavigationBar(
-                containerColor = colors.field.copy(alpha = 0.86f),
-                tonalElevation = 0.dp,
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
             ) {
-                bottomPerspectives.forEach { item ->
-                    val selected = savedPerspective == null && (
-                        (item.tab != null && moreView == null && tab == item.tab) ||
-                            (item.more != null && moreView == item.more)
-                        )
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = { openPerspective(item) },
-                        icon = {
-                            Icon(
-                                imageVector = item.icon,
-                                contentDescription = item.label,
-                                modifier = Modifier.size(21.dp),
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(28.dp),
+                    color = colors.sheet.copy(alpha = 0.97f),
+                    tonalElevation = 0.dp,
+                    shadowElevation = 6.dp,
+                    border = BorderStroke(1.dp, colors.hairline.copy(alpha = 0.8f)),
+                ) {
+                    NavigationBar(
+                        containerColor = Color.Transparent,
+                        tonalElevation = 0.dp,
+                        windowInsets = WindowInsets(0, 0, 0, 0),
+                        modifier = Modifier.height(68.dp),
+                    ) {
+                        bottomPerspectives.forEach { item ->
+                            val selected = savedPerspective == null && (
+                                (item.tab != null && moreView == null && tab == item.tab) ||
+                                    (item.more != null && moreView == item.more)
+                                )
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { openPerspective(item) },
+                                icon = {
+                                    Icon(
+                                        imageVector = item.icon,
+                                        contentDescription = item.label,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        item.label,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 11.sp,
+                                            lineHeight = 14.sp,
+                                        ),
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = colors.accent,
+                                    selectedTextColor = colors.accent,
+                                    unselectedIconColor = colors.faint,
+                                    unselectedTextColor = colors.faint,
+                                    indicatorColor = colors.accent.copy(alpha = 0.14f),
+                                ),
                             )
-                        },
-                        label = {
-                            Text(item.label, style = MaterialTheme.typography.labelSmall)
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = colors.accent,
-                            selectedTextColor = colors.accent,
-                            unselectedIconColor = colors.faint,
-                            unselectedTextColor = colors.faint,
-                            indicatorColor = Color.Transparent,
-                        ),
-                    )
-                }
-                NavigationBarItem(
-                    selected = tab == Tab.Settings && moreView == null && savedPerspective == null,
-                    onClick = {
-                        tab = Tab.Settings
-                        settingsSection = null
-                        moreView = null
-                        savedPerspective = null
-                        project = null
-                    },
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Outlined.Settings,
-                            contentDescription = "Settings",
-                            modifier = Modifier.size(21.dp),
+                        }
+                        NavigationBarItem(
+                            selected = tab == Tab.Settings && moreView == null && savedPerspective == null,
+                            onClick = {
+                                tab = Tab.Settings
+                                settingsSection = null
+                                moreView = null
+                                savedPerspective = null
+                                project = null
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.Settings,
+                                    contentDescription = "Settings",
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            },
+                            label = {
+                                Text(
+                                    "Settings",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        lineHeight = 14.sp,
+                                    ),
+                                    fontWeight = if (tab == Tab.Settings) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = colors.accent,
+                                selectedTextColor = colors.accent,
+                                unselectedIconColor = colors.faint,
+                                unselectedTextColor = colors.faint,
+                                indicatorColor = colors.accent.copy(alpha = 0.14f),
+                            ),
                         )
-                    },
-                    label = {
-                        Text("Settings", style = MaterialTheme.typography.labelSmall)
-                    },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = colors.accent,
-                        selectedTextColor = colors.accent,
-                        unselectedIconColor = colors.faint,
-                        unselectedTextColor = colors.faint,
-                        indicatorColor = Color.Transparent,
-                    ),
-                )
-            }
+                    }
+                }
             }
             }
         },
@@ -932,15 +966,19 @@ fun MainScreen(
                     captureAttachmentLabel = null
                     capture = true
                 },
+                modifier = Modifier.size(62.dp),
                 containerColor = colors.accent,
                 contentColor = colors.onAccent,
-                shape = CircleShape,
-                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
+                shape = FlowFabShape,
+                elevation = FloatingActionButtonDefaults.elevation(
+                    defaultElevation = 4.dp,
+                    pressedElevation = 8.dp,
+                ),
             ) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = "New task",
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(28.dp),
                     )
                 }
             }
@@ -2279,7 +2317,7 @@ private fun SyncChoiceDialog(
             }
         },
         confirmButton = {},
-        containerColor = colors.background,
+        containerColor = colors.sheet,
     )
 }
 
@@ -2294,19 +2332,19 @@ private fun SyncChoiceOption(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .border(1.dp, colors.hairline, RoundedCornerShape(12.dp))
+            .clip(FlowSmallCardShape)
+            .background(colors.card)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
             color = if (enabled) colors.ink else colors.faint,
         )
         Text(
             text = detail,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelMedium,
             color = colors.faint,
         )
     }
@@ -2326,11 +2364,22 @@ private fun SelectionBar(
     onBatchEdit: (() -> Unit)? = null,
 ) {
     val colors = flow
-    Surface(color = colors.field.copy(alpha = 0.92f), tonalElevation = 2.dp) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+    ) {
+    Surface(
+        shape = RoundedCornerShape(26.dp),
+        color = colors.sheet,
+        tonalElevation = 0.dp,
+        shadowElevation = 6.dp,
+        border = BorderStroke(1.dp, colors.hairline),
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -2383,6 +2432,7 @@ private fun SelectionBar(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -2399,24 +2449,25 @@ private fun SavedPerspectiveRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 40.dp)
-            .clip(RoundedCornerShape(10.dp)),
+            .padding(vertical = 1.dp)
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(14.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
             modifier = Modifier
                 .weight(1f)
                 .clickable(onClick = onOpen)
-                .padding(start = 12.dp, top = 7.dp, bottom = 7.dp),
+                .padding(start = 12.dp, top = 9.dp, bottom = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PerspectiveGlyph(
                 icon = item.icon,
                 pinned = item.pinned,
                 tint = if (item.pinned) colors.accent else colors.faint,
-                modifier = Modifier.size(17.dp),
+                modifier = Modifier.size(19.dp),
             )
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(11.dp))
             Text(
                 text = item.name,
                 style = MaterialTheme.typography.bodyMedium,
@@ -2427,29 +2478,36 @@ private fun SavedPerspectiveRow(
             )
             if (showCount) {
                 if (count > 0) {
-                    Text(
-                        text = "$count",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.faint,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(colors.card)
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = "$count",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.faint,
+                        )
+                    }
                 } else {
                     Icon(
                         imageVector = Icons.Rounded.Check,
                         contentDescription = null,
                         tint = colors.faint,
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(15.dp),
                     )
                 }
             }
             Spacer(modifier = Modifier.width(6.dp))
         }
         Box {
-            IconButton(onClick = { menu = true }, modifier = Modifier.size(30.dp)) {
+            IconButton(onClick = { menu = true }, modifier = Modifier.size(34.dp)) {
                 Icon(
                     imageVector = Icons.Rounded.MoreVert,
                     contentDescription = "Perspective actions",
                     tint = colors.faint,
-                    modifier = Modifier.size(17.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
             DropdownMenu(
@@ -2524,9 +2582,9 @@ private fun TabletRail(
         if (savedPerspectives.isNotEmpty()) {
             Text(
                 text = "SAVED",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.7.sp,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.6.sp,
                 color = colors.faint,
                 modifier = Modifier.padding(start = 12.dp, top = 14.dp, bottom = 4.dp),
             )
@@ -2671,12 +2729,12 @@ private fun LibraryDrawer(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 2.dp, vertical = 2.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(18.dp))
                 .background(
-                    if (focusLabels.isNotEmpty()) colors.accent.copy(alpha = 0.10f) else Color.Transparent,
+                    if (focusLabels.isNotEmpty()) colors.accent.copy(alpha = 0.12f) else colors.card,
                 )
                 .clickable(onClick = onFocus)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
@@ -2870,9 +2928,9 @@ private fun LibraryDrawer(
         if (pinnedViews.isNotEmpty()) {
             Text(
                 text = "PINNED",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.7.sp,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.6.sp,
                 color = colors.faint,
                 modifier = Modifier.padding(start = 12.dp, top = 10.dp, bottom = 2.dp),
             )
@@ -2895,9 +2953,9 @@ private fun LibraryDrawer(
         ) {
             Text(
                 text = "SAVED",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.7.sp,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.6.sp,
                 color = colors.faint,
                 modifier = Modifier.weight(1f),
             )
@@ -3010,21 +3068,21 @@ private fun HistoryHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onToggle)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = Icons.Rounded.History,
             contentDescription = null,
             tint = colors.faint,
-            modifier = Modifier.size(17.dp),
+            modifier = Modifier.size(19.dp),
         )
         Spacer(modifier = Modifier.width(10.dp))
         Text(
             text = "History",
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
             color = colors.ink,
             modifier = Modifier.weight(1f),
         )
@@ -3055,8 +3113,9 @@ private fun HistoryRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -3069,7 +3128,7 @@ private fun HistoryRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                 color = if (enabled) colors.ink else colors.faint,
             )
             Text(
@@ -3097,49 +3156,87 @@ private fun DrawerRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 42.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(14.dp))
             .background(
                 when {
-                    dragging -> colors.field
-                    selected -> colors.field
+                    dragging -> colors.card
+                    selected -> colors.accent.copy(alpha = 0.13f)
                     else -> Color.Transparent
                 },
             )
             .then(
                 if (dragging) {
-                    Modifier.border(1.dp, colors.accent, RoundedCornerShape(10.dp))
+                    Modifier.border(1.5.dp, colors.accent, RoundedCornerShape(14.dp))
                 } else {
                     Modifier
                 },
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = if (selected) colors.accent else colors.faint,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(20.dp),
         )
         Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            ),
             color = if (selected) colors.accent else colors.ink,
             modifier = Modifier.weight(1f),
         )
         if (count > 0) {
-            Text(
-                text = "$count",
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.faint,
-            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (selected) colors.accent.copy(alpha = 0.14f) else colors.card)
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "$count",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (selected) colors.accent else colors.faint,
+                )
+            }
         }
     }
 }
 
+
+@Composable
+private fun HeaderActionButton(
+    icon: ImageVector,
+    description: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = flow
+    Surface(
+        onClick = onClick,
+        modifier = modifier.size(42.dp),
+        shape = CircleShape,
+        color = if (active) colors.accent.copy(alpha = 0.15f) else colors.card,
+        contentColor = if (active) colors.accent else colors.ink,
+        border = if (active) BorderStroke(1.dp, colors.accent.copy(alpha = 0.35f)) else null,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = description,
+                tint = if (active) colors.accent else colors.ink,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
 
 @Composable
 private fun Header(
@@ -3165,85 +3262,117 @@ private fun Header(
     var groupMenu by remember { mutableStateOf(false) }
     var filterMenu by remember { mutableStateOf(false) }
     val colors = flow
+    val menuShape = RoundedCornerShape(20.dp)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 0.dp, bottom = 10.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(
+            Surface(
                 onClick = onBack ?: onMenu,
-                modifier = Modifier.size(32.dp),
+                modifier = Modifier.size(44.dp),
+                shape = CircleShape,
+                color = colors.card,
+                contentColor = colors.ink,
             ) {
-                Icon(
-                    imageVector = if (onBack != null) {
-                        Icons.AutoMirrored.Rounded.ArrowBack
-                    } else {
-                        Icons.Rounded.Menu
-                    },
-                    contentDescription = if (onBack != null) "Back" else "Library",
-                    tint = colors.faint,
-                    modifier = Modifier.size(21.dp),
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (onBack != null) {
+                            Icons.AutoMirrored.Rounded.ArrowBack
+                        } else {
+                            Icons.Rounded.Menu
+                        },
+                        contentDescription = if (onBack != null) "Back" else "Library",
+                        tint = colors.ink,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.displaySmall,
+                    color = colors.ink,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle.ifBlank { " " },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (subtitle.isBlank()) Color.Transparent else colors.faint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            Row(
+            if (onSelect != null) {
+                Spacer(modifier = Modifier.width(8.dp))
+                HeaderActionButton(
+                    icon = if (selecting) Icons.Rounded.Close else Icons.Rounded.Checklist,
+                    description = if (selecting) "Exit select mode" else "Select tasks",
+                    active = selecting,
+                    onClick = onSelect,
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Surface(
+                onClick = onSearch,
                 modifier = Modifier
                     .weight(1f)
-                    .height(38.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.field)
-                    .clickable(onClick = onSearch)
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .height(44.dp),
+                shape = CircleShape,
+                color = colors.card,
+                contentColor = colors.faint,
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.Search,
-                    contentDescription = null,
-                    tint = colors.faint,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Search tasks",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.faint,
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Search,
+                        contentDescription = null,
+                        tint = colors.faint,
+                        modifier = Modifier.size(19.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Search tasks",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.faint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             if (onSort != null) {
-                Spacer(modifier = Modifier.width(2.dp))
                 Box {
-                    IconButton(
+                    HeaderActionButton(
+                        icon = Icons.Rounded.SwapVert,
+                        description = "Sort tasks",
+                        active = sort != "manual",
                         onClick = { sortMenu = true },
-                        modifier = Modifier.size(32.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SwapVert,
-                            contentDescription = "Sort tasks",
-                            tint = if (sort == "manual") colors.faint else colors.accent,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
                     DropdownMenu(
                         expanded = sortMenu,
                         onDismissRequest = { sortMenu = false },
-                        modifier = Modifier.width(232.dp),
-                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.width(236.dp),
+                        shape = menuShape,
                         containerColor = colors.raised,
                         tonalElevation = 0.dp,
-                        shadowElevation = 12.dp,
+                        shadowElevation = 10.dp,
                         border = BorderStroke(1.dp, colors.hairline),
                     ) {
                         Text(
-                            text = "SORT BY",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.faint,
-                            modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
-                        )
-                        HorizontalDivider(
-                            color = colors.hairline,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            text = "Sort by",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.ink,
+                            modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 6.dp),
                         )
                         sortOptions.forEach { option ->
                             val selected = option == sort
@@ -3252,6 +3381,7 @@ private fun Header(
                                     Text(
                                         text = sortOptionLabel(option),
                                         style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                         color = if (selected) colors.accent else colors.ink,
                                     )
                                 },
@@ -3271,49 +3401,42 @@ private fun Header(
                                     sortMenu = false
                                     onSort(option)
                                 },
-                                modifier = Modifier.background(
-                                    if (selected) colors.field else Color.Transparent,
-                                ),
+                                modifier = Modifier
+                                    .padding(horizontal = 6.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        if (selected) colors.accent.copy(alpha = 0.10f) else Color.Transparent,
+                                    ),
                             )
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                     }
                 }
             }
             if (onGroup != null) {
-                Spacer(modifier = Modifier.width(2.dp))
                 Box {
-                    IconButton(
+                    HeaderActionButton(
+                        icon = Icons.Rounded.Layers,
+                        description = "Group tasks",
+                        active = group != "none",
                         onClick = { groupMenu = true },
-                        modifier = Modifier.size(32.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Layers,
-                            contentDescription = "Group tasks",
-                            tint = if (group == "none") colors.faint else colors.accent,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
                     DropdownMenu(
                         expanded = groupMenu,
                         onDismissRequest = { groupMenu = false },
-                        modifier = Modifier.width(232.dp),
-                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.width(236.dp),
+                        shape = menuShape,
                         containerColor = colors.raised,
                         tonalElevation = 0.dp,
-                        shadowElevation = 12.dp,
+                        shadowElevation = 10.dp,
                         border = BorderStroke(1.dp, colors.hairline),
                     ) {
                         Text(
-                            text = "GROUP BY",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.faint,
-                            modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
-                        )
-                        HorizontalDivider(
-                            color = colors.hairline,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            text = "Group by",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.ink,
+                            modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 6.dp),
                         )
                         groupOptions.forEach { (option, label) ->
                             val selected = option == group
@@ -3322,6 +3445,7 @@ private fun Header(
                                     Text(
                                         text = label,
                                         style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                         color = if (selected) colors.accent else colors.ink,
                                     )
                                 },
@@ -3341,61 +3465,56 @@ private fun Header(
                                     groupMenu = false
                                     onGroup(option)
                                 },
-                                modifier = Modifier.background(
-                                    if (selected) colors.field else Color.Transparent,
-                                ),
+                                modifier = Modifier
+                                    .padding(horizontal = 6.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        if (selected) colors.accent.copy(alpha = 0.10f) else Color.Transparent,
+                                    ),
                             )
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                     }
                 }
             }
             if (onAvailable != null || onPriority != null) {
-                Spacer(modifier = Modifier.width(2.dp))
                 Box {
-                    IconButton(
+                    HeaderActionButton(
+                        icon = Icons.Rounded.FilterAlt,
+                        description = "Filter tasks",
+                        active = available || priority != "all",
                         onClick = { filterMenu = true },
-                        modifier = Modifier.size(32.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.FilterAlt,
-                            contentDescription = "Filter tasks",
-                            tint = if (available || priority != "all") {
-                                colors.accent
-                            } else {
-                                colors.faint
-                            },
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
                     DropdownMenu(
                         expanded = filterMenu,
                         onDismissRequest = { filterMenu = false },
-                        modifier = Modifier.width(232.dp),
-                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.width(236.dp),
+                        shape = menuShape,
                         containerColor = colors.raised,
                         tonalElevation = 0.dp,
-                        shadowElevation = 12.dp,
+                        shadowElevation = 10.dp,
                         border = BorderStroke(1.dp, colors.hairline),
                     ) {
                         Text(
-                            text = "FILTER",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.faint,
-                            modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+                            text = "Filter",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.ink,
+                            modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 6.dp),
                         )
                         if (onAvailable != null) {
+                            val selected = available
                             DropdownMenuItem(
                                 text = {
                                     Text(
                                         text = "Available only",
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = if (available) colors.accent else colors.ink,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (selected) colors.accent else colors.ink,
                                     )
                                 },
                                 leadingIcon = {
-                                    if (available) {
+                                    if (selected) {
                                         Icon(
                                             imageVector = Icons.Rounded.Check,
                                             contentDescription = null,
@@ -3407,16 +3526,21 @@ private fun Header(
                                     }
                                 },
                                 onClick = { onAvailable(!available) },
-                                modifier = Modifier.background(
-                                    if (available) colors.field else Color.Transparent,
-                                ),
+                                modifier = Modifier
+                                    .padding(horizontal = 6.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        if (selected) colors.accent.copy(alpha = 0.10f) else Color.Transparent,
+                                    ),
                             )
                         }
                         if (onPriority != null) {
-                            HorizontalDivider(
-                                color = colors.hairline,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                            )
+                            if (onAvailable != null) {
+                                HorizontalDivider(
+                                    color = colors.hairline,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                                )
+                            }
                             listOf(
                                 "all" to "All priorities",
                                 "high" to "High priority",
@@ -3429,6 +3553,7 @@ private fun Header(
                                         Text(
                                             text = label,
                                             style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                             color = if (selected) colors.accent else colors.ink,
                                         )
                                     },
@@ -3448,41 +3573,20 @@ private fun Header(
                                         filterMenu = false
                                         onPriority(value)
                                     },
-                                    modifier = Modifier.background(
-                                        if (selected) colors.field else Color.Transparent,
-                                    ),
+                                    modifier = Modifier
+                                        .padding(horizontal = 6.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            if (selected) colors.accent.copy(alpha = 0.10f) else Color.Transparent,
+                                        ),
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                     }
                 }
             }
-            if (onSelect != null) {
-                Spacer(modifier = Modifier.width(4.dp))
-                IconButton(onClick = onSelect, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        imageVector = if (selecting) Icons.Rounded.Close else Icons.Rounded.Checklist,
-                        contentDescription = if (selecting) "Exit select mode" else "Select tasks",
-                        tint = if (selecting) colors.accent else colors.faint,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
         }
-
-        Spacer(modifier = Modifier.height(20.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.displaySmall,
-            color = colors.ink,
-        )
-        Spacer(modifier = Modifier.height(3.dp))
-        Text(
-            text = subtitle.ifBlank { " " },
-            style = MaterialTheme.typography.labelMedium,
-            color = if (subtitle.isBlank()) Color.Transparent else colors.faint,
-        )
     }
 }
 
@@ -3533,10 +3637,10 @@ private fun FocusBanner(labels: List<String>, onEdit: () -> Unit, onClear: () ->
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(colors.accent.copy(alpha = 0.12f))
             .clickable(onClick = onEdit)
-            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 14.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -3645,7 +3749,6 @@ private fun InboxList(
                         onToggle = { onToggle(task) },
                         onClick = { onClick(task) },
                     )
-                    Hairline(Modifier.padding(start = 58.dp))
                 }
             }
         }
@@ -3840,11 +3943,18 @@ private fun ForecastHeader(date: LocalDate, count: Int) {
             color = if (date.isBefore(today)) colors.danger else colors.ink,
         )
         Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = "$count",
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.faint,
-        )
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(colors.card)
+                .padding(horizontal = 9.dp, vertical = 3.dp),
+        ) {
+            Text(
+                text = "$count",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.faint,
+            )
+        }
     }
 }
 
@@ -3903,24 +4013,14 @@ private fun BrowseList(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 2.dp),
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = { onNewProject(null) }) {
-                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(17.dp))
-                Spacer(modifier = Modifier.width(5.dp))
-                Text("New project")
-            }
-            TextButton(onClick = { onNewFolder(null) }) {
-                Icon(
-                    Icons.Outlined.CreateNewFolder,
-                    contentDescription = null,
-                    modifier = Modifier.size(17.dp),
-                )
-                Spacer(modifier = Modifier.width(5.dp))
-                Text("New folder")
-            }
+            BrowseActionButton("New project", Icons.Rounded.Add) { onNewProject(null) }
+            BrowseActionButton("New folder", Icons.Outlined.CreateNewFolder) { onNewFolder(null) }
         }
+        Spacer(modifier = Modifier.height(6.dp))
 
         if (entries.isEmpty()) {
             Box(
@@ -3938,7 +4038,8 @@ private fun BrowseList(
 
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(bottom = 100.dp),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 100.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             items(entries) { entry ->
                 when (entry) {
@@ -3959,19 +4060,19 @@ private fun BrowseList(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(FlowSmallCardShape)
                                 .clickable(onClick = toggleFolder)
                                 .padding(
-                                    start = 20.dp + (entry.depth * 16).dp,
-                                    end = 8.dp,
-                                    top = 10.dp,
-                                    bottom = 4.dp,
+                                    start = 6.dp + (entry.depth * 16).dp,
+                                    end = 4.dp,
+                                    top = 7.dp,
+                                    bottom = 7.dp,
                                 ),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             IconButton(
                                 onClick = toggleFolder,
-                                modifier = Modifier.size(28.dp),
+                                modifier = Modifier.size(36.dp),
                             ) {
                                 Icon(
                                     imageVector = if (collapsed) {
@@ -3985,40 +4086,54 @@ private fun BrowseList(
                                         "Collapse folder"
                                     },
                                     tint = colors.faint,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
-                            Icon(
-                                imageVector = Icons.Outlined.FolderOpen,
-                                contentDescription = null,
-                                tint = colors.faint,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(colors.card),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.FolderOpen,
+                                    contentDescription = null,
+                                    tint = colors.faint,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
                             Text(
                                 text = entry.folder.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                                 color = colors.ink,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
-                            Text(
-                                text = "$projectCount",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.faint,
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(colors.card)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    text = "$projectCount",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.faint,
+                                )
+                            }
                             Box {
                                 IconButton(
                                     onClick = { menu = true },
-                                    modifier = Modifier.size(32.dp),
+                                    modifier = Modifier.size(36.dp),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.MoreVert,
                                         contentDescription = "Folder actions",
                                         tint = colors.faint,
-                                        modifier = Modifier.size(18.dp),
+                                        modifier = Modifier.size(19.dp),
                                     )
                                 }
                                 DropdownMenu(
@@ -4057,7 +4172,6 @@ private fun BrowseList(
                                 }
                             }
                         }
-                        Hairline(Modifier.padding(start = (20 + entry.depth * 16).dp))
                     }
 
                     is BrowseEntry.Project -> {
@@ -4074,25 +4188,36 @@ private fun BrowseList(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(FlowSmallCardShape)
                                 .clickable { onOpen(entry.project) }
                                 .padding(
-                                    start = 20.dp + (entry.depth * 16).dp,
-                                    end = 8.dp,
-                                    top = 4.dp,
-                                    bottom = 4.dp,
+                                    start = 10.dp + (entry.depth * 16).dp,
+                                    end = 4.dp,
+                                    top = 7.dp,
+                                    bottom = 7.dp,
                                 ),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                imageVector = projectIcon(entry.project.icon),
-                                contentDescription = null,
-                                tint = if (active == 0) colors.faint else colors.accent,
-                                modifier = Modifier.size(16.dp),
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (active > 0) colors.accent.copy(alpha = 0.12f) else colors.card,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = projectIcon(entry.project.icon),
+                                    contentDescription = null,
+                                    tint = if (active == 0) colors.faint else colors.accent,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
                                 text = entry.project.name,
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                                 color = colors.ink,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -4129,24 +4254,31 @@ private fun BrowseList(
                                         tint = colors.warning,
                                         modifier = Modifier.size(15.dp),
                                     )
-                                    active > 0 -> Text(
-                                        text = "$active",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = colors.faint,
-                                    )
+                                    active > 0 -> Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(colors.card)
+                                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                                    ) {
+                                        Text(
+                                            text = "$active",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.faint,
+                                        )
+                                    }
                                     else -> Unit
                                 }
                             }
                             Box {
                                 IconButton(
                                     onClick = { menu = true },
-                                    modifier = Modifier.size(32.dp),
+                                    modifier = Modifier.size(36.dp),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.MoreVert,
                                         contentDescription = "Project actions",
                                         tint = colors.faint,
-                                        modifier = Modifier.size(18.dp),
+                                        modifier = Modifier.size(19.dp),
                                     )
                                 }
                                 DropdownMenu(
@@ -4178,7 +4310,6 @@ private fun BrowseList(
                                 }
                             }
                         }
-                        Hairline(Modifier.padding(start = (42 + entry.depth * 16).dp))
                     }
                 }
             }
@@ -4186,7 +4317,31 @@ private fun BrowseList(
     }
 }
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun BrowseActionButton(label: String, icon: ImageVector, onClick: () -> Unit) {
+    val colors = flow
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = colors.card,
+        contentColor = colors.ink,
+        modifier = Modifier.height(42.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 15.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(7.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, color = colors.ink)
+        }
+    }
+}
+
+@OptIn(
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
+)
 @Composable
 private fun ProjectPage(
     project: ProjectDto,
@@ -4278,37 +4433,43 @@ private fun ProjectPage(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 8.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(colors.raised)
-                .border(1.dp, colors.hairline, RoundedCornerShape(16.dp))
-                .padding(14.dp),
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 10.dp)
+                .clip(FlowCardShape)
+                .background(colors.card)
+                .padding(18.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = projectIcon(project.icon),
-                    contentDescription = null,
-                    tint = colors.accent,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Row(
+            Row(verticalAlignment = Alignment.Top) {
+                Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .horizontalScroll(rememberScrollState()),
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.accent.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = projectIcon(project.icon),
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                FlowRow(
+                    modifier = Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     ProjectChip(statusLabel, onClick = onStatus)
                     ProjectChip(kindLabel, onClick = onKind)
                     ProjectChip("Review in ${project.reviewIntervalDays}d", onClick = onEdit)
                 }
-                IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
+                IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
                     Icon(
                         imageVector = Icons.Outlined.Edit,
                         contentDescription = "Edit project",
                         tint = colors.faint,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(19.dp),
                     )
                 }
             }
@@ -4319,9 +4480,9 @@ private fun ProjectPage(
                 ) {
                     LinearProgressIndicator(
                         progress = { done.toFloat() / total },
-                        modifier = Modifier.weight(1f).height(4.dp),
+                        modifier = Modifier.weight(1f).height(6.dp).clip(CircleShape),
                         color = colors.accent,
-                        trackColor = colors.field,
+                        trackColor = colors.hairline,
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
@@ -4367,11 +4528,11 @@ private fun ProjectPage(
                 style = MaterialTheme.typography.labelLarge,
                 color = colors.accent,
                 modifier = Modifier
-                    .padding(top = 10.dp)
+                    .padding(top = 12.dp)
                     .clip(RoundedCornerShape(percent = 50))
-                    .background(colors.field)
+                    .background(colors.accent.copy(alpha = 0.14f))
                     .clickable(onClick = onReview)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
             )
         }
         Row(
@@ -4559,7 +4720,6 @@ private fun ProjectHeadingRow(
                 )
             }
         }
-        Hairline(Modifier.padding(horizontal = 20.dp))
     }
 }
 
@@ -4595,12 +4755,13 @@ private fun ProjectChip(label: String, onClick: () -> Unit) {
     Text(
         text = label,
         style = MaterialTheme.typography.labelSmall,
-        color = colors.faint,
+        color = colors.ink.copy(alpha = 0.72f),
         modifier = Modifier
-            .clip(RoundedCornerShape(percent = 50))
-            .background(colors.field)
+            .clip(CircleShape)
+            .background(colors.sheet)
+            .border(1.dp, colors.hairline.copy(alpha = 0.8f), CircleShape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(horizontal = 11.dp, vertical = 6.dp),
     )
 }
 
@@ -4613,13 +4774,18 @@ private fun ProjectToggle(
     val colors = flow
     Text(
         text = label,
-        style = MaterialTheme.typography.labelMedium,
-        color = if (selected) colors.onAccent else colors.faint,
+        style = MaterialTheme.typography.labelLarge,
+        color = if (selected) colors.onAccent else colors.ink,
         modifier = Modifier
-            .clip(RoundedCornerShape(percent = 50))
-            .background(if (selected) colors.accent else colors.field)
+            .clip(CircleShape)
+            .background(if (selected) colors.accent else colors.card)
+            .border(
+                1.dp,
+                if (selected) Color.Transparent else colors.hairline.copy(alpha = 0.8f),
+                CircleShape,
+            )
             .clickable { onChange(!selected) }
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
     )
 }
 
@@ -4713,7 +4879,6 @@ private fun DueNowDialog(
                             onToggle = { onToggle(task) },
                             onClick = { selectedId = task.id },
                         )
-                        Hairline(Modifier.padding(start = 58.dp))
                     }
                     if (tasks.isEmpty()) {
                         Text(
@@ -4847,15 +5012,15 @@ fun SheetHandle() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 12.dp),
+            .padding(top = 12.dp, bottom = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             modifier = Modifier
-                .width(38.dp)
-                .height(4.dp)
+                .width(40.dp)
+                .height(5.dp)
                 .clip(CircleShape)
-                .background(flow.hairline),
+                .background(flow.faint.copy(alpha = 0.35f)),
         )
     }
 }

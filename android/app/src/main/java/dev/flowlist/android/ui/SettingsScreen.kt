@@ -64,11 +64,13 @@ import androidx.glance.appwidget.updateAll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -173,16 +175,26 @@ fun SettingsScreen(
             )
         } else {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = { onSectionChange(null) }) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
-                        tint = flow.faint,
-                    )
+                Surface(
+                    onClick = { onSectionChange(null) },
+                    modifier = Modifier.size(44.dp),
+                    shape = CircleShape,
+                    color = flow.card,
+                    contentColor = flow.ink,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = flow.ink,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                 }
+                Spacer(modifier = Modifier.width(12.dp))
                 Text(
                     text = current.label,
                     style = MaterialTheme.typography.headlineMedium,
@@ -272,39 +284,66 @@ private fun SettingsHome(
     val colors = flow
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 32.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
     ) {
-        items(SettingsSection.entries, key = { it.name }) { section ->
-            Row(
+        item {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onOpen(section) }
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .clip(FlowCardShape)
+                    .background(colors.card),
             ) {
-                Box(
-                    modifier = Modifier.size(34.dp).clip(CircleShape).background(colors.field),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(section.icon, null, tint = colors.faint, modifier = Modifier.size(18.dp))
+                SettingsSection.entries.forEachIndexed { index, section ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpen(section) }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(colors.accent.copy(alpha = 0.11f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                section.icon,
+                                contentDescription = null,
+                                tint = colors.accent,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                section.label,
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.ink,
+                            )
+                            Spacer(modifier = Modifier.height(1.dp))
+                            Text(
+                                text = summary(section, theme, preferences, librarySettings, state, context),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.faint,
+                            )
+                        }
+                        Icon(
+                            Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = colors.faint,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    if (index != SettingsSection.entries.lastIndex) {
+                        HorizontalDivider(
+                            color = colors.hairline.copy(alpha = 0.7f),
+                            modifier = Modifier.padding(start = 72.dp, end = 16.dp),
+                        )
+                    }
                 }
-                Spacer(modifier = Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(section.label, style = MaterialTheme.typography.bodyMedium, color = colors.ink)
-                    Text(
-                        text = summary(section, theme, preferences, librarySettings, state, context),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.faint,
-                    )
-                }
-                Icon(
-                    Icons.Rounded.ChevronRight,
-                    contentDescription = null,
-                    tint = colors.faint,
-                    modifier = Modifier.size(16.dp),
-                )
             }
-            Hairline(Modifier.padding(start = 68.dp))
         }
     }
 }
@@ -1110,7 +1149,7 @@ private fun DrawerMatrixRow(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
             color = if (visible) colors.ink else colors.faint,
             modifier = Modifier.weight(1f),
         )
@@ -1604,9 +1643,9 @@ private fun NotificationSettings(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(width = 96.dp, height = 64.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .alpha(preferences.reminderWallpaperOpacity.coerceIn(0.05f, 0.95f))
-                    .border(1.dp, flow.hairline, RoundedCornerShape(10.dp)),
+                    .border(1.dp, flow.hairline, RoundedCornerShape(14.dp)),
             )
         }
         Text(
@@ -1847,7 +1886,7 @@ private fun ConnectionSettings(
                         }
                     },
                     dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text("Cancel") } },
-                    containerColor = colors.background,
+                    containerColor = colors.sheet,
                 )
             }
         } else {
@@ -1995,9 +2034,9 @@ private fun WallpaperSlot(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(width = 96.dp, height = 64.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .alpha(opacity.coerceIn(0.05f, 0.95f))
-                    .border(1.dp, colors.hairline, RoundedCornerShape(10.dp)),
+                    .border(1.dp, colors.hairline, RoundedCornerShape(14.dp)),
             )
         }
     }
@@ -2009,13 +2048,12 @@ private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> U
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(colors.field)
-            .border(1.dp, colors.hairline, RoundedCornerShape(16.dp))
-            .padding(16.dp),
+            .clip(FlowCardShape)
+            .background(colors.card)
+            .padding(18.dp),
     ) {
         Text(title, style = MaterialTheme.typography.titleMedium, color = colors.ink)
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(14.dp))
         content()
     }
 }
@@ -2029,11 +2067,11 @@ private fun ChoiceRow(content: @Composable () -> Unit) {
 private fun SmallLabel(text: String) {
     Text(
         text = text.uppercase(),
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.7.sp,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.6.sp,
         color = flow.faint,
-        modifier = Modifier.padding(bottom = 6.dp),
+        modifier = Modifier.padding(bottom = 8.dp),
     )
 }
 
@@ -2046,13 +2084,18 @@ private fun NotificationDefaultToggle(
 ) {
     val colors = flow
     Row(
-        modifier = Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.labelLarge, color = colors.ink)
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                color = colors.ink,
+            )
             Text(detail, style = MaterialTheme.typography.labelMedium, color = colors.faint)
         }
+        Spacer(modifier = Modifier.width(12.dp))
         Switch(
             checked = checked,
             onCheckedChange = null,
@@ -2081,9 +2124,19 @@ private fun ToggleRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.labelLarge, color = colors.ink)
-            Text(detail, style = MaterialTheme.typography.labelMedium, color = if (danger) colors.danger else colors.faint)
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                color = colors.ink,
+            )
+            Spacer(modifier = Modifier.height(1.dp))
+            Text(
+                detail,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (danger) colors.danger else colors.faint,
+            )
         }
+        Spacer(modifier = Modifier.width(12.dp))
         Switch(
             checked = checked,
             onCheckedChange = null,
@@ -2091,7 +2144,7 @@ private fun ToggleRow(
                 checkedThumbColor = colors.onAccent,
                 checkedTrackColor = colors.accent,
                 uncheckedThumbColor = colors.faint,
-                uncheckedTrackColor = colors.background,
+                uncheckedTrackColor = colors.field,
                 uncheckedBorderColor = colors.hairline,
             ),
         )
@@ -2103,18 +2156,28 @@ private fun Pill(label: String, selected: Boolean, enabled: Boolean = true, onCl
     val colors = flow
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(9.dp))
-            .border(1.dp, if (selected) colors.accent else colors.hairline, RoundedCornerShape(9.dp))
-            .background(if (selected) colors.accent.copy(alpha = 0.10f) else Color.Transparent)
+            .clip(CircleShape)
+            .background(
+                when {
+                    selected -> colors.accent
+                    else -> colors.sheet
+                },
+            )
+            .border(
+                1.dp,
+                if (selected) Color.Transparent else colors.hairline.copy(alpha = 0.8f),
+                CircleShape,
+            )
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = 15.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
             color = when {
                 !enabled -> colors.faint.copy(alpha = 0.45f)
-                selected -> colors.accent
+                selected -> colors.onAccent
                 else -> colors.ink
             },
         )
@@ -2235,7 +2298,7 @@ private fun BottomBarSettings(
                     Text("Cancel", color = colors.accent)
                 }
             },
-            containerColor = colors.background,
+            containerColor = colors.sheet,
         )
     }
 }
@@ -2246,12 +2309,16 @@ private fun ThemeCard(family: Family, selected: Boolean, dark: Boolean, onClick:
     val preview = themePreview(family, dark)
     Column(
         modifier = Modifier
-            .width(132.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .width(140.dp)
+            .clip(FlowSmallCardShape)
             .background(preview.background)
-            .border(if (selected) 2.dp else 1.dp, if (selected) colors.accent else colors.hairline, RoundedCornerShape(12.dp))
+            .border(
+                if (selected) 2.5.dp else 1.dp,
+                if (selected) colors.accent else colors.hairline,
+                FlowSmallCardShape,
+            )
             .clickable(onClick = onClick)
-            .padding(12.dp),
+            .padding(14.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             Box(Modifier.size(14.dp).clip(CircleShape).background(preview.ink))

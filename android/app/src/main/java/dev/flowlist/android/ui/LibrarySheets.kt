@@ -1,5 +1,7 @@
 package dev.flowlist.android.ui
 
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.shape.CircleShape
 import android.location.Geocoder
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -78,6 +80,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.flowlist.android.data.FolderDto
 import dev.flowlist.android.data.ProjectDto
 import dev.flowlist.android.data.SettingsDto
@@ -223,7 +226,8 @@ fun ProjectEditorSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
-        containerColor = colors.background,
+        containerColor = colors.sheet,
+        shape = FlowSheetShape,
         dragHandle = { SheetHandle() },
     ) {
         Column(
@@ -280,9 +284,9 @@ fun ProjectEditorSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .clickable { iconPickerOpen = !iconPickerOpen }
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
@@ -320,13 +324,13 @@ fun ProjectEditorSheet(
                         val chosen = iconSlug == slug
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (chosen) colors.field else colors.background)
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (chosen) colors.accent.copy(alpha = 0.14f) else colors.card)
                                 .border(
                                     1.dp,
-                                    if (chosen) colors.accent else colors.hairline,
-                                    RoundedCornerShape(10.dp),
+                                    if (chosen) colors.accent.copy(alpha = 0.45f) else colors.hairline.copy(alpha = 0.7f),
+                                    RoundedCornerShape(14.dp),
                                 )
                                 .clickable {
                                     iconSlug = slug
@@ -499,7 +503,7 @@ fun ProjectEditorSheet(
                         Text(
                             text = "Add attachment",
                             style = MaterialTheme.typography.labelLarge,
-                            color = colors.faint,
+                            color = colors.accent,
                         )
                     }
                     Row(
@@ -523,7 +527,7 @@ fun ProjectEditorSheet(
                         Text(
                             text = "Add link",
                             style = MaterialTheme.typography.labelLarge,
-                            color = colors.faint,
+                            color = colors.accent,
                         )
                     }
                     LibraryLabel("Completion")
@@ -760,23 +764,26 @@ private fun ProjectDateRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(vertical = 3.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.card)
             .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.ink,
-            modifier = Modifier.width(96.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.faint,
+            modifier = Modifier.width(76.dp),
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
             color = if (value == "No date") colors.faint else colors.ink,
             modifier = Modifier.weight(1f),
         )
-        IconButton(onClick = onClear) {
+        IconButton(onClick = onClear, modifier = Modifier.size(32.dp)) {
             Icon(
                 imageVector = Icons.Rounded.Close,
                 contentDescription = "Clear $label",
@@ -879,7 +886,7 @@ fun FolderEditorDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel", color = colors.faint) }
         },
-        containerColor = colors.background,
+        containerColor = colors.sheet,
     )
 }
 
@@ -1196,7 +1203,7 @@ fun TagEditorDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel", color = colors.faint) }
         },
-        containerColor = colors.background,
+        containerColor = colors.sheet,
     )
 }
 
@@ -1219,7 +1226,7 @@ fun ConfirmDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel", color = colors.faint) }
         },
-        containerColor = colors.background,
+        containerColor = colors.sheet,
     )
 }
 
@@ -1229,12 +1236,20 @@ private fun SheetTitle(title: String, onDismiss: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.headlineSmall,
             color = colors.ink,
             modifier = Modifier.weight(1f),
         )
-        IconButton(onClick = onDismiss) {
-            Icon(Icons.Rounded.Close, contentDescription = "Close", tint = colors.faint)
+        Surface(
+            onClick = onDismiss,
+            modifier = Modifier.size(40.dp),
+            shape = CircleShape,
+            color = colors.card,
+            contentColor = colors.ink,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Close, contentDescription = "Close", tint = colors.ink, modifier = Modifier.size(20.dp))
+            }
         }
     }
 }
@@ -1242,11 +1257,12 @@ private fun SheetTitle(title: String, onDismiss: () -> Unit) {
 @Composable
 private fun LibraryLabel(text: String) {
     Text(
-        text = text,
+        text = text.uppercase(),
         style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.6.sp,
         color = flow.faint,
-        modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
+        modifier = Modifier.padding(top = 18.dp, bottom = 8.dp),
     )
 }
 
@@ -1255,19 +1271,22 @@ private fun LibraryPill(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = flow
     Box(
         modifier = Modifier
-            .heightIn(min = 34.dp)
-            .background(
-                color = if (selected) colors.field else Color.Transparent,
-                shape = RoundedCornerShape(9.dp),
+            .heightIn(min = 38.dp)
+            .clip(CircleShape)
+            .background(if (selected) colors.accent else colors.card)
+            .border(
+                1.dp,
+                if (selected) Color.Transparent else colors.hairline.copy(alpha = 0.8f),
+                CircleShape,
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
-            color = if (selected) colors.ink else colors.faint,
+            color = if (selected) colors.onAccent else colors.ink,
             maxLines = 1,
             softWrap = false,
         )
@@ -1276,13 +1295,17 @@ private fun LibraryPill(label: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun libraryFieldColors() = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = flow.hairline,
-    unfocusedBorderColor = flow.hairline,
-    focusedContainerColor = flow.background,
-    unfocusedContainerColor = flow.background,
+    focusedBorderColor = flow.accent,
+    unfocusedBorderColor = Color.Transparent,
+    disabledBorderColor = Color.Transparent,
+    focusedContainerColor = flow.field,
+    unfocusedContainerColor = flow.field,
+    disabledContainerColor = flow.field,
     cursorColor = flow.accent,
     focusedTextColor = flow.ink,
     unfocusedTextColor = flow.ink,
+    focusedPlaceholderColor = flow.faint,
+    unfocusedPlaceholderColor = flow.faint,
 )
 
 private data class PlaceSuggestion(val name: String, val lat: Double, val lon: Double)

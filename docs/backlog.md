@@ -429,11 +429,28 @@ while CI owns build and test.
       privacy policy URL with an in-app link, Play Console account actions and
       the `specialUse` review risk. Sideloaded builds keep all features.
       Privacy policy text is drafted in `docs/android-privacy.md`.
-- [ ] **Android visual redesign** — the app needs a major modern overhaul.
-      Research current Material 3 / Expressive guidance, dynamic colour and
-      motion patterns, then rework typography/type scale, surfaces/elevation,
-      spacing, controls, sheets, dialogs, icons and widgets into a cohesive
-      premium, calm design language without changing local-first behaviour.
+- [x] **Android Material 3 Expressive redesign** — reworked the phone UI
+      around a calm tonal design language while keeping local-first behaviour.
+      The theme now builds a complete Material 3 colour scheme from every
+      family palette (with wallpaper/background dynamic colour roles, tonal
+      card and sheet surfaces, and AMOLED-safe tones), a larger expressive type
+      scale, shared rounded shapes (16dp fields, 24dp cards, 28dp sheets,
+      circular chips) and spring/effects motion tokens. The main chrome uses a
+      split header with large title, search pill and circular tonal actions, a
+      floating pill bottom navigation bar with active indicator, a rounded-square
+      FAB and rounded-end side sheet; task rows gain spacing, 24dp check rings,
+      larger titles and no old hairlines. Settings groups its rows into tonal
+      cards with filled accent pills and modern switches, Forecast places
+      Month/Agenda and Planned/Due only on separate rows with accent-filled day
+      pills, Browse uses icon tiles and rounded action pills, project pages wrap
+      summary chips and show a visible progress track, and lists across More,
+      Search, task/project editors, batch edit, focus, share and date sheets use
+      the same containers and controls. The Glance widget and its preview adopt
+      the larger corners, type and spacing. Verified in light and dark Tomato
+      and Plain on the `flowlist-test` emulator across Today, Inbox empty,
+      Forecast (week and expanded month), Library, project page, open project
+      editor, Settings sections, task editor, capture sheet, search sheet,
+      drawer and welcome screens.
 
 ## Interaction polish
 

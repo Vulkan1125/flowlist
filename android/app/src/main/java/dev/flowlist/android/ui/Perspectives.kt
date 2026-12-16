@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
@@ -400,7 +401,8 @@ fun PerspectiveEditorSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.statusBarsPadding(),
         sheetState = sheet,
-        containerColor = colors.background,
+        containerColor = colors.sheet,
+        shape = FlowSheetShape,
         dragHandle = { SheetHandle() },
     ) {
         Column(
@@ -465,9 +467,9 @@ fun PerspectiveEditorSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .clickable { iconPickerOpen = !iconPickerOpen }
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PerspectiveGlyph(
@@ -508,13 +510,13 @@ fun PerspectiveEditorSheet(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (icon == null) colors.field else colors.background)
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (icon == null) colors.accent.copy(alpha = 0.14f) else colors.card)
                             .border(
                                 1.dp,
-                                if (icon == null) colors.accent else colors.hairline,
-                                RoundedCornerShape(10.dp),
+                                if (icon == null) colors.accent.copy(alpha = 0.45f) else colors.hairline.copy(alpha = 0.7f),
+                                RoundedCornerShape(14.dp),
                             )
                             .clickable {
                                 icon = null
@@ -534,13 +536,13 @@ fun PerspectiveEditorSheet(
                         val chosen = icon == slug
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (chosen) colors.field else colors.background)
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (chosen) colors.accent.copy(alpha = 0.14f) else colors.card)
                                 .border(
                                     1.dp,
-                                    if (chosen) colors.accent else colors.hairline,
-                                    RoundedCornerShape(10.dp),
+                                    if (chosen) colors.accent.copy(alpha = 0.45f) else colors.hairline.copy(alpha = 0.7f),
+                                    RoundedCornerShape(14.dp),
                                 )
                                 .clickable {
                                     icon = slug
@@ -585,7 +587,7 @@ fun PerspectiveEditorSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 12.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(CircleShape)
                     .background(colors.field)
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -595,17 +597,16 @@ fun PerspectiveEditorSheet(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(if (active) colors.background else Color.Transparent)
+                            .clip(CircleShape)
+                            .background(if (active) colors.accent else Color.Transparent)
                             .clickable { switchTab(key) }
-                            .padding(vertical = 8.dp),
+                            .padding(vertical = 9.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (active) colors.accent else colors.faint,
+                            color = if (active) colors.onAccent else colors.ink,
                         )
                     }
                 }
@@ -1004,12 +1005,12 @@ private fun PerspectiveDropdown(
             singleLine = true,
             label = { Text(label) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            shape = RoundedCornerShape(10.dp),
+            shape = FlowFieldShape,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = colors.hairline,
-                unfocusedBorderColor = colors.hairline,
-                focusedContainerColor = colors.background,
-                unfocusedContainerColor = colors.background,
+                focusedBorderColor = colors.accent,
+                unfocusedBorderColor = Color.Transparent,
+                focusedContainerColor = colors.field,
+                unfocusedContainerColor = colors.field,
                 focusedTextColor = colors.ink,
                 unfocusedTextColor = colors.ink,
                 focusedLabelColor = colors.faint,
@@ -1023,7 +1024,7 @@ private fun PerspectiveDropdown(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             modifier = Modifier.heightIn(max = 320.dp),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(18.dp),
             containerColor = colors.raised,
         ) {
             options.forEach { (key, text) ->
@@ -1069,12 +1070,12 @@ fun PerspectiveMultiSelect(
             singleLine = true,
             label = { Text(label) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            shape = RoundedCornerShape(10.dp),
+            shape = FlowFieldShape,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = colors.hairline,
-                unfocusedBorderColor = colors.hairline,
-                focusedContainerColor = colors.background,
-                unfocusedContainerColor = colors.background,
+                focusedBorderColor = colors.accent,
+                unfocusedBorderColor = Color.Transparent,
+                focusedContainerColor = colors.field,
+                unfocusedContainerColor = colors.field,
                 focusedTextColor = colors.ink,
                 unfocusedTextColor = colors.ink,
                 focusedLabelColor = colors.faint,
@@ -1088,7 +1089,7 @@ fun PerspectiveMultiSelect(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             modifier = Modifier.heightIn(max = 360.dp),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(18.dp),
             containerColor = colors.raised,
         ) {
             DropdownMenuItem(
@@ -1130,13 +1131,17 @@ fun PerspectiveMultiSelect(
 
 @Composable
 fun perspectiveFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = flow.hairline,
-    unfocusedBorderColor = flow.hairline,
-    focusedContainerColor = flow.background,
-    unfocusedContainerColor = flow.background,
+    focusedBorderColor = flow.accent,
+    unfocusedBorderColor = Color.Transparent,
+    disabledBorderColor = Color.Transparent,
+    focusedContainerColor = flow.field,
+    unfocusedContainerColor = flow.field,
+    disabledContainerColor = flow.field,
     cursorColor = flow.accent,
     focusedTextColor = flow.ink,
     unfocusedTextColor = flow.ink,
+    focusedPlaceholderColor = flow.faint,
+    unfocusedPlaceholderColor = flow.faint,
 )
 
 /// Number of tasks a saved perspective matches right now. Subtasks count too,

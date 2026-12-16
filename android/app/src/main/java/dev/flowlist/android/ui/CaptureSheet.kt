@@ -1,5 +1,7 @@
 package dev.flowlist.android.ui
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -90,7 +92,8 @@ fun CaptureSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
-        containerColor = colors.background,
+        containerColor = colors.sheet,
+        shape = FlowSheetShape,
         dragHandle = { SheetHandle() },
     ) {
         Column(
@@ -119,13 +122,17 @@ fun CaptureSheet(
                 textStyle = TextStyle(fontSize = 18.sp, lineHeight = 25.sp, color = colors.ink),
                 minLines = 1,
                 maxLines = 4,
-                shape = RoundedCornerShape(14.dp),
+                shape = FlowFieldShape,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = colors.accent,
-                    unfocusedBorderColor = colors.hairline,
+                    unfocusedBorderColor = Color.Transparent,
                     cursorColor = colors.accent,
-                    focusedContainerColor = colors.background,
-                    unfocusedContainerColor = colors.background,
+                    focusedContainerColor = colors.field,
+                    unfocusedContainerColor = colors.field,
+                    focusedTextColor = colors.ink,
+                    unfocusedTextColor = colors.ink,
+                    focusedPlaceholderColor = colors.faint,
+                    unfocusedPlaceholderColor = colors.faint,
                 ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(
@@ -142,8 +149,8 @@ fun CaptureSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(colors.field)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.card)
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -207,17 +214,18 @@ fun CaptureSheet(
                         label = {
                             Text(
                                 label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.faint,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.ink,
                             )
                         },
-                        shape = RoundedCornerShape(8.dp),
+                        shape = CircleShape,
                         border = AssistChipDefaults.assistChipBorder(
                             enabled = true,
                             borderColor = colors.hairline,
                         ),
                         colors = AssistChipDefaults.assistChipColors(
-                            containerColor = colors.background,
+                            containerColor = colors.card,
+                            labelColor = colors.ink,
                         ),
                     )
                 }
@@ -226,7 +234,7 @@ fun CaptureSheet(
             Button(
                 onClick = { if (text.text.isNotBlank()) onAdd(text.text, fullscreenReminder) },
                 enabled = text.text.isNotBlank(),
-                shape = RoundedCornerShape(12.dp),
+                shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colors.accent,
                     contentColor = colors.onAccent,
