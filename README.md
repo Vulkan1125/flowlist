@@ -2,9 +2,9 @@
 
 **A fast, local-first task manager for macOS, Windows (beta) and Android.**
 Inbox, projects, tags, repeats, reviews and a floating capture panel in one
-native window. A phone app uses the same library — Android is in development
-but already usable daily — and the `flowlist` CLI and MCP server expose it to
-scripts and AI assistants.
+native window. The Android app has its own on-phone library and can optionally
+connect to Flowlist on a Mac, and the `flowlist` CLI and MCP server expose the
+desktop library to scripts and AI assistants.
 
 **[Download the latest release](https://github.com/Vulkan1125/flowlist/releases/latest)**
 · [Windows beta](https://github.com/Vulkan1125/flowlist/releases)
@@ -94,25 +94,22 @@ All four use the same library and the same undo history.
 
 ## Android
 
-The phone is a client of the Mac library, not a second one. Nothing syncs
-through a cloud: the app talks to a small server inside Flowlist, on your Wi-Fi
-or over Tailscale.
+Flowlist for Android is a **standalone app** with its own on-phone library. It
+uses the same Rust `flowlist-core` as the desktop app, CLI and MCP server, so
+quick-entry parsing, dates, repeats, undo, trash and validation match the Mac.
+No Mac, account or cloud is required.
 
 1. Build the APK from [`android/`](android/) and install it. Android will ask
    you to allow installs from your browser or file manager.
-2. On the Mac, open **Settings → Mobile** and turn on **Serve to my phone**. The
-   login agent keeps it running after you close the window.
-3. On the phone, enter one of the addresses shown there and the six-digit
-   pairing code.
-
-Captures, completions and deletes appear on the Mac immediately. If the Mac is
-asleep or you are out of range, the phone shows a **Waiting** mark and syncs
-when it can. Everything works offline for reading, capturing and completing.
+2. On first launch choose **Use Flowlist on this phone**. The library lives in
+   the app's private storage.
+3. If you already use Flowlist on a Mac, the same first-run screen still offers
+   **Or connect to a Mac** using **Settings → Mobile** on the Mac for Wi-Fi or
+   Tailscale access.
 
 The app covers Inbox, Today, Forecast, Browse, capture with the same
-`due:`/`#tag`/`::Project` syntax, task detail, complete, trash and undo.
-Editing every field on the phone, a home-screen widget and due notifications are
-next.
+`due:`/`#tag`/`::Project` syntax, task detail, complete, trash and undo, plus
+a home-screen widget and due notifications.
 
 ## Capture
 

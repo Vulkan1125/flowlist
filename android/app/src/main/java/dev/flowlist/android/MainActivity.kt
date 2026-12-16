@@ -180,6 +180,9 @@ private fun FlowlistApp(
             PairingScreen(
                 busy = state.syncing,
                 error = state.error,
+                onUseLocal = {
+                    scope.launch { repository.startLocal() }
+                },
                 onPair = { address, code ->
                     scope.launch { repository.pair(address, code) }
                 },
@@ -239,9 +242,10 @@ private fun FlowlistApp(
         TaskReminders.setEnabled(context, preferences.fullScreenReminders)
     }
 
-    LaunchedEffect(state.paired) {
+    LaunchedEffect(state.paired, state.local) {
         if (!state.paired) return@LaunchedEffect
         repository.sync()
+        if (state.local) return@LaunchedEffect
         while (true) {
             delay(20_000)
             repository.sync()

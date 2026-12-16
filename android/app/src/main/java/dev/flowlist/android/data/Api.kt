@@ -35,8 +35,27 @@ class Api(
         encodeDefaults = true
     }
     private val mediaType = "application/json; charset=utf-8".toMediaType()
+    private val localLock = Any()
+    @Volatile private var localRoot: String? = null
+    @Volatile private var local: LocalApi? = null
+
+    /// Switch this client to the standalone library stored on this phone.
+    fun useLocal(root: String) {
+        synchronized(localLock) {
+            if (localRoot != root) {
+                localRoot = root
+                local = null
+            }
+        }
+    }
+
+    private fun localApi(): LocalApi? {
+        val root = localRoot ?: return null
+        return synchronized(localLock) { local ?: LocalApi(root).also { local = it } }
+    }
 
     suspend fun info(base: String): Long = withContext(Dispatchers.IO) {
+        localApi()?.let { return@withContext it.snapshot().revision }
         val response = execute(Request.Builder().url("${base.trimEnd('/')}/api/v1/info").get().build())
         val value = json.parseToJsonElement(response).let { it as JsonObject }
         value["revision"]?.toString()?.trim('"')?.toLongOrNull() ?: 0L
@@ -44,6 +63,7 @@ class Api(
 
     suspend fun pair(base: String, code: String, deviceName: String): PairResponse =
         withContext(Dispatchers.IO) {
+            if (localApi() != null) throw ApiException("This phone already has a local library.")
             val body = buildJsonObject {
                 put("code", code.trim())
                 put("device_name", deviceName)
@@ -58,6 +78,7 @@ class Api(
         }
 
     suspend fun unpair(base: String, token: String) = withContext(Dispatchers.IO) {
+        if (localApi() != null) return@withContext
         execute(
             Request.Builder()
                 .url("${base.trimEnd('/')}/api/v1/unpair")
@@ -69,6 +90,7 @@ class Api(
 
     suspend fun history(base: String, token: String, undo: Boolean): HistoryResponse =
         withContext(Dispatchers.IO) {
+            localApi()?.let { return@withContext it.history(undo) }
             val path = if (undo) "undo" else "redo"
             val text = execute(
                 Request.Builder()
@@ -81,6 +103,7 @@ class Api(
         }
 
     suspend fun snapshot(base: String, token: String): Snapshot = withContext(Dispatchers.IO) {
+        localApi()?.let { return@withContext it.snapshot() }
         val text = execute(
             Request.Builder()
                 .url("${base.trimEnd('/')}/api/v1/snapshot")
@@ -97,6 +120,7 @@ class Api(
         ops: List<PendingOp>,
         baseRevision: Long,
     ): OpsResponse = withContext(Dispatchers.IO) {
+        localApi()?.let { return@withContext it.ops(ops, baseRevision) }
         val payload = buildJsonObject {
             put("base_revision", baseRevision)
             put("snapshot", true)
@@ -128,6 +152,7 @@ class Api(
 
     suspend fun dismissReminder(base: String, token: String, taskId: String) =
         withContext(Dispatchers.IO) {
+            if (localApi() != null) return@withContext
             val body = buildJsonObject { put("task_id", taskId) }.toString()
             execute(
                 Request.Builder()
@@ -142,6 +167,7 @@ class Api(
         base: String,
         token: String,
     ): ReminderDismissalsResponse = withContext(Dispatchers.IO) {
+        if (localApi() != null) return@withContext ReminderDismissalsResponse()
         val text = execute(
             Request.Builder()
                 .url("${base.trimEnd('/')}/api/v1/reminders/dismissed?after=0")
@@ -171,6 +197,7 @@ class Api(
         name: String,
         bytes: ByteArray,
     ): String = withContext(Dispatchers.IO) {
+        localApi()?.let { return@withContext it.saveAttachment(name, bytes) }
         val encoded = java.net.URLEncoder.encode(name, "UTF-8")
         val request = Request.Builder()
             .url("${base.trimEnd('/')}/api/v1/files?name=$encoded")
@@ -184,6 +211,7 @@ class Api(
 
     suspend fun downloadFile(base: String, token: String, path: String): ByteArray =
         withContext(Dispatchers.IO) {
+            localApi()?.let { return@withContext it.readAttachment(path) }
             val encoded = java.net.URLEncoder.encode(path, "UTF-8")
             val request = Request.Builder()
                 .url("${base.trimEnd('/')}/api/v1/files?path=$encoded")

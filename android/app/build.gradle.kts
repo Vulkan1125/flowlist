@@ -5,6 +5,16 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+val buildRustCore by tasks.registering(Exec::class) {
+    workingDir(rootProject.projectDir)
+    commandLine("sh", "scripts/build-core.sh")
+    outputs.upToDateWhen { false }
+}
+
+tasks.named("preBuild") {
+    dependsOn(buildRustCore)
+}
+
 android {
     namespace = "dev.flowlist.android"
     compileSdk = 35

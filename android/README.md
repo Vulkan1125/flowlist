@@ -1,11 +1,26 @@
 # Flowlist for Android
 
-The phone is a client of the Mac library. There is no second library and no
-cloud: captures, completions and deletes are sent to `flowlist serve` on the
-Mac, which applies them through the same `flowlist-core` commands as the GUI,
-CLI and MCP server.
+Flowlist for Android is a standalone app with its own on-phone library. It
+runs the shared Rust `flowlist-core` through a small JNI bridge, so commands,
+validation, ordering, undo history, quick-entry parsing and future domain
+features match the desktop, CLI and MCP server. No Mac, account or cloud is
+required.
+
+The older companion mode remains available from first launch (**Or connect to
+a Mac**): the phone can still proxy commands to the Mac's `flowlist serve`
+over Wi-Fi or Tailscale.
 
 ## Build
+
+Requirements:
+
+- Android SDK with platform 35 and build-tools 35
+- Android NDK (the build script finds the newest installed NDK)
+- Rust Android targets:
+  ```sh
+  rustup target add aarch64-linux-android x86_64-linux-android
+  ```
+- JDK 17+ (the local setup uses JDK 21)
 
 ```sh
 export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
@@ -13,32 +28,46 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
+Gradle runs `scripts/build-core.sh` before building; it compiles
+`crates/flowlist-android` for `arm64-v8a` and `x86_64` and writes the JNI
+libraries into `app/src/main/jniLibs/`.
+
 The SDK location lives in `local.properties` (gitignored):
 
 ```properties
 sdk.dir=/opt/homebrew/share/android-commandlinetools
 ```
 
-## Pair
+The core builder also reads `ANDROID_NDK_HOME`, `ANDROID_HOME` or
+`ANDROID_SDK_ROOT`.
+
+## Standalone library
+
+1. On first launch choose **Use Flowlist on this phone**.
+2. The library is created under the app's private `files/flowlist-local/`
+   directory: `data.json`, `history.json`, `journal.jsonl` and `attachments/`.
+3. Captures, edits, completions, deletes and undo run through the native core
+   immediately; nothing waits for a network.
+4. Attachments uploaded on the phone are copied into the local library's
+   `attachments/` directory.
+
+## Optional Mac connection
 
 1. On the Mac: **Settings → Mobile**, turn on **Serve to my phone**. The login
    agent keeps the server running after the window closes.
 2. Note one of the addresses (LAN or Tailscale) and the six-digit code.
-3. On the phone: enter both. The token is stored in app-private preferences.
+3. On the phone: choose **Or connect to a Mac**, then enter both.
 
 ## Layout
 
-- `data/` — DTOs mirroring `data.json`, the HTTP client, the snapshot cache and
-  the offline outbox.
-- `ui/` — Plain design system and the Compose screens.
-- `scripts/` — device builds and screenshots.
+- `crates/flowlist-android/` — Rust JNI bridge over `flowlist-core`
+- `data/` — DTOs, the local native API, the optional HTTP client, the snapshot
+  cache and the outbox
+- `ui/` — Plain design system and the Compose screens
+- `scripts/` — device builds, core cross-build and screenshots
 
 ## Notes
 
-- Cleartext HTTP is enabled for the LAN. Tailscale encrypts remote traffic; the
-  bearer token still guards every request.
-- Offline captures get a client-generated ULID, so the Mac and phone agree on
-  the id before the first sync. Operations carry an id the server deduplicates.
 - Themes: Tomato (default), Plain, Paper, Mist, Catppuccin, Nord, Gruvbox,
   Dracula, Tokyo Night, Vesper, Graphite and Midnight. Light and dark families
   are chosen separately, with theme, wallpaper or custom accent tones and a
@@ -47,7 +76,8 @@ sdk.dir=/opt/homebrew/share/android-commandlinetools
   tags and repeat rules), a Forecast calendar, a home-screen widget and due
   reminders.
 - Full-screen reminders draw over another app: complete, dismiss or snooze from
-  the card, optionally pausing media. Tasks due together merge into one card,
-  and completing or snoozing on the Mac clears the phone's alarm.
-
-Everything in this folder can be deleted without touching the Mac app.
+  the card, optionally pausing media. Tasks due together merge into one card.
+- Cleartext HTTP is enabled for optional LAN companion mode. Tailscale encrypts
+  remote traffic; the bearer token still guards every request.
+- Offline captures get a client-generated ULID, so standalone and companion
+  modes share the same identity rules.

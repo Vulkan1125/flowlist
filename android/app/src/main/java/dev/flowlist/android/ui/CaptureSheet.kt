@@ -242,9 +242,9 @@ fun CaptureSheet(
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = if (destination == "Inbox") {
-                    "It stays in the Inbox unless you add a date or project. The Mac parses every chip, so nothing is lost."
+                    "It stays in the Inbox unless you add a date or project. Flowlist parses every chip, so nothing is lost."
                 } else {
-                    "It goes into $destination. The Mac parses every chip, so nothing is lost."
+                    "It goes into $destination. Flowlist parses every chip, so nothing is lost."
                 },
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.faint,

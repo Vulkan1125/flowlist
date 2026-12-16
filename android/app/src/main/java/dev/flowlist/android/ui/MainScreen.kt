@@ -2697,7 +2697,7 @@ private fun LibraryDrawer(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = if (state.online) "Connected to Mac" else "Offline",
+                text = if (state.local) "On this phone" else if (state.online) "Connected to Mac" else "Offline",
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.faint,
                 maxLines = 1,
@@ -3577,7 +3577,7 @@ private fun BrowseList(
             ) {
                 EmptyState(
                     title = "No projects yet",
-                    body = "Create a project here and it syncs straight to the Mac.",
+                    body = "Create a project here to organise your tasks.",
                     doodle = { BrowseDoodle() },
                 )
             }

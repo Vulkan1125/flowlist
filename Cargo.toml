@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/flowlist-core", "crates/flowlist"]
+members = ["crates/flowlist-core", "crates/flowlist", "crates/flowlist-android"]
+default-members = ["crates/flowlist-core", "crates/flowlist"]
 
 [workspace.package]
 version = "0.14.5"

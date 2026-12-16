@@ -9,6 +9,13 @@ import java.io.File
 class SessionStore(context: Context) {
     private val prefs = context.getSharedPreferences("flowlist.session", Context.MODE_PRIVATE)
 
+    /** True when this phone owns its library instead of talking to a Mac. */
+    var local: Boolean
+        get() = prefs.getBoolean("local", false)
+        set(value) {
+            prefs.edit().putBoolean("local", value).apply()
+        }
+
     var baseUrl: String?
         get() = prefs.getString("base_url", null)
         set(value) {
@@ -28,7 +35,16 @@ class SessionStore(context: Context) {
         }
 
     val paired: Boolean
-        get() = !token.isNullOrEmpty() && !baseUrl.isNullOrEmpty()
+        get() = local || (!token.isNullOrEmpty() && !baseUrl.isNullOrEmpty())
+
+    fun startLocal() {
+        prefs.edit()
+            .putBoolean("local", true)
+            .putString("base_url", "local")
+            .putString("token", "local")
+            .putString("device_name", "This phone")
+            .apply()
+    }
 
     fun clear() {
         prefs.edit().clear().apply()

@@ -26,6 +26,8 @@ import java.util.UUID
 
 data class AppState(
     val paired: Boolean = false,
+    /// True when this phone owns a standalone local library.
+    val local: Boolean = false,
     val snapshot: Snapshot? = null,
     val pending: Set<String> = emptySet(),
     val pendingCount: Int = 0,
@@ -48,8 +50,11 @@ data class AppState(
 
 class Repository(context: Context) {
     private val appContext = context.applicationContext
-    private val api = Api()
     private val session = SessionStore(context)
+    private val localLibrary = File(appContext.filesDir, "flowlist-local")
+    private val api = Api().apply {
+        if (session.local) useLocal(localLibrary.absolutePath)
+    }
     private val files = FileStore(context)
     private val mutex = Mutex()
     // Snapshot JSON can be large; keep its encode and file write off the main
@@ -68,11 +73,12 @@ class Repository(context: Context) {
     private val _state = MutableStateFlow(
         AppState(
             paired = session.paired,
+            local = session.local,
             snapshot = files.loadSnapshot(),
             pending = outbox.mapNotNull { it.taskId }.toSet(),
             pendingCount = outbox.size,
             server = session.baseUrl.orEmpty(),
-            offlineSince = if (session.paired) System.currentTimeMillis() else null,
+            offlineSince = if (session.paired && !session.local) System.currentTimeMillis() else null,
             savedAttachments = savedPaths.toSet(),
         ),
     )
@@ -83,6 +89,35 @@ class Repository(context: Context) {
             // A token without an address (or the reverse) is unusable; start
             // pairing again rather than showing a half-configured app.
             session.clear()
+        }
+    }
+
+    /// Create or reopen the standalone library stored on this phone.
+    suspend fun startLocal(): Boolean = mutex.withLock {
+        _state.update { it.copy(syncing = true, error = null) }
+        try {
+            session.startLocal()
+            api.useLocal(localLibrary.absolutePath)
+            outbox.clear()
+            files.saveOutbox(outbox)
+            val snapshot = api.snapshot("local", "local")
+            persist(snapshot)
+            _state.value = AppState(
+                paired = true,
+                local = true,
+                snapshot = snapshot,
+                online = true,
+                canUndo = snapshot.history?.canUndo == true,
+                canRedo = snapshot.history?.canRedo == true,
+                undoLabel = snapshot.history?.undoLabel,
+                redoLabel = snapshot.history?.redoLabel,
+                lastSyncAt = System.currentTimeMillis(),
+            )
+            true
+        } catch (error: Exception) {
+            session.clear()
+            _state.update { it.copy(syncing = false, error = friendly(error)) }
+            false
         }
     }
 
@@ -99,6 +134,7 @@ class Repository(context: Context) {
         _state.update { it.copy(syncing = true, error = null) }
         return try {
             val result = api.pair(base, code, name)
+            session.local = false
             session.baseUrl = base
             session.token = result.token
             session.deviceName = result.deviceName.ifEmpty { name }
@@ -194,9 +230,9 @@ class Repository(context: Context) {
                 _state.update {
                     it.copy(
                         syncing = false,
-                        online = false,
+                        online = it.local,
                         error = friendly(error),
-                        offlineSince = it.offlineSince ?: System.currentTimeMillis(),
+                        offlineSince = if (it.local) null else it.offlineSince ?: System.currentTimeMillis(),
                     )
                 }
             }
@@ -1698,7 +1734,7 @@ class Repository(context: Context) {
     }
 
     private fun friendly(error: Exception): String = when (error) {
-        is ApiException -> error.message ?: "The Mac refused the request."
+        is ApiException -> error.message ?: "Flowlist refused the request."
         is java.net.SocketTimeoutException -> "The Mac did not answer. Is Flowlist open and the server running?"
         is java.net.ConnectException -> "Cannot reach the Mac. Check Wi-Fi or Tailscale and the address."
         is java.net.UnknownHostException -> "That address could not be found."

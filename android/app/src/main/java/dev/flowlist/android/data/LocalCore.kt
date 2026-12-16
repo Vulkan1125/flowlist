@@ -1,0 +1,104 @@
+package dev.flowlist.android.data
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * The Rust core loaded from `libflowlist_core.so`. One call handles a JSON
+ * request; the core owns the local library, its validation and undo history.
+ */
+object NativeCore {
+    init {
+        System.loadLibrary("flowlist_core")
+    }
+
+    external fun call(request: String): String
+}
+
+/**
+ * The standalone Android library, stored in app-private files. Every mutation
+ * goes through the shared Rust Store, the same implementation the desktop app,
+ * CLI and MCP server use.
+ */
+class LocalApi(val root: String) {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        explicitNulls = false
+        encodeDefaults = true
+    }
+    private val attachments = File(root, "attachments").apply { mkdirs() }
+
+    init {
+        call(buildJsonObject {
+            put("op", "open")
+            put("path", root)
+        })
+    }
+
+    suspend fun snapshot(): Snapshot = withContext(Dispatchers.IO) {
+        json.decodeFromString(call(buildJsonObject { put("op", "snapshot") }))
+    }
+
+    suspend fun ops(ops: List<PendingOp>, baseRevision: Long): OpsResponse = withContext(Dispatchers.IO) {
+        val request = buildJsonObject {
+            put("op", "ops")
+            put("base_revision", baseRevision)
+            put("snapshot", true)
+            put(
+                "ops",
+                buildJsonArray {
+                    ops.forEach { op ->
+                        add(
+                            buildJsonObject {
+                                put("id", op.id)
+                                op.text?.let { put("text", it) }
+                                op.taskId?.let { put("task_id", it) }
+                                op.command?.let { put("command", it) }
+                            },
+                        )
+                    }
+                },
+            )
+        }
+        json.decodeFromString(call(request))
+    }
+
+    suspend fun history(undo: Boolean): HistoryResponse = withContext(Dispatchers.IO) {
+        json.decodeFromString(call(buildJsonObject { put("op", if (undo) "undo" else "redo") }))
+    }
+
+    suspend fun saveAttachment(name: String, bytes: ByteArray): String = withContext(Dispatchers.IO) {
+        val clean = name.substringAfterLast('/')
+            .ifBlank { "attachment" }
+            .replace(Regex("""[^A-Za-z0-9._ -]"""), "_")
+            .take(80)
+            .ifBlank { "attachment" }
+        val file = File(attachments, "${java.util.UUID.randomUUID().toString().take(8)}-$clean")
+        file.writeBytes(bytes)
+        file.absolutePath
+    }
+
+    suspend fun readAttachment(path: String): ByteArray = withContext(Dispatchers.IO) {
+        val file = File(path)
+        if (!file.exists()) throw ApiException("That attachment is not on this phone.")
+        file.readBytes()
+    }
+
+    private fun call(request: JsonObject): String = synchronized(this) {
+        val raw = NativeCore.call(request.toString())
+        val value = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
+            ?: throw ApiException("The local library did not answer.")
+        value["error"]?.jsonPrimitive?.contentOrNull?.let { throw ApiException(it) }
+        raw
+    }
+
+}

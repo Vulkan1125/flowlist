@@ -310,7 +310,11 @@ private fun summary(
         append(if (preferences.nearbyReminders) "geotags on" else "geotags off")
         append(if (preferences.fullScreenReminders) " · full-screen on" else " · full-screen off")
     }
-    SettingsSection.Connection -> if (state.online) "Connected" else "Offline"
+    SettingsSection.Connection -> when {
+        state.local -> "On this phone"
+        state.online -> "Connected"
+        else -> "Offline"
+    }
     SettingsSection.About -> "Version ${dev.flowlist.android.BuildConfig.VERSION_NAME}"
 }
 
@@ -945,7 +949,7 @@ private fun LibrarySettings(
         }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "These defaults live in the library, so the Mac sees them too.",
+            text = "These defaults live in the library, so every Flowlist surface sees them.",
             style = MaterialTheme.typography.labelSmall,
             color = flow.faint,
         )
@@ -991,8 +995,8 @@ private fun LibrarySettings(
             title = { Text("Remove all offline copies?") },
             text = {
                 Text(
-                    "Every saved attachment is deleted from this phone. " +
-                        "The files on the Mac are not touched.",
+                    "Every saved offline copy is deleted from this phone. " +
+                        "Original attachment files are not touched.",
                 )
             },
             confirmButton = {
@@ -1281,6 +1285,25 @@ private fun NotificationSettings(
 private fun ConnectionSettings(state: AppState, onSync: () -> Unit, onSignOut: () -> Unit) {
     val colors = flow
     var confirm by remember { mutableStateOf(false) }
+    if (state.local) {
+        SettingsCard("This phone") {
+            Text("Local library", style = MaterialTheme.typography.labelLarge, color = colors.ink)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Stored on this phone",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.success,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Your tasks and projects live in this app's private storage. No account and no Mac required.",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.faint,
+                lineHeight = 17.sp,
+            )
+        }
+        return
+    }
     SettingsCard("This Mac") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
@@ -1343,7 +1366,11 @@ private fun AboutSettings(state: AppState) {
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "Local-first. Your tasks live on your Mac; this app talks to it directly. No account, no cloud.",
+            text = if (state.local) {
+                "Local-first. Your tasks live only on this phone. No account, no cloud."
+            } else {
+                "Local-first. Your tasks live on your Mac; this app talks to it directly. No account, no cloud."
+            },
             style = MaterialTheme.typography.labelMedium,
             color = flow.faint,
             lineHeight = 18.sp,
