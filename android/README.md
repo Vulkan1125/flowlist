@@ -50,6 +50,10 @@ The core builder also reads `ANDROID_NDK_HOME`, `ANDROID_HOME` or
    immediately; nothing waits for a network.
 4. Attachments uploaded on the phone are copied into the local library's
    `attachments/` directory.
+5. **Settings → Library → Backup** exports the library as full Flowlist JSON
+   and imports a backup or a Mac JSON export. Importing asks first and replaces
+   the phone's current library; locked vaults still need their original
+   passphrase after import.
 
 ## Optional Mac connection
 

@@ -93,6 +93,19 @@ class LocalApi(val root: String) {
         file.readBytes()
     }
 
+    suspend fun exportLibrary(): String = withContext(Dispatchers.IO) {
+        val value = json.parseToJsonElement(call(buildJsonObject { put("op", "export") })).jsonObject
+        value["data"]?.jsonPrimitive?.contentOrNull
+            ?: throw ApiException("The library could not be exported.")
+    }
+
+    suspend fun importLibrary(text: String): Snapshot = withContext(Dispatchers.IO) {
+        json.decodeFromString(call(buildJsonObject {
+            put("op", "import")
+            put("text", text)
+        }))
+    }
+
     private fun call(request: JsonObject): String = synchronized(this) {
         val raw = NativeCore.call(request.toString())
         val value = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
