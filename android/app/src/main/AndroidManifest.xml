@@ -192,7 +192,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="full_screen_reminder" />
+                android:value="Shows a user-enabled full-screen reminder for a task the user marked for full-screen reminders while another app is in front. The user can complete, snooze or dismiss it, and an ongoing notification stays visible while the overlay runs." />
         </service>
         <receiver
             android:name=".notify.ItemNotificationReceiver"

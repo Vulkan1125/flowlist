@@ -1,6 +1,7 @@
 #!/bin/sh
-# Sign a release APK with a key kept outside the repository, so updates install
-# over the previous build. The key and password survive deleting this folder.
+# Sign a release APK and Android App Bundle with a key kept outside the
+# repository. The APK installs over the previous sideloaded build; the AAB is
+# what Google Play accepts. The key and password survive deleting this folder.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 keydir=${FLOWLIST_ANDROID_KEYDIR:-$HOME/.config/flowlist}
@@ -27,10 +28,12 @@ cd "$root"
 FLOWLIST_ANDROID_STORE=$store \
 FLOWLIST_ANDROID_PASSWORD=$pass \
 FLOWLIST_ANDROID_ALIAS=flowlist \
-  ./gradlew :app:assembleRelease "$@"
+  ./gradlew :app:assembleRelease :app:bundleRelease "$@"
 
 mkdir -p "$root/dist"
 version=$(sed -n 's/.*versionName = "\(.*\)"/\1/p' "$root/app/build.gradle.kts")
 apk=$root/dist/Flowlist-Android-$version.apk
+aab=$root/dist/Flowlist-Android-$version.aab
 cp "$root/app/build/outputs/apk/release/app-release.apk" "$apk"
-printf '\nAPK: %s\n' "$apk"
+cp "$root/app/build/outputs/bundle/release/app-release.aab" "$aab"
+printf '\nAPK: %s\nAAB: %s\n' "$apk" "$aab"

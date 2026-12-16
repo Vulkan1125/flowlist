@@ -17,14 +17,21 @@ tasks.named("preBuild") {
 
 android {
     namespace = "dev.flowlist.android"
-    compileSdk = 35
+    compileSdk = 36
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "dev.flowlist.android"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 78
         versionName = "0.13.0"
+
+        ndk {
+            // The Rust core ships for 64-bit arm64 phones and the x86_64
+            // emulator; do not package unused 32-bit dependency slices.
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
     }
 
     val releaseStore = System.getenv("FLOWLIST_ANDROID_STORE")

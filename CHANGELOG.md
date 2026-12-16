@@ -40,6 +40,11 @@
   reminders off or on per item, add relative alerts against dates, and set
   absolute custom notification times, with global default switches in
   Settings → Notifications and local alarms that reschedule with the library.
+  The Android build now targets Android 16 (API 36), limits packaged native
+  code to 64-bit ABIs, and the release script signs both the sideloaded APK and
+  a Google Play App Bundle. `docs/android-play.md` records the Play readiness
+  audit, declaration text and remaining blockers (background location,
+  privacy-policy hosting and store review).
 
 ## 0.14.5
 

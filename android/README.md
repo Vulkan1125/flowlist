@@ -14,7 +14,7 @@ own library first and syncs with the Mac when reachable.
 
 Requirements:
 
-- Android SDK with platform 35 and build-tools 35
+- Android SDK with platform 36 and build-tools 36
 - Android NDK (the build script finds the newest installed NDK)
 - Rust Android targets:
   ```sh
@@ -31,6 +31,12 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 Gradle runs `scripts/build-core.sh` before building; it compiles
 `crates/flowlist-android` for `arm64-v8a` and `x86_64` and writes the JNI
 libraries into `app/src/main/jniLibs/`.
+
+`scripts/release.sh` signs both a sideloadable APK and an Android App Bundle
+(AAB) for Google Play with the key in `~/.config/flowlist/`. The Play readiness
+audit, declarations and remaining blockers live in
+[`docs/android-play.md`](../docs/android-play.md); the privacy policy draft is
+[`docs/android-privacy.md`](../docs/android-privacy.md).
 
 The SDK location lives in `local.properties` (gitignored):
 

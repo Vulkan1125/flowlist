@@ -417,9 +417,18 @@ while CI owns build and test.
       full-screen reminder follow the active appearance.
 - [ ] **Import and export** — add JSON/TaskPaper import and TaskPaper export
       to the phone, matching the Mac's import sheet and export shortcut.
-- [?] **Play Store path** — `SYSTEM_ALERT_WINDOW` and a `specialUse` foreground
-      service need a justification if the phone app is ever listed on Play.
-      Sideloaded builds are unaffected.
+- [x] **Play Store readiness audit** — Android now builds against API 36
+      (`compileSdk`/`targetSdk` 36, AGP 8.10.1), packages 64-bit-only native
+      libraries, and `scripts/release.sh` signs both the sideloaded APK and a
+      Play-ready AAB; both native libraries are 16 KB page aligned. The audit
+      in `docs/android-play.md` writes the Play Console declarations and
+      justification text for the `specialUse` foreground service, full-screen
+      intents, exact alarms, overlay access, location, calendar and data
+      safety, and lists the blockers: the background-location declaration
+      (recommended Play variant without geofenced arrival reminders), a hosted
+      privacy policy URL with an in-app link, Play Console account actions and
+      the `specialUse` review risk. Sideloaded builds keep all features.
+      Privacy policy text is drafted in `docs/android-privacy.md`.
 - [ ] **Android visual redesign** — the app needs a major modern overhaul.
       Research current Material 3 / Expressive guidance, dynamic colour and
       motion patterns, then rework typography/type scale, surfaces/elevation,
