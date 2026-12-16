@@ -25,7 +25,10 @@
   shown or hidden, and places its events under the Forecast month grid and in
   Agenda. Project pages render project sections as quiet accent headings with
   collapse toggles and visible counts; unheaded tasks stay above the first
-  heading and choosing another grouping shows regular groups instead.
+  heading and choosing another grouping shows regular groups instead. Focus
+  mode in the drawer scopes every perspective, count, project/folder list and
+  search to chosen projects or folders, with a clear-focus banner under the
+  header.
 
 ## 0.14.5
 

@@ -317,8 +317,11 @@ while CI owns build and test.
       project still show the Parallel / Sequential / One-off chips and subtask
       controls; hide them to match the Mac inspector, where single-action lists
       have no steps.
-- [ ] **Focus mode** — scope the phone's perspectives and search to chosen
-      projects and folders, with the same clear-focus banner as the Mac.
+- [x] **Focus mode** — the drawer has a Focus row opening a project/folder
+      picker. Focus scopes every perspective, count, project/folder list and
+      search through a focused library view; a full-width banner below the
+      header names the focused projects/folders with a clear button, and the
+      choice is remembered per device.
 - [x] **Calendar events in Forecast** — Settings → Calendar asks for
       read-only calendar access, lists each calendar with a show switch, and
       Forecast shows the phone's events under the month grid and in Agenda,
@@ -402,6 +405,11 @@ while CI owns build and test.
 - [?] **Play Store path** — `SYSTEM_ALERT_WINDOW` and a `specialUse` foreground
       service need a justification if the phone app is ever listed on Play.
       Sideloaded builds are unaffected.
+- [ ] **Android visual redesign** — the app needs a major modern overhaul.
+      Research current Material 3 / Expressive guidance, dynamic colour and
+      motion patterns, then rework typography/type scale, surfaces/elevation,
+      spacing, controls, sheets, dialogs, icons and widgets into a cohesive
+      premium, calm design language without changing local-first behaviour.
 
 ## Interaction polish
 

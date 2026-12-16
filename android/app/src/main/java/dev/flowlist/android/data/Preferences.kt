@@ -76,6 +76,8 @@ data class AppPreferences(
     val calendarEvents: Boolean = false,
     /// Calendars switched off in Settings; missing ids are shown.
     val calendarHidden: Set<String> = emptySet(),
+    /// Device-local focus: `project:<id>` and `folder:<id>` targets.
+    val focusTargets: List<String> = emptyList(),
 ) {
     fun sortFor(view: String): String = viewSorts[view] ?: sortBy
 
@@ -189,6 +191,9 @@ class PreferencesStore(context: Context) {
                 .split('|')
                 .filter { it.isNotBlank() }
                 .toSet(),
+            focusTargets = (prefs.getString("focus_targets", null) ?: "")
+                .split('|')
+                .filter { it.isNotBlank() },
         )
     }
 
@@ -240,6 +245,7 @@ class PreferencesStore(context: Context) {
             .putBoolean("hide_row_metadata", value.hideRowMetadata)
             .putBoolean("calendar_events", value.calendarEvents)
             .putString("calendar_hidden", value.calendarHidden.joinToString("|"))
+            .putString("focus_targets", value.focusTargets.joinToString("|"))
             .apply()
     }
 }

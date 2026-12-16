@@ -69,6 +69,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Redo
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Undo
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -168,6 +169,9 @@ import dev.flowlist.android.data.projectTaskIds
 import dev.flowlist.android.data.projectSections
 import dev.flowlist.android.data.sequenceBlocker
 import dev.flowlist.android.data.effectiveProject
+import dev.flowlist.android.data.focusAllowsProject
+import dev.flowlist.android.data.focusLabels
+import dev.flowlist.android.data.scopedToFocus
 import dev.flowlist.android.data.tagBlocking
 import dev.flowlist.android.data.isOverdue
 import dev.flowlist.android.data.label
@@ -343,6 +347,7 @@ fun MainScreen(
     var dragProjectPicker by remember { mutableStateOf(false) }
     var dragTagPicker by remember { mutableStateOf(false) }
     var search by rememberSaveable { mutableStateOf(false) }
+    var focusSheet by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<TaskView?>(null) }
     var dueNowIds by remember { mutableStateOf(initialDueNow) }
     var project by remember { mutableStateOf<ProjectDto?>(null) }
@@ -398,7 +403,45 @@ fun MainScreen(
         }
         if (initialTab != null) onTabConsumed()
     }
-    val snapshot = state.snapshot
+    val fullSnapshot = state.snapshot
+    val validFocusTargets = remember(fullSnapshot?.db, preferences.focusTargets) {
+        val db = fullSnapshot?.db
+        if (db == null) {
+            preferences.focusTargets
+        } else {
+            preferences.focusTargets.filter { key ->
+                when {
+                    key.startsWith("project:") -> db.projects.containsKey(key.removePrefix("project:"))
+                    key.startsWith("folder:") -> db.folders.containsKey(key.removePrefix("folder:"))
+                    else -> false
+                }
+            }
+        }
+    }
+    LaunchedEffect(preferences.focusTargets, validFocusTargets) {
+        if (preferences.focusTargets != validFocusTargets) {
+            onPreferencesChange(preferences.copy(focusTargets = validFocusTargets))
+        }
+    }
+    val snapshot = remember(fullSnapshot, validFocusTargets) {
+        fullSnapshot?.let { full ->
+            if (validFocusTargets.isEmpty()) {
+                full
+            } else {
+                full.copy(db = full.db.scopedToFocus(validFocusTargets))
+            }
+        }
+    }
+    val focusLabels = remember(fullSnapshot?.db, validFocusTargets) {
+        fullSnapshot?.db?.focusLabels(validFocusTargets).orEmpty()
+    }
+    LaunchedEffect(validFocusTargets, project?.id, fullSnapshot?.db) {
+        val known = project ?: return@LaunchedEffect
+        val db = fullSnapshot?.db ?: return@LaunchedEffect
+        if (!db.focusAllowsProject(known.id, validFocusTargets)) {
+            project = null
+        }
+    }
     LaunchedEffect(preferences.saveAllAttachments, snapshot?.revision, state.online) {
         if (preferences.saveAllAttachments && state.online) {
             val paths = (
@@ -730,6 +773,14 @@ fun MainScreen(
                         )
                         .orEmpty(),
                     hideEmptyViews = preferences.hideEmptyViews,
+                    db = snapshot?.db,
+                    focusLabels = focusLabels,
+                    onFocus = {
+                        scope.launch {
+                            drawer.close()
+                            focusSheet = true
+                        }
+                    },
                     state = state,
                     canUndo = state.canUndo,
                     canRedo = state.canRedo,
@@ -873,7 +924,10 @@ fun MainScreen(
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
                     captureInitial = ""
-                    captureProject = project?.id
+                    captureProject = project?.id ?: validFocusTargets
+                        .singleOrNull()
+                        ?.takeIf { it.startsWith("project:") }
+                        ?.removePrefix("project:")
                     captureAttachment = null
                     captureAttachmentLabel = null
                     capture = true
@@ -1034,7 +1088,7 @@ fun MainScreen(
                         ?.let { snapshot?.db?.folders?.get(it)?.name }
                         ?: "Project"
                     activeSaved != null -> "Saved perspective"
-                    else -> headerSubtitle(activeMore, tab, state)
+                    else -> headerSubtitle(activeMore, tab, snapshot?.db)
                 },
                 onMenu = { scope.launch { drawer.open() } },
                 onSearch = { search = true },
@@ -1087,6 +1141,15 @@ fun MainScreen(
                     null
                 },
             )
+            }
+            if (focusLabels.isNotEmpty()) {
+                FocusBanner(
+                    labels = focusLabels,
+                    onEdit = { focusSheet = true },
+                    onClear = {
+                        onPreferencesChange(preferences.copy(focusTargets = emptyList()))
+                    },
+                )
             }
             if (offlineWarning && state.macPaired) {
                 OfflineNotice(onRetry = { scope.launch { repository.sync() } })
@@ -2063,7 +2126,9 @@ fun MainScreen(
         CaptureSheet(
             initialText = captureInitial,
             attachmentLabel = captureAttachmentLabel,
-            destination = project?.name ?: "Inbox",
+            destination = project?.name
+                ?: captureProject?.let { snapshot?.db?.projects?.get(it)?.name }
+                ?: "Inbox",
             onDismiss = {
                 capture = false
                 captureProject = null
@@ -2099,6 +2164,24 @@ fun MainScreen(
                 }
             },
         )
+    }
+
+    if (focusSheet) {
+        fullSnapshot?.db?.let { focusDb ->
+            FocusSheet(
+                db = focusDb,
+                selected = validFocusTargets.toSet(),
+                onApply = { targets ->
+                    focusSheet = false
+                    onPreferencesChange(preferences.copy(focusTargets = targets))
+                },
+                onClear = {
+                    focusSheet = false
+                    onPreferencesChange(preferences.copy(focusTargets = emptyList()))
+                },
+                onDismiss = { focusSheet = false },
+            )
+        }
     }
 
     state.syncChoice?.let { choice ->
@@ -2491,6 +2574,9 @@ private fun LibraryDrawer(
     onReorder: (List<String>, Int, Int) -> Unit,
     saved: List<PerspectiveDto>,
     hideEmptyViews: Boolean,
+    db: Db?,
+    focusLabels: List<String>,
+    onFocus: () -> Unit,
     state: AppState,
     canUndo: Boolean,
     canRedo: Boolean,
@@ -2505,7 +2591,7 @@ private fun LibraryDrawer(
     onDeletePerspective: (PerspectiveDto) -> Unit,
 ) {
     val colors = flow
-    val db = state.snapshot?.db
+    // Focus scopes the drawer's counts through the passed database.
     // Counts follow the library, not the sync revision: local edits replace
     // the Db before the server acknowledges them. The identity key keeps the
     // structural comparison of a large library off the recomposition path.
@@ -2554,6 +2640,51 @@ private fun LibraryDrawer(
             .navigationBarsPadding()
             .padding(horizontal = 10.dp, vertical = 12.dp),
     ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp, vertical = 2.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(
+                    if (focusLabels.isNotEmpty()) colors.accent.copy(alpha = 0.10f) else Color.Transparent,
+                )
+                .clickable(onClick = onFocus)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Visibility,
+                contentDescription = null,
+                tint = if (focusLabels.isNotEmpty()) colors.accent else colors.faint,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (focusLabels.isEmpty()) {
+                        "Focus"
+                    } else {
+                        "Focus: ${focusLabels.joinToString(", ")}"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (focusLabels.isNotEmpty()) colors.accent else colors.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (focusLabels.isEmpty()) {
+                        "Scope every view to projects or folders"
+                    } else {
+                        "Tap to change focus"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.faint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
         if (sidebar.showPerspectives) {
         Text(
             text = "Perspectives",
@@ -3337,7 +3468,7 @@ private class IdentityKey<T>(val value: T) {
 
 private fun taskCount(count: Int): String = if (count == 1) "1 task" else "$count tasks"
 
-private fun headerSubtitle(more: MoreView?, tab: Tab, state: AppState): String {
+private fun headerSubtitle(more: MoreView?, tab: Tab, db: Db?): String {
     if (more != null) {
         return when (more) {
             MoreView.Review -> "Projects due for a check-in"
@@ -3353,8 +3484,8 @@ private fun headerSubtitle(more: MoreView?, tab: Tab, state: AppState): String {
         }
     }
     return when (tab) {
-        Tab.Inbox -> state.snapshot?.let { snapshot ->
-            val count = snapshot.db.inbox().size
+        Tab.Inbox -> db?.let {
+            val count = it.inbox().size
             if (count == 0) "Nothing waiting" else "$count to sort"
         } ?: "Loading your library"
 
@@ -3363,8 +3494,51 @@ private fun headerSubtitle(more: MoreView?, tab: Tab, state: AppState): String {
         )
 
         Tab.Forecast -> "Your month at a glance"
-        Tab.Browse -> "${state.snapshot?.db?.projects?.size ?: 0} projects"
+        Tab.Browse -> "${db?.projects?.size ?: 0} projects"
         Tab.Settings -> ""
+    }
+}
+
+@Composable
+private fun FocusBanner(labels: List<String>, onEdit: () -> Unit, onClear: () -> Unit) {
+    val colors = flow
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.accent.copy(alpha = 0.12f))
+            .clickable(onClick = onEdit)
+            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Visibility,
+            contentDescription = null,
+            tint = colors.accent,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = "Focus: ${labels.joinToString(", ")}",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.accent,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(
+            onClick = onClear,
+            modifier = Modifier.size(30.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = "Clear focus",
+                tint = colors.accent,
+                modifier = Modifier.size(16.dp),
+            )
+        }
     }
 }
 
