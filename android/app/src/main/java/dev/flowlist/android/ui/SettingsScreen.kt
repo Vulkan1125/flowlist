@@ -299,7 +299,7 @@ private fun summary(
         append(
             when {
                 preferences.matchThemeBackground -> " · theme background"
-                preferences.customWallpaper != null -> " · background"
+                preferences.hasAnyWallpaper -> " · background"
                 else -> " · ambient"
             },
         )
@@ -339,17 +339,30 @@ private fun AppearanceSettings(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var appIcon by remember { mutableStateOf(AppIcons.current(context)) }
+    var wallpaperTarget by remember { mutableStateOf("shared") }
     val wallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
+            val target = wallpaperTarget
+            val current = when (target) {
+                "light" -> preferences.wallpaperLight
+                "dark" -> preferences.wallpaperDark
+                else -> preferences.customWallpaper
+            }
             scope.launch {
                 val path = saveWallpaper(context, uri)
                 if (path != null) {
-                    onPreferencesChange(
-                        preferences.copy(
-                            customWallpaper = path,
-                            useWallpaper = true,
-                        ),
-                    )
+                    val next = when (target) {
+                        "light" -> preferences.copy(wallpaperLight = path, useWallpaper = true)
+                        "dark" -> preferences.copy(wallpaperDark = path, useWallpaper = true)
+                        else -> preferences.copy(customWallpaper = path, useWallpaper = true)
+                    }
+                    onPreferencesChange(next)
+                    val keep = when (target) {
+                        "light" -> listOf(next.wallpaperDark, next.customWallpaper)
+                        "dark" -> listOf(next.wallpaperLight, next.customWallpaper)
+                        else -> listOf(next.wallpaperLight, next.wallpaperDark)
+                    }
+                    discardWallpaper(current, keep)
                 }
             }
         }
@@ -398,55 +411,132 @@ private fun AppearanceSettings(
     }
     Spacer(modifier = Modifier.height(14.dp))
     SettingsCard("Background") {
-        val wallpaper = preferences.customWallpaper
+        val activePath = if (preferences.wallpaperSeparate) {
+            preferences.wallpaperPath(colors.dark)
+        } else {
+            preferences.customWallpaper
+        }
         ToggleRow(
             title = "Use custom background",
             detail = when {
-                wallpaper == null -> "Choose a photo to show behind the app"
+                preferences.wallpaperSeparate && activePath == null -> "Choose a photo for this appearance"
+                activePath == null -> "Choose a photo to show behind the app"
+                preferences.useWallpaper && preferences.wallpaperSeparate ->
+                    "Your light and dark photos are behind the app"
                 preferences.useWallpaper -> "Your photo is behind the app"
                 else -> "Theme background"
             },
             checked = preferences.useWallpaper,
         ) {
-            if (!preferences.useWallpaper && wallpaper == null) {
+            if (!it) {
+                onPreferencesChange(preferences.copy(useWallpaper = false))
+            } else if (activePath == null) {
+                wallpaperTarget = if (preferences.wallpaperSeparate) {
+                    if (colors.dark) "dark" else "light"
+                } else {
+                    "shared"
+                }
                 wallpaperPicker.launch("image/*")
             } else {
-                onPreferencesChange(preferences.copy(useWallpaper = it))
+                onPreferencesChange(preferences.copy(useWallpaper = true))
             }
         }
-        if (preferences.useWallpaper || wallpaper == null) {
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { wallpaperPicker.launch("image/*") }) {
-                Text(
-                    if (wallpaper == null) "Choose background" else "Replace background",
-                    color = colors.accent,
-                )
-            }
-            if (wallpaper != null) {
-                TextButton(
-                    onClick = {
-                        onPreferencesChange(
-                            preferences.copy(customWallpaper = null, useWallpaper = false),
-                        )
-                    },
-                ) {
-                    Text("Remove", color = colors.danger)
-                }
-            }
-        }
-        if (wallpaper != null) {
-            Spacer(modifier = Modifier.height(8.dp))
-            AsyncImage(
-                model = File(wallpaper),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(width = 96.dp, height = 64.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .alpha(preferences.wallpaperOpacity.coerceIn(0.05f, 0.95f))
-                    .border(1.dp, colors.hairline, RoundedCornerShape(10.dp)),
+        Spacer(modifier = Modifier.height(4.dp))
+        ToggleRow(
+            title = "Separate light and dark backgrounds",
+            detail = "Off: one background. On: light and dark separately.",
+            checked = preferences.wallpaperSeparate,
+        ) { separate ->
+            onPreferencesChange(
+                if (separate) {
+                    preferences.copy(
+                        wallpaperSeparate = true,
+                        wallpaperLight = preferences.wallpaperLight ?: preferences.customWallpaper,
+                        wallpaperDark = preferences.wallpaperDark ?: preferences.customWallpaper,
+                    )
+                } else {
+                    preferences.copy(
+                        wallpaperSeparate = false,
+                        customWallpaper = preferences.wallpaperLight
+                            ?: preferences.wallpaperDark
+                            ?: preferences.customWallpaper,
+                    )
+                },
             )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        if (preferences.wallpaperSeparate) {
+            WallpaperSlot(
+                title = "Light background",
+                hint = "Shown while the app is light.",
+                path = preferences.wallpaperLight,
+                opacity = preferences.wallpaperOpacity,
+                onChoose = {
+                    wallpaperTarget = "light"
+                    wallpaperPicker.launch("image/*")
+                },
+                onRemove = {
+                    val old = preferences.wallpaperLight
+                    onPreferencesChange(
+                        preferences.copy(
+                            wallpaperLight = null,
+                            useWallpaper = preferences.useWallpaper && preferences.wallpaperDark != null,
+                        ),
+                    )
+                    discardWallpaper(old, listOf(preferences.wallpaperDark, preferences.customWallpaper))
+                },
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            WallpaperSlot(
+                title = "Dark background",
+                hint = "Shown while the app is dark.",
+                path = preferences.wallpaperDark,
+                opacity = preferences.wallpaperOpacity,
+                onChoose = {
+                    wallpaperTarget = "dark"
+                    wallpaperPicker.launch("image/*")
+                },
+                onRemove = {
+                    val old = preferences.wallpaperDark
+                    onPreferencesChange(
+                        preferences.copy(
+                            wallpaperDark = null,
+                            useWallpaper = preferences.useWallpaper && preferences.wallpaperLight != null,
+                        ),
+                    )
+                    discardWallpaper(old, listOf(preferences.wallpaperLight, preferences.customWallpaper))
+                },
+            )
+        } else {
+            WallpaperSlot(
+                title = "Background",
+                hint = "Shown in both light and dark modes.",
+                path = preferences.customWallpaper,
+                opacity = preferences.wallpaperOpacity,
+                onChoose = {
+                    wallpaperTarget = "shared"
+                    wallpaperPicker.launch("image/*")
+                },
+                onRemove = {
+                    val old = preferences.customWallpaper
+                    onPreferencesChange(
+                        preferences.copy(
+                            customWallpaper = null,
+                            wallpaperLight = null,
+                            wallpaperDark = null,
+                            useWallpaper = false,
+                        ),
+                    )
+                    discardWallpaper(old, emptyList())
+                },
+            )
+        }
+        val anyWallpaper = if (preferences.wallpaperSeparate) {
+            preferences.wallpaperLight != null || preferences.wallpaperDark != null
+        } else {
+            preferences.customWallpaper != null
+        }
+        if (anyWallpaper) {
             Spacer(modifier = Modifier.height(4.dp))
             SmallLabel("Background opacity")
             Slider(
@@ -467,9 +557,8 @@ private fun AppearanceSettings(
                 color = colors.faint,
             )
         }
-        }
         Text(
-            text = "The full-screen reminder can use this photo or the ambient background chosen in Notifications.",
+            text = "The full-screen reminder can use these photos or the ambient background chosen in Notifications.",
             style = MaterialTheme.typography.labelSmall,
             color = colors.faint,
         )
@@ -1205,11 +1294,16 @@ private fun NotificationSettings(
         Spacer(modifier = Modifier.height(10.dp))
         SmallLabel("Ambient")
         AmbientPicker(theme, preferences, onPreferencesChange)
-        if (preferences.customWallpaper != null) {
+        val reminderWallpaper = preferences.wallpaperPath(flow.dark)
+        if (reminderWallpaper != null) {
             Spacer(modifier = Modifier.height(10.dp))
             ToggleRow(
                 title = "Use custom background",
-                detail = "Show the photo chosen in Appearance",
+                detail = if (preferences.wallpaperSeparate) {
+                    "Show this appearance's photo from Appearance"
+                } else {
+                    "Show the photo chosen in Appearance"
+                },
                 checked = preferences.reminderUseWallpaper,
             ) {
                 onPreferencesChange(preferences.copy(reminderUseWallpaper = it))
@@ -1235,10 +1329,10 @@ private fun NotificationSettings(
                 )
             }
         }
-        if (preferences.customWallpaper != null && preferences.reminderUseWallpaper) {
+        if (reminderWallpaper != null && preferences.reminderUseWallpaper) {
             Spacer(modifier = Modifier.height(8.dp))
             AsyncImage(
-                model = File(preferences.customWallpaper),
+                model = File(reminderWallpaper),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -1543,6 +1637,48 @@ private fun AboutSettings(state: AppState) {
 
 // ---------------------------------------------------------------------------
 // Shared controls
+
+@Composable
+private fun WallpaperSlot(
+    title: String,
+    hint: String,
+    path: String?,
+    opacity: Float,
+    onChoose: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val colors = flow
+    Column {
+        Text(title, style = MaterialTheme.typography.labelLarge, color = colors.ink)
+        Text(hint, style = MaterialTheme.typography.labelMedium, color = colors.faint)
+        Spacer(modifier = Modifier.height(2.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onChoose) {
+                Text(
+                    if (path == null) "Choose background" else "Replace background",
+                    color = colors.accent,
+                )
+            }
+            if (path != null) {
+                TextButton(onClick = onRemove) {
+                    Text("Remove", color = colors.danger)
+                }
+            }
+        }
+        if (path != null && File(path).exists()) {
+            AsyncImage(
+                model = File(path),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(width = 96.dp, height = 64.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .alpha(opacity.coerceIn(0.05f, 0.95f))
+                    .border(1.dp, colors.hairline, RoundedCornerShape(10.dp)),
+            )
+        }
+    }
+}
 
 @Composable
 private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> Unit) {

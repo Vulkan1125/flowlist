@@ -30,8 +30,14 @@ data class AppPreferences(
     val useWallpaper: Boolean = true,
     /// How strongly the wallpaper shows through the app and reminder.
     val wallpaperOpacity: Float = 0.35f,
-    /// A user-picked image, shared by the app and the full-screen reminder.
+    /// A user-picked image, shared when [wallpaperSeparate] is off.
     val customWallpaper: String? = null,
+    /// Keep a different background for light and dark appearances.
+    val wallpaperSeparate: Boolean = false,
+    /// Background shown while the app is light when [wallpaperSeparate] is on.
+    val wallpaperLight: String? = null,
+    /// Background shown while the app is dark when [wallpaperSeparate] is on.
+    val wallpaperDark: String? = null,
     /// Use the ambient gradient that belongs to the current theme on the
     /// full-screen reminder.
     val matchThemeBackground: Boolean = true,
@@ -154,6 +160,9 @@ class PreferencesStore(context: Context) {
             useWallpaper = prefs.getBoolean("use_wallpaper", true),
             wallpaperOpacity = prefs.getFloat("wallpaper_opacity", 0.35f),
             customWallpaper = prefs.getString("custom_wallpaper", null),
+            wallpaperSeparate = prefs.getBoolean("wallpaper_separate", false),
+            wallpaperLight = prefs.getString("wallpaper_light", null),
+            wallpaperDark = prefs.getString("wallpaper_dark", null),
             matchThemeBackground = prefs.getBoolean("match_theme_background", true),
             ambientBackground = prefs.getString("ambient_background", "ember") ?: "ember",
             reminderUseWallpaper = prefs.getBoolean("reminder_use_wallpaper", false),
@@ -193,6 +202,9 @@ class PreferencesStore(context: Context) {
             .putBoolean("use_wallpaper", value.useWallpaper)
             .putFloat("wallpaper_opacity", value.wallpaperOpacity)
             .putString("custom_wallpaper", value.customWallpaper)
+            .putBoolean("wallpaper_separate", value.wallpaperSeparate)
+            .putString("wallpaper_light", value.wallpaperLight)
+            .putString("wallpaper_dark", value.wallpaperDark)
             .putBoolean("match_theme_background", value.matchThemeBackground)
             .putString("ambient_background", value.ambientBackground)
             .putBoolean("reminder_use_wallpaper", value.reminderUseWallpaper)

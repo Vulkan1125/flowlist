@@ -74,9 +74,21 @@ sealed interface AppBackground {
     val active: Boolean get() = this !is None
 }
 
+/** The photo chosen for the current appearance, shared unless separate. */
+fun AppPreferences.wallpaperPath(dark: Boolean): String? = if (wallpaperSeparate) {
+    if (dark) wallpaperDark else wallpaperLight
+} else {
+    customWallpaper
+}
+
+/** True when any appearance has a picked background. */
+val AppPreferences.hasAnyWallpaper: Boolean
+    get() = listOf(customWallpaper, wallpaperLight, wallpaperDark)
+        .any { !it.isNullOrBlank() }
+
 /** The main app shows the picked wallpaper, or the plain theme surface. */
 fun AppPreferences.backgroundFor(theme: ThemeSettings, dark: Boolean): AppBackground {
-    customWallpaper
+    wallpaperPath(dark)
         ?.takeIf { useWallpaper && it.isNotBlank() && File(it).exists() }
         ?.let { return AppBackground.Custom(it, wallpaperOpacity.coerceIn(0.05f, 0.95f)) }
     return AppBackground.None
@@ -84,7 +96,7 @@ fun AppPreferences.backgroundFor(theme: ThemeSettings, dark: Boolean): AppBackgr
 
 /** The full-screen reminder can use the wallpaper or a theme ambient layer. */
 fun AppPreferences.reminderBackgroundFor(theme: ThemeSettings, dark: Boolean): AppBackground {
-    customWallpaper
+    wallpaperPath(dark)
         ?.takeIf { reminderUseWallpaper && it.isNotBlank() && File(it).exists() }
         ?.let { return AppBackground.Custom(it, reminderWallpaperOpacity.coerceIn(0.05f, 0.95f)) }
     if (matchThemeBackground) {
@@ -104,7 +116,6 @@ suspend fun saveWallpaper(context: android.content.Context, uri: android.net.Uri
     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         runCatching {
             val dir = File(context.filesDir, "backgrounds").apply { mkdirs() }
-            dir.listFiles()?.forEach { it.delete() }
             val file = File(dir, "wallpaper-${System.currentTimeMillis()}.img")
             context.contentResolver.openInputStream(uri)?.use { input ->
                 file.outputStream().use { output -> input.copyTo(output) }
@@ -112,6 +123,17 @@ suspend fun saveWallpaper(context: android.content.Context, uri: android.net.Uri
             file.absolutePath
         }.getOrNull()
     }
+
+/**
+ * Deletes a replaced or removed wallpaper unless another slot still uses it.
+ * Only files inside the app's own `backgrounds` folder are ever touched.
+ */
+fun discardWallpaper(path: String?, keep: List<String?>) {
+    val target = path ?: return
+    if (target.isBlank() || keep.any { it == target }) return
+    val file = File(target)
+    if (file.parentFile?.name == "backgrounds") runCatching { file.delete() }
+}
 
 /** A horizontal swatch strip for the reminder's ambient background. */
 @Composable

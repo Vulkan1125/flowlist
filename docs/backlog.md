@@ -382,8 +382,10 @@ while CI owns build and test.
 - [x] **Row metadata toggle** — Settings → Tasks → **Rows** hides the project,
       date, tag and count line under task titles. This is Android's own
       metadata switch; the Mac has the per-view **Layout** menu instead.
-- [ ] **Separate light and dark backgrounds** — the Mac keeps a light and a
-      dark wallpaper; the phone has one custom background.
+- [x] **Separate light and dark backgrounds** — Appearance → Background can
+      keep a light and a dark wallpaper. Shared stays the default; turning the
+      switch on carries the current photo into both slots, and the app and
+      full-screen reminder follow the active appearance.
 - [ ] **Import and export** — add JSON/TaskPaper import and TaskPaper export
       to the phone, matching the Mac's import sheet and export shortcut.
 - [?] **Play Store path** — `SYSTEM_ALERT_WINDOW` and a `specialUse` foreground
