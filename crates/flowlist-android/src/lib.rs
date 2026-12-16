@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-use flowlist_core::command::Command;
+use flowlist_core::command::{Command, ImportMode};
 use flowlist_core::ids::TaskId;
 use flowlist_core::paths::DataPaths;
 use flowlist_core::persist::SCHEMA_VERSION;
@@ -49,6 +49,11 @@ enum Request {
     Undo,
     Redo,
     Export,
+    Import {
+        text: String,
+        #[serde(default)]
+        merge: bool,
+    },
 }
 
 #[derive(Deserialize)]
@@ -246,6 +251,29 @@ fn handle(request: Request) -> Result<Value, String> {
             let data = state.store.export_json().map_err(error_text)?;
             Ok(json!({ "ok": true, "data": data }))
         }),
+        Request::Import { text, merge } => with_state(|state| {
+            let file = flowlist_core::export::from_json_file(&text).map_err(error_text)?;
+            if file.vault.is_some() {
+                if merge {
+                    return Err(
+                        "Importing a locked library in merge mode is not supported; replace instead."
+                            .to_string(),
+                    );
+                }
+                state.store.import_data_file(file).map_err(error_text)?;
+            } else {
+                let mode = if merge {
+                    ImportMode::Merge
+                } else {
+                    ImportMode::Replace
+                };
+                state
+                    .store
+                    .execute(Command::Import { db: file.db, mode })
+                    .map_err(error_text)?;
+            }
+            Ok(snapshot_json(&state.store))
+        }),
     }
 }
 
@@ -374,5 +402,60 @@ mod tests {
         assert!(failed.get("error").is_none());
         let snapshot = call(json!({ "op": "snapshot" }));
         assert!(snapshot.get("db").is_some());
+    }
+
+    #[test]
+    fn export_and_import_move_a_library_between_phones() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let source_dir = tempfile::tempdir().unwrap();
+        let source_root = source_dir.path().join("source").to_string_lossy().to_string();
+        let _ = call(json!({ "op": "open", "path": source_root }));
+        let created = call(json!({
+            "op": "ops",
+            "ops": [{ "id": "op-1", "text": "Move me due:tomorrow", "task_id": task_id() }],
+            "snapshot": true
+        }));
+        assert_eq!(created["results"][0]["ok"], true);
+        let exported = call(json!({ "op": "export" }));
+        assert_eq!(exported["ok"], true);
+        let data = exported["data"].as_str().expect("exported JSON").to_string();
+
+        let target_dir = tempfile::tempdir().unwrap();
+        let target_root = target_dir.path().join("target").to_string_lossy().to_string();
+        let _ = call(json!({ "op": "open", "path": target_root }));
+        let imported = call(json!({ "op": "import", "text": data }));
+        assert_eq!(imported["db"]["tasks"][task_id()]["title"], "Move me");
+
+        // A merge import keeps the imported task alongside existing work.
+        let _ = call(json!({
+            "op": "ops",
+            "ops": [{
+                "id": "extra-1",
+                "command": {
+                    "create_task": {
+                        "title": "Keep me",
+                        "notes": "",
+                        "project": null,
+                        "project_path": null,
+                        "parent": null,
+                        "tags": [],
+                        "tag_paths": [],
+                        "due": null,
+                        "defer": null,
+                        "planned": null,
+                        "estimate_min": null,
+                        "flagged": false,
+                        "priority": null,
+                        "attachments": [],
+                        "repeat": null,
+                        "sequential": false,
+                        "position": "end"
+                    }
+                }
+            }],
+            "snapshot": true
+        }));
+        let merged = call(json!({ "op": "import", "text": data, "merge": true }));
+        assert_eq!(merged["db"]["tasks"].as_object().unwrap().len(), 2);
     }
 }

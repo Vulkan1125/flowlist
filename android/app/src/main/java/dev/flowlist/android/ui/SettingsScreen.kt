@@ -111,7 +111,9 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class SettingsSection(val label: String, val icon: ImageVector) {
     Appearance("Appearance", Icons.Outlined.Palette),
@@ -138,6 +140,8 @@ fun SettingsScreen(
     onSignOut: () -> Unit,
     onSaveAllPreference: (Boolean) -> Unit,
     onRemoveAllSaved: () -> Unit,
+    onExportLibrary: suspend () -> String?,
+    onImportLibrary: suspend (String) -> Boolean,
 ) {
     val context = LocalContext.current
     val current = SettingsSection.entries.firstOrNull { it.name == section }
@@ -208,6 +212,9 @@ fun SettingsScreen(
                                 onPreferencesChange(preferences.copy(hideEmptyViews = it))
                             },
                             onRemoveAllSaved = onRemoveAllSaved,
+                            local = state.local,
+                            onExportLibrary = onExportLibrary,
+                            onImportLibrary = onImportLibrary,
                         )
                     }
                     SettingsSection.Drawer -> DrawerSettings(
@@ -860,6 +867,9 @@ private fun LibrarySettings(
     onRemoveAllSaved: () -> Unit,
     hideEmptyViews: Boolean,
     onHideEmptyViews: (Boolean) -> Unit,
+    local: Boolean,
+    onExportLibrary: suspend () -> String?,
+    onImportLibrary: suspend (String) -> Boolean,
 ) {
     var confirmRemove by remember { mutableStateOf(false) }
     SettingsCard("Review") {
@@ -987,6 +997,11 @@ private fun LibrarySettings(
         ) {
             Text("Remove all offline copies")
         }
+    }
+
+    if (local) {
+        Spacer(modifier = Modifier.height(14.dp))
+        BackupSettings(onExportLibrary, onImportLibrary)
     }
 
     if (confirmRemove) {
@@ -1279,6 +1294,115 @@ private fun NotificationSettings(
     }
     Spacer(modifier = Modifier.height(14.dp))
     GeotagSettings(preferences, onPreferencesChange)
+}
+
+@Composable
+private fun BackupSettings(
+    onExportLibrary: suspend () -> String?,
+    onImportLibrary: suspend (String) -> Boolean,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var message by remember { mutableStateOf<String?>(null) }
+    var confirmImport by remember { mutableStateOf(false) }
+
+    val exporter = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val text = onExportLibrary()
+                if (text == null) {
+                    message = "Could not export the library."
+                    return@launch
+                }
+                val saved = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use {
+                            it.write(text.toByteArray())
+                        } ?: error("Could not open the file")
+                    }.isSuccess
+                }
+                message = if (saved) "Library exported as Flowlist JSON." else "Could not write that file."
+            }
+        }
+    }
+
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val text = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)
+                            ?.bufferedReader()
+                            ?.use { it.readText() }
+                    }.getOrNull()
+                }
+                if (text == null) {
+                    message = "Could not read that file."
+                    return@launch
+                }
+                val ok = onImportLibrary(text)
+                message = if (ok) "Library imported." else "That file could not be imported."
+            }
+        }
+    }
+
+    SettingsCard("Backup") {
+        Text(
+            text = "Export this phone's library as Flowlist JSON, or replace it from a backup or a Mac export. Imports replace everything on this phone.",
+            style = MaterialTheme.typography.bodySmall,
+            color = flow.faint,
+            lineHeight = 18.sp,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { exporter.launch("flowlist-backup.json") },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = flow.accent,
+                    contentColor = flow.onAccent,
+                ),
+            ) {
+                Text("Export JSON")
+            }
+            Button(
+                onClick = { confirmImport = true },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = flow.field,
+                    contentColor = flow.ink,
+                ),
+            ) {
+                Text("Import JSON")
+            }
+        }
+        message?.let {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(it, style = MaterialTheme.typography.labelSmall, color = flow.faint)
+        }
+    }
+
+    if (confirmImport) {
+        AlertDialog(
+            onDismissRequest = { confirmImport = false },
+            title = { Text("Replace this phone's library?") },
+            text = {
+                Text(
+                    "Importing a backup replaces all tasks, projects, tags and settings on this phone. You will choose the JSON file next.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmImport = false
+                    importer.launch(arrayOf("*/*"))
+                }) { Text("Choose file", color = flow.accent) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmImport = false }) { Text("Cancel") }
+            },
+            containerColor = flow.background,
+        )
+    }
 }
 
 @Composable

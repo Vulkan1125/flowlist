@@ -1320,6 +1320,8 @@ fun MainScreen(
                             )
                         }
                     },
+                    onExportLibrary = { repository.exportLibrary() },
+                    onImportLibrary = { text -> repository.importLibrary(text) },
                 )
             }
         }

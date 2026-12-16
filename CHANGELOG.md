@@ -7,7 +7,8 @@
   or network required. First launch offers **Use Flowlist on this phone**;
   connecting to a Mac remains optional companion mode from the same screen.
   Local libraries keep the same quick-entry parsing, validation, undo history,
-  trash and attachment handling as the desktop.
+  trash and attachment handling as the desktop. Settings → Library → Backup
+  exports the library as Flowlist JSON and imports a backup or a Mac export.
 
 ## 0.14.5
 

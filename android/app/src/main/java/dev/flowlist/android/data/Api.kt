@@ -178,6 +178,17 @@ class Api(
         json.decodeFromString<ReminderDismissalsResponse>(text)
     }
 
+    suspend fun exportLibrary(base: String, token: String): String = withContext(Dispatchers.IO) {
+        localApi()?.let { return@withContext it.exportLibrary() }
+        throw ApiException("Export is available in the local phone library.")
+    }
+
+    suspend fun importLibrary(base: String, token: String, text: String): Snapshot =
+        withContext(Dispatchers.IO) {
+            localApi()?.let { return@withContext it.importLibrary(text) }
+            throw ApiException("Import is available in the local phone library.")
+        }
+
     private fun execute(request: Request): String {
         client.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()

@@ -92,6 +92,48 @@ class Repository(context: Context) {
         }
     }
 
+    /// Export the standalone phone library as full Flowlist JSON.
+    suspend fun exportLibrary(): String? {
+        if (!session.local) {
+            _state.update { it.copy(error = "Export is available in the local phone library.") }
+            return null
+        }
+        val base = session.baseUrl ?: return null
+        val token = session.token ?: return null
+        return try {
+            api.exportLibrary(base, token)
+        } catch (error: Exception) {
+            _state.update { it.copy(error = friendly(error)) }
+            null
+        }
+    }
+
+    /// Replace the standalone phone library from exported Flowlist JSON.
+    suspend fun importLibrary(text: String): Boolean = mutex.withLock {
+        if (!session.local) return@withLock false
+        _state.update { it.copy(syncing = true, error = null) }
+        try {
+            val snapshot = api.importLibrary(session.baseUrl!!, session.token!!, text)
+            persist(snapshot)
+            _state.update {
+                it.copy(
+                    snapshot = snapshot,
+                    syncing = false,
+                    online = true,
+                    error = null,
+                    canUndo = snapshot.history?.canUndo == true,
+                    canRedo = snapshot.history?.canRedo == true,
+                    undoLabel = snapshot.history?.undoLabel,
+                    redoLabel = snapshot.history?.redoLabel,
+                )
+            }
+            true
+        } catch (error: Exception) {
+            _state.update { it.copy(syncing = false, error = friendly(error)) }
+            false
+        }
+    }
+
     /// Create or reopen the standalone library stored on this phone.
     suspend fun startLocal(): Boolean = mutex.withLock {
         _state.update { it.copy(syncing = true, error = null) }
