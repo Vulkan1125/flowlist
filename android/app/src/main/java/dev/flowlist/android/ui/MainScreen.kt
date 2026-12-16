@@ -1264,6 +1264,8 @@ fun MainScreen(
                         savedPerspective = null
                         project = item
                     },
+                    calendarEvents = preferences.calendarEvents,
+                    calendarHidden = preferences.calendarHidden,
                 )
                 Tab.Browse -> BrowseList(
                     snapshot = snapshot,
@@ -3401,11 +3403,12 @@ fun ForecastList(
     onClick: (TaskView) -> Unit,
     onTrash: (TaskView) -> Unit,
     onProject: (ProjectDto) -> Unit,
+    calendarEvents: Map<LocalDate, List<dev.flowlist.android.data.PhoneEvent>> = emptyMap(),
 ) {
-    val empty = groups.values.all { it.isEmpty() } &&
-        projectGroups.values.all { it.isEmpty() } &&
-        tagged.isEmpty() &&
-        flagged.isEmpty()
+    val dates = remember(groups.keys, projectGroups.keys, calendarEvents.keys) {
+        (groups.keys + projectGroups.keys + calendarEvents.keys).distinct().sorted()
+    }
+    val empty = dates.isEmpty() && tagged.isEmpty() && flagged.isEmpty()
     LazyColumn(modifier = modifier, contentPadding = PaddingValues(bottom = 100.dp)) {
         if (empty) {
             item(key = "empty") {
@@ -3421,10 +3424,24 @@ fun ForecastList(
                 }
             }
         }
-        groups.forEach { (date, rawTasks) ->
-            val tasks = sortTasks(rawTasks, sort)
+        dates.forEach { date ->
+            val tasks = sortTasks(groups[date].orEmpty(), sort)
             val projects = projectGroups[date].orEmpty()
-            item(key = "day-$date") { ForecastHeader(date, tasks.size + projects.size) }
+            val events = calendarEvents[date].orEmpty()
+            item(key = "day-$date") {
+                ForecastHeader(date, tasks.size + projects.size + events.size)
+            }
+            if (events.isNotEmpty()) {
+                item(key = "day-calendar-$date") { SectionLabel("Calendar") }
+                items(events, key = { "day-$date-event-${it.id}" }) { event ->
+                    CalendarEventRow(event)
+                }
+                if (projects.isNotEmpty() || tasks.isNotEmpty()) {
+                    item(key = "day-calendar-divider-$date") {
+                        Hairline(Modifier.padding(horizontal = 20.dp, vertical = 2.dp))
+                    }
+                }
+            }
             if (projects.isNotEmpty()) {
                 item(key = "day-projects-$date") { SectionLabel("Projects") }
                 items(projects, key = { "day-$date-project-${it.id}" }) { project ->

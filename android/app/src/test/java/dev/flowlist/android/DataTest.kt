@@ -2,6 +2,7 @@ package dev.flowlist.android
 
 import dev.flowlist.android.data.AppPreferences
 import dev.flowlist.android.data.Db
+import dev.flowlist.android.data.PhoneEvent
 import dev.flowlist.android.data.ProjectDto
 import dev.flowlist.android.data.TagDto
 import dev.flowlist.android.data.TaskDto
@@ -509,6 +510,37 @@ class DataTest {
         assertEquals(dark.path, darkBg.path)
         assertEquals(AppBackground.None, separate.copy(useWallpaper = false).backgroundFor(theme, true))
         assertEquals(AppBackground.None, separate.copy(wallpaperDark = null).backgroundFor(theme, true))
+    }
+
+
+    @Test
+    fun phone_calendar_events_keep_all_day_dates_and_show_time_ranges() {
+        val utc = java.time.ZoneId.of("UTC")
+        val timed = PhoneEvent(
+            id = "1",
+            title = "Standup",
+            start = java.time.Instant.parse("2026-12-16T09:00:00Z").toEpochMilli(),
+            end = java.time.Instant.parse("2026-12-16T09:30:00Z").toEpochMilli(),
+            allDay = false,
+            calendarId = "7",
+            calendar = "Work",
+            color = null,
+            location = "Room",
+        )
+        assertEquals(java.time.LocalDate.of(2026, 12, 16), timed.localDate(utc))
+        assertEquals("09:00 – 09:30", timed.timeLabel(utc))
+        val allDay = timed.copy(
+            id = "2",
+            title = "Holiday",
+            allDay = true,
+            start = java.time.Instant.parse("2026-12-16T00:00:00Z").toEpochMilli(),
+            end = java.time.Instant.parse("2026-12-17T00:00:00Z").toEpochMilli(),
+        )
+        assertEquals("All day", allDay.timeLabel(utc))
+        assertEquals(
+            java.time.LocalDate.of(2026, 12, 16),
+            allDay.localDate(java.time.ZoneId.of("America/Los_Angeles")),
+        )
     }
 
 }

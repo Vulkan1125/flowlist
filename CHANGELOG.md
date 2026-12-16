@@ -14,7 +14,10 @@
   the project list; Single action projects hide step and subtask controls;
   project pages reveal hidden completed roots behind a Completed (n) row; and
   Appearance → Background keeps separate light and dark wallpapers, with the
-  default shared photo carried into both when split.
+  default shared photo carried into both when split. Settings → Calendar reads
+  the phone's own calendars (read-only, with permission), lets each calendar be
+  shown or hidden, and places its events under the Forecast month grid and in
+  Agenda.
 
 ## 0.14.5
 

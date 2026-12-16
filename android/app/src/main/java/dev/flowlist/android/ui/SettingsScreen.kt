@@ -44,6 +44,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -73,10 +74,12 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,7 +93,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.flowlist.android.data.AppPreferences
+import dev.flowlist.android.data.PhoneCalendar
+import dev.flowlist.android.data.PhoneCalendarStore
 import dev.flowlist.android.data.AppState
 import dev.flowlist.android.data.SettingsDto
 import dev.flowlist.android.data.PerspectiveDto
@@ -121,6 +128,7 @@ enum class SettingsSection(val label: String, val icon: ImageVector) {
     Library("Library", Icons.Rounded.Checklist),
     Drawer("Drawer", Icons.Outlined.Menu),
     Notifications("Notifications", Icons.Rounded.Notifications),
+    Calendar("Calendar", Icons.Rounded.CalendarMonth),
     Connection("Connection", Icons.Rounded.PhoneAndroid),
     About("About", Icons.Outlined.Info),
 }
@@ -229,6 +237,10 @@ fun SettingsScreen(
                         preferences = preferences,
                         onPreferencesChange = onPreferencesChange,
                     )
+                    SettingsSection.Calendar -> CalendarSettings(
+                        preferences = preferences,
+                        onPreferencesChange = onPreferencesChange,
+                    )
                     SettingsSection.Connection -> ConnectionSettings(state, onSync, onSignOut)
                     SettingsSection.About -> AboutSettings(state)
                 }
@@ -316,6 +328,13 @@ private fun summary(
         append(" · ")
         append(if (preferences.nearbyReminders) "geotags on" else "geotags off")
         append(if (preferences.fullScreenReminders) " · full-screen on" else " · full-screen off")
+    }
+    SettingsSection.Calendar -> when {
+        !PhoneCalendarStore.hasPermission(context) ->
+            if (preferences.calendarEvents) "Permission needed" else "Off"
+        !preferences.calendarEvents -> "Off"
+        preferences.calendarHidden.isNotEmpty() -> "On · ${preferences.calendarHidden.size} hidden"
+        else -> "On"
     }
     SettingsSection.Connection -> when {
         state.local -> "On this phone"
@@ -625,6 +644,170 @@ private fun AppearanceSettings(
                 ) {
                     Icon(Icons.Rounded.Checklist, "${icon.label} icon", tint = Color.White, modifier = Modifier.size(22.dp))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalendarSettings(
+    preferences: AppPreferences,
+    onPreferencesChange: (AppPreferences) -> Unit,
+) {
+    val colors = flow
+    val context = LocalContext.current
+    var allowed by remember { mutableStateOf(PhoneCalendarStore.hasPermission(context)) }
+    var asked by rememberSaveable { mutableStateOf(false) }
+    var refresh by remember { mutableStateOf(0) }
+    var calendars by remember { mutableStateOf<List<PhoneCalendar>>(emptyList()) }
+
+    fun openAppSettings() {
+        runCatching {
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:${context.packageName}"),
+                ),
+            )
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        asked = true
+        allowed = granted
+        if (granted) {
+            onPreferencesChange(preferences.copy(calendarEvents = true))
+        }
+        refresh += 1
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        allowed = PhoneCalendarStore.hasPermission(context)
+        refresh += 1
+    }
+
+    LaunchedEffect(allowed, preferences.calendarEvents, refresh) {
+        calendars = if (allowed) {
+            withContext(Dispatchers.IO) { PhoneCalendarStore.calendars(context) }
+        } else {
+            emptyList()
+        }
+    }
+
+    SettingsCard("Forecast") {
+        ToggleRow(
+            title = "Show Calendar events in Forecast",
+            detail = if (allowed) {
+                "Read-only events from this phone's calendars"
+            } else {
+                "Calendar access is needed to read events"
+            },
+            checked = preferences.calendarEvents,
+        ) { on ->
+            when {
+                !on -> onPreferencesChange(preferences.copy(calendarEvents = false))
+                allowed -> onPreferencesChange(preferences.copy(calendarEvents = true))
+                !asked -> permissionLauncher.launch(Manifest.permission.READ_CALENDAR)
+                else -> openAppSettings()
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = if (allowed) "Calendar access: Allowed" else "Calendar access: Not allowed",
+            style = MaterialTheme.typography.labelMedium,
+            color = if (allowed) colors.success else colors.faint,
+        )
+        if (!allowed) {
+            TextButton(
+                onClick = {
+                    if (!asked) {
+                        permissionLauncher.launch(Manifest.permission.READ_CALENDAR)
+                    } else {
+                        openAppSettings()
+                    }
+                },
+            ) {
+                Text(
+                    if (!asked) "Allow Calendar access" else "Open app settings",
+                    color = colors.accent,
+                )
+            }
+        }
+        Text(
+            text = "Events appear under the month grid and in Agenda. Read-only; Flowlist never edits your calendars.",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.faint,
+        )
+    }
+    if (allowed) {
+        Spacer(modifier = Modifier.height(14.dp))
+        SettingsCard("Calendars") {
+            if (calendars.isEmpty()) {
+                Text(
+                    text = "No calendars are available.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.faint,
+                )
+            } else {
+                calendars.forEach { calendar ->
+                    val hidden = calendar.id in preferences.calendarHidden
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(calendar.color?.let { Color(it) } ?: colors.accent),
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = calendar.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.ink,
+                                maxLines = 1,
+                            )
+                            calendar.account?.let { account ->
+                                Text(
+                                    text = account,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.faint,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = !hidden,
+                            onCheckedChange = { show ->
+                                onPreferencesChange(
+                                    preferences.copy(
+                                        calendarHidden = if (show) {
+                                            preferences.calendarHidden - calendar.id
+                                        } else {
+                                            preferences.calendarHidden + calendar.id
+                                        },
+                                    ),
+                                )
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = colors.onAccent,
+                                checkedTrackColor = colors.accent,
+                                uncheckedThumbColor = colors.faint,
+                                uncheckedTrackColor = colors.field,
+                                uncheckedBorderColor = colors.hairline,
+                            ),
+                        )
+                    }
+                }
+                Text(
+                    text = "New calendars start on.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.faint,
+                )
             }
         }
     }

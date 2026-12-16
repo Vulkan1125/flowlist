@@ -311,8 +311,11 @@ while CI owns build and test.
       have no steps.
 - [ ] **Focus mode** — scope the phone's perspectives and search to chosen
       projects and folders, with the same clear-focus banner as the Mac.
-- [ ] **Calendar events in Forecast** — read the phone's own calendars (with
-      permission) under the month grid, matching the Mac's EventKit events.
+- [x] **Calendar events in Forecast** — Settings → Calendar asks for
+      read-only calendar access, lists each calendar with a show switch, and
+      Forecast shows the phone's events under the month grid and in Agenda,
+      included in the day and month counts. All-day events keep their UTC
+      date; timed events show their local time range.
 - [ ] **Project rows in saved views** — render matching projects as their own
       rows with nested actions, as the Mac does, instead of listing tasks only.
 - [ ] **Saved-view Simple and Comprehensive tabs** — the Mac opens a new view
