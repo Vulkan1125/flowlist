@@ -448,11 +448,12 @@ pub enum SettingsSection {
     Trash,
     Privacy,
     Mobile,
+    Support,
     About,
 }
 
 impl SettingsSection {
-    pub const ALL: [SettingsSection; 10] = [
+    pub const ALL: [SettingsSection; 11] = [
         SettingsSection::Appearance,
         SettingsSection::Sidebar,
         SettingsSection::Workflow,
@@ -462,6 +463,7 @@ impl SettingsSection {
         SettingsSection::Trash,
         SettingsSection::Privacy,
         SettingsSection::Mobile,
+        SettingsSection::Support,
         SettingsSection::About,
     ];
 
@@ -476,6 +478,7 @@ impl SettingsSection {
             SettingsSection::Trash => "trash",
             SettingsSection::Privacy => "privacy",
             SettingsSection::Mobile => "mobile",
+            SettingsSection::Support => "support",
             SettingsSection::About => "about",
         }
     }
@@ -502,6 +505,7 @@ impl SettingsSection {
             SettingsSection::Trash => "Trash",
             SettingsSection::Privacy => "Privacy",
             SettingsSection::Mobile => "Mobile",
+            SettingsSection::Support => "Support",
             SettingsSection::About => "About",
         }
     }
@@ -517,6 +521,7 @@ impl SettingsSection {
             SettingsSection::Trash => "Retention and automatic cleanup.",
             SettingsSection::Privacy => "Locked items, auto-lock and recovery.",
             SettingsSection::Mobile => "Android pairing.",
+            SettingsSection::Support => "Sponsor Flowlist on GitHub.",
             SettingsSection::About => "Version and library.",
         }
     }
@@ -535,6 +540,7 @@ impl SettingsSection {
             | SettingsSection::Calendar
             | SettingsSection::Privacy
             | SettingsSection::Mobile
+            | SettingsSection::Support
             | SettingsSection::About => &[],
         }
     }
@@ -550,6 +556,7 @@ impl SettingsSection {
             SettingsSection::Trash => Icon::Trash,
             SettingsSection::Privacy => Icon::Lock,
             SettingsSection::Mobile => Icon::Smartphone,
+            SettingsSection::Support => Icon::Heart,
             SettingsSection::About => Icon::Info,
         }
     }
@@ -9023,6 +9030,7 @@ impl FlowlistApp {
             SettingsSection::Trash => self.render_trash_settings(cx),
             SettingsSection::Privacy => self.render_privacy_settings(cx),
             SettingsSection::Mobile => self.render_mobile_settings(cx),
+            SettingsSection::Support => self.render_support_settings(cx),
             SettingsSection::About => self.render_about_settings(cx),
         };
         // A section change fades its content in, matching the sheet's own

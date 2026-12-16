@@ -57,6 +57,36 @@ struct ReleaseAsset {
 }
 
 impl FlowlistApp {
+    pub(super) fn render_support_settings(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let support = self.settings_card(
+            "Support Flowlist",
+            Some("Flowlist Personal is free and open source."),
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .text_sm()
+                        .whitespace_normal()
+                        .text_color(theme.text_dim)
+                        .child("If it saves you time, you can support ongoing development through GitHub Sponsors."),
+                )
+                .child(
+                    div()
+                        .id("support-sponsor")
+                        .child(widgets::button(theme, "Sponsor on GitHub", false))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            open_url(SPONSORS);
+                            this.toast = Some("Opening GitHub Sponsors".to_string());
+                            cx.notify();
+                        })),
+                ),
+        );
+        div().flex().flex_col().gap_3().child(support).into_any_element()
+    }
+
     pub(super) fn render_about_settings(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let (status, color) = match &self.update {
@@ -395,16 +425,6 @@ impl FlowlistApp {
                         .on_click(cx.listener(|this, _, _, cx| {
                             open_url(&format!("{REPOSITORY}/wiki"));
                             this.toast = Some("Opening the wiki".to_string());
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    div()
-                        .id("about-sponsor")
-                        .child(widgets::button(theme, "Sponsor", false))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            open_url(SPONSORS);
-                            this.toast = Some("Opening GitHub Sponsors".to_string());
                             cx.notify();
                         })),
                 ),
