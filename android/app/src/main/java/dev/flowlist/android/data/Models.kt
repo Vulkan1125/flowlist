@@ -89,6 +89,8 @@ data class TaskDto(
     val notes: String = "",
     val project: String? = null,
     val parent: String? = null,
+    /// Project section this task is filed under, when the project has headings.
+    val heading: String? = null,
     val tags: List<String> = emptyList(),
     val checklist: List<ChecklistDto> = emptyList(),
     val attachments: List<String> = emptyList(),
@@ -169,6 +171,7 @@ data class ProjectDto(
     @SerialName("complete_with_last_action") val completeWithLastAction: Boolean = false,
     val archived: Boolean = false,
     @SerialName("task_order") val taskOrder: List<String> = emptyList(),
+    val headings: List<ProjectHeadingDto> = emptyList(),
     val sequential: Boolean = false,
     val kind: String = "parallel",
     val icon: String = "project",
@@ -179,6 +182,38 @@ data class ProjectDto(
     val planned: StampDto? = null,
     @SerialName("modified_at") val modifiedAt: String = "",
 )
+
+@Serializable
+data class ProjectHeadingDto(
+    val id: String = "",
+    val title: String = "",
+)
+
+/// The unheaded part of a project followed by each heading in project order.
+data class ProjectSection(
+    val heading: ProjectHeadingDto?,
+    val tasks: List<TaskView>,
+)
+
+/// Splits visible project roots into sections. Tasks under a missing heading
+/// fall back to the unheaded section, as on the Mac.
+fun Db.projectSections(project: ProjectDto, roots: List<TaskView>): List<ProjectSection> {
+    if (project.headings.isEmpty()) return listOf(ProjectSection(null, roots))
+    val known = project.headings.map { it.id }.toSet()
+    val sections = mutableListOf(
+        ProjectSection(
+            heading = null,
+            tasks = roots.filter { it.heading == null || it.heading !in known },
+        ),
+    )
+    project.headings.forEach { heading ->
+        sections += ProjectSection(
+            heading = heading,
+            tasks = roots.filter { it.heading == heading.id },
+        )
+    }
+    return sections
+}
 
 @Serializable
 data class FolderDto(
@@ -297,6 +332,8 @@ data class TaskView(
     val blockedByProject: String? = null,
     /// True when the task belongs to a Single action project (no steps).
     val singleActionProject: Boolean = false,
+    /// Project section this task is filed under, when the project has headings.
+    val heading: String? = null,
 )
 
 val TaskDto.isActive: Boolean
@@ -501,6 +538,7 @@ fun Db.taskViews(
                     ?.takeIf { it.status == "on_hold" }
                     ?.name,
                 singleActionProject = effective?.kind == "single_actions",
+                heading = task.heading,
             )
         }
         .toList()
@@ -757,6 +795,7 @@ private fun TaskDto.toView(db: Db): TaskView {
         blockedByTask = db.sequenceBlocker(id)?.title,
         blockedByProject = effective?.takeIf { it.status == "on_hold" }?.name,
         singleActionProject = effective?.kind == "single_actions",
+        heading = heading,
     )
 }
 

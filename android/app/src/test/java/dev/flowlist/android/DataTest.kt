@@ -4,6 +4,7 @@ import dev.flowlist.android.data.AppPreferences
 import dev.flowlist.android.data.Db
 import dev.flowlist.android.data.PhoneEvent
 import dev.flowlist.android.data.ProjectDto
+import dev.flowlist.android.data.ProjectHeadingDto
 import dev.flowlist.android.data.TagDto
 import dev.flowlist.android.data.TaskDto
 import dev.flowlist.android.data.StampDto
@@ -31,6 +32,7 @@ import dev.flowlist.android.ui.toFilter
 import dev.flowlist.android.data.displayTitle
 import dev.flowlist.android.data.normalizeBase
 import dev.flowlist.android.data.projectTaskIds
+import dev.flowlist.android.data.projectSections
 import dev.flowlist.android.data.taskViews
 import dev.flowlist.android.data.SettingsDto
 import dev.flowlist.android.data.SidebarDto
@@ -541,6 +543,42 @@ class DataTest {
             java.time.LocalDate.of(2026, 12, 16),
             allDay.localDate(java.time.ZoneId.of("America/Los_Angeles")),
         )
+    }
+
+
+    @Test
+    fun project_headings_split_roots_in_project_order() {
+        val project = ProjectDto(
+            id = "p1",
+            name = "Launch",
+            headings = listOf(
+                ProjectHeadingDto("h1", "Design"),
+                ProjectHeadingDto("h2", "Build"),
+            ),
+        )
+        val db = Db(
+            projects = mapOf(project.id to project),
+            tasks = mapOf(
+                "a" to TaskDto(id = "a", title = "Loose", project = project.id),
+                "b" to TaskDto(id = "b", title = "Wireframes", project = project.id, heading = "h1"),
+                "c" to TaskDto(id = "c", title = "Ship", project = project.id, heading = "h2"),
+                "d" to TaskDto(id = "d", title = "Orphan", project = project.id, heading = "missing"),
+                "e" to TaskDto(id = "e", title = "Sub", project = project.id, parent = "b"),
+            ),
+        )
+        val roots = db.taskViews().filter { it.parent == null }
+        val sections = db.projectSections(project, roots)
+        assertEquals(3, sections.size)
+        assertNull(sections[0].heading)
+        assertEquals(listOf("a", "d"), sections[0].tasks.map { it.id })
+        assertEquals("h1", sections[1].heading?.id)
+        assertEquals(listOf("b"), sections[1].tasks.map { it.id })
+        assertEquals("h2", sections[2].heading?.id)
+        assertEquals(listOf("c"), sections[2].tasks.map { it.id })
+        val plain = db.projectSections(project.copy(headings = emptyList()), roots)
+        assertEquals(1, plain.size)
+        assertNull(plain[0].heading)
+        assertEquals(4, plain[0].tasks.size)
     }
 
 }

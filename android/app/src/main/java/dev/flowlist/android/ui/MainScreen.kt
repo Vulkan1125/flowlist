@@ -163,6 +163,7 @@ import dev.flowlist.android.data.projectPlacement
 import dev.flowlist.android.data.orderedChildTasks
 import dev.flowlist.android.data.isActive
 import dev.flowlist.android.data.projectTaskIds
+import dev.flowlist.android.data.projectSections
 import dev.flowlist.android.data.sequenceBlocker
 import dev.flowlist.android.data.effectiveProject
 import dev.flowlist.android.data.tagBlocking
@@ -3917,6 +3918,14 @@ private fun ProjectPage(
     val visible = remember(sorted, availableOnly, priority, db) {
         filterViewTasks(db, sorted, priority, availableOnly)
     }
+    val useHeadings = group == "none" && project.headings.isNotEmpty()
+    val headingSections = remember(visible, project.headings, db) {
+        db?.projectSections(project, visible).orEmpty()
+    }
+    var collapsedKey by rememberSaveable(project.id) { mutableStateOf("") }
+    val collapsedHeadings = remember(collapsedKey) {
+        collapsedKey.split(',').filter { it.isNotBlank() }.toSet()
+    }
     val sections = remember(visible, group, sort, db) {
         when (group) {
             "none" -> taskSections(visible, sort)
@@ -4049,19 +4058,89 @@ private fun ProjectPage(
             ProjectToggle("Completed", showCompleted, onToggleCompleted)
             ProjectToggle("Available", availableOnly, onToggleAvailable)
         }
-        if (visible.isEmpty()) {
+        val emptyText = when {
+            roots.isEmpty() && completedRoots > 0 -> "All caught up."
+            project.status == "on_hold" -> "This project is on hold."
+            roots.isEmpty() -> "Nothing here yet."
+            else -> "No tasks match."
+        }
+        if (useHeadings) {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(bottom = 100.dp),
+            ) {
+                headingSections.forEach { section ->
+                    val heading = section.heading
+                    if (heading != null) {
+                        val expanded = heading.id !in collapsedHeadings
+                        item(key = "project-heading-${heading.id}") {
+                            ProjectHeadingRow(
+                                title = heading.title,
+                                expanded = expanded,
+                                count = section.tasks.size,
+                            ) {
+                                collapsedKey = if (heading.id in collapsedHeadings) {
+                                    (collapsedHeadings - heading.id).joinToString(",")
+                                } else {
+                                    (collapsedHeadings + heading.id).joinToString(",")
+                                }
+                            }
+                        }
+                        if (expanded) {
+                            items(section.tasks, key = { "project-task-${it.id}" }) { task ->
+                                TaskTreeItem(
+                                    task = task,
+                                    children = children,
+                                    pending = task.id in pending,
+                                    swipeActions = swipeActions,
+                                    depth = 0,
+                                    onToggle = onToggle,
+                                    onTrash = onTrash,
+                                    onClick = onClick,
+                                )
+                            }
+                        }
+                    } else {
+                        items(section.tasks, key = { "project-task-${it.id}" }) { task ->
+                            TaskTreeItem(
+                                task = task,
+                                children = children,
+                                pending = task.id in pending,
+                                swipeActions = swipeActions,
+                                depth = 0,
+                                onToggle = onToggle,
+                                onTrash = onTrash,
+                                onClick = onClick,
+                            )
+                        }
+                    }
+                }
+                if (visible.isEmpty()) {
+                    item(key = "project-empty") {
+                        Text(
+                            text = emptyText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.faint,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 28.dp),
+                        )
+                    }
+                }
+                if (!showCompleted && completedRoots > 0) {
+                    item(key = "completed-roots-footer") {
+                        CompletedRootsFooter(completedRoots) { onToggleCompleted(true) }
+                    }
+                }
+            }
+        } else if (visible.isEmpty()) {
             Column(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
                 Text(
-                    text = when {
-                        roots.isEmpty() && completedRoots > 0 -> "All caught up."
-                        project.status == "on_hold" -> "This project is on hold."
-                        roots.isEmpty() -> "Nothing here yet."
-                        else -> "No tasks match."
-                    },
+                    text = emptyText,
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.faint,
                 )
@@ -4099,6 +4178,62 @@ private fun ProjectPage(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ProjectHeadingRow(
+    title: String,
+    expanded: Boolean,
+    count: Int,
+    onToggle: () -> Unit,
+) {
+    val colors = flow
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggle)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = if (expanded) Icons.Rounded.ExpandMore else Icons.Rounded.ChevronRight,
+                contentDescription = if (expanded) "Collapse $title" else "Expand $title",
+                tint = colors.accent,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(14.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(colors.accent),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = colors.accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (count > 0) {
+                Text(
+                    text = "$count",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.faint,
+                )
+            }
+        }
+        Hairline(Modifier.padding(horizontal = 20.dp))
     }
 }
 

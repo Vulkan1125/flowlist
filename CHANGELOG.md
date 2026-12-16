@@ -17,7 +17,9 @@
   default shared photo carried into both when split. Settings → Calendar reads
   the phone's own calendars (read-only, with permission), lets each calendar be
   shown or hidden, and places its events under the Forecast month grid and in
-  Agenda.
+  Agenda. Project pages render project sections as quiet accent headings with
+  collapse toggles and visible counts; unheaded tasks stay above the first
+  heading and choosing another grouping shows regular groups instead.
 
 ## 0.14.5
 
