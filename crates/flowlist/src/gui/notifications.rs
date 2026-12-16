@@ -337,6 +337,13 @@ pub fn clear() {
 /// Rebuild the pending reminders from the current library. Returns how many
 /// were scheduled.
 pub fn schedule(db: &Db) -> usize {
+    schedule_with_locked(db, true)
+}
+
+/// Schedule reminders, optionally hiding tasks in locked folders/projects.
+/// When the vault is locked they are absent from `db` already; while unlocked
+/// this honours Settings → Privacy.
+pub fn schedule_with_locked(db: &Db, include_locked: bool) -> usize {
     clear();
     #[cfg(target_os = "macos")]
     unsafe {
@@ -351,7 +358,7 @@ pub fn schedule(db: &Db) -> usize {
         if center.is_null() {
             return 0;
         }
-        let pending = reminders(db, now());
+        let pending = reminders_with_locked(db, now(), include_locked);
         let mut scheduled = 0usize;
         for reminder in pending {
             let content: *mut Object = msg_send![class!(UNMutableNotificationContent), new];
@@ -398,7 +405,7 @@ pub fn schedule(db: &Db) -> usize {
     {
         // Windows toasts are delivered by this process while it runs. The
         // queue is rebuilt from the library and drained by `tick`.
-        let pending = reminders(db, now());
+        let pending = reminders_with_locked(db, now(), include_locked);
         let count = pending.len();
         if let Ok(mut queue) = PENDING.lock() {
             *queue = pending;
@@ -407,7 +414,7 @@ pub fn schedule(db: &Db) -> usize {
     }
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     {
-        let _ = db;
+        let _ = (db, include_locked);
         0
     }
 }
@@ -589,11 +596,23 @@ struct Reminder {
 /// generated from the global default switches, per-item removals, relative
 /// alerts and absolute custom times. Pure, so the rules can be tested without
 /// macOS.
+#[cfg(test)]
 fn reminders(db: &Db, reference: chrono::DateTime<chrono::Utc>) -> Vec<Reminder> {
+    reminders_with_locked(db, reference, true)
+}
+
+fn reminders_with_locked(
+    db: &Db,
+    reference: chrono::DateTime<chrono::Utc>,
+    include_locked: bool,
+) -> Vec<Reminder> {
     let settings = &db.settings;
     let mut pending = Vec::new();
     for task in db.tasks.values() {
         if task.completed || task.is_trashed() || !db.task_project_is_open(&task.id) {
+            continue;
+        }
+        if !include_locked && flowlist_core::lock::task_is_locked(db, &task.id) {
             continue;
         }
         let location = db
@@ -620,6 +639,9 @@ fn reminders(db: &Db, reference: chrono::DateTime<chrono::Utc>) -> Vec<Reminder>
     }
     for project in db.projects.values() {
         if project.status.is_closed() || project.is_archived() {
+            continue;
+        }
+        if !include_locked && flowlist_core::lock::project_is_locked(db, &project.id) {
             continue;
         }
         let location = db.project_path(&project.id);

@@ -12,7 +12,7 @@ use flowlist_core::ids::TagId;
 use flowlist_core::model::tag::Geo;
 use gpui::{Image, ImageFormat};
 
-use super::secrets;
+use crate::secrets;
 
 /// Extra area captured around the visible pane so a drag has somewhere to go
 /// before the next snapshot lands.

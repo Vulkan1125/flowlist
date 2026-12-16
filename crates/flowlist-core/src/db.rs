@@ -57,6 +57,12 @@ pub struct Db {
     /// Inbox tasks that are not subtasks.
     #[serde(default)]
     pub inbox_order: Vec<TaskId>,
+    /// Top-level folders and projects whose contents are encrypted in the
+    /// vault. Their records are absent from the maps while locked; their
+    /// container ids stay in `root` / a folder's `child_order` so the sidebar
+    /// can draw an opaque placeholder in the right place.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locked: Vec<ContainerId>,
     #[serde(default)]
     pub settings: Settings,
     #[serde(default = "now")]
@@ -130,6 +136,7 @@ impl Db {
             root: Vec::new(),
             tag_roots: Vec::new(),
             inbox_order: Vec::new(),
+            locked: Vec::new(),
             settings: Settings::default(),
             created_at: now(),
             modified_at: now(),
@@ -138,6 +145,15 @@ impl Db {
 
     pub fn touch(&mut self) {
         self.modified_at = now();
+    }
+
+    /// True when `container` is a clear placeholder for an encrypted item.
+    pub fn is_locked_placeholder(&self, container: &ContainerId) -> bool {
+        self.locked.contains(container)
+            && match container {
+                ContainerId::Folder(id) => !self.folders.contains_key(id),
+                ContainerId::Project(id) => !self.projects.contains_key(id),
+            }
     }
 
     // ---------------------------------------------------------------- lookups
@@ -1804,6 +1820,7 @@ impl Db {
             }
             match container {
                 ContainerId::Folder(id) => match self.folders.get(id) {
+                    None if self.locked.contains(container) => {}
                     None => problems.push(format!("missing root folder {id}")),
                     Some(folder) if folder.parent.is_some() => {
                         problems.push(format!("root folder {id} has a parent"))
@@ -1811,6 +1828,7 @@ impl Db {
                     _ => {}
                 },
                 ContainerId::Project(id) => match self.projects.get(id) {
+                    None if self.locked.contains(container) => {}
                     None => problems.push(format!("missing root project {id}")),
                     Some(project) if project.folder.is_some() => {
                         problems.push(format!("root project {id} has a folder"))
@@ -1826,6 +1844,7 @@ impl Db {
                 }
                 match child {
                     ContainerId::Folder(id) => match self.folders.get(id) {
+                        None if self.locked.contains(child) => {}
                         None => problems.push(format!("missing folder {id}")),
                         Some(child_folder) if child_folder.parent.as_ref() != Some(&folder.id) => {
                             problems.push(format!("folder {id} parent mismatch"))
@@ -1833,6 +1852,7 @@ impl Db {
                         _ => {}
                     },
                     ContainerId::Project(id) => match self.projects.get(id) {
+                        None if self.locked.contains(child) => {}
                         None => problems.push(format!("missing project {id}")),
                         Some(project) if project.folder.as_ref() != Some(&folder.id) => {
                             problems.push(format!("project {id} folder mismatch"))
@@ -1850,6 +1870,18 @@ impl Db {
         for id in self.projects.keys() {
             if !containers.contains(&ContainerId::Project(id.clone())) {
                 problems.push(format!("project {id} is orphaned"));
+            }
+        }
+
+        let mut locked_seen: HashSet<&ContainerId> = HashSet::new();
+        for container in &self.locked {
+            if !locked_seen.insert(container) {
+                problems.push(format!("locked container {container} appears twice"));
+            }
+            if !containers.contains(container) {
+                problems.push(format!(
+                    "locked container {container} is not in the library tree"
+                ));
             }
         }
 
@@ -2030,6 +2062,7 @@ impl Db {
         let known_projects: HashSet<ProjectId> = self.projects.keys().cloned().collect();
         let known_folders: HashSet<FolderId> = self.folders.keys().cloned().collect();
         let known_tags: HashSet<TagId> = self.tags.keys().cloned().collect();
+        let locked_set: HashSet<ContainerId> = self.locked.iter().cloned().collect();
 
         let mut detached_parent_tasks: Vec<TaskId> = Vec::new();
         for task in self.tasks.values_mut() {
@@ -2185,10 +2218,11 @@ impl Db {
         let mut seen_containers: HashSet<ContainerId> = HashSet::new();
         let mut root = std::mem::take(&mut self.root);
         root.retain(|container| {
-            let known = match container {
-                ContainerId::Folder(id) => known_folders.contains(id),
-                ContainerId::Project(id) => known_projects.contains(id),
-            };
+            let known = locked_set.contains(container)
+                || match container {
+                    ContainerId::Folder(id) => known_folders.contains(id),
+                    ContainerId::Project(id) => known_projects.contains(id),
+                };
             known && seen_containers.insert(container.clone())
         });
         self.root = root;
@@ -2224,12 +2258,13 @@ impl Db {
             folder.child_order.retain(|container| {
                 let known = match container {
                     ContainerId::Folder(id) => {
-                        known_folders.contains(id)
+                        (locked_set.contains(container) || known_folders.contains(id))
                             && id != &folder_id
                             && seen_containers.insert(container.clone())
                     }
                     ContainerId::Project(id) => {
-                        known_projects.contains(id) && seen_containers.insert(container.clone())
+                        (locked_set.contains(container) || known_projects.contains(id))
+                            && seen_containers.insert(container.clone())
                     }
                 };
                 known
@@ -2282,35 +2317,59 @@ impl Db {
             .iter()
             .map(|(id, project)| (id.clone(), project.folder.clone()))
             .collect();
+        let locked_missing_folders: HashSet<ContainerId> = self
+            .locked
+            .iter()
+            .filter(|container| match container {
+                ContainerId::Folder(id) => !self.folders.contains_key(id),
+                ContainerId::Project(_) => false,
+            })
+            .cloned()
+            .collect();
+        let locked_missing_projects: HashSet<ContainerId> = self
+            .locked
+            .iter()
+            .filter(|container| match container {
+                ContainerId::Project(id) => !self.projects.contains_key(id),
+                ContainerId::Folder(_) => false,
+            })
+            .cloned()
+            .collect();
         let mut ordered_containers: HashSet<ContainerId> = HashSet::new();
         let mut root = std::mem::take(&mut self.root);
         root.retain(|container| {
-            let correct = match container {
-                ContainerId::Folder(id) => self
-                    .folders
-                    .get(id)
-                    .is_some_and(|folder| folder.parent.is_none()),
-                ContainerId::Project(id) => self
-                    .projects
-                    .get(id)
-                    .is_some_and(|project| project.folder.is_none()),
-            };
+            let placeholder = locked_missing_folders.contains(container)
+                || locked_missing_projects.contains(container);
+            let correct = placeholder
+                || match container {
+                    ContainerId::Folder(id) => self
+                        .folders
+                        .get(id)
+                        .is_some_and(|folder| folder.parent.is_none()),
+                    ContainerId::Project(id) => self
+                        .projects
+                        .get(id)
+                        .is_some_and(|project| project.folder.is_none()),
+                };
             correct && ordered_containers.insert(container.clone())
         });
         self.root = root;
         for folder in self.folders.values_mut() {
             let folder_id = folder.id.clone();
             folder.child_order.retain(|container| {
-                let correct = match container {
-                    ContainerId::Folder(id) => {
-                        folder_parents.get(id).and_then(|parent| parent.as_ref())
-                            == Some(&folder_id)
-                    }
-                    ContainerId::Project(id) => {
-                        project_folders.get(id).and_then(|folder| folder.as_ref())
-                            == Some(&folder_id)
-                    }
-                };
+                let placeholder = locked_missing_folders.contains(container)
+                    || locked_missing_projects.contains(container);
+                let correct = placeholder
+                    || match container {
+                        ContainerId::Folder(id) => {
+                            folder_parents.get(id).and_then(|parent| parent.as_ref())
+                                == Some(&folder_id)
+                        }
+                        ContainerId::Project(id) => {
+                            project_folders.get(id).and_then(|folder| folder.as_ref())
+                                == Some(&folder_id)
+                        }
+                    };
                 correct && ordered_containers.insert(container.clone())
             });
         }

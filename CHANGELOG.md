@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+- **Locked folders and projects.** Right-click a folder or project → **Lock…**
+  to encrypt it and everything inside it at rest with a library passphrase
+  (Argon2id + XChaCha20-Poly1305). Locked items disappear from views, search,
+  counts and reminders, and show an opaque placeholder until unlocked.
+  A one-time recovery key is shown at setup, and the platform credential store
+  can remember the vault key for quick unlock on the device. The recovery sheet
+  can copy the key or save it as a plain text file; Cancel leaves the library
+  unchanged, and Done commits the lock or recovery-key rotation only after the
+  key is acknowledged. Full JSON exports
+  keep the vault encrypted; TaskPaper and partial exports omit locked items.
+  Locking an existing item clears undo history and automatic backups that
+  contain it so no plain-text copy remains (external backups and manual exports
+  made earlier are outside Flowlist's reach).
+- **Settings → Privacy.** Show locked item names (off by default), notify for
+  locked tasks (off by default), auto-lock after 5/15/30/60 minutes (default
+  15), quick unlock with the platform credential store, change passphrase,
+  new recovery key, Lock now, Remove lock and Reset lock for a forgotten
+  passphrase.
+- **Terminal unlock.** `flowlist unlock` prompts for the passphrase or
+  `--recovery` key and keeps the terminal unlocked for a short TTL
+  (`--for`, default 15m); `flowlist lock` clears it; `flowlist lock --reset
+  --yes` deletes locked items when the passphrase is lost. Locked items stay
+  hidden from MCP even while the CLI is unlocked.
+
 ## 0.14.4
 
 A macOS feature release: archive cleanup rules and keyed map providers for Nearby.

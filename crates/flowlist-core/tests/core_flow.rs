@@ -777,6 +777,7 @@ fn pending_transaction_is_completed_on_open() {
         at: chrono::Utc::now(),
         revision: transaction.data.revision,
         state: transaction.data.db.clone(),
+        vault: None,
     });
     transaction.history.cursor = transaction.history.entries.len() - 1;
     flowlist_core::persist::save_transaction(&paths, &transaction).unwrap();
@@ -4857,4 +4858,362 @@ fn cleanup_plan_respects_age_and_rule_switches() {
     assert!(!tasks_only.tasks.is_empty());
     // The plan only reports what would move; nothing is trashed by planning.
     assert!(store.db().tasks.get(&task).is_some());
+}
+
+#[test]
+fn locked_folder_encrypts_content_and_survives_unlock_edit_and_undo() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths.clone()).unwrap();
+    let folder = add_folder_in(&mut store, "Private Folder", None);
+    let project = add_project_in(&mut store, "Secret Project", Some(&folder));
+    let task = add_task(&mut store, "Hidden task about gifts");
+    store
+        .execute(Command::MoveTasks {
+            ids: vec![task.clone()],
+            placement: TaskPlacement::Project {
+                project: project.clone(),
+                position: Position::End,
+            },
+        })
+        .unwrap();
+    let shared = add_tag_in(&mut store, "Shared", None);
+    let private_parent = add_tag_in(&mut store, "Health", None);
+    let private_child = add_tag_in(&mut store, "Meds", Some(&private_parent));
+    let public_task = add_task(&mut store, "Public task");
+    store
+        .execute(Command::SetTaskTags {
+            ids: vec![public_task.clone()],
+            add: vec![shared.clone()],
+            remove: vec![],
+        })
+        .unwrap();
+    store
+        .execute(Command::SetTaskTags {
+            ids: vec![task.clone()],
+            add: vec![shared.clone(), private_child.clone()],
+            remove: vec![],
+        })
+        .unwrap();
+
+    let outcome = store
+        .lock_item(
+            flowlist_core::ids::ContainerId::Folder(folder.clone()),
+            Some("correct horse battery"),
+        )
+        .unwrap();
+    assert!(outcome.recovery_key.is_some());
+    assert!(outcome.tasks >= 1);
+
+    let data_text = std::fs::read_to_string(paths.data()).unwrap();
+    for secret in [
+        "Private Folder",
+        "Secret Project",
+        "Hidden task about gifts",
+        "Health",
+        "Meds",
+    ] {
+        assert!(!data_text.contains(secret), "clear data leaked {secret}");
+    }
+    assert!(data_text.contains("locked"));
+    let history_text = std::fs::read_to_string(paths.history()).unwrap();
+    assert!(!history_text.contains("Hidden task about gifts"));
+    let journal = paths.journal();
+    assert!(!journal.exists() || !std::fs::read_to_string(&journal).unwrap().contains("Hidden"));
+    let backups = paths.backups_dir();
+    if backups.exists() {
+        for entry in std::fs::read_dir(&backups).unwrap().flatten() {
+            let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
+            assert!(
+                !text.contains("Hidden task about gifts"),
+                "backup {} leaked plaintext",
+                entry.path().display()
+            );
+        }
+    }
+
+    let clear = store.db();
+    assert!(clear.projects.get(&project).is_none());
+    assert!(!clear.tasks.contains_key(&task));
+    assert!(clear.tags.contains_key(&shared), "shared tag stays clear");
+    assert!(!clear.tags.contains_key(&private_parent));
+    assert!(!clear.tags.contains_key(&private_child));
+    assert!(flowlist_core::query::view(clear, BuiltinPerspective::Projects, Utc::now()).is_empty());
+    assert!(flowlist_core::search::search(clear, "Hidden", 10).is_empty());
+    assert!(!flowlist_core::query::view(clear, BuiltinPerspective::Today, Utc::now())
+        .iter()
+        .any(|group| group.rows.iter().any(|row| row.id == task)));
+
+    // Wrong passphrase leaves the store locked.
+    assert!(store.unlock("wrong passphrase").is_err());
+    assert!(!store.is_unlocked());
+
+    let unlocked = store.unlock("correct horse battery").unwrap();
+    assert!(unlocked.tasks >= 1);
+    assert!(store.db().projects.contains_key(&project));
+    assert_eq!(store.db().tasks[&task].title, "Hidden task about gifts");
+    assert!(store.db().tags.contains_key(&private_parent));
+    assert!(store.db().tags.contains_key(&private_child));
+    assert!(store.db().tags[&private_parent]
+        .child_order
+        .contains(&private_child));
+
+    // Edit while unlocked, lock again, then undo while locked.
+    store
+        .execute(Command::UpdateTask {
+            id: task.clone(),
+            patch: TaskPatch {
+                title: Some("Changed secret title".to_string()),
+                ..Default::default()
+            },
+        })
+        .unwrap();
+    let sealed_text = std::fs::read_to_string(paths.data()).unwrap();
+    assert!(!sealed_text.contains("Changed secret title"));
+    let history_text = std::fs::read_to_string(paths.history()).unwrap();
+    assert!(
+        !history_text.contains("Changed secret title")
+            && !history_text.contains("Hidden task about gifts"),
+        "history labels and snapshots never store locked titles"
+    );
+    if paths.journal().exists() {
+        let journal_text = std::fs::read_to_string(paths.journal()).unwrap();
+        assert!(!journal_text.contains("Changed secret title"));
+    }
+    store.lock_now().unwrap();
+    assert!(!store.is_unlocked());
+    assert!(!store.db().tasks.contains_key(&task));
+    store.undo().unwrap();
+    // Still locked; undo restored the previous encrypted snapshot.
+    assert!(!store.is_unlocked());
+    assert!(!std::fs::read_to_string(paths.data()).unwrap().contains("Hidden task about gifts"));
+    store.unlock("correct horse battery").unwrap();
+    assert_eq!(store.db().tasks[&task].title, "Hidden task about gifts");
+
+    // Locking a second project reuses the vault and keeps the passphrase.
+    let other = add_project_in(&mut store, "Second Secret", None);
+    let second = store
+        .lock_item(flowlist_core::ids::ContainerId::Project(other.clone()), None)
+        .unwrap();
+    assert!(second.recovery_key.is_none());
+    let text = std::fs::read_to_string(paths.data()).unwrap();
+    assert!(!text.contains("Second Secret"));
+    assert!(!text.contains("Hidden task about gifts"));
+    store.lock_now().unwrap();
+
+    // Recovery unlock and passphrase change.
+    let recovery = outcome.recovery_key.unwrap();
+    store.unlock_recovery(&recovery).unwrap();
+    assert!(store.db().projects.contains_key(&project));
+    store.change_passphrase("new passphrase!").unwrap();
+    store.lock_now().unwrap();
+    assert!(store.unlock("correct horse battery").is_err());
+    store.unlock("new passphrase!").unwrap();
+
+    // Removing the lock decrypts everything back and drops the vault.
+    store.remove_lock().unwrap();
+    let clear_text = std::fs::read_to_string(paths.data()).unwrap();
+    assert!(clear_text.contains("Hidden task about gifts"));
+    assert!(clear_text.contains("Second Secret"));
+    assert!(!clear_text.contains("\"vault\""));
+    assert!(store.db().locked.is_empty());
+}
+
+#[test]
+fn cancelled_first_lock_leaves_the_library_untouched() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths.clone()).unwrap();
+    let folder = add_folder_in(&mut store, "Private Folder", None);
+    let before = std::fs::read_to_string(paths.data()).unwrap();
+    let container = flowlist_core::ids::ContainerId::Folder(folder.clone());
+
+    let prepared = store
+        .prepare_first_lock(container.clone(), "correct horse battery", true)
+        .unwrap();
+    assert!(!prepared.recovery_key.is_empty());
+    assert_eq!(std::fs::read_to_string(paths.data()).unwrap(), before);
+    assert!(!store.has_vault());
+    assert!(store.db().folders.contains_key(&folder));
+
+    // Cancelling leaves the library and disk exactly as they were.
+    store.cancel_prepared_lock();
+    assert!(store.commit_prepared_lock().is_err());
+    assert_eq!(std::fs::read_to_string(paths.data()).unwrap(), before);
+    assert!(!store.has_vault());
+    assert!(store.db().folders.contains_key(&folder));
+
+    // Preparing again and confirming performs the lock with that key.
+    let prepared = store
+        .prepare_first_lock(container, "correct horse battery", true)
+        .unwrap();
+    let outcome = store.commit_prepared_lock().unwrap();
+    assert!(outcome.containers >= 1);
+    assert!(store.has_vault());
+    assert!(!store.is_unlocked());
+    let data = std::fs::read_to_string(paths.data()).unwrap();
+    assert!(data.contains("Private Folder"), "public names stay on");
+    assert!(!store.db().folders.contains_key(&folder));
+    store.unlock_recovery(&prepared.recovery_key).unwrap();
+    assert!(store.db().folders.contains_key(&folder));
+}
+
+#[test]
+fn recovery_regeneration_waits_for_confirmation() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths.clone()).unwrap();
+    let folder = add_folder_in(&mut store, "Private Folder", None);
+    let outcome = store
+        .lock_item(
+            flowlist_core::ids::ContainerId::Folder(folder.clone()),
+            Some("passphrase123"),
+        )
+        .unwrap();
+    let old = outcome.recovery_key.unwrap();
+
+    store.unlock("passphrase123").unwrap();
+    let new_code = store.prepare_recovery_regeneration().unwrap();
+    assert_ne!(new_code, old);
+    store.cancel_prepared_recovery();
+    store.lock_now().unwrap();
+    assert!(store.unlock_recovery(&new_code).is_err());
+    assert!(store.unlock_recovery(&old).is_ok());
+
+    let new_code = store.prepare_recovery_regeneration().unwrap();
+    store.commit_prepared_recovery().unwrap();
+    store.lock_now().unwrap();
+    assert!(store.unlock_recovery(&old).is_err());
+    assert!(store.unlock_recovery(&new_code).is_ok());
+    assert!(store.db().folders.contains_key(&folder));
+}
+
+#[test]
+fn reset_lock_deletes_locked_items_without_passphrase() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths.clone()).unwrap();
+    let folder = add_folder_in(&mut store, "Private", None);
+    let project = add_project_in(&mut store, "Secret", Some(&folder));
+    let public = add_task(&mut store, "Public task");
+    store
+        .lock_item(
+            flowlist_core::ids::ContainerId::Folder(folder.clone()),
+            Some("passphrase123"),
+        )
+        .unwrap();
+    store.lock_now().unwrap();
+    let removed = store.reset_lock().unwrap();
+    assert!(removed >= 1);
+    assert!(store.db().folders.get(&folder).is_none());
+    assert!(store.db().tasks.contains_key(&public));
+    assert!(!store.db().locked.contains(&flowlist_core::ids::ContainerId::Project(project)));
+    assert!(store.db().validate().is_ok());
+    let text = std::fs::read_to_string(paths.data()).unwrap();
+    assert!(!text.contains("Secret"));
+    assert!(!text.contains("\"vault\""));
+}
+
+#[test]
+fn locked_items_stay_hidden_from_every_view_and_public_names_are_optional() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths.clone()).unwrap();
+    let outer = add_folder_in(&mut store, "Outer", None);
+    let secret = add_folder_in(&mut store, "Secret Folder", Some(&outer));
+    let project = add_project_in(&mut store, "Very Private Project", Some(&secret));
+    let hidden = add_task(&mut store, "Private action");
+    store
+        .execute(Command::MoveTasks {
+            ids: vec![hidden.clone()],
+            placement: TaskPlacement::Project {
+                project: project.clone(),
+                position: Position::End,
+            },
+        })
+        .unwrap();
+    let public = add_task(&mut store, "Visible action");
+    let stats_before = flowlist_core::stats::compute(store.db(), Utc::now());
+    assert_eq!(stats_before.total_tasks, 2);
+
+    // Lock the inner folder, then turn public names on while unlocked.
+    let outcome = store
+        .lock_item_with_names(
+            flowlist_core::ids::ContainerId::Folder(secret.clone()),
+            Some("passphrase123"),
+            true,
+        )
+        .unwrap();
+    assert!(outcome.recovery_key.is_some());
+    let data = std::fs::read_to_string(paths.data()).unwrap();
+    assert!(data.contains("Secret Folder"));
+    assert!(!data.contains("Private action"));
+    assert!(!data.contains("Very Private Project"));
+    let clear = store.db();
+    assert!(clear.is_locked_placeholder(&flowlist_core::ids::ContainerId::Folder(secret.clone())));
+    // The locked folder stays in its clear parent's order so the placeholder
+    // keeps its position.
+    assert!(clear.folders[&outer]
+        .child_order
+        .contains(&flowlist_core::ids::ContainerId::Folder(secret.clone())));
+    let stats = flowlist_core::stats::compute(clear, Utc::now());
+    assert_eq!(stats.total_tasks, 1);
+    assert_eq!(stats.folders, 1, "locked folder is not counted");
+    assert_eq!(stats.open_tasks, 1);
+    assert!(flowlist_core::search::search(clear, "Private", 10).is_empty());
+    assert!(flowlist_core::search::search(clear, "Secret Folder", 10).is_empty());
+    assert!(
+        !flowlist_core::taskpaper::export(clear).contains("Private action"),
+        "taskpaper export omits locked tasks"
+    );
+    assert!(
+        flowlist_core::query::view(clear, BuiltinPerspective::Projects, Utc::now())
+            .iter()
+            .all(|group| group.title != "Very Private Project")
+    );
+    // Deleting the clear parent is refused while a locked placeholder is in it.
+    let error = store
+        .execute(Command::DeleteFolder { id: outer.clone() })
+        .unwrap_err();
+    assert!(error.to_string().contains("locked"), "{error}");
+    assert!(store.db().folders.contains_key(&outer));
+
+    // Privacy setting off removes clear titles from data and history.
+    store.unlock("passphrase123").unwrap();
+    assert!(store.set_public_locked_names(true).unwrap());
+    let text = std::fs::read_to_string(paths.data()).unwrap();
+    assert!(text.contains("Secret Folder"));
+    assert!(!text.contains("Very Private Project"));
+    assert!(store.set_public_locked_names(false).unwrap());
+    let text = std::fs::read_to_string(paths.data()).unwrap();
+    assert!(!text.contains("Secret Folder"));
+    // Turning names on while locked only works when titles were stored before.
+    store.lock_now().unwrap();
+    assert!(!store.set_public_locked_names(true).unwrap());
+    // Unlocked tasks survive and the locked one is only visible after unlock.
+    assert!(store.db().tasks.contains_key(&public));
+    assert!(!store.db().tasks.contains_key(&hidden));
+    drop(store);
+
+    // A fresh process starts locked and cannot see the private project.
+    let mut fresh = Store::open(paths.clone()).unwrap();
+    assert!(!fresh.is_unlocked());
+    assert!(fresh.db().projects.get(&project).is_none());
+    assert!(fresh.unlock("passphrase123").is_ok());
+    assert_eq!(fresh.db().tasks[&hidden].title, "Private action");
+
+    // Full JSON export carries ciphertext, never plaintext; importing it
+    // replaces the library with the same vault.
+    let exported = fresh.export_json().unwrap();
+    assert!(!exported.contains("Private action"));
+    assert!(exported.contains("\"vault\""));
+    let parsed = flowlist_core::export::from_json_file(&exported).unwrap();
+    assert!(parsed.vault.is_some());
+    let (_dir2, paths2) = setup();
+    let mut other = Store::open(paths2.clone()).unwrap();
+    other.import_data_file(parsed).unwrap();
+    assert!(!other.is_unlocked());
+    assert!(other.unlock("passphrase123").is_ok());
+    assert!(other.db().projects.contains_key(&project));
+
+    // Repair preserves placeholders on a fresh locked library.
+    let sealed = fresh.sealed_data().unwrap();
+    let mut repaired = flowlist_core::lock::without_locked_placeholders(&sealed.db);
+    let _ = repaired.repair();
+    assert!(repaired.validate().is_ok());
 }

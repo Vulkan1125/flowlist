@@ -1359,8 +1359,10 @@ impl Server {
     fn tool_export(&mut self, args: &Value) -> Result<Value> {
         let format = string_arg(args, "format")?.unwrap_or_else(|| "json".to_string());
         let content = match format.to_lowercase().as_str() {
-            "json" => export::to_json(self.store.db())?,
-            "taskpaper" | "tp" => taskpaper::export(self.store.db()),
+            "json" => self.store.export_json()?,
+            "taskpaper" | "tp" => {
+                taskpaper::export(&self.store.sealed_data()?.db)
+            }
             other => bail!("unknown export format: {other}"),
         };
         Ok(json!({"format": format, "content": content}))
@@ -1380,17 +1382,30 @@ impl Server {
             }
             other => other,
         };
-        let db = match resolved {
-            "json" => export::from_json(&data)?,
-            "taskpaper" | "tp" => taskpaper::import(&data)?,
-            other => bail!("unknown import format: {other}"),
-        };
         let mode = if bool_arg(args, "merge")?.unwrap_or(false) {
             ImportMode::Merge
         } else {
             ImportMode::Replace
         };
-        let outcome = self.store.execute(CoreCommand::Import { db, mode })?;
+        let outcome = if resolved == "json" {
+            let file = export::from_json_file(&data)?;
+            if file.vault.is_some() {
+                if mode == ImportMode::Merge {
+                    bail!("Importing a locked library in merge mode is not supported; use replace.");
+                }
+                self.store.import_data_file(file)?
+            } else {
+                self.store.execute(CoreCommand::Import {
+                    db: file.db,
+                    mode,
+                })?
+            }
+        } else if resolved == "taskpaper" || resolved == "tp" {
+            let db = taskpaper::import(&data)?;
+            self.store.execute(CoreCommand::Import { db, mode })?
+        } else {
+            bail!("unknown import format: {resolved}")
+        };
         Ok(json!({
             "label": outcome.label,
             "message": outcome.message,

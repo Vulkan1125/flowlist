@@ -393,6 +393,29 @@ impl FlowlistApp {
     }
 
     pub(super) fn sidebar_activate(&mut self, target: SidebarTarget, cx: &mut Context<Self>) {
+        let placeholder = {
+            let db = self.store.db();
+            match &target {
+                SidebarTarget::Folder(id) => {
+                    db.locked.contains(&ContainerId::Folder(id.clone()))
+                        && !db.folders.contains_key(id)
+                }
+                SidebarTarget::Project(id) => {
+                    db.locked.contains(&ContainerId::Project(id.clone()))
+                        && !db.projects.contains_key(id)
+                }
+                _ => false,
+            }
+        };
+        if placeholder {
+            let container = match &target {
+                SidebarTarget::Folder(id) => ContainerId::Folder(id.clone()),
+                SidebarTarget::Project(id) => ContainerId::Project(id.clone()),
+                _ => unreachable!("only folders and projects can be locked"),
+            };
+            self.open_modal(modals::Modal::unlock(Some(container)), cx);
+            return;
+        }
         self.sidebar_selection.clear();
         let view = match &target {
             SidebarTarget::Builtin(perspective) => View::Builtin(*perspective),
@@ -601,8 +624,49 @@ impl FlowlistApp {
             && target_focus
                 .as_ref()
                 .is_some_and(|target| self.sidebar_selection.contains(target));
+        let locked_placeholder = match &target {
+            SidebarTarget::Folder(id) => {
+                db.locked.contains(&ContainerId::Folder(id.clone()))
+                    && !db.folders.contains_key(id)
+            }
+            SidebarTarget::Project(id) => {
+                db.locked.contains(&ContainerId::Project(id.clone()))
+                    && !db.projects.contains_key(id)
+            }
+            _ => false,
+        };
 
-        if multi {
+        if locked_placeholder {
+            let unlock_target = match &target {
+                SidebarTarget::Folder(id) => Some(ContainerId::Folder(id.clone())),
+                SidebarTarget::Project(id) => Some(ContainerId::Project(id.clone())),
+                _ => None,
+            };
+            items.push(self.sidebar_menu_item(
+                "menu-unlock-item".to_string(),
+                "Unlock…",
+                false,
+                false,
+                cx,
+                move |this, cx| {
+                    this.open_modal(modals::Modal::unlock(unlock_target.clone()), cx);
+                },
+            ));
+            items.push(self.sidebar_menu_divider());
+            items.push(self.sidebar_menu_item(
+                "menu-reset-lock".to_string(),
+                "Reset lock…",
+                true,
+                false,
+                cx,
+                |this, cx| {
+                    this.modal = Some(modals::Modal::ResetLock);
+                    this.modal_focus = 0;
+                    this.modal_error = None;
+                    cx.notify();
+                },
+            ));
+        } else if multi {
             let selection = self.sidebar_selection.clone();
             let count = selection.len();
             let projects: Vec<ProjectId> = selection
@@ -902,6 +966,35 @@ impl FlowlistApp {
                         }
                     },
                 ));
+                let lock_container = ContainerId::Folder(id.clone());
+                if db.locked.contains(&lock_container) && db.folders.contains_key(&id) {
+                    items.push(self.sidebar_menu_item(
+                        "menu-lock-now".to_string(),
+                        "Lock now",
+                        false,
+                        false,
+                        cx,
+                        |this, cx| {
+                            if let Err(error) = this.lock_vault_now(cx) {
+                                this.toast = Some(error);
+                            }
+                            cx.notify();
+                        },
+                    ));
+                } else if !db.locked.contains(&lock_container) {
+                    let target_lock = lock_container.clone();
+                    items.push(self.sidebar_menu_item(
+                        "menu-lock-folder".to_string(),
+                        "Lock…",
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| {
+                            let modal = modals::Modal::lock_setup(this, target_lock.clone());
+                            this.open_modal(modal, cx);
+                        },
+                    ));
+                }
                 items.push(self.sidebar_menu_divider());
                 items.push(self.sidebar_menu_item(
                     "menu-new-project-here".to_string(),
@@ -1053,6 +1146,35 @@ impl FlowlistApp {
                         }
                     },
                 ));
+                let lock_container = ContainerId::Project(id.clone());
+                if db.locked.contains(&lock_container) && db.projects.contains_key(&id) {
+                    items.push(self.sidebar_menu_item(
+                        "menu-lock-now".to_string(),
+                        "Lock now",
+                        false,
+                        false,
+                        cx,
+                        |this, cx| {
+                            if let Err(error) = this.lock_vault_now(cx) {
+                                this.toast = Some(error);
+                            }
+                            cx.notify();
+                        },
+                    ));
+                } else if !db.locked.contains(&lock_container) {
+                    let target_lock = lock_container.clone();
+                    items.push(self.sidebar_menu_item(
+                        "menu-lock-project".to_string(),
+                        "Lock…",
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| {
+                            let modal = modals::Modal::lock_setup(this, target_lock.clone());
+                            this.open_modal(modal, cx);
+                        },
+                    ));
+                }
                 items.push(self.sidebar_menu_divider());
                 for option in ProjectStatus::ALL {
                     let status_id = id.clone();
@@ -1387,9 +1509,11 @@ impl FlowlistApp {
             library_rows.iter().any(|row| match &row.container {
                 ContainerId::Folder(id) => !sidebar.is_hidden(&format!("folder:{id}")),
                 ContainerId::Project(id) => {
-                    db.projects
-                        .get(id)
-                        .is_some_and(|project| !project.is_archived())
+                    (db.locked.contains(&ContainerId::Project(id.clone()))
+                        || db
+                            .projects
+                            .get(id)
+                            .is_some_and(|project| !project.is_archived()))
                         && !sidebar.is_hidden(&format!("project:{id}"))
                 }
             })
@@ -1923,6 +2047,81 @@ impl FlowlistApp {
             .child(row)
     }
 
+    fn locked_container_row(
+        &self,
+        container: &ContainerId,
+        depth: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = self.theme;
+        let key = match container {
+            ContainerId::Folder(id) => format!("folder:{id}"),
+            ContainerId::Project(id) => format!("project:{id}"),
+        };
+        let unlock_container = container.clone();
+        let label = if self.locked_show_names
+            && let Some(name) = self.store.public_locked_name(container)
+        {
+            name.to_string()
+        } else {
+            match container {
+                ContainerId::Folder(_) => "Locked folder".to_string(),
+                ContainerId::Project(_) => "Locked project".to_string(),
+            }
+        };
+        let target = match container {
+            ContainerId::Folder(id) => SidebarTarget::Folder(id.clone()),
+            ContainerId::Project(id) => SidebarTarget::Project(id.clone()),
+        };
+        let cursor = self.sidebar_cursor_is(&target);
+        let row = div()
+            .id(super::sid(format!("sidebar-{}", key)))
+            .flex()
+            .items_center()
+            .gap_2()
+            .h(px(26.))
+            .mx_2()
+            .pl(px(20.0 + depth as f32 * 14.0))
+            .pr_2()
+            .rounded_md()
+            .text_color(theme.text_dim)
+            .cursor_pointer()
+            .when(cursor, |this| this.bg(theme.hover))
+            .hover(|style| style.bg(theme.hover).text_color(theme.text))
+            .flow_tip(self, cx, theme, "Locked · click to unlock")
+            .child(self.measured(
+                key.clone(),
+                div()
+                    .w(px(16.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icons::icon(Icon::Lock, 13.0, theme.text_faint)),
+            ))
+            .child(self.row_name(label))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.open_modal(
+                    modals::Modal::unlock(Some(unlock_container.clone())),
+                    cx,
+                );
+            }));
+        let row = div()
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
+                    this.open_sidebar_menu(target.clone(), event.position, cx);
+                }),
+            )
+            .on_drag_move::<DragProject>(cx.listener(|this, _, _, cx| {
+                this.set_drag_target(None, cx);
+            }))
+            .on_drag_move::<DragFolder>(cx.listener(|this, _, _, cx| {
+                this.set_drag_target(None, cx);
+            }))
+            .child(row);
+        self.row_box(key, row).into_any_element()
+    }
+
     fn container_rows(
         &self,
         parent: Option<FolderId>,
@@ -1938,6 +2137,11 @@ impl FlowlistApp {
                 ContainerId::Folder(id) => {
                     let key = format!("folder:{id}");
                     if sidebar.is_hidden(&key) {
+                        continue;
+                    }
+                    let container_id = ContainerId::Folder(id.clone());
+                    if db.locked.contains(&container_id) && !db.folders.contains_key(&id) {
+                        rows.push(self.locked_container_row(&container_id, depth, cx));
                         continue;
                     }
                     // Folders start folded on every launch; opening one is a
@@ -2083,6 +2287,16 @@ impl FlowlistApp {
                             ),
                         )
                         .child(self.row_name(name))
+                        .when(
+                            db.locked.contains(&ContainerId::Folder(id.clone())),
+                            |this| {
+                                this.child(icons::icon(
+                                    Icon::LockOpen,
+                                    11.0,
+                                    self.theme.accent,
+                                ))
+                            },
+                        )
                         .when(focus_selected, |this| {
                             this.child(
                                 div()
@@ -2177,6 +2391,13 @@ impl FlowlistApp {
                     }
                 }
                 ContainerId::Project(id) => {
+                    let container_id = ContainerId::Project(id.clone());
+                    if db.locked.contains(&container_id) && !db.projects.contains_key(&id) {
+                        if !sidebar.is_hidden(&format!("project:{id}")) {
+                            rows.push(self.locked_container_row(&container_id, depth, cx));
+                        }
+                        continue;
+                    }
                     let Some(project) = db.projects.get(&id) else {
                         continue;
                     };
@@ -2258,6 +2479,16 @@ impl FlowlistApp {
                             ),
                         ))
                         .child(self.row_name(project.name.clone()))
+                        .when(
+                            db.locked.contains(&ContainerId::Project(id.clone())),
+                            |this| {
+                                this.child(icons::icon(
+                                    Icon::LockOpen,
+                                    11.0,
+                                    self.theme.accent,
+                                ))
+                            },
+                        )
                         .when(focus_selected, |this| {
                             this.child(
                                 div()

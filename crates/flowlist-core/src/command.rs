@@ -1983,6 +1983,11 @@ impl Command {
                 });
             }
             Command::DeleteProject { id } => {
+                if db.locked.contains(&crate::ids::ContainerId::Project(id.clone())) {
+                    return Err(Error::invalid(
+                        "Unlock this project before deleting it",
+                    ));
+                }
                 let name = db.project(&id)?.name.clone();
                 let trashed = trash_project(db, &id, at);
                 db.touch();
@@ -2062,6 +2067,14 @@ impl Command {
             }
             Command::DeleteFolder { id } => {
                 db.folder(&id)?;
+                if crate::lock::container_contains_locked(
+                    db,
+                    &crate::ids::ContainerId::Folder(id.clone()),
+                ) {
+                    return Err(Error::invalid(
+                        "Unlock locked items inside this folder before deleting it",
+                    ));
+                }
                 // A folder owns everything below it, so deleting one takes its
                 // nested folders and their projects with it. Tasks inside those
                 // projects move to Trash, the same as deleting a project on its
@@ -2230,6 +2243,26 @@ impl Command {
                 ));
             }
             Command::DeleteContainers { projects, folders } => {
+                for folder in &folders {
+                    if crate::lock::container_contains_locked(
+                        db,
+                        &crate::ids::ContainerId::Folder(folder.clone()),
+                    ) {
+                        return Err(Error::invalid(
+                            "Unlock locked items inside the selected items before deleting them",
+                        ));
+                    }
+                }
+                for project in &projects {
+                    if crate::lock::container_contains_locked(
+                        db,
+                        &crate::ids::ContainerId::Project(project.clone()),
+                    ) {
+                        return Err(Error::invalid(
+                            "Unlock the selected locked items before deleting them",
+                        ));
+                    }
+                }
                 let selected_folders: Vec<FolderId> = folders
                     .iter()
                     .filter(|id| db.folders.contains_key(*id))

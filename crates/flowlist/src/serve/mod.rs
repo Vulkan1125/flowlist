@@ -1013,7 +1013,7 @@ fn live_snapshot(shared: &Shared) -> Result<Value> {
         "schema_version": flowlist_core::persist::SCHEMA_VERSION,
         "generated_at": now().to_rfc3339(),
         "history": history_json(&store),
-        "db": store.data().db,
+        "db": flowlist_core::lock::without_locked_placeholders(&store.data().db),
     }))
 }
 
@@ -1039,7 +1039,7 @@ fn history(shared: &Shared, undo: bool) -> Response {
                 "label": outcome.label,
                 "revision": store.revision(),
                 "history": history_json(&store),
-                "db": store.data().db,
+                "db": flowlist_core::lock::without_locked_placeholders(&store.data().db),
             }),
         ),
         Err(error) => Response::json(
@@ -1153,7 +1153,9 @@ fn ops(request: &Request, shared: &Shared) -> Response {
 
     let revision = store.revision();
     let db = if body.snapshot.unwrap_or(true) {
-        Some(store.data().db.clone())
+        Some(flowlist_core::lock::without_locked_placeholders(
+            &store.data().db,
+        ))
     } else {
         None
     };

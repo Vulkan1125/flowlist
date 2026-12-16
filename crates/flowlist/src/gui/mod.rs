@@ -13,7 +13,6 @@ mod emoji;
 mod favicon;
 mod hotkey;
 mod i18n;
-mod secrets;
 mod icons;
 mod inspector;
 mod media;
@@ -874,6 +873,13 @@ pub struct FlowlistApp {
     /// Optional archive cleanup rules, per device.
     cleanup_projects_days: Option<u32>,
     cleanup_tasks_days: Option<u32>,
+    /// Privacy preferences for locked folders and projects, per device.
+    locked_show_names: bool,
+    locked_notify_tasks: bool,
+    lock_auto_minutes: u32,
+    vault_quick_unlock: bool,
+    /// Last user activity while the vault is unlocked, for auto-lock.
+    vault_active_at: Option<Instant>,
     /// Whether the native blur view has been hidden for solid chrome.
     blur_view_hidden: bool,
     /// The palette last pushed as the native solid window background.
@@ -1162,6 +1168,10 @@ pub struct FlowlistApp {
     command_error: Option<String>,
     /// A refusal shown inside the open sheet, under its title.
     modal_error: Option<String>,
+    /// Which secret field in the open modal (if any) shows its characters.
+    modal_secret_reveal: Option<usize>,
+    /// Inline validation error attached to one modal field.
+    modal_field_error: Option<(usize, String)>,
     /// A date warning shown under the inspector field that caused it.
     date_error: Option<(TaskId, DateField, String)>,
     /// The multi-task inspector's staged values.
@@ -1524,6 +1534,11 @@ impl FlowlistApp {
         let solid_chrome = session.solid_chrome.unwrap_or(false);
         let cleanup_projects_days = session.cleanup_projects_days;
         let cleanup_tasks_days = session.cleanup_tasks_days;
+        let locked_show_names = session.locked_show_names.unwrap_or(false);
+        let locked_notify_tasks = session.locked_notify.unwrap_or(false);
+        let lock_auto_minutes = session.lock_auto_minutes.unwrap_or(15);
+        let vault_quick_unlock =
+            session.vault_quick_unlock.unwrap_or(cfg!(target_os = "macos"));
         let (theme_kind, theme_appearance) = session.theme_choice();
         let plain_accent_light = session.plain_accent(theme::Appearance::Light);
         let plain_accent_dark = session.plain_accent(theme::Appearance::Dark);
@@ -1651,9 +1666,7 @@ impl FlowlistApp {
                         notifications::refresh_permission();
                     }
                     if this.store.reload_if_changed().unwrap_or(false) {
-                        this.prune_selection();
-                        this.prune_focus();
-                        cx.notify();
+                        this.after_vault_changed(cx);
                     }
                     if this.calendar_events_enabled
                         || matches!(this.modal, Some(modals::Modal::Settings { .. }))
@@ -1667,6 +1680,18 @@ impl FlowlistApp {
                     this.poll_remote_reminder_dismissals(cx);
                     if run_cleanup && this.run_archive_cleanup_rules(false) {
                         cx.notify();
+                    }
+                    if this.store.is_unlocked() && this.lock_auto_minutes > 0 {
+                        let idle = this.vault_active_at.map_or(false, |at| {
+                            at.elapsed()
+                                >= std::time::Duration::from_secs(
+                                    u64::from(this.lock_auto_minutes) * 60,
+                                )
+                        });
+                        if idle && this.lock_vault_now(cx).is_ok() {
+                            this.toast = Some("Locked items locked automatically".to_string());
+                            cx.notify();
+                        }
                     }
                 });
                 if alive.is_err() {
@@ -1691,6 +1716,11 @@ impl FlowlistApp {
             solid_chrome,
             cleanup_projects_days,
             cleanup_tasks_days,
+            locked_show_names,
+            locked_notify_tasks,
+            lock_auto_minutes,
+            vault_quick_unlock,
+            vault_active_at: None,
             blur_view_hidden: false,
             solid_bg: None,
             app_icon,
@@ -1942,6 +1972,8 @@ impl FlowlistApp {
             pending_modal: None,
             command_error: None,
             modal_error: None,
+            modal_secret_reveal: None,
+            modal_field_error: None,
             date_error: None,
             batch_draft: BatchDraft::default(),
             batch_editing: None,
@@ -2172,7 +2204,10 @@ impl FlowlistApp {
         if self.notified_revision == Some(revision) {
             return;
         }
-        let count = notifications::schedule(self.store.db());
+        let count = notifications::schedule_with_locked(
+            self.store.db(),
+            self.locked_notify_tasks,
+        );
         self.notified_revision = Some(revision);
         if self.notification_scheduled != count {
             self.notification_scheduled = count;
@@ -2275,6 +2310,11 @@ impl FlowlistApp {
             let db = self.store.db();
             for task in db.tasks.values() {
                 if task.completed || task.is_trashed() {
+                    continue;
+                }
+                if !self.locked_notify_tasks
+                    && flowlist_core::lock::task_is_locked(db, &task.id)
+                {
                     continue;
                 }
                 let stamps = db.fullscreen_reminder_stamps(&task.id);
@@ -2457,6 +2497,53 @@ impl FlowlistApp {
         cx.activate(true);
     }
 
+    /// Lock the vault in this window and return to a safe view if the current
+    /// project or folder is now hidden.
+    pub(super) fn lock_vault_now(&mut self, cx: &mut Context<Self>) -> std::result::Result<(), String> {
+        if self.store.is_unlocked() && self.locked_show_names {
+            let _ = self.store.set_public_locked_names(true);
+        }
+        self.store.lock_now().map_err(|error| plain_error(error))?;
+        self.vault_active_at = None;
+        self.after_vault_changed(cx);
+        Ok(())
+    }
+
+    /// Drop selections, focus targets and the current view when locking or
+    /// resetting the vault removed them. Keeps the app on a visible surface.
+    pub(super) fn after_vault_changed(&mut self, cx: &mut Context<Self>) {
+        self.prune_selection();
+        self.prune_focus();
+        if !view_exists(self.store.db(), &self.view) {
+            self.view = View::Builtin(BuiltinPerspective::Inbox);
+            self.inspector_project = None;
+        }
+        self.nearby_tag = None;
+        self.nearby_center = None;
+        // The map snapshot may have used tasks that are now hidden.
+        self.invalidate_nearby_map();
+        cx.notify();
+    }
+
+    /// Save the current vault key to the platform store after a successful
+    /// passphrase/recovery unlock, when quick unlock is enabled.
+    pub(super) fn remember_vault_key(&self) {
+        if !self.vault_quick_unlock {
+            return;
+        }
+        if let Some(key) = self.store.vault_key() {
+            let root = &self.store.paths().root;
+            if let Err(error) = crate::secrets::set_vault_key(root, &key.to_base64()) {
+                eprintln!("Flowlist could not remember the vault key: {error}");
+            }
+        }
+    }
+
+    pub(super) fn forget_vault_key(&self) {
+        crate::secrets::delete_vault_key(&self.store.paths().root);
+        crate::secrets::clear_cli_session(&self.store.paths().root);
+    }
+
     fn save_session(&self) {
         let session = Session {
             view: Some(self.view.key()),
@@ -2468,6 +2555,10 @@ impl FlowlistApp {
             solid_chrome: Some(self.solid_chrome),
             cleanup_projects_days: self.cleanup_projects_days,
             cleanup_tasks_days: self.cleanup_tasks_days,
+            locked_show_names: Some(self.locked_show_names),
+            locked_notify: Some(self.locked_notify_tasks),
+            lock_auto_minutes: Some(self.lock_auto_minutes),
+            vault_quick_unlock: Some(self.vault_quick_unlock),
             plain_accent_light: self.plain_accent_light.map(theme::hex),
             plain_accent_dark: self.plain_accent_dark.map(theme::hex),
             window: self.window_size,
@@ -3535,6 +3626,9 @@ impl FlowlistApp {
     fn handle_quick_open_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let stroke = &event.keystroke;
         let mods = stroke.modifiers;
+        if self.store.is_unlocked() {
+            self.vault_active_at = Some(Instant::now());
+        }
         if command_modifier(&mods) && stroke.key == "o" {
             self.close_quick_open(cx);
             return;
@@ -3954,6 +4048,9 @@ impl FlowlistApp {
     // ------------------------------------------------------------ commands
 
     fn execute(&mut self, command: Command) -> Option<Outcome> {
+        if self.store.is_unlocked() {
+            self.vault_active_at = Some(Instant::now());
+        }
         match self.store.execute(command) {
             Ok(outcome) => {
                 self.command_error = None;
@@ -7769,6 +7866,8 @@ impl FlowlistApp {
             self.traffic_lights_on_open = None;
         }
         self.modal = Some(modal);
+        self.modal_secret_reveal = None;
+        self.modal_field_error = None;
         self.modal_focus = 0;
         self.view_menu = None;
         self.view_menu_cursor = 0;
@@ -7812,6 +7911,20 @@ impl FlowlistApp {
     }
 
     fn close_modal(&mut self, cx: &mut Context<Self>) {
+        // Cancelling a recovery sheet aborts the vault change it belongs to;
+        // nothing was persisted yet. This also covers Esc and the close button.
+        let recovery_origin = match &self.modal {
+            Some(modals::Modal::RecoveryKey { origin, .. }) => Some(*origin),
+            _ => None,
+        };
+        if let Some(origin) = recovery_origin {
+            match origin {
+                modals::RecoveryKeyOrigin::FirstLock => self.store.cancel_prepared_lock(),
+                modals::RecoveryKeyOrigin::Regenerated => {
+                    self.store.cancel_prepared_recovery()
+                }
+            }
+        }
         if let Some((light, dark)) = self.accent_on_open.take() {
             self.plain_accent_light = light;
             self.plain_accent_dark = dark;
@@ -7823,6 +7936,8 @@ impl FlowlistApp {
             self.traffic_lights_visible = visible;
         }
         self.modal = None;
+        self.modal_secret_reveal = None;
+        self.modal_field_error = None;
         self.modal_focus = 0;
         self.settings_language_open = false;
         self.settings_language_anchor.set(None);
@@ -7925,7 +8040,7 @@ impl FlowlistApp {
         cx.notify();
         let (sender, receiver) = futures::channel::oneshot::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(secrets::delete(provider.account()));
+            let _ = sender.send(crate::secrets::delete(provider.account()));
         });
         cx.spawn(async move |this, cx| {
             let result = receiver
@@ -8070,7 +8185,7 @@ impl FlowlistApp {
             let (sender, receiver) = futures::channel::oneshot::channel();
             let key_to_store = key.clone();
             std::thread::spawn(move || {
-                let _ = sender.send(secrets::set(provider.account(), &key_to_store));
+                let _ = sender.send(crate::secrets::set(provider.account(), &key_to_store));
             });
             let save_result = receiver
                 .await
@@ -8103,7 +8218,7 @@ impl FlowlistApp {
                             app.nearby_key_feedback = Some((
                                 provider,
                                 true,
-                                format!("Key saved in {}.", secrets::STORE_LABEL),
+                                format!("Key saved in {}.", crate::secrets::STORE_LABEL),
                             ));
                             if commit_after {
                                 app.commit_modal(cx);
@@ -8151,6 +8266,17 @@ impl FlowlistApp {
             }
             return;
         }
+        // The recovery sheet's Done stays quiet until the key is acknowledged
+        // (or saved, which ticks the box). Return does nothing until then.
+        if matches!(
+            self.modal,
+            Some(modals::Modal::RecoveryKey {
+                acknowledged: false,
+                ..
+            })
+        ) {
+            return;
+        }
         let Some(modal) = self.modal.take() else {
             return;
         };
@@ -8167,7 +8293,7 @@ impl FlowlistApp {
         self.view_menu_cursor = 0;
         self.command_error = None;
         let result = self
-            .apply_modal(&modal)
+            .apply_modal(&modal, cx)
             .and_then(|()| match self.command_error.take() {
                 Some(error) => Err(error),
                 None => Ok(()),
@@ -8193,7 +8319,12 @@ impl FlowlistApp {
             }
             Err(message) => {
                 self.modal = Some(modal);
-                self.modal_error = Some(message);
+                if let Some((index, _)) = &self.modal_field_error {
+                    self.modal_focus = *index;
+                    self.modal_error = None;
+                } else {
+                    self.modal_error = Some(message);
+                }
                 self.toast = None;
                 self.focus = FocusArea::Modal;
             }
@@ -8201,7 +8332,60 @@ impl FlowlistApp {
         cx.notify();
     }
 
-    fn apply_modal(&mut self, modal: &modals::Modal) -> std::result::Result<(), String> {
+    /// After a successful unlock from a locked sidebar row, open that folder
+    /// or project. Unlocks started from Settings have no target and stay put.
+    pub(super) fn navigate_after_unlock(
+        &mut self,
+        target: Option<ContainerId>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(target) = target else {
+            return;
+        };
+        let view = match &target {
+            ContainerId::Folder(id) => View::Folder(id.clone()),
+            ContainerId::Project(id) => View::Project(id.clone()),
+        };
+        if !view_exists(self.store.db(), &view) {
+            return;
+        }
+        let sidebar_target = match target {
+            ContainerId::Folder(id) => sidebar::SidebarTarget::Folder(id),
+            ContainerId::Project(id) => sidebar::SidebarTarget::Project(id),
+        };
+        self.sidebar_selection.clear();
+        self.sidebar_cursor = Some(sidebar_target);
+        self.set_view(view);
+        cx.notify();
+    }
+
+    pub(super) fn try_quick_unlock(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> std::result::Result<(), String> {
+        let encoded = crate::secrets::vault_key(&self.store.paths().root)
+            .ok_or_else(|| "No quick unlock key is saved on this device. Use the passphrase.".to_string())?;
+        let key = flowlist_core::vault::VaultKey::from_base64(&encoded)
+            .map_err(plain_error)?;
+        self.store
+            .unlock_with_key(&key)
+            .map_err(|error| error.to_string())?;
+        self.vault_active_at = Some(Instant::now());
+        if self.locked_show_names {
+            let _ = self.store.set_public_locked_names(true);
+        }
+        self.after_vault_changed(cx);
+        self.notified_revision = None;
+        self.calendar_last_refresh = None;
+        Ok(())
+    }
+
+    fn apply_modal(
+        &mut self,
+        modal: &modals::Modal,
+        cx: &mut Context<Self>,
+    ) -> std::result::Result<(), String> {
+        self.modal_field_error = None;
         match modal {
             modals::Modal::Rename { entity, name } => {
                 let name = name.text().trim().to_string();
@@ -9079,6 +9263,231 @@ impl FlowlistApp {
                     },
                 });
             }
+            modals::Modal::LockSetup {
+                target,
+                passphrase,
+                confirm,
+                first_lock,
+                needs_unlock,
+            } => {
+                let pass = passphrase.text().to_string();
+                if *first_lock {
+                    if pass.is_empty() {
+                        let message = "Enter a passphrase.".to_string();
+                        self.modal_field_error = Some((0, message.clone()));
+                        return Err(message);
+                    }
+                    if pass.chars().count() < 8 {
+                        let message = "Passphrase must be at least 8 characters.".to_string();
+                        self.modal_field_error = Some((0, message.clone()));
+                        return Err(message);
+                    }
+                    if pass != confirm.text() {
+                        let message = "Passphrases don’t match.".to_string();
+                        self.modal_field_error = Some((1, message.clone()));
+                        return Err(message);
+                    }
+                    if let Err(error) = flowlist_core::vault::check_passphrase(&pass) {
+                        let message = plain_error(error);
+                        self.modal_field_error = Some((0, message.clone()));
+                        return Err(message);
+                    }
+                    // Prepare the vault but write nothing until the recovery
+                    // key has been acknowledged on the next sheet.
+                    match self.store.prepare_first_lock(
+                        target.clone(),
+                        &pass,
+                        self.locked_show_names,
+                    ) {
+                        Ok(prepared) => {
+                            self.pending_modal = Some(modals::Modal::RecoveryKey {
+                                code: prepared.recovery_key,
+                                acknowledged: false,
+                                copied: false,
+                                origin: modals::RecoveryKeyOrigin::FirstLock,
+                            });
+                            return Ok(());
+                        }
+                        Err(error) => {
+                            let message = plain_error(error);
+                            self.modal_error = Some(message.clone());
+                            return Err(message);
+                        }
+                    }
+                }
+                let outcome = if *needs_unlock {
+                    if pass.is_empty() {
+                        let message = "Enter your passphrase.".to_string();
+                        self.modal_field_error = Some((0, message.clone()));
+                        return Err(message);
+                    }
+                    if let Err(error) = self.store.unlock(&pass) {
+                        let message =
+                            "That passphrase isn’t correct. Try again or use the recovery key."
+                                .to_string();
+                        let _ = error;
+                        self.modal_field_error = Some((0, message.clone()));
+                        return Err(message);
+                    }
+                    match self.store.lock_item_with_names(
+                        target.clone(),
+                        None,
+                        self.locked_show_names,
+                    ) {
+                        Ok(outcome) => outcome,
+                        Err(error) => {
+                            let message = plain_error(error);
+                            self.modal_error = Some(message.clone());
+                            return Err(message);
+                        }
+                    }
+                } else {
+                    match self.store.lock_item_with_names(
+                        target.clone(),
+                        None,
+                        self.locked_show_names,
+                    ) {
+                        Ok(outcome) => outcome,
+                        Err(error) => {
+                            let message = plain_error(error);
+                            self.modal_error = Some(message.clone());
+                            return Err(message);
+                        }
+                    }
+                };
+                self.vault_active_at = None;
+                self.after_vault_changed(cx);
+                self.notified_revision = None;
+                self.calendar_last_refresh = None;
+                if let Some(code) = outcome.recovery_key {
+                    self.pending_modal = Some(modals::Modal::RecoveryKey {
+                        code,
+                        acknowledged: false,
+                        copied: false,
+                        origin: modals::RecoveryKeyOrigin::FirstLock,
+                    });
+                } else {
+                    self.toast = Some("Locked. Unlock to see it again.".to_string());
+                }
+            }
+            modals::Modal::Unlock {
+                input,
+                recovery,
+                target,
+            } => {
+                let target = target.clone();
+                let secret = input.text().to_string();
+                if secret.trim().is_empty() {
+                    let message = if *recovery {
+                        "Enter the recovery key.".to_string()
+                    } else {
+                        "Enter your passphrase.".to_string()
+                    };
+                    self.modal_field_error = Some((0, message.clone()));
+                    return Err(message);
+                }
+                let result = if *recovery {
+                    self.store.unlock_recovery(secret.trim())
+                } else {
+                    self.store.unlock(&secret)
+                };
+                if let Err(error) = result {
+                    let _ = error;
+                    let message = if *recovery {
+                        "That recovery key isn’t valid. Check it and try again.".to_string()
+                    } else {
+                        "That passphrase isn’t correct. Try again or use the recovery key."
+                            .to_string()
+                    };
+                    self.modal_field_error = Some((0, message.clone()));
+                    return Err(message);
+                }
+                self.vault_active_at = Some(Instant::now());
+                if self.locked_show_names {
+                    let _ = self.store.set_public_locked_names(true);
+                }
+                self.remember_vault_key();
+                self.after_vault_changed(cx);
+                self.navigate_after_unlock(target, cx);
+                self.notified_revision = None;
+                self.calendar_last_refresh = None;
+            }
+            modals::Modal::RecoveryKey {
+                acknowledged,
+                origin,
+                ..
+            } => {
+                if !acknowledged {
+                    return Err("Confirm that you saved the recovery key".to_string());
+                }
+                match origin {
+                    modals::RecoveryKeyOrigin::FirstLock => {
+                        self.store.commit_prepared_lock().map_err(plain_error)?;
+                        self.vault_active_at = None;
+                        self.after_vault_changed(cx);
+                        self.notified_revision = None;
+                        self.calendar_last_refresh = None;
+                        self.toast = Some("Locked. Unlock to see it again.".to_string());
+                    }
+                    modals::RecoveryKeyOrigin::Regenerated => {
+                        self.store
+                            .commit_prepared_recovery()
+                            .map_err(plain_error)?;
+                        self.toast = Some("Recovery key updated".to_string());
+                    }
+                }
+            }
+            modals::Modal::ChangePassphrase { new, confirm } => {
+                let next = new.text().to_string();
+                if next.is_empty() {
+                    let message = "Enter a new passphrase.".to_string();
+                    self.modal_field_error = Some((0, message.clone()));
+                    return Err(message);
+                }
+                if next.chars().count() < 8 {
+                    let message = "Passphrase must be at least 8 characters.".to_string();
+                    self.modal_field_error = Some((0, message.clone()));
+                    return Err(message);
+                }
+                if next != confirm.text() {
+                    let message = "Passphrases don’t match.".to_string();
+                    self.modal_field_error = Some((1, message.clone()));
+                    return Err(message);
+                }
+                if let Err(error) = flowlist_core::vault::check_passphrase(&next) {
+                    let message = plain_error(error);
+                    self.modal_field_error = Some((0, message.clone()));
+                    return Err(message);
+                }
+                if let Err(error) = self.store.change_passphrase(&next) {
+                    let message = plain_error(error);
+                    self.modal_error = Some(message.clone());
+                    return Err(message);
+                }
+                self.toast = Some("Passphrase changed".to_string());
+            }
+            modals::Modal::ResetLock => {
+                self.store
+                    .reset_lock()
+                    .map_err(plain_error)?;
+                self.forget_vault_key();
+                self.vault_active_at = None;
+                self.after_vault_changed(cx);
+                self.notified_revision = None;
+                self.calendar_last_refresh = None;
+                self.toast = Some("Locked items deleted".to_string());
+            }
+            modals::Modal::RemoveLock => {
+                self.store
+                    .remove_lock()
+                    .map_err(plain_error)?;
+                self.forget_vault_key();
+                self.vault_active_at = None;
+                self.after_vault_changed(cx);
+                self.notified_revision = None;
+                self.calendar_last_refresh = None;
+                self.toast = Some("Lock removed".to_string());
+            }
             modals::Modal::Help => {}
             modals::Modal::EmailImport {
                 email,
@@ -9515,6 +9924,7 @@ impl FlowlistApp {
                     "6" => Some(modals::SettingsSection::Trash),
                     "7" => Some(modals::SettingsSection::Mobile),
                     "8" => Some(modals::SettingsSection::About),
+                    "0" => Some(modals::SettingsSection::Privacy),
                     _ => None,
                 };
                 if let (
@@ -9872,6 +10282,9 @@ impl FlowlistApp {
             if let Some(buffer) = self.active_buffer_mut() {
                 match handle_buffer_key(buffer, stroke, paste.as_deref()) {
                     BufferKey::Changed => {
+                        if self.modal_field_error.is_some() {
+                            self.modal_field_error = None;
+                        }
                         self.sync_email_project_menu();
                         self.live_search_on_type(cx);
                         cx.notify();
@@ -11845,6 +12258,14 @@ fn store_warning(store: &Store) -> Option<String> {
     store.warning().map(|warning| warning.to_string())
 }
 
+fn plain_error(error: impl ToString) -> String {
+    let message = error.to_string();
+    message
+        .strip_prefix("Invalid operation: ")
+        .unwrap_or(&message)
+        .to_string()
+}
+
 fn view_exists(db: &Db, view: &View) -> bool {
     match view {
         View::Builtin(_) => true,
@@ -12447,7 +12868,29 @@ impl FlowlistApp {
                 "requests": map.requests,
             })
         };
+        let vault_state = serde_json::json!({
+            "has_vault": self.store.has_vault(),
+            "unlocked": self.store.is_unlocked(),
+            "locked_containers": self
+                .store
+                .data()
+                .db
+                .locked
+                .iter()
+                .map(|container| container.to_string())
+                .collect::<Vec<_>>(),
+            "show_locked_names": self.locked_show_names,
+            "notify_locked": self.locked_notify_tasks,
+            "lock_auto_minutes": self.lock_auto_minutes,
+            "quick_unlock": self.vault_quick_unlock,
+            "public_names": self
+                .store
+                .vault()
+                .map(|vault| vault.public_names.clone())
+                .unwrap_or_default(),
+        });
         let mut state = serde_json::json!({
+            "vault": vault_state,
             "nearby_key": nearby_key,
             "view": self.view.key(),
             "focus_targets": self
@@ -12676,7 +13119,7 @@ impl FlowlistApp {
                     let label = modal.field_label(index);
                     serde_json::json!({
                         "label": label,
-                        "text": if label == "API key" {
+                        "text": if label == "API key" || modal.secret_field(index) {
                             "<redacted>".to_string()
                         } else {
                             modal.field(index).map(|buffer| buffer.text().to_string()).unwrap_or_default()
