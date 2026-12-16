@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use flowlist_core::command::{Command, ImportMode};
+use flowlist_core::db::Db;
 use flowlist_core::ids::TaskId;
 use flowlist_core::paths::DataPaths;
 use flowlist_core::persist::SCHEMA_VERSION;
@@ -53,6 +54,10 @@ enum Request {
         text: String,
         #[serde(default)]
         merge: bool,
+    },
+    Db,
+    Replace {
+        db: Db,
     },
 }
 
@@ -274,6 +279,15 @@ fn handle(request: Request) -> Result<Value, String> {
             }
             Ok(snapshot_json(&state.store))
         }),
+        Request::Db => with_state(|state| {
+            Ok(json!({
+                "db": state.store.data().db,
+            }))
+        }),
+        Request::Replace { db } => with_state(|state| {
+            state.store.replace_synced(db).map_err(error_text)?;
+            Ok(snapshot_json(&state.store))
+        }),
     }
 }
 
@@ -458,4 +472,47 @@ mod tests {
         let merged = call(json!({ "op": "import", "text": data, "merge": true }));
         assert_eq!(merged["db"]["tasks"].as_object().unwrap().len(), 2);
     }
+
+    #[test]
+    fn replace_swaps_in_a_synced_snapshot_and_resets_undo() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("phone").to_string_lossy().to_string();
+        let _ = call(json!({ "op": "open", "path": root }));
+        let created = call(json!({
+            "op": "ops",
+            "ops": [{ "id": "op-1", "text": "On the phone", "task_id": task_id() }],
+            "snapshot": true
+        }));
+        assert_eq!(created["results"][0]["ok"], true);
+        let after_create = call(json!({ "op": "snapshot" }));
+        assert_eq!(after_create["history"]["can_undo"], true);
+
+        let remote_dir = tempfile::tempdir().unwrap();
+        let remote_root = remote_dir.path().join("mac").to_string_lossy().to_string();
+        let _ = call(json!({ "op": "open", "path": remote_root }));
+        let remote = call(json!({
+            "op": "ops",
+            "ops": [{ "id": "op-2", "text": "From the Mac due:tomorrow" }],
+            "snapshot": true
+        }));
+        let remote_db = remote["db"].clone();
+
+        let replaced = call(json!({ "op": "replace", "db": remote_db }));
+        assert!(replaced.get("error").is_none(), "{replaced}");
+        assert_eq!(replaced["history"]["can_undo"], false);
+        let tasks = replaced["db"]["tasks"].as_object().unwrap();
+        assert_eq!(tasks.len(), 1);
+        let title = tasks.values().next().unwrap()["title"].as_str().unwrap();
+        assert_eq!(title, "From the Mac");
+
+        // An empty remote snapshot is valid and clears the phone library.
+        let empty = call(json!({ "op": "replace", "db": {} }));
+        assert!(empty.get("error").is_none(), "{empty}");
+        assert!(empty["db"]["tasks"].as_object().unwrap().is_empty());
+
+        let exported = call(json!({ "op": "db" }));
+        assert!(exported["db"].is_object());
+    }
+
 }

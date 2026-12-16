@@ -2,13 +2,19 @@
 
 ## Unreleased
 
-- **Standalone Android app.** Android now creates and keeps its own on-phone
-  library through a JNI bridge to the shared Rust `flowlist-core`, with no Mac
-  or network required. First launch offers **Use Flowlist on this phone**;
-  connecting to a Mac remains optional companion mode from the same screen.
-  Local libraries keep the same quick-entry parsing, validation, undo history,
-  trash and attachment handling as the desktop. Settings → Library → Backup
-  exports the library as Flowlist JSON and imports a backup or a Mac export.
+- **Standalone Android app with optional Mac sync.** Android now creates and
+  keeps its own on-phone library through a JNI bridge to the shared Rust
+  `flowlist-core`, with no Mac or network required. First launch offers **Use
+  Flowlist on this phone** and an optional **Or sync with a Mac** form; a Mac
+  can also be added later in Settings → Connection. The phone always stays
+  standalone: its edits apply locally right away and queue for the Mac while
+  offline, Mac edits pull in when its library changes, and pairing two
+  libraries that both have data asks whether to merge or choose one side.
+  Disconnecting a Mac keeps the phone library intact, and old paired companion
+  installs migrate to local mirrors automatically. Local libraries keep the
+  same quick-entry parsing, validation, undo history, trash and attachment
+  handling as the desktop. Settings → Library → Backup exports the library as
+  Flowlist JSON and imports a backup or a Mac export.
   Sequential blocked rows are dimmed, locked and name their blocker; On Hold
   projects refuse completion with a clear message and show a stalled marker in
   the project list; Single action projects hide step and subtask controls;

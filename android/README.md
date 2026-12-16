@@ -6,9 +6,9 @@ validation, ordering, undo history, quick-entry parsing and future domain
 features match the desktop, CLI and MCP server. No Mac, account or cloud is
 required.
 
-The older companion mode remains available from first launch (**Or connect to
-a Mac**): the phone can still proxy commands to the Mac's `flowlist serve`
-over Wi-Fi or Tailscale.
+The phone library can optionally sync with a Mac running `flowlist serve`
+over Wi-Fi or Tailscale. The phone stays local-first: every edit lands in its
+own library first and syncs with the Mac when reachable.
 
 ## Build
 
@@ -55,12 +55,21 @@ The core builder also reads `ANDROID_NDK_HOME`, `ANDROID_HOME` or
    the phone's current library; locked vaults still need their original
    passphrase after import.
 
-## Optional Mac connection
+## Optional Mac sync
 
 1. On the Mac: **Settings → Mobile**, turn on **Serve to my phone**. The login
    agent keeps the server running after the window closes.
 2. Note one of the addresses (LAN or Tailscale) and the six-digit code.
-3. On the phone: choose **Or connect to a Mac**, then enter both.
+3. On the phone: use **Or sync with a Mac** on the welcome screen, or later
+   open **Settings → Connection → Sync with a Mac**, then enter both.
+4. The first sync adopts an empty side automatically. When both sides already
+   have data it asks whether to **merge both libraries** or replace one side
+   with the other; the Mac's library snapshot can then be pulled back.
+5. From then on phone edits apply locally immediately and queue for the Mac
+   while offline; Mac edits pull in when the Mac is reachable. **Disconnect
+   Mac** in Settings → Connection revokes the pairing and keeps the phone
+   library unchanged. Existing paired companion installs convert to local
+   mirrors with the same Mac on their first online launch.
 
 ## Layout
 
@@ -81,7 +90,7 @@ The core builder also reads `ANDROID_NDK_HOME`, `ANDROID_HOME` or
   reminders.
 - Full-screen reminders draw over another app: complete, dismiss or snooze from
   the card, optionally pausing media. Tasks due together merge into one card.
-- Cleartext HTTP is enabled for optional LAN companion mode. Tailscale encrypts
+- Cleartext HTTP is enabled for optional LAN Mac sync. Tailscale encrypts
   remote traffic; the bearer token still guards every request.
-- Offline captures get a client-generated ULID, so standalone and companion
-  modes share the same identity rules.
+- Offline captures get a client-generated ULID, so local and synced modes
+  share the same identity rules.

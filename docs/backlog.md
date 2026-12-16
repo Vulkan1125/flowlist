@@ -270,6 +270,13 @@ while CI owns build and test.
 
 ### Phase 6 — Android parity and reminder polish
 
+- [x] **Local-first Android with optional Mac sync** — the phone always keeps
+      its own library; pairing a Mac from welcome or Settings → Connection is
+      optional. Phone edits apply through the local core at once and queue for
+      the Mac while offline; Mac edits pull in when its revision moves; first
+      pairing with data on both sides asks merge / use Mac / use phone; old
+      companion sessions migrate to local mirrors; disconnecting keeps the
+      phone library and works standalone.
 - [x] **Reminder staleness on an idle phone** — the alarm and the reminder
       activity now check the shared dismissal list and the cached task before
       taking the screen, so a Mac complete or snooze can no longer leave an

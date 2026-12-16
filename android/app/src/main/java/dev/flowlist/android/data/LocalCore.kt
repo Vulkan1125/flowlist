@@ -1,6 +1,7 @@
 package dev.flowlist.android.data
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -44,9 +45,33 @@ class LocalApi(val root: String) {
         })
     }
 
-    suspend fun snapshot(): Snapshot = withContext(Dispatchers.IO) {
+    fun snapshotNow(): Snapshot =
         json.decodeFromString(call(buildJsonObject { put("op", "snapshot") }))
+
+    suspend fun snapshot(): Snapshot = withContext(Dispatchers.IO) { snapshotNow() }
+
+    /// The full library database exactly as the Rust core serializes it. Used
+    /// when pushing a whole library to the Mac so fields Android does not edit
+    /// (alerts, locks, repeat details) survive.
+    fun dbJsonNow(): JsonElement {
+        val value = json.parseToJsonElement(call(buildJsonObject { put("op", "db") })).jsonObject
+        return value["db"] ?: throw ApiException("The local library could not be read.")
     }
+
+    suspend fun dbJson(): JsonElement = withContext(Dispatchers.IO) { dbJsonNow() }
+
+    /// Replace the local library with a Mac snapshot. The undo history restarts
+    /// at the synced state.
+    fun replaceNow(db: JsonElement): Snapshot = json.decodeFromString(
+        call(
+            buildJsonObject {
+                put("op", "replace")
+                put("db", db)
+            },
+        ),
+    )
+
+    suspend fun replace(db: JsonElement): Snapshot = withContext(Dispatchers.IO) { replaceNow(db) }
 
     suspend fun ops(ops: List<PendingOp>, baseRevision: Long): OpsResponse = withContext(Dispatchers.IO) {
         val request = buildJsonObject {

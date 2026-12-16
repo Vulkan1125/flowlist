@@ -145,7 +145,9 @@ fun SettingsScreen(
     librarySettings: SettingsDto,
     onLibrarySettings: (SettingsDto) -> Unit,
     onSync: () -> Unit,
-    onSignOut: () -> Unit,
+    onDisconnectMac: () -> Unit,
+    onConnect: (String, String) -> Unit,
+    onConnectAny: (List<String>, String) -> Unit,
     onSaveAllPreference: (Boolean) -> Unit,
     onRemoveAllSaved: () -> Unit,
     onExportLibrary: suspend () -> String?,
@@ -241,7 +243,13 @@ fun SettingsScreen(
                         preferences = preferences,
                         onPreferencesChange = onPreferencesChange,
                     )
-                    SettingsSection.Connection -> ConnectionSettings(state, onSync, onSignOut)
+                    SettingsSection.Connection -> ConnectionSettings(
+                        state = state,
+                        onSync = onSync,
+                        onDisconnectMac = onDisconnectMac,
+                        onConnect = onConnect,
+                        onConnectAny = onConnectAny,
+                    )
                     SettingsSection.About -> AboutSettings(state)
                 }
             }
@@ -337,6 +345,11 @@ private fun summary(
         else -> "On"
     }
     SettingsSection.Connection -> when {
+        state.macPaired -> when {
+            state.syncing -> "Syncing with Mac"
+            state.online -> "Synced with Mac"
+            else -> "On this phone · Mac offline"
+        }
         state.local -> "On this phone"
         state.online -> "Connected"
         else -> "Offline"
@@ -1683,9 +1696,15 @@ private fun BackupSettings(
 }
 
 @Composable
-private fun ConnectionSettings(state: AppState, onSync: () -> Unit, onSignOut: () -> Unit) {
+private fun ConnectionSettings(
+    state: AppState,
+    onSync: () -> Unit,
+    onDisconnectMac: () -> Unit,
+    onConnect: (String, String) -> Unit,
+    onConnectAny: (List<String>, String) -> Unit,
+) {
     val colors = flow
-    var confirm by remember { mutableStateOf(false) }
+    var confirmDisconnect by remember { mutableStateOf(false) }
     if (state.local) {
         SettingsCard("This phone") {
             Text("Local library", style = MaterialTheme.typography.labelLarge, color = colors.ink)
@@ -1697,24 +1716,98 @@ private fun ConnectionSettings(state: AppState, onSync: () -> Unit, onSignOut: (
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Your tasks and projects live in this app's private storage. No account and no Mac required.",
+                text = "Your tasks and projects live in this app's private storage. The phone works on its own; syncing with a Mac is optional.",
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.faint,
                 lineHeight = 17.sp,
             )
         }
+        Spacer(modifier = Modifier.height(14.dp))
+        if (state.macPaired) {
+            SettingsCard("Mac sync") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            state.server.ifEmpty { "Mac" },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.ink,
+                        )
+                        Text(
+                            text = when {
+                                state.syncing -> "Syncing…"
+                                state.online -> "Synced with Mac"
+                                else -> "Mac offline · changes sync later"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (state.online) colors.success else colors.warning,
+                        )
+                    }
+                    TextButton(onClick = onSync) { Text("Sync now", color = colors.accent) }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(lastSync(state), style = MaterialTheme.typography.labelSmall, color = colors.faint)
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Changes made on either device are combined when the Mac is reachable. This phone always keeps its own copy.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.faint,
+                    lineHeight = 17.sp,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Disconnect Mac",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.danger,
+                    modifier = Modifier.fillMaxWidth().clickable { confirmDisconnect = true }.padding(vertical = 8.dp),
+                )
+            }
+            if (confirmDisconnect) {
+                AlertDialog(
+                    onDismissRequest = { confirmDisconnect = false },
+                    title = { Text("Disconnect from Mac?") },
+                    text = {
+                        Text(
+                            "Your library stays on this phone and keeps working offline. Changes not yet synced stay on this phone. You can reconnect later with a new pairing code from the Mac.",
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { confirmDisconnect = false; onDisconnectMac() }) {
+                            Text("Disconnect", color = colors.danger)
+                        }
+                    },
+                    dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text("Cancel") } },
+                    containerColor = colors.background,
+                )
+            }
+        } else {
+            SettingsCard("Sync with a Mac") {
+                Text("Optional", style = MaterialTheme.typography.labelLarge, color = colors.ink)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Connect Flowlist on your Mac to sync this library across both devices. The phone keeps working when the Mac is offline.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.faint,
+                    lineHeight = 17.sp,
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                MacPairingForm(
+                    busy = state.syncing,
+                    error = state.error,
+                    onPair = onConnect,
+                    onPairBases = onConnectAny,
+                )
+            }
+        }
         return
     }
+    // Older companion session that has not migrated yet (normally converted
+    // on launch before this screen is reachable).
     SettingsCard("This Mac") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(state.server.ifEmpty { "Not paired" }, style = MaterialTheme.typography.labelLarge, color = colors.ink)
                 Text(
-                    text = when {
-                        state.syncing -> "Syncing"
-                        state.online -> "Connected"
-                        else -> "Offline"
-                    },
+                    text = if (state.online) "Connected" else "Offline",
                     style = MaterialTheme.typography.labelMedium,
                     color = if (state.online) colors.success else colors.danger,
                 )
@@ -1723,32 +1816,6 @@ private fun ConnectionSettings(state: AppState, onSync: () -> Unit, onSignOut: (
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(lastSync(state), style = MaterialTheme.typography.labelSmall, color = colors.faint)
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "On the Mac, open Settings → Mobile for the address and a pairing code.",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.faint,
-            lineHeight = 17.sp,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "Unpair this phone",
-            style = MaterialTheme.typography.labelLarge,
-            color = colors.danger,
-            modifier = Modifier.fillMaxWidth().clickable { confirm = true }.padding(vertical = 8.dp),
-        )
-    }
-    if (confirm) {
-        AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text("Unpair this phone?") },
-            text = { Text("You will need the address and a new pairing code from the Mac.") },
-            confirmButton = {
-                TextButton(onClick = { confirm = false; onSignOut() }) { Text("Unpair", color = colors.danger) }
-            },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
-            containerColor = colors.background,
-        )
     }
 }
 
@@ -1767,7 +1834,9 @@ private fun AboutSettings(state: AppState) {
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = if (state.local) {
+            text = if (state.macPaired) {
+                "Local-first. Your tasks live on this phone and sync with your Mac when connected. No account, no cloud."
+            } else if (state.local) {
                 "Local-first. Your tasks live only on this phone. No account, no cloud."
             } else {
                 "Local-first. Your tasks live on your Mac; this app talks to it directly. No account, no cloud."

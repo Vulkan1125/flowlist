@@ -154,6 +154,8 @@ import dev.flowlist.android.data.PerspectiveDto
 import dev.flowlist.android.data.ProjectDto
 import dev.flowlist.android.data.Repository
 import dev.flowlist.android.data.SharedPayload
+import dev.flowlist.android.data.SyncChoice
+import dev.flowlist.android.data.SyncChoiceAction
 import dev.flowlist.android.data.TaskView
 import dev.flowlist.android.data.forecast
 import dev.flowlist.android.data.inbox
@@ -729,8 +731,8 @@ fun MainScreen(
                         .orEmpty(),
                     hideEmptyViews = preferences.hideEmptyViews,
                     state = state,
-                    canUndo = state.canUndo && state.online,
-                    canRedo = state.canRedo && state.online,
+                    canUndo = state.canUndo,
+                    canRedo = state.canRedo,
                     undoLabel = state.undoLabel,
                     redoLabel = state.redoLabel,
                     onUndo = { scope.launch { repository.undo() } },
@@ -1086,7 +1088,7 @@ fun MainScreen(
                 },
             )
             }
-            if (offlineWarning) {
+            if (offlineWarning && state.macPaired) {
                 OfflineNotice(onRetry = { scope.launch { repository.sync() } })
             }
             if (activeProject != null) {
@@ -1316,7 +1318,13 @@ fun MainScreen(
                         scope.launch { repository.updateLibrarySettings(updated) }
                     },
                     onSync = { scope.launch { repository.sync() } },
-                    onSignOut = { scope.launch { repository.signOut() } },
+                    onDisconnectMac = { scope.launch { repository.disconnectMac() } },
+                    onConnect = { address, code ->
+                        scope.launch { repository.pair(address, code) }
+                    },
+                    onConnectAny = { addresses, code ->
+                        scope.launch { repository.pairAny(addresses, code) }
+                    },
                     onSaveAllPreference = { enabled ->
                         onPreferencesChange(preferences.copy(saveAllAttachments = enabled))
                     },
@@ -2092,6 +2100,110 @@ fun MainScreen(
             },
         )
     }
+
+    state.syncChoice?.let { choice ->
+        SyncChoiceDialog(
+            choice = choice,
+            error = state.error,
+            syncing = state.syncing,
+            onMerge = { scope.launch { repository.resolveSyncChoice(SyncChoiceAction.Merge) } },
+            onUseMac = { scope.launch { repository.resolveSyncChoice(SyncChoiceAction.UseMac) } },
+            onUsePhone = { scope.launch { repository.resolveSyncChoice(SyncChoiceAction.UsePhone) } },
+        )
+    }
+}
+
+@Composable
+private fun SyncChoiceDialog(
+    choice: SyncChoice,
+    error: String?,
+    syncing: Boolean,
+    onMerge: () -> Unit,
+    onUseMac: () -> Unit,
+    onUsePhone: () -> Unit,
+) {
+    val colors = flow
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text("Sync these libraries?") },
+        text = {
+            Column {
+                Text(
+                    text = "This phone has ${choice.localItems} items and the Mac has ${choice.macItems}. Choose how to combine them. The phone keeps working offline either way.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.faint,
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                SyncChoiceOption(
+                    title = "Merge both libraries",
+                    detail = "Adds what each side is missing. Recommended.",
+                    enabled = !syncing,
+                    onClick = onMerge,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                SyncChoiceOption(
+                    title = "Use the Mac library on this phone",
+                    detail = "Replaces this phone's library with the Mac's.",
+                    enabled = !syncing,
+                    onClick = onUseMac,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                SyncChoiceOption(
+                    title = "Use this phone's library on the Mac",
+                    detail = "Replaces the Mac's library with this phone's.",
+                    enabled = !syncing,
+                    onClick = onUsePhone,
+                )
+                if (syncing) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "Syncing…",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.faint,
+                    )
+                }
+                if (error != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = error,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.danger,
+                    )
+                }
+            }
+        },
+        confirmButton = {},
+        containerColor = colors.background,
+    )
+}
+
+@Composable
+private fun SyncChoiceOption(
+    title: String,
+    detail: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = flow
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, colors.hairline, RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (enabled) colors.ink else colors.faint,
+        )
+        Text(
+            text = detail,
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.faint,
+        )
+    }
 }
 
 @Composable
@@ -2707,11 +2819,21 @@ private fun LibraryDrawer(
                 modifier = Modifier
                     .size(6.dp)
                     .clip(CircleShape)
-                    .background(if (state.online) colors.success else colors.danger),
+                    .background(
+                        when {
+                            state.macPaired && state.online -> colors.success
+                            state.macPaired -> colors.warning
+                            else -> colors.faint
+                        },
+                    ),
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = if (state.local) "On this phone" else if (state.online) "Connected to Mac" else "Offline",
+                text = when {
+                    state.macPaired && state.online -> "Synced with Mac"
+                    state.macPaired -> "On this phone · Mac offline"
+                    else -> "On this phone"
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.faint,
                 maxLines = 1,
@@ -3264,7 +3386,7 @@ private fun OfflineNotice(onRetry: () -> Unit) {
         )
         Spacer(modifier = Modifier.width(7.dp))
         Text(
-            text = "Not connected to your Mac · Tap to retry",
+            text = "Mac offline · Local changes sync later · Tap to retry",
             style = MaterialTheme.typography.labelMedium,
             color = colors.faint,
         )
