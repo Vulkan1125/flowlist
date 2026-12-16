@@ -3350,6 +3350,25 @@ impl FlowlistApp {
                 let recovery = *recovery;
                 let has_quick = crate::secrets::vault_key(&self.store.paths().root).is_some();
                 if has_quick {
+                    let quick_busy = self.quick_unlock_busy;
+                    let biometric = crate::presence::biometric_label();
+                    let button_label = if quick_busy {
+                        if biometric.is_empty() {
+                            "Waiting…".to_string()
+                        } else {
+                            format!("Waiting for {biometric}…")
+                        }
+                    } else {
+                        format!("Unlock with {}", crate::secrets::STORE_LABEL)
+                    };
+                    let hint = if biometric.is_empty() {
+                        "Quick unlock is remembered on this device.".to_string()
+                    } else {
+                        format!(
+                            "{biometric} confirms first. Saved in {}.",
+                            crate::secrets::STORE_LABEL
+                        )
+                    };
                     body = body.child(
                         div()
                             .flex()
@@ -3357,40 +3376,31 @@ impl FlowlistApp {
                             .gap_1()
                             .child(
                                 div()
+                                    .on_children_prepainted(
+                                        self.view_probe("unlock-keychain".to_string()),
+                                    )
                                     .id("unlock-keychain")
                                     .cursor_pointer()
                                     .w_full()
+                                    .when(quick_busy, |this| this.opacity(0.6))
                                     .child(
                                         div()
                                             .w_full()
                                             .child(widgets::sheet_button(
                                                 theme,
-                                                format!("Unlock with {}", crate::secrets::STORE_LABEL),
+                                                button_label,
                                                 false,
                                             )),
                                     )
                                     .on_click(cx.listener(|this, _, _, cx| {
-                                        let target = match &this.modal {
-                                            Some(Modal::Unlock { target, .. }) => target.clone(),
-                                            _ => None,
-                                        };
-                                        match this.try_quick_unlock(cx) {
-                                            Ok(()) => {
-                                                this.navigate_after_unlock(target, cx);
-                                                this.close_modal(cx);
-                                            }
-                                            Err(message) => {
-                                                this.modal_error = Some(message);
-                                                cx.notify();
-                                            }
-                                        }
+                                        this.start_quick_unlock(cx);
                                     })),
                             )
                             .child(
                                 div()
                                     .text_xs()
                                     .text_color(theme.text_faint)
-                                    .child("Quick unlock is remembered on this device."),
+                                    .child(hint),
                             ),
                     );
                 }
@@ -13357,6 +13367,18 @@ impl FlowlistApp {
         let auto_minutes = self.lock_auto_minutes;
         let quick_unlock = self.vault_quick_unlock;
         let keychain_saved = crate::secrets::vault_key(&self.store.paths().root).is_some();
+        let biometric = crate::presence::biometric_label();
+        let quick_unlock_hint = if biometric.is_empty() {
+            format!(
+                "Saved in {} on this device only.",
+                crate::secrets::STORE_LABEL
+            )
+        } else {
+            format!(
+                "{biometric} confirms first. Saved in {} on this device only.",
+                crate::secrets::STORE_LABEL
+            )
+        };
         let mut locked_card = self.settings_card(
             "Locked items",
             Some("Locked folders and projects are encrypted at rest."),
@@ -13603,10 +13625,7 @@ impl FlowlistApp {
                                 div()
                                     .text_xs()
                                     .text_color(theme.text_faint)
-                                    .child(format!(
-                                        "Saved in {} on this device only.",
-                                        crate::secrets::STORE_LABEL
-                                    )),
+                                    .child(quick_unlock_hint),
                             ),
                     )
                     .child(

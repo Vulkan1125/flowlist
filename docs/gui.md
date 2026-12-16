@@ -311,8 +311,10 @@ the section on screen.
 - **Trash** — how long deleted tasks stay restorable (`0` keeps them forever).
 - **Privacy** — locked items: show locked titles (off by default), notify for
   locked tasks (off by default), auto-lock interval (5/15/30/60 minutes or
-  never, default 15), quick unlock with the platform credential store, change
-  passphrase, new recovery key, Lock now, Remove lock and Reset lock. Right-click
+  never, default 15), biometric quick unlock with the platform credential
+  store (Touch ID or Apple Watch on macOS, Windows Hello on Windows; the vault
+  also locks when the screen locks or display sleeps), change passphrase, new
+  recovery key, Lock now, Remove lock and Reset lock. Right-click
   a folder or project → Lock… to set up the vault; locked rows show a lock
   glyph and an opaque placeholder unless titles are shown. Lost passphrase: use the
   credential-store quick unlock, the one-time recovery key, or Reset lock

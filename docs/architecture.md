@@ -125,7 +125,10 @@ versions and can be authored from the CLI or MCP.
 payload of locked folders, projects, tasks and exclusive tags with
 XChaCha20-Poly1305. The key is wrapped by an Argon2id passphrase derivation and
 an optional one-time recovery key; both wraps live in the `vault` object of
-`data.json` and of each history entry. The clear `Db` contains only opaque
+`data.json` and of each history entry. The GUI's optional quick-unlock copy
+lives in the platform credential store and is read only after the platform
+biometric confirmation (`presence.rs`: Touch ID/Apple Watch or Windows Hello);
+the macOS and Windows GUI locks the vault when the screen locks or sleeps. The clear `Db` contains only opaque
 container placeholders in `Db::locked` plus their positions in `root` and folder
 child order. While unlocked, the store merges the decrypted payload in memory
 and re-seals every save; history snapshots always store ciphertext and only

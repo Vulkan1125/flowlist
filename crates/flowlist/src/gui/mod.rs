@@ -878,6 +878,10 @@ pub struct FlowlistApp {
     locked_notify_tasks: bool,
     lock_auto_minutes: u32,
     vault_quick_unlock: bool,
+    /// A biometric prompt for quick unlock is waiting for its reply.
+    quick_unlock_busy: bool,
+    /// Bumped when the unlock sheet closes so stale prompt replies are ignored.
+    quick_unlock_request: u64,
     /// Last user activity while the vault is unlocked, for auto-lock.
     vault_active_at: Option<Instant>,
     /// Whether the native blur view has been hidden for solid chrome.
@@ -1483,6 +1487,7 @@ fn accent_for(appearance: theme::Appearance, light: Option<u32>, dark: Option<u3
 
 impl FlowlistApp {
     fn new(store: Store, cx: &mut Context<Self>) -> Self {
+        crate::presence::install_screen_lock_observer();
         let session: Session = store.read_session().unwrap_or_default();
         let mut view = session.view(store.db());
         if !view_exists(store.db(), &view) {
@@ -1681,15 +1686,24 @@ impl FlowlistApp {
                     if run_cleanup && this.run_archive_cleanup_rules(false) {
                         cx.notify();
                     }
-                    if this.store.is_unlocked() && this.lock_auto_minutes > 0 {
-                        let idle = this.vault_active_at.map_or(false, |at| {
-                            at.elapsed()
-                                >= std::time::Duration::from_secs(
-                                    u64::from(this.lock_auto_minutes) * 60,
-                                )
-                        });
-                        if idle && this.lock_vault_now(cx).is_ok() {
-                            this.toast = Some("Locked items locked automatically".to_string());
+                    // Consume screen-lock events even while the vault is
+                    // already locked so an old lock cannot trigger after a
+                    // later unlock.
+                    let screen_locked = crate::presence::screen_lock_detected();
+                    if this.store.is_unlocked() {
+                        let idle = this.lock_auto_minutes > 0
+                            && this.vault_active_at.map_or(false, |at| {
+                                at.elapsed()
+                                    >= std::time::Duration::from_secs(
+                                        u64::from(this.lock_auto_minutes) * 60,
+                                    )
+                            });
+                        if (screen_locked || idle) && this.lock_vault_now(cx).is_ok() {
+                            this.toast = Some(if screen_locked {
+                                "Locked items locked when the screen locked".to_string()
+                            } else {
+                                "Locked items locked automatically".to_string()
+                            });
                             cx.notify();
                         }
                     }
@@ -1720,6 +1734,8 @@ impl FlowlistApp {
             locked_notify_tasks,
             lock_auto_minutes,
             vault_quick_unlock,
+            quick_unlock_busy: false,
+            quick_unlock_request: 0,
             vault_active_at: None,
             blur_view_hidden: false,
             solid_bg: None,
@@ -7911,6 +7927,11 @@ impl FlowlistApp {
     }
 
     fn close_modal(&mut self, cx: &mut Context<Self>) {
+        // A prompt still open after the sheet closes must not unlock later.
+        if self.quick_unlock_busy {
+            self.quick_unlock_busy = false;
+            self.quick_unlock_request = self.quick_unlock_request.wrapping_add(1);
+        }
         // Cancelling a recovery sheet aborts the vault change it belongs to;
         // nothing was persisted yet. This also covers Esc and the close button.
         let recovery_origin = match &self.modal {
@@ -8359,13 +8380,70 @@ impl FlowlistApp {
         cx.notify();
     }
 
-    pub(super) fn try_quick_unlock(
+    /// Start a biometric-confirmed quick unlock. The worker thread owns the
+    /// platform prompt and only reads the credential store after it succeeds.
+    pub(super) fn start_quick_unlock(&mut self, cx: &mut Context<Self>) {
+        if self.quick_unlock_busy {
+            return;
+        }
+        let target = match &self.modal {
+            Some(modals::Modal::Unlock { target, .. }) => target.clone(),
+            _ => return,
+        };
+        self.quick_unlock_busy = true;
+        self.quick_unlock_request = self.quick_unlock_request.wrapping_add(1);
+        let request = self.quick_unlock_request;
+        self.modal_error = None;
+        cx.notify();
+
+        let root = self.store.paths().root.clone();
+        let (sender, receiver) = futures::channel::oneshot::channel();
+        std::thread::spawn(move || {
+            let credential = crate::presence::authenticate_user_presence(
+                "unlock your locked items",
+            )
+            .and_then(|()| {
+                crate::secrets::vault_key(&root).ok_or_else(|| {
+                    "No quick unlock key is saved on this device. Use the passphrase.".to_string()
+                })
+            });
+            let _ = sender.send(credential);
+        });
+        cx.spawn(async move |this, cx| {
+            let result = receiver.await.unwrap_or_else(|_| {
+                Err("The quick unlock request was interrupted. Use the passphrase.".to_string())
+            });
+            this.update(cx, |this, cx| {
+                if this.quick_unlock_request != request {
+                    return;
+                }
+                this.quick_unlock_busy = false;
+                if !matches!(this.modal, Some(modals::Modal::Unlock { .. })) {
+                    cx.notify();
+                    return;
+                }
+                match result.and_then(|encoded| this.apply_quick_unlock_key(&encoded, cx)) {
+                    Ok(()) => {
+                        this.navigate_after_unlock(target, cx);
+                        this.close_modal(cx);
+                    }
+                    Err(message) => {
+                        this.modal_error = Some(message);
+                        cx.notify();
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn apply_quick_unlock_key(
         &mut self,
+        encoded: &str,
         cx: &mut Context<Self>,
     ) -> std::result::Result<(), String> {
-        let encoded = crate::secrets::vault_key(&self.store.paths().root)
-            .ok_or_else(|| "No quick unlock key is saved on this device. Use the passphrase.".to_string())?;
-        let key = flowlist_core::vault::VaultKey::from_base64(&encoded)
+        let key = flowlist_core::vault::VaultKey::from_base64(encoded)
             .map_err(plain_error)?;
         self.store
             .unlock_with_key(&key)
@@ -12883,6 +12961,7 @@ impl FlowlistApp {
             "notify_locked": self.locked_notify_tasks,
             "lock_auto_minutes": self.lock_auto_minutes,
             "quick_unlock": self.vault_quick_unlock,
+            "quick_unlock_busy": self.quick_unlock_busy,
             "public_names": self
                 .store
                 .vault()

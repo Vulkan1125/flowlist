@@ -15,6 +15,7 @@ mod uninstall;
 mod gui;
 
 mod mcp;
+mod presence;
 mod render;
 mod secrets;
 mod serve;
