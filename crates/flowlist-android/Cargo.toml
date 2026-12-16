@@ -1,0 +1,22 @@
+[package]
+name = "flowlist-android"
+description = "JNI bridge exposing the shared Flowlist core to the Android app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+flowlist-core = { path = "../flowlist-core" }
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+
+[dev-dependencies]
+tempfile = "3"

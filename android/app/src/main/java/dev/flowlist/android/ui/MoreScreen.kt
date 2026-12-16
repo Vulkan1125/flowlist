@@ -1084,7 +1084,7 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
                 if (hasPermission) {
                     "Finding your location…"
                 } else {
-                    "Allow location access or set the library location on the Mac in Settings → Nearby."
+                    "Allow location access or set the library location in Settings → Nearby."
                 },
             )
             TextButton(

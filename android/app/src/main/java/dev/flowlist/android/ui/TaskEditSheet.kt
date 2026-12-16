@@ -1791,7 +1791,7 @@ fun TaskEditSheet(
         AlertDialog(
             onDismissRequest = { confirmSeries = false },
             title = { Text("Delete the whole series?") },
-            text = { Text("Every occurrence of “${task.title}” goes to Trash on your Mac.") },
+            text = { Text("Every occurrence of “${task.title}” goes to Trash.") },
             confirmButton = {
                 TextButton(onClick = { confirmSeries = false; onDeleteSeries() }) {
                     Text("Delete series", color = colors.danger)
@@ -1953,7 +1953,7 @@ fun TaskEditSheet(
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Move to Trash?") },
-            text = { Text("“${task.title}” goes to Trash on your Mac and can be restored there.") },
+            text = { Text("“${task.title}” goes to Trash and can be restored there.") },
             confirmButton = {
                 TextButton(onClick = { confirmDelete = false; onDelete() }) {
                     Text("Move to Trash", color = colors.danger)

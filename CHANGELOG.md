@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Standalone Android app.** Android now creates and keeps its own on-phone
+  library through a JNI bridge to the shared Rust `flowlist-core`, with no Mac
+  or network required. First launch offers **Use Flowlist on this phone**;
+  connecting to a Mac remains optional companion mode from the same screen.
+  Local libraries keep the same quick-entry parsing, validation, undo history,
+  trash and attachment handling as the desktop.
+
 ## 0.14.5
 
 A macOS feature release: encrypted locked folders and projects, biometric quick unlock and screen-lock auto-lock.

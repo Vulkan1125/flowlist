@@ -57,6 +57,7 @@ import dev.flowlist.android.data.parsePairingQr
 fun PairingScreen(
     busy: Boolean,
     error: String?,
+    onUseLocal: () -> Unit,
     onPair: (String, String) -> Unit,
     onPairBases: (List<String>, String) -> Unit,
 ) {
@@ -121,15 +122,41 @@ fun PairingScreen(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "Your tasks stay on your Mac. This phone is a remote for that library — no account and nothing leaves your devices.",
+            text = "Keep a local library on this phone, or connect to Flowlist on your Mac. No account and nothing leaves your devices.",
             style = MaterialTheme.typography.bodyMedium,
             color = colors.faint,
             lineHeight = 21.sp,
         )
-        Spacer(modifier = Modifier.height(36.dp))
+        Spacer(modifier = Modifier.height(24.dp))
+        Button(
+            onClick = onUseLocal,
+            enabled = !busy,
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colors.accent,
+                contentColor = colors.onAccent,
+                disabledContainerColor = colors.field,
+                disabledContentColor = colors.faint,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp),
+        ) {
+            Text(
+                if (busy) "Opening…" else "Use Flowlist on this phone",
+                fontWeight = FontWeight.Medium,
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "Starts a new library stored only on this phone. No Mac required.",
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.faint,
+        )
+        Spacer(modifier = Modifier.height(30.dp))
 
         Text(
-            text = "Pair this phone",
+            text = "Or connect to a Mac",
             style = MaterialTheme.typography.titleMedium,
             color = colors.ink,
         )
