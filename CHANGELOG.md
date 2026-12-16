@@ -17,9 +17,17 @@
   made earlier are outside Flowlist's reach).
 - **Settings → Privacy.** Show locked item names (off by default), notify for
   locked tasks (off by default), auto-lock after 5/15/30/60 minutes (default
-  15), quick unlock with the platform credential store, change passphrase,
-  new recovery key, Lock now, Remove lock and Reset lock for a forgotten
-  passphrase.
+  15), biometric quick unlock with the platform credential store, change
+  passphrase, new recovery key, Lock now, Remove lock and Reset lock for a
+  forgotten passphrase.
+- **Biometric quick unlock.** On macOS, quick unlock confirms with Touch ID
+  or Apple Watch through LocalAuthentication before reading the saved key from
+  the Keychain; on Windows it confirms with Windows Hello before reading the
+  Windows Credential Manager entry. Cancelling or an unavailable biometric
+  prompt leaves the passphrase and recovery-key fields ready as fallbacks.
+- **Screen-lock auto-lock.** An unlocked vault locks itself when the macOS
+  screen locks, the display sleeps, or the Mac sleeps; Windows locks it on a
+  session/display lock. This applies even when the idle auto-lock timer is off.
 - **Terminal unlock.** `flowlist unlock` prompts for the passphrase or
   `--recovery` key and keeps the terminal unlocked for a short TTL
   (`--for`, default 15m); `flowlist lock` clears it; `flowlist lock --reset

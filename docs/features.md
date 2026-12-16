@@ -503,8 +503,11 @@ working domain and GUI. This page tracks what is implemented and verified.
       locked items are omitted from views, search, counts, reminders and
       exports, with a one-time recovery key (copy or save as a plain text
       file; Cancel leaves the library unchanged), optional clear titles, optional
-      locked-task notifications, auto-lock (default 15 min, configurable),
-      change passphrase, new recovery key, Lock now, Remove lock and Reset lock.
+      locked-task notifications, auto-lock (default 15 min, configurable, plus
+      automatic locking when the screen/display sleeps or locks on macOS and
+      Windows), biometric confirmation before quick unlock (Touch ID/Apple
+      Watch, Windows Hello), change passphrase, new recovery key, Lock now,
+      Remove lock and Reset lock.
       Locking clears old undo history and automatic backups containing
       plaintext. CLI `unlock` (passphrase/recovery, TTL) and `lock` work in the
       terminal; MCP stays locked even while the CLI is unlocked.
