@@ -35,7 +35,11 @@
   due-now details and live previews inside task and project editors. The
   saved-view editor adds Simple and Comprehensive tabs: Comprehensive edits a
   nested All / Any / None rule tree while Simple keeps the flat checkbox and
-  pop-up form, and the last tab is remembered per view.
+  pop-up form, and the last tab is remembered per view. Per-item notifications
+  add task and project rules: switch default Defer/Planned/Latest Start/Due
+  reminders off or on per item, add relative alerts against dates, and set
+  absolute custom notification times, with global default switches in
+  Settings → Notifications and local alarms that reschedule with the library.
 
 ## 0.14.5
 

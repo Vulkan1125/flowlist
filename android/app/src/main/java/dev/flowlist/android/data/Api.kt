@@ -6,6 +6,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -507,6 +508,25 @@ fun stampJson(stamp: StampDto): JsonObject = buildJsonObject {
     put("has_time", stamp.hasTime)
 }
 
+fun alertsJson(alerts: List<TaskAlertDto>): JsonArray = buildJsonArray {
+    alerts.forEach { alert ->
+        add(
+            buildJsonObject {
+                put("event", alert.event)
+                put("offset_minutes", alert.offsetMinutes)
+            },
+        )
+    }
+}
+
+fun stampsJson(stamps: List<StampDto>): JsonArray = buildJsonArray {
+    stamps.forEach { add(stampJson(it)) }
+}
+
+fun stringsJson(values: Collection<String>): JsonArray = buildJsonArray {
+    values.sorted().forEach { add(JsonPrimitive(it)) }
+}
+
 fun restoreCommand(ids: List<String>): JsonObject = buildJsonObject {
     put(
         "restore_tasks",
@@ -540,6 +560,9 @@ fun createProjectCommand(
     planned: StampDto? = null,
     tags: Set<String> = emptySet(),
     attachments: List<String> = emptyList(),
+    alerts: List<TaskAlertDto> = emptyList(),
+    removedNotifications: Set<String> = emptySet(),
+    customNotifications: List<StampDto> = emptyList(),
 ): JsonObject = buildJsonObject {
     put(
         "create_project",
@@ -559,6 +582,9 @@ fun createProjectCommand(
             put("icon", icon)
             put("attachments", buildJsonArray { attachments.forEach { add(JsonPrimitive(it)) } })
             put("fullscreen_reminder", fullscreenReminder)
+            put("alerts", alertsJson(alerts))
+            put("removed_notifications", stringsJson(removedNotifications))
+            put("custom_notifications", stampsJson(customNotifications))
             put("position", "end")
         },
     )

@@ -351,10 +351,16 @@ while CI owns build and test.
       The completed count and weekdays are preserved while editing, and one
       summary line folds in the done count and the projected last date for
       fixed schedules.
-- [ ] **Per-item notifications** — the Mac's task and project notification
-      rules (defer, planned, latest start, due; relative and absolute) are
-      missing on the phone, which only has the global due summary and
-      full-screen reminders.
+- [x] **Per-item notifications** — task and project editors now have a
+      Notifications section: applicable default reminders (Defer, Planned,
+      Latest Start, Due) can be turned off per item and restored, relative
+      alerts can be added against due, defer or planned dates, and absolute
+      custom times use the date/time sheet. Settings → Notifications adds an
+      Item notifications toggle plus the global default switches. Alarms are
+      rebuilt from the shared rules (effective dates, tags, location, removed
+      defaults, alerts, custom times, open items only) on every library change
+      and boot, post on the Item reminders channel, and stand down for
+      completed, deleted or cross-device dismissed items.
 - [x] **Project dates, tags and dashboard** — the Android project editor now
       edits due/defer/planned dates and project tags, and the project page
       shows status, type, review, progress, dates and notes.

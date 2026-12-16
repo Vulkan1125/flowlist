@@ -118,8 +118,10 @@ import dev.flowlist.android.data.ProjectDto
 import dev.flowlist.android.data.attachmentDisplayName
 import dev.flowlist.android.data.attachmentUrl
 import dev.flowlist.android.data.canPreviewAttachment
+import dev.flowlist.android.data.SettingsDto
 import dev.flowlist.android.data.StampDto
 import dev.flowlist.android.data.TagDto
+import dev.flowlist.android.data.TaskAlertDto
 import dev.flowlist.android.data.TaskDto
 import dev.flowlist.android.data.TaskEdit
 import kotlinx.serialization.json.JsonArray
@@ -144,6 +146,7 @@ fun TaskEditSheet(
     task: TaskDto,
     projects: List<ProjectDto>,
     tags: List<TagDto>,
+    settings: SettingsDto,
     subtasks: List<TaskDto>,
     moveTargets: List<TaskDto>,
     pending: Boolean,
@@ -190,6 +193,9 @@ fun TaskEditSheet(
     var priority by remember(task.id) { mutableStateOf(task.priority) }
     var flagged by remember(task.id) { mutableStateOf(task.flagged) }
     var fullscreenReminder by remember(task.id) { mutableStateOf(task.fullscreenReminder) }
+    var alerts by remember(task.id) { mutableStateOf(task.alerts) }
+    var removedNotifications by remember(task.id) { mutableStateOf(task.removedNotifications) }
+    var customNotifications by remember(task.id) { mutableStateOf(task.customNotifications) }
     var reminderAt by remember(task.id) { mutableStateOf(task.reminderAt) }
     var reminderMatchDue by remember(task.id) { mutableStateOf(task.reminderMatchDue) }
     val inheritedFullscreen = remember(task.id, task.project, projects) {
@@ -1663,6 +1669,24 @@ fun TaskEditSheet(
                     .padding(top = 6.dp),
             )
 
+            Spacer(modifier = Modifier.height(16.dp))
+            NotificationRulesEditor(
+                due = due,
+                defer = defer,
+                planned = planned,
+                estimateMin = estimate.toIntOrNull(),
+                settings = settings,
+                alerts = alerts,
+                removedNotifications = removedNotifications,
+                customNotifications = customNotifications,
+                onAlertsChange = { alerts = it },
+                onRemovedChange = { removedNotifications = it },
+                onCustomChange = { customNotifications = it },
+                weekStartsMonday = weekStartsMonday,
+                defaultTimeMinutes = defaultTimeMinutes,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
             if (tags.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(16.dp))
                 Label("Tags")
@@ -1748,6 +1772,9 @@ fun TaskEditSheet(
                         repeat = repeat,
                         sequential = stepMode == StepMode.Sequential,
                         stepsOneOff = stepMode == StepMode.OneOff,
+                        alerts = alerts,
+                        removedNotifications = removedNotifications,
+                        customNotifications = customNotifications,
                     )
                     val dueDate = due?.local()?.toLocalDate()
                     val deferDate = defer?.local()?.toLocalDate()

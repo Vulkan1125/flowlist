@@ -1201,6 +1201,9 @@ class Repository(context: Context) {
             repeat = edit.repeat,
             sequential = edit.sequential,
             stepsOneOff = edit.stepsOneOff,
+            alerts = edit.alerts,
+            removedNotifications = edit.removedNotifications,
+            customNotifications = edit.customNotifications,
             modifiedAt = java.time.Instant.now().toString(),
         )
         val updated = snapshot.copy(db = db.copy(tasks = db.tasks + (task.id to updatedTask)))
@@ -1236,6 +1239,13 @@ class Repository(context: Context) {
             if (task.stepsOneOff == edit.stepsOneOff) {
                 put("sequential", edit.sequential)
                 put("steps_one_off", edit.stepsOneOff)
+            }
+            if (edit.alerts != task.alerts) put("alerts", alertsJson(edit.alerts))
+            if (edit.removedNotifications != task.removedNotifications) {
+                put("removed_notifications", stringsJson(edit.removedNotifications))
+            }
+            if (edit.customNotifications != task.customNotifications) {
+                put("custom_notifications", stampsJson(edit.customNotifications))
             }
         }
         enqueue(
@@ -1595,6 +1605,24 @@ class Repository(context: Context) {
             }
             if (updated.forecastFlagged != current.forecastFlagged) {
                 put("forecast_flagged", updated.forecastFlagged)
+            }
+            if (updated.defaultDeferNotification != current.defaultDeferNotification) {
+                put("default_defer_notification", updated.defaultDeferNotification)
+            }
+            if (updated.defaultPlannedNotification != current.defaultPlannedNotification) {
+                put("default_planned_notification", updated.defaultPlannedNotification)
+            }
+            if (updated.defaultLatestStartNotification != current.defaultLatestStartNotification) {
+                put("default_latest_start_notification", updated.defaultLatestStartNotification)
+            }
+            if (updated.defaultDueNotification != current.defaultDueNotification) {
+                put("default_due_notification", updated.defaultDueNotification)
+            }
+            if (updated.defaultCustomNotificationTime != current.defaultCustomNotificationTime) {
+                put(
+                    "default_custom_notification_time",
+                    updated.defaultCustomNotificationTime?.let { JsonPrimitive(it) } ?: JsonNull,
+                )
             }
             if (updated.sidebar != current.sidebar) {
                 val sidebar = updated.sidebar
@@ -2036,6 +2064,9 @@ class Repository(context: Context) {
         planned: StampDto? = null,
         tags: Set<String> = emptySet(),
         attachments: List<String> = emptyList(),
+        alerts: List<TaskAlertDto> = emptyList(),
+        removedNotifications: Set<String> = emptySet(),
+        customNotifications: List<StampDto> = emptyList(),
     ) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
@@ -2054,6 +2085,9 @@ class Repository(context: Context) {
                 planned,
                 tags,
                 attachments,
+                alerts,
+                removedNotifications,
+                customNotifications,
             ),
             "New project “$trimmed”",
         )
@@ -2076,6 +2110,9 @@ class Repository(context: Context) {
         planned: StampDto? = project.planned,
         tags: Set<String> = project.tags.toSet(),
         attachments: List<String> = project.attachments,
+        alerts: List<TaskAlertDto> = project.alerts,
+        removedNotifications: Set<String> = project.removedNotifications,
+        customNotifications: List<StampDto> = project.customNotifications,
     ) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
@@ -2112,6 +2149,13 @@ class Repository(context: Context) {
                     "attachments",
                     buildJsonArray { attachments.forEach { add(JsonPrimitive(it)) } },
                 )
+            }
+            if (alerts != project.alerts) put("alerts", alertsJson(alerts))
+            if (removedNotifications != project.removedNotifications) {
+                put("removed_notifications", stringsJson(removedNotifications))
+            }
+            if (customNotifications != project.customNotifications) {
+                put("custom_notifications", stampsJson(customNotifications))
             }
         }
         if (patch.isNotEmpty()) {

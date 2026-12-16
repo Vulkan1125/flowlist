@@ -45,6 +45,12 @@ data class Db(
 data class GeoDto(val lat: Double = 0.0, val lon: Double = 0.0)
 
 @Serializable
+data class TaskAlertDto(
+    val event: String = "due",
+    @SerialName("offset_minutes") val offsetMinutes: Int = 0,
+)
+
+@Serializable
 data class SettingsDto(
     @SerialName("default_review_days") val defaultReviewDays: Int = 7,
     @SerialName("show_completed_days") val showCompletedDays: Int = 30,
@@ -58,6 +64,11 @@ data class SettingsDto(
     @SerialName("auto_archive_closed_projects") val autoArchiveClosedProjects: Boolean = true,
     @SerialName("forecast_tag") val forecastTag: String? = null,
     @SerialName("forecast_flagged") val forecastFlagged: Boolean = false,
+    @SerialName("default_defer_notification") val defaultDeferNotification: Boolean = false,
+    @SerialName("default_planned_notification") val defaultPlannedNotification: Boolean = false,
+    @SerialName("default_latest_start_notification") val defaultLatestStartNotification: Boolean = false,
+    @SerialName("default_due_notification") val defaultDueNotification: Boolean = true,
+    @SerialName("default_custom_notification_time") val defaultCustomNotificationTime: String? = "09:00:00",
     val sidebar: SidebarDto = SidebarDto(),
 )
 
@@ -113,6 +124,9 @@ data class TaskDto(
     @SerialName("repeat_series") val repeatSeries: String? = null,
     val sequential: Boolean = false,
     @SerialName("steps_one_off") val stepsOneOff: Boolean = false,
+    val alerts: List<TaskAlertDto> = emptyList(),
+    @SerialName("removed_notifications") val removedNotifications: Set<String> = emptySet(),
+    @SerialName("custom_notifications") val customNotifications: List<StampDto> = emptyList(),
 )
 
 /// A date in a batch edit: leave it alone, clear it, or set one value.
@@ -180,6 +194,9 @@ data class ProjectDto(
     val due: StampDto? = null,
     val defer: StampDto? = null,
     val planned: StampDto? = null,
+    val alerts: List<TaskAlertDto> = emptyList(),
+    @SerialName("removed_notifications") val removedNotifications: Set<String> = emptySet(),
+    @SerialName("custom_notifications") val customNotifications: List<StampDto> = emptyList(),
     @SerialName("created_at") val createdAt: String = "",
     @SerialName("modified_at") val modifiedAt: String = "",
 )
@@ -295,6 +312,9 @@ data class TaskEdit(
     val priorityAll: Boolean = false,
     val sequential: Boolean = false,
     val stepsOneOff: Boolean = false,
+    val alerts: List<TaskAlertDto> = emptyList(),
+    val removedNotifications: Set<String> = emptySet(),
+    val customNotifications: List<StampDto> = emptyList(),
 )
 
 data class TaskView(
@@ -1043,6 +1063,66 @@ fun Db.effectiveProject(task: TaskDto): ProjectDto? {
         cursor = ancestor.parent
     }
     return projectId?.let { projects[it] }
+}
+
+private fun stampMillis(stamp: StampDto): Long? =
+    runCatching { Instant.parse(stamp.at).toEpochMilli() }.getOrNull()
+
+/// Effective dates mirror the core: due is the earliest imposed by the task,
+/// its parents and project; defer is the latest; planned is the first found.
+fun Db.effectiveDue(task: TaskDto): StampDto? {
+    var earliest = task.due
+    var cursor = task.parent
+    var guard = 0
+    while (cursor != null && guard < 64) {
+        val parent = tasks[cursor] ?: break
+        val due = parent.due
+        if (due != null && (earliest == null || (stampMillis(due) ?: Long.MAX_VALUE) < (stampMillis(earliest) ?: Long.MAX_VALUE))) {
+            earliest = due
+        }
+        cursor = parent.parent
+        guard += 1
+    }
+    effectiveProject(task)?.due?.let { due ->
+        if (earliest == null || (stampMillis(due) ?: Long.MAX_VALUE) < (stampMillis(earliest) ?: Long.MAX_VALUE)) {
+            earliest = due
+        }
+    }
+    return earliest
+}
+
+fun Db.effectiveDefer(task: TaskDto): StampDto? {
+    var latest = task.defer
+    var cursor = task.parent
+    var guard = 0
+    while (cursor != null && guard < 64) {
+        val parent = tasks[cursor] ?: break
+        val defer = parent.defer
+        if (defer != null && (latest == null || (stampMillis(defer) ?: Long.MIN_VALUE) > (stampMillis(latest) ?: Long.MIN_VALUE))) {
+            latest = defer
+        }
+        cursor = parent.parent
+        guard += 1
+    }
+    effectiveProject(task)?.defer?.let { defer ->
+        if (latest == null || (stampMillis(defer) ?: Long.MIN_VALUE) > (stampMillis(latest) ?: Long.MIN_VALUE)) {
+            latest = defer
+        }
+    }
+    return latest
+}
+
+fun Db.effectivePlanned(task: TaskDto): StampDto? {
+    if (task.planned != null) return task.planned
+    var cursor = task.parent
+    var guard = 0
+    while (cursor != null && guard < 64) {
+        val parent = tasks[cursor] ?: break
+        if (parent.planned != null) return parent.planned
+        cursor = parent.parent
+        guard += 1
+    }
+    return effectiveProject(task)?.planned
 }
 
 /// The On Hold project that blocks completing this task, if any.

@@ -110,6 +110,7 @@ import dev.flowlist.android.data.UpdateInfo
 import dev.flowlist.android.icon.AppIcon
 import dev.flowlist.android.icon.AppIcons
 import dev.flowlist.android.notify.DueNotifications
+import dev.flowlist.android.notify.ItemNotifications
 import dev.flowlist.android.notify.TaskReminders
 import coil.compose.AsyncImage
 import java.io.File
@@ -238,6 +239,8 @@ fun SettingsScreen(
                         theme = theme,
                         preferences = preferences,
                         onPreferencesChange = onPreferencesChange,
+                        librarySettings = librarySettings,
+                        onLibrarySettings = onLibrarySettings,
                     )
                     SettingsSection.Calendar -> CalendarSettings(
                         preferences = preferences,
@@ -1325,10 +1328,23 @@ private fun NotificationSettings(
     theme: ThemeSettings,
     preferences: AppPreferences,
     onPreferencesChange: (AppPreferences) -> Unit,
+    librarySettings: SettingsDto,
+    onLibrarySettings: (SettingsDto) -> Unit,
 ) {
     val context = LocalContext.current
     var enabled by remember { mutableStateOf(DueNotifications.enabled(context)) }
     var denied by remember { mutableStateOf(false) }
+    var itemEnabled by remember { mutableStateOf(ItemNotifications.enabled(context)) }
+    var itemDenied by remember { mutableStateOf(false) }
+    val itemPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            ItemNotifications.setEnabled(context, true)
+            itemEnabled = true
+            itemDenied = false
+        } else {
+            itemDenied = true
+        }
+    }
     var fullScreen by remember(preferences.fullScreenReminders) {
         mutableStateOf(preferences.fullScreenReminders)
     }
@@ -1371,6 +1387,61 @@ private fun NotificationSettings(
         context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
     val canExactAlarms = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
         context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+    SettingsCard("Item notifications") {
+        ToggleRow(
+            title = "Item notifications",
+            detail = when {
+                itemDenied -> "Allow notifications in Android settings"
+                itemEnabled -> "Per-item reminders for tasks and projects"
+                else -> "Off"
+            },
+            checked = itemEnabled,
+            danger = itemDenied,
+        ) {
+            if (itemEnabled) {
+                ItemNotifications.setEnabled(context, false)
+                itemEnabled = false
+            } else if (needsNotificationPermission) {
+                itemPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                ItemNotifications.setEnabled(context, true)
+                itemEnabled = true
+                itemDenied = false
+            }
+        }
+        if (itemEnabled) {
+            Spacer(modifier = Modifier.height(4.dp))
+            SmallLabel("Default notifications")
+            NotificationDefaultToggle(
+                title = "Defer",
+                detail = "When a task becomes available",
+                checked = librarySettings.defaultDeferNotification,
+            ) { onLibrarySettings(librarySettings.copy(defaultDeferNotification = it)) }
+            NotificationDefaultToggle(
+                title = "Planned",
+                detail = "On the planned date",
+                checked = librarySettings.defaultPlannedNotification,
+            ) { onLibrarySettings(librarySettings.copy(defaultPlannedNotification = it)) }
+            NotificationDefaultToggle(
+                title = "Latest start",
+                detail = "Due date minus the task estimate",
+                checked = librarySettings.defaultLatestStartNotification,
+            ) { onLibrarySettings(librarySettings.copy(defaultLatestStartNotification = it)) }
+            NotificationDefaultToggle(
+                title = "Due",
+                detail = "On the due date",
+                checked = librarySettings.defaultDueNotification,
+            ) { onLibrarySettings(librarySettings.copy(defaultDueNotification = it)) }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Each task and project can turn these off, add relative alerts or set custom notification times.",
+                style = MaterialTheme.typography.labelSmall,
+                color = flow.faint,
+                lineHeight = 17.sp,
+            )
+        }
+    }
+    Spacer(modifier = Modifier.height(14.dp))
     SettingsCard("Full-screen reminders") {
         ToggleRow(
             title = "Full-screen reminders",
@@ -1964,6 +2035,36 @@ private fun SmallLabel(text: String) {
         color = flow.faint,
         modifier = Modifier.padding(bottom = 6.dp),
     )
+}
+
+@Composable
+private fun NotificationDefaultToggle(
+    title: String,
+    detail: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    val colors = flow
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.labelLarge, color = colors.ink)
+            Text(detail, style = MaterialTheme.typography.labelMedium, color = colors.faint)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = colors.onAccent,
+                checkedTrackColor = colors.accent,
+                uncheckedThumbColor = colors.faint,
+                uncheckedTrackColor = colors.field,
+                uncheckedBorderColor = colors.hairline,
+            ),
+        )
+    }
 }
 
 @Composable

@@ -80,8 +80,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.flowlist.android.data.FolderDto
 import dev.flowlist.android.data.ProjectDto
+import dev.flowlist.android.data.SettingsDto
 import dev.flowlist.android.data.StampDto
 import dev.flowlist.android.data.TagDto
+import dev.flowlist.android.data.TaskAlertDto
 
 data class ProjectEditorTarget(val project: ProjectDto?, val folder: String? = null)
 
@@ -119,6 +121,9 @@ fun ProjectEditorSheet(
     target: ProjectEditorTarget,
     folders: List<FolderDto>,
     tags: List<TagDto>,
+    settings: SettingsDto = SettingsDto(),
+    weekStartsMonday: Boolean = true,
+    defaultTimeMinutes: Int = 9 * 60,
     onUploadAttachment: suspend (Uri) -> String?,
     defaultReviewDays: Int = 7,
     onDismiss: () -> Unit,
@@ -138,6 +143,9 @@ fun ProjectEditorSheet(
         planned: StampDto?,
         tags: Set<String>,
         attachments: List<String>,
+        alerts: List<TaskAlertDto>,
+        removedNotifications: Set<String>,
+        customNotifications: List<StampDto>,
     ) -> Unit,
     onDelete: (() -> Unit)?,
 ) {
@@ -172,6 +180,13 @@ fun ProjectEditorSheet(
     var due by remember(project?.id) { mutableStateOf(project?.due) }
     var defer by remember(project?.id) { mutableStateOf(project?.defer) }
     var planned by remember(project?.id) { mutableStateOf(project?.planned) }
+    var alerts by remember(project?.id) { mutableStateOf(project?.alerts.orEmpty()) }
+    var removedNotifications by remember(project?.id) {
+        mutableStateOf(project?.removedNotifications.orEmpty())
+    }
+    var customNotifications by remember(project?.id) {
+        mutableStateOf(project?.customNotifications.orEmpty())
+    }
     var selectedTags by remember(project?.id) {
         mutableStateOf(project?.tags?.toSet().orEmpty())
     }
@@ -385,6 +400,22 @@ fun ProjectEditorSheet(
                         value = planned?.label() ?: "No date",
                         onClear = { planned = null; dateError = null },
                         onClick = { dateTarget = "planned"; showDateSheet = true },
+                    )
+                    NotificationRulesEditor(
+                        due = due,
+                        defer = defer,
+                        planned = planned,
+                        estimateMin = null,
+                        settings = settings,
+                        alerts = alerts,
+                        removedNotifications = removedNotifications,
+                        customNotifications = customNotifications,
+                        onAlertsChange = { alerts = it },
+                        onRemovedChange = { removedNotifications = it },
+                        onCustomChange = { customNotifications = it },
+                        weekStartsMonday = weekStartsMonday,
+                        defaultTimeMinutes = defaultTimeMinutes,
+                        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
                     )
                     LibraryLabel("Tags")
                     if (tags.isEmpty()) {
@@ -630,6 +661,9 @@ fun ProjectEditorSheet(
                                 planned,
                                 selectedTags,
                                 attachments,
+                                alerts,
+                                removedNotifications,
+                                customNotifications,
                             )
                         }
                     },

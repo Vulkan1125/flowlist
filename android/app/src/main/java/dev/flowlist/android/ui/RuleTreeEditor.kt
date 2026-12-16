@@ -1251,7 +1251,7 @@ private val dateFieldOptions = listOf(
 )
 
 @Composable
-private fun RulePill(label: String, selected: Boolean, onClick: () -> Unit) {
+fun RulePill(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = flow
     Text(
         text = label,
@@ -1266,7 +1266,7 @@ private fun RulePill(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun RuleSmallChip(label: String, onClick: () -> Unit) {
+fun RuleSmallChip(label: String, onClick: () -> Unit) {
     val colors = flow
     Text(
         text = label,

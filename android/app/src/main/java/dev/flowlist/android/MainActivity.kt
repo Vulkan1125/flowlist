@@ -37,6 +37,7 @@ import dev.flowlist.android.widget.FlowlistWidget
 import dev.flowlist.android.widget.WidgetUpdater
 import dev.flowlist.android.notify.DueNotifications
 import dev.flowlist.android.notify.TaskReminders
+import dev.flowlist.android.notify.ItemNotifications
 import androidx.glance.appwidget.updateAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -257,6 +258,7 @@ private fun FlowlistApp(
             FlowlistWidget().updateAll(context.applicationContext)
             NearbyReminders.sync(context, state.snapshot!!.db)
             TaskReminders.sync(context, state.snapshot!!.db)
+            ItemNotifications.sync(context, state.snapshot!!.db)
         }
     }
 

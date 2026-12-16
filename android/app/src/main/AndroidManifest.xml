@@ -195,6 +195,9 @@
                 android:value="full_screen_reminder" />
         </service>
         <receiver
+            android:name=".notify.ItemNotificationReceiver"
+            android:exported="false" />
+        <receiver
             android:name=".notify.ReminderBootReceiver"
             android:exported="false">
             <intent-filter>
