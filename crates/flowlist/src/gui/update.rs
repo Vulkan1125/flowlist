@@ -18,6 +18,7 @@ use super::{FlowlistApp, icons, widgets};
 
 const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
+const SPONSORS: &str = "https://github.com/sponsors/Vulkan1125";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum UpdateState {
@@ -394,6 +395,16 @@ impl FlowlistApp {
                         .on_click(cx.listener(|this, _, _, cx| {
                             open_url(&format!("{REPOSITORY}/wiki"));
                             this.toast = Some("Opening the wiki".to_string());
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    div()
+                        .id("about-sponsor")
+                        .child(widgets::button(theme, "Sponsor", false))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            open_url(SPONSORS);
+                            this.toast = Some("Opening GitHub Sponsors".to_string());
                             cx.notify();
                         })),
                 ),
