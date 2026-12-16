@@ -29,7 +29,10 @@
   mode in the drawer scopes every perspective, count, project/folder list and
   search to chosen projects or folders, with a clear-focus banner under the
   header. Saved views render matching projects as tappable rows, nesting
-  matching actions under projects when grouped by folder or project.
+  matching actions under projects when grouped by folder or project. Rich notes
+  render the shared Markdown subset (headings, emphasis, strike, underline,
+  inline code, lists, quotes, rules and inline images) in project pages,
+  due-now details and live previews inside task and project editors.
 
 ## 0.14.5
 

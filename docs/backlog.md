@@ -188,7 +188,7 @@ integrations are tracked separately and are not part of this phase.
       a long scroll, and clicking a header highlights its column. Widths
       survive a relaunch and scale with the pane when the inspector opens or
       closes; narrow windows scale the set instead of clipping a column.
-- [~] **Rich notes** — headings, bold, italics, strikethrough, underline,
+- [x] **Rich notes** — headings, bold, italics, strikethrough, underline,
       inline code, lists, quotes and inline images. The inspector preview edits
       in place with no toolbar, and **Full view** continues the same buffer in
       a centered, opaque, borderless editor with **Edit/Read** modes, a
@@ -200,8 +200,9 @@ integrations are tracked separately and are not part of this phase.
       colored notes and colored inspector Markdown. Enter continues lists and quotes, Tab indents, and Markdown
       shortcuts format. Images and links stay in Attachments; a pasted link,
       existing file path or copied image attaches, and images also insert an
-      inline reference. The Mac pass is on `feat/rich-text-notes`; Android
-      rendering is still open.
+      inline reference. Android renders the same Markdown subset in project
+      pages and due-now details, with live previews under rich notes in task
+      and project editors while notes stay editable as Markdown source.
 - [x] **Advanced repeat schedules** — minute/hour intervals, nth weekday of a
       month and the last weekend day are in the shared model, the CLI/MCP parser
       and both repeat editors. A sub-day rule needs a clock time on its due or

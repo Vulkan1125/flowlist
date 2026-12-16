@@ -339,6 +339,15 @@ fun ProjectEditorSheet(
                 colors = libraryFieldColors(),
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (notes.isNotBlank() && isRichNote(notes)) {
+                RichNotes(
+                    notes = notes,
+                    color = colors.ink,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp, start = 4.dp, end = 4.dp),
+                )
+            }
 
             LibraryLabel("Review every")
             Row(verticalAlignment = Alignment.CenterVertically) {
