@@ -334,10 +334,14 @@ while CI owns build and test.
       actions under each project, remaining tasks keep their normal groups,
       hide-empty views count matching projects, and the drawer scrolls on short
       screens.
-- [ ] **Saved-view Simple and Comprehensive tabs** — the Mac opens a new view
-      on a plain checkbox and pop-up editor and switches to the rule tree on
-      Comprehensive; the Android editor only offers the full form. Add both
-      tabs and remember the last one used per view.
+- [x] **Saved-view Simple and Comprehensive tabs** — the editor now has
+      Simple and Comprehensive tabs. Simple keeps the checkbox and pop-up
+      form; Comprehensive edits a nested All / Any / None rule tree with
+      add/edit/remove for conditions, comments and groups, and preserves
+      turned-off or unknown rules. New views open on Simple, views with
+      advanced rules open on Comprehensive, switching tabs translates the
+      filter (with a warning when Simple would simplify advanced rules), and
+      the last tab used is remembered per saved view in device preferences.
 - [x] **Planned dates** — the task editor now edits the Mac's third date
       alongside due and defer, the row shows it as **Plan …**, and the value
       round-trips through `update_task`.

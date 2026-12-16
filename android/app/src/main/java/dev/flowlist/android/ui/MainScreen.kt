@@ -1955,15 +1955,27 @@ fun MainScreen(
             target = target,
             projects = snapshot?.db?.projects?.values?.toList().orEmpty(),
             tags = snapshot?.db?.tags?.values?.toList().orEmpty(),
+            folders = snapshot?.db?.folders?.values?.toList().orEmpty(),
+            rememberedTab = editing?.let { preferences.perspectiveTabs[it.id] },
+            onTabChange = { tab ->
+                if (editing != null) {
+                    onPreferencesChange(
+                        preferences.copy(
+                            perspectiveTabs = preferences.perspectiveTabs + (editing.id to tab),
+                        ),
+                    )
+                }
+            },
             onDismiss = { perspectiveEditor = null },
             onSave = { draft ->
                 perspectiveEditor = null
+                val savedFilter = draft.customFilter ?: draft.toFilter()
                 // Keep an open view in step with the edit; the sync reply is
                 // authoritative but arrives a beat later.
                 if (editing != null && savedPerspective?.id == editing.id) {
                     savedPerspective = editing.copy(
                         name = draft.name,
-                        filter = draft.toFilter(),
+                        filter = savedFilter,
                         groupBy = draft.group,
                         sort = draft.sort,
                         showCompleted = draft.showCompleted,
@@ -1976,7 +1988,7 @@ fun MainScreen(
                     repository.savePerspective(
                         id = editing?.id.orEmpty(),
                         name = draft.name,
-                        filter = draft.toFilter(),
+                        filter = savedFilter,
                         groupBy = draft.group,
                         sort = draft.sort,
                         projectGroupBy = editing?.projectGroupBy ?: "none",
