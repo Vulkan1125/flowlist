@@ -242,10 +242,10 @@ private fun FlowlistApp(
         TaskReminders.setEnabled(context, preferences.fullScreenReminders)
     }
 
-    LaunchedEffect(state.paired, state.local) {
+    LaunchedEffect(state.paired, state.local, state.macPaired) {
         if (!state.paired) return@LaunchedEffect
         repository.sync()
-        if (state.local) return@LaunchedEffect
+        if (!state.macPaired) return@LaunchedEffect
         while (true) {
             delay(20_000)
             repository.sync()

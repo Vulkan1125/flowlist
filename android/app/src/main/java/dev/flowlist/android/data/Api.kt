@@ -12,6 +12,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -20,8 +21,26 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-class ApiException(message: String) : IOException(message)
+class ApiException(message: String, val code: Int? = null) : IOException(message)
 
+data class SnapshotPayload(
+    val snapshot: Snapshot,
+    val db: JsonObject,
+    val revision: Long,
+)
+
+data class OpsPayload(
+    val response: OpsResponse,
+    val db: JsonObject?,
+    val revision: Long,
+    val stale: Boolean,
+    val results: List<OpResult>,
+)
+
+/**
+ * Network client for Flowlist on the Mac. The phone's own library lives in
+ * [LocalApi]; this client only pairs, syncs, fetches reminders and moves files.
+ */
 class Api(
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(6, TimeUnit.SECONDS)
@@ -35,35 +54,23 @@ class Api(
         encodeDefaults = true
     }
     private val mediaType = "application/json; charset=utf-8".toMediaType()
-    private val localLock = Any()
-    @Volatile private var localRoot: String? = null
-    @Volatile private var local: LocalApi? = null
 
-    /// Switch this client to the standalone library stored on this phone.
-    fun useLocal(root: String) {
-        synchronized(localLock) {
-            if (localRoot != root) {
-                localRoot = root
-                local = null
-            }
-        }
-    }
-
-    private fun localApi(): LocalApi? {
-        val root = localRoot ?: return null
-        return synchronized(localLock) { local ?: LocalApi(root).also { local = it } }
+    private fun parseSnapshot(text: String): SnapshotPayload {
+        val snapshot = json.decodeFromString<Snapshot>(text)
+        val root = json.parseToJsonElement(text).jsonObject
+        val db = root["db"] as? JsonObject
+            ?: throw ApiException("The Mac did not return a library.")
+        return SnapshotPayload(snapshot = snapshot, db = db, revision = snapshot.revision)
     }
 
     suspend fun info(base: String): Long = withContext(Dispatchers.IO) {
-        localApi()?.let { return@withContext it.snapshot().revision }
         val response = execute(Request.Builder().url("${base.trimEnd('/')}/api/v1/info").get().build())
-        val value = json.parseToJsonElement(response).let { it as JsonObject }
+        val value = json.parseToJsonElement(response) as JsonObject
         value["revision"]?.toString()?.trim('"')?.toLongOrNull() ?: 0L
     }
 
     suspend fun pair(base: String, code: String, deviceName: String): PairResponse =
         withContext(Dispatchers.IO) {
-            if (localApi() != null) throw ApiException("This phone already has a local library.")
             val body = buildJsonObject {
                 put("code", code.trim())
                 put("device_name", deviceName)
@@ -78,7 +85,6 @@ class Api(
         }
 
     suspend fun unpair(base: String, token: String) = withContext(Dispatchers.IO) {
-        if (localApi() != null) return@withContext
         execute(
             Request.Builder()
                 .url("${base.trimEnd('/')}/api/v1/unpair")
@@ -88,30 +94,40 @@ class Api(
         )
     }
 
-    suspend fun history(base: String, token: String, undo: Boolean): HistoryResponse =
+    suspend fun snapshotPayload(base: String, token: String): SnapshotPayload =
         withContext(Dispatchers.IO) {
-            localApi()?.let { return@withContext it.history(undo) }
-            val path = if (undo) "undo" else "redo"
             val text = execute(
                 Request.Builder()
-                    .url("${base.trimEnd('/')}/api/v1/$path")
+                    .url("${base.trimEnd('/')}/api/v1/snapshot")
                     .header("Authorization", "Bearer $token")
-                    .post("".toRequestBody(mediaType))
+                    .get()
                     .build(),
             )
-            json.decodeFromString<HistoryResponse>(text)
+            parseSnapshot(text)
         }
 
-    suspend fun snapshot(base: String, token: String): Snapshot = withContext(Dispatchers.IO) {
-        localApi()?.let { return@withContext it.snapshot() }
+    /// Merge this phone's database into the Mac library, or replace the Mac
+    /// library with it. Returns the Mac snapshot after the change.
+    suspend fun syncLibrary(
+        base: String,
+        token: String,
+        db: JsonElement,
+        mode: String,
+        baseRevision: Long? = null,
+    ): SnapshotPayload = withContext(Dispatchers.IO) {
+        val payload = buildJsonObject {
+            put("mode", mode)
+            put("db", db)
+            if (baseRevision != null) put("base_revision", baseRevision)
+        }.toString()
         val text = execute(
             Request.Builder()
-                .url("${base.trimEnd('/')}/api/v1/snapshot")
+                .url("${base.trimEnd('/')}/api/v1/library")
                 .header("Authorization", "Bearer $token")
-                .get()
+                .post(payload.toRequestBody(mediaType))
                 .build(),
         )
-        json.decodeFromString<Snapshot>(text)
+        parseSnapshot(text)
     }
 
     suspend fun sendOps(
@@ -119,8 +135,7 @@ class Api(
         token: String,
         ops: List<PendingOp>,
         baseRevision: Long,
-    ): OpsResponse = withContext(Dispatchers.IO) {
-        localApi()?.let { return@withContext it.ops(ops, baseRevision) }
+    ): OpsPayload = withContext(Dispatchers.IO) {
         val payload = buildJsonObject {
             put("base_revision", baseRevision)
             put("snapshot", true)
@@ -147,12 +162,19 @@ class Api(
                 .post(payload.toRequestBody(mediaType))
                 .build(),
         )
-        json.decodeFromString<OpsResponse>(text)
+        val response = json.decodeFromString<OpsResponse>(text)
+        val root = json.parseToJsonElement(text).jsonObject
+        OpsPayload(
+            response = response,
+            db = root["db"] as? JsonObject,
+            revision = response.revision,
+            stale = response.stale,
+            results = response.results,
+        )
     }
 
     suspend fun dismissReminder(base: String, token: String, taskId: String) =
         withContext(Dispatchers.IO) {
-            if (localApi() != null) return@withContext
             val body = buildJsonObject { put("task_id", taskId) }.toString()
             execute(
                 Request.Builder()
@@ -167,7 +189,6 @@ class Api(
         base: String,
         token: String,
     ): ReminderDismissalsResponse = withContext(Dispatchers.IO) {
-        if (localApi() != null) return@withContext ReminderDismissalsResponse()
         val text = execute(
             Request.Builder()
                 .url("${base.trimEnd('/')}/api/v1/reminders/dismissed?after=0")
@@ -178,17 +199,6 @@ class Api(
         json.decodeFromString<ReminderDismissalsResponse>(text)
     }
 
-    suspend fun exportLibrary(base: String, token: String): String = withContext(Dispatchers.IO) {
-        localApi()?.let { return@withContext it.exportLibrary() }
-        throw ApiException("Export is available in the local phone library.")
-    }
-
-    suspend fun importLibrary(base: String, token: String, text: String): Snapshot =
-        withContext(Dispatchers.IO) {
-            localApi()?.let { return@withContext it.importLibrary(text) }
-            throw ApiException("Import is available in the local phone library.")
-        }
-
     private fun execute(request: Request): String {
         client.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
@@ -196,7 +206,7 @@ class Api(
                 val message = runCatching {
                     json.decodeFromString<ApiErrorResponse>(text).error
                 }.getOrElse { "HTTP ${response.code}" }
-                throw ApiException(message)
+                throw ApiException(message, response.code)
             }
             return text
         }
@@ -208,7 +218,6 @@ class Api(
         name: String,
         bytes: ByteArray,
     ): String = withContext(Dispatchers.IO) {
-        localApi()?.let { return@withContext it.saveAttachment(name, bytes) }
         val encoded = java.net.URLEncoder.encode(name, "UTF-8")
         val request = Request.Builder()
             .url("${base.trimEnd('/')}/api/v1/files?name=$encoded")
@@ -222,7 +231,6 @@ class Api(
 
     suspend fun downloadFile(base: String, token: String, path: String): ByteArray =
         withContext(Dispatchers.IO) {
-            localApi()?.let { return@withContext it.readAttachment(path) }
             val encoded = java.net.URLEncoder.encode(path, "UTF-8")
             val request = Request.Builder()
                 .url("${base.trimEnd('/')}/api/v1/files?path=$encoded")
@@ -231,7 +239,7 @@ class Api(
                 .build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    throw ApiException("The Mac could not send that file (${response.code}).")
+                    throw ApiException("The Mac could not send that file (${response.code}).", response.code)
                 }
                 response.body?.bytes() ?: ByteArray(0)
             }

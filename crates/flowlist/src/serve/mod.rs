@@ -65,7 +65,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use flowlist_core::command::Command;
+use flowlist_core::command::{Command, ImportMode};
 use flowlist_core::paths::DataPaths;
 use flowlist_core::store::Store;
 
@@ -73,6 +73,7 @@ pub const DEFAULT_PORT: u16 = 7777;
 pub const DEFAULT_BIND: &str = "0.0.0.0";
 const MAX_BODY: usize = 2 * 1024 * 1024;
 const MAX_UPLOAD: usize = 40 * 1024 * 1024;
+const MAX_LIBRARY: usize = 32 * 1024 * 1024;
 const RECENT_OPS: usize = 500;
 const PAIR_TTL: Duration = Duration::from_secs(10 * 60);
 const PAIR_ATTEMPTS: usize = 10;
@@ -631,6 +632,8 @@ fn read_request(stream: &mut TcpStream) -> Result<Option<Request>> {
         .unwrap_or(0);
     let limit = if path.starts_with("/api/v1/files") {
         MAX_UPLOAD
+    } else if path.starts_with("/api/v1/library") {
+        MAX_LIBRARY
     } else {
         MAX_BODY
     };
@@ -736,6 +739,12 @@ fn route(request: &Request, peer: SocketAddr, shared: &Shared) -> Response {
                 return response;
             }
             ops(request, shared)
+        }
+        ("POST", "/api/v1/library") => {
+            if let Err(response) = authorize(request, shared) {
+                return response;
+            }
+            library_update(request, shared)
         }
         ("POST", "/api/v1/undo") => {
             if let Err(response) = authorize(request, shared) {
@@ -1171,6 +1180,56 @@ fn ops(request: &Request, shared: &Shared) -> Response {
 }
 
 #[derive(Deserialize)]
+struct LibraryRequest {
+    /// `merge` adds what the phone has that the Mac lacks; `replace` swaps the
+    /// Mac library for the phone's copy.
+    mode: String,
+    db: flowlist_core::db::Db,
+    /// When present, `replace` is refused if the Mac moved on since the phone
+    /// last synced. Used by undo and backup imports so they cannot overwrite
+    /// newer Mac edits.
+    #[serde(default)]
+    base_revision: Option<u64>,
+}
+
+fn library_update(request: &Request, shared: &Shared) -> Response {
+    let body: LibraryRequest = match request.json() {
+        Ok(value) => value,
+        Err(error) => return Response::error(400, error),
+    };
+    let mode = match body.mode.as_str() {
+        "merge" => ImportMode::Merge,
+        "replace" => ImportMode::Replace,
+        _ => return Response::error(400, "mode must be merge or replace"),
+    };
+    let mut store = match Store::open(shared.paths.clone()) {
+        Ok(store) => store,
+        Err(error) => return Response::error(500, format!("{error}")),
+    };
+    if matches!(mode, ImportMode::Replace)
+        && let Some(base) = body.base_revision
+        && base != store.revision()
+    {
+        return Response::json(
+            409,
+            json!({
+                "error": "The Mac library changed since this phone last synced.",
+                "conflict": true,
+                "revision": store.revision(),
+                "db": flowlist_core::lock::without_locked_placeholders(&store.data().db),
+            }),
+        );
+    }
+    match store.execute(Command::Import {
+        db: body.db,
+        mode,
+    }) {
+        Ok(_) => snapshot_response(shared),
+        Err(error) => Response::error(400, format!("{error}")),
+    }
+}
+
+#[derive(Deserialize)]
 struct ReminderDismissRequest {
     task_id: String,
 }
@@ -1485,6 +1544,110 @@ mod tests {
             Some(&token),
         );
         assert_eq!(status, 401, "an unpaired token must stop working");
+    }
+
+    #[test]
+    fn a_phone_can_merge_or_replace_the_mac_library() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::new(dir.path());
+        let running = start(
+            &paths,
+            Options {
+                port: 0,
+                bind: "127.0.0.1".to_string(),
+            },
+        )
+        .unwrap();
+        let base = format!("http://{}", running.addr());
+
+        let (_, body) = http("GET", &format!("{base}/api/v1/pair"), None, None);
+        let code = serde_json::from_str::<Value>(&body).unwrap()["code"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let (_, body) = http(
+            "POST",
+            &format!("{base}/api/v1/pair"),
+            Some(&format!(r#"{{"code":"{code}","device_name":"Test"}}"#)),
+            None,
+        );
+        let token = serde_json::from_str::<Value>(&body).unwrap()["token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let mac_id = flowlist_core::ids::TaskId::new().to_string();
+        let capture = format!(
+            r#"{{"ops":[{{"id":"op-mac","text":"On the Mac","task_id":"{mac_id}"}}],"snapshot":true}}"#
+        );
+        let (status, body) = http(
+            "POST",
+            &format!("{base}/api/v1/ops"),
+            Some(&capture),
+            Some(&token),
+        );
+        assert_eq!(status, 200, "{body}");
+        let revision = serde_json::from_str::<Value>(&body).unwrap()["revision"]
+            .as_u64()
+            .unwrap();
+
+        let phone_dir = tempfile::tempdir().unwrap();
+        let phone_paths = DataPaths::new(phone_dir.path());
+        let mut phone = Store::open(phone_paths).unwrap();
+        phone
+            .execute(Command::CreateTask(NewTask::new("On the phone")))
+            .unwrap();
+        let phone_db = serde_json::to_value(&phone.data().db).unwrap();
+
+        let merge = json!({ "mode": "merge", "db": phone_db }).to_string();
+        let (status, body) = http(
+            "POST",
+            &format!("{base}/api/v1/library"),
+            Some(&merge),
+            Some(&token),
+        );
+        assert_eq!(status, 200, "{body}");
+        let merged: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(merged["db"]["tasks"].as_object().unwrap().len(), 2);
+        let merged_revision = merged["revision"].as_u64().unwrap();
+        assert!(merged_revision > revision);
+
+        // A replace with a stale base revision is refused with the latest copy.
+        let phone_id = phone.data().db.tasks.keys().next().unwrap().to_string();
+        let replace = json!({
+            "mode": "replace",
+            "db": phone.data().db,
+            "base_revision": revision,
+        })
+        .to_string();
+        let (status, body) = http(
+            "POST",
+            &format!("{base}/api/v1/library"),
+            Some(&replace),
+            Some(&token),
+        );
+        assert_eq!(status, 409, "{body}");
+        let conflict: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(conflict["conflict"], true);
+        assert_eq!(conflict["db"]["tasks"].as_object().unwrap().len(), 2);
+
+        let replace = json!({
+            "mode": "replace",
+            "db": phone.data().db,
+            "base_revision": merged_revision,
+        })
+        .to_string();
+        let (status, body) = http(
+            "POST",
+            &format!("{base}/api/v1/library"),
+            Some(&replace),
+            Some(&token),
+        );
+        assert_eq!(status, 200, "{body}");
+        let replaced: Value = serde_json::from_str(&body).unwrap();
+        let tasks = replaced["db"]["tasks"].as_object().unwrap();
+        assert_eq!(tasks.len(), 1);
+        assert!(tasks.contains_key(&phone_id));
     }
 
     #[test]

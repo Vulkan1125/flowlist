@@ -34,8 +34,64 @@ class SessionStore(context: Context) {
             prefs.edit().putString("device_name", value).apply()
         }
 
+    /// A pre-local-first paired install: the phone talked directly to the Mac
+    /// and kept only a cache. Migrated once on launch into a local library
+    /// plus optional Mac sync.
+    val legacyRemote: Boolean
+        get() = !local &&
+            !token.isNullOrEmpty() &&
+            !baseUrl.isNullOrEmpty() &&
+            baseUrl != "local"
+
+    /// True once this phone has a library it can use entirely offline.
     val paired: Boolean
-        get() = local || (!token.isNullOrEmpty() && !baseUrl.isNullOrEmpty())
+        get() = local || legacyRemote
+
+    /// Optional Mac this phone syncs its local library with.
+    var macBaseUrl: String?
+        get() = prefs.getString("mac_base_url", null)
+        set(value) {
+            prefs.edit().putString("mac_base_url", value).apply()
+        }
+
+    var macToken: String?
+        get() = prefs.getString("mac_token", null)
+        set(value) {
+            prefs.edit().putString("mac_token", value).apply()
+        }
+
+    var macDeviceName: String?
+        get() = prefs.getString("mac_device_name", null)
+        set(value) {
+            prefs.edit().putString("mac_device_name", value).apply()
+        }
+
+    /// Last Mac revision whose contents this phone has fully reconciled.
+    var macRevision: Long
+        get() = prefs.getLong("mac_revision", 0L)
+        set(value) {
+            prefs.edit().putLong("mac_revision", value).apply()
+        }
+
+    /// Both libraries have data and the user still has to pick merge or one
+    /// side. Set before showing the choice dialog so a restart does not sync
+    /// over either library.
+    var macChoicePending: Boolean
+        get() = prefs.getBoolean("mac_choice_pending", false)
+        set(value) {
+            prefs.edit().putBoolean("mac_choice_pending", value).apply()
+        }
+
+    /// The local library changed through undo/redo or a backup import and must
+    /// be pushed to the Mac as a whole before the next pull.
+    var macFullPush: Boolean
+        get() = prefs.getBoolean("mac_full_push", false)
+        set(value) {
+            prefs.edit().putBoolean("mac_full_push", value).apply()
+        }
+
+    val macPaired: Boolean
+        get() = !macToken.isNullOrEmpty() && !macBaseUrl.isNullOrEmpty()
 
     fun startLocal() {
         prefs.edit()
@@ -43,6 +99,46 @@ class SessionStore(context: Context) {
             .putString("base_url", "local")
             .putString("token", "local")
             .putString("device_name", "This phone")
+            .apply()
+    }
+
+    fun setMac(base: String, token: String, device: String) {
+        prefs.edit()
+            .putString("mac_base_url", base)
+            .putString("mac_token", token)
+            .putString("mac_device_name", device)
+            .putLong("mac_revision", 0L)
+            .putBoolean("mac_choice_pending", false)
+            .putBoolean("mac_full_push", false)
+            .apply()
+    }
+
+    fun clearMac() {
+        prefs.edit()
+            .remove("mac_base_url")
+            .remove("mac_token")
+            .remove("mac_device_name")
+            .putLong("mac_revision", 0L)
+            .putBoolean("mac_choice_pending", false)
+            .putBoolean("mac_full_push", false)
+            .apply()
+    }
+
+    /// Turn an old remote-only session into a local mirror with the same Mac.
+    /// The repository restores the cached snapshot and queues the old outbox
+    /// before this is called so nothing is lost.
+    fun migrateLegacyToLocal() {
+        prefs.edit()
+            .putBoolean("local", true)
+            .putString("mac_base_url", baseUrl)
+            .putString("mac_token", token)
+            .putString("mac_device_name", deviceName)
+            .putLong("mac_revision", 0L)
+            .putBoolean("mac_choice_pending", false)
+            .putBoolean("mac_full_push", false)
+            .remove("base_url")
+            .remove("token")
+            .remove("device_name")
             .apply()
     }
 
@@ -68,6 +164,7 @@ class FileStore(context: Context) {
     private val directory = File(context.filesDir, "flowlist").apply { mkdirs() }
     private val snapshotFile = File(directory, "snapshot.json")
     private val outboxFile = File(directory, "outbox.json")
+    private val macOutboxFile = File(directory, "mac_outbox.json")
 
     fun loadSnapshot(): Snapshot? = runCatching {
         if (!snapshotFile.exists()) return null
@@ -87,9 +184,21 @@ class FileStore(context: Context) {
         write(outboxFile, json.encodeToString(ops))
     }
 
+    /// Operations already applied to the phone library but not yet accepted
+    /// by the Mac.
+    fun loadMacOutbox(): List<PendingOp> = runCatching {
+        if (!macOutboxFile.exists()) return emptyList()
+        json.decodeFromString<List<PendingOp>>(macOutboxFile.readText())
+    }.getOrDefault(emptyList())
+
+    fun saveMacOutbox(ops: List<PendingOp>) {
+        write(macOutboxFile, json.encodeToString(ops))
+    }
+
     fun clear() {
         snapshotFile.delete()
         outboxFile.delete()
+        macOutboxFile.delete()
     }
 
     private fun write(file: File, text: String) {

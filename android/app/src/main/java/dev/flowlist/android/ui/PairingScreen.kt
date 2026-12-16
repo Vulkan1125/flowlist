@@ -62,36 +62,6 @@ fun PairingScreen(
     onPairBases: (List<String>, String) -> Unit,
 ) {
     val colors = flow
-    var address by rememberSaveable { mutableStateOf("") }
-    var code by rememberSaveable { mutableStateOf("") }
-    var help by rememberSaveable { mutableStateOf(false) }
-    var scanError by rememberSaveable { mutableStateOf<String?>(null) }
-    val canPair = address.isNotBlank() && code.trim().length >= 4 && !busy
-    val context = LocalContext.current
-
-    fun scan() {
-        scanError = null
-        val options = GmsBarcodeScannerOptions.Builder()
-            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-            .enableAutoZoom()
-            .build()
-        GmsBarcodeScanning.getClient(context, options)
-            .startScan()
-            .addOnSuccessListener { barcode ->
-                val parsed = barcode.rawValue?.let(::parsePairingQr)
-                if (parsed == null) {
-                    scanError = "That QR code isn't a Flowlist pairing code."
-                    return@addOnSuccessListener
-                }
-                address = parsed.addresses.first()
-                code = parsed.code
-                onPairBases(parsed.addresses, parsed.code)
-            }
-            .addOnFailureListener {
-                scanError = "Couldn't open the QR scanner. Enter the address and code instead."
-            }
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -122,7 +92,7 @@ fun PairingScreen(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "Keep a local library on this phone, or connect to Flowlist on your Mac. No account and nothing leaves your devices.",
+            text = "Keep your library on this phone. It works on its own, and can sync with Flowlist on your Mac when you have one. No account and nothing leaves your devices.",
             style = MaterialTheme.typography.bodyMedium,
             color = colors.faint,
             lineHeight = 21.sp,
@@ -149,18 +119,79 @@ fun PairingScreen(
         }
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "Starts a new library stored only on this phone. No Mac required.",
+            text = "Starts a library stored on this phone. You can connect a Mac later in Settings.",
             style = MaterialTheme.typography.labelMedium,
             color = colors.faint,
         )
         Spacer(modifier = Modifier.height(30.dp))
 
         Text(
-            text = "Or connect to a Mac",
+            text = "Or sync with a Mac",
             style = MaterialTheme.typography.titleMedium,
             color = colors.ink,
         )
         Spacer(modifier = Modifier.height(12.dp))
+        MacPairingForm(
+            busy = busy,
+            error = error,
+            onPair = onPair,
+            onPairBases = onPairBases,
+        )
+
+        Spacer(modifier = Modifier.height(64.dp))
+        Text(
+            text = "Local-first · no cloud · no telemetry",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.faint,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(modifier = Modifier.height(28.dp))
+    }
+}
+
+/// Address / pairing-code form shared by the welcome screen and Settings →
+/// Connection when adding a Mac to an existing phone library.
+@Composable
+fun MacPairingForm(
+    busy: Boolean,
+    error: String?,
+    onPair: (String, String) -> Unit,
+    onPairBases: (List<String>, String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = flow
+    var address by rememberSaveable { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf("") }
+    var help by rememberSaveable { mutableStateOf(false) }
+    var scanError by rememberSaveable { mutableStateOf<String?>(null) }
+    val canPair = address.isNotBlank() && code.trim().length >= 4 && !busy
+    val context = LocalContext.current
+
+    fun scan() {
+        scanError = null
+        val options = GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .enableAutoZoom()
+            .build()
+        GmsBarcodeScanning.getClient(context, options)
+            .startScan()
+            .addOnSuccessListener { barcode ->
+                val parsed = barcode.rawValue?.let(::parsePairingQr)
+                if (parsed == null) {
+                    scanError = "That QR code isn't a Flowlist pairing code."
+                    return@addOnSuccessListener
+                }
+                address = parsed.addresses.first()
+                code = parsed.code
+                onPairBases(parsed.addresses, parsed.code)
+            }
+            .addOnFailureListener {
+                scanError = "Couldn't open the QR scanner. Enter the address and code instead."
+            }
+    }
+
+    Column(modifier = modifier) {
         OutlinedButton(
             onClick = { scan() },
             enabled = !busy,
@@ -298,16 +329,6 @@ fun PairingScreen(
                 color = colors.faint,
             )
         }
-
-        Spacer(modifier = Modifier.height(64.dp))
-        Text(
-            text = "Local-first · no cloud · no telemetry",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.faint,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(modifier = Modifier.height(28.dp))
     }
 }
 

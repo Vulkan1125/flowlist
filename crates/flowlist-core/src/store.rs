@@ -1214,6 +1214,43 @@ impl Store {
         })
     }
 
+    /// Replace the library with a synced peer snapshot. Unlike an import this
+    /// accepts an empty library and starts a fresh undo history at the synced
+    /// state, so a pull from the Mac does not become something to undo. Local
+    /// locks are refused: the phone cannot mirror a Mac snapshot while it
+    /// still owns encrypted containers the Mac copy does not include.
+    pub fn replace_synced(&mut self, db: Db) -> Result<Outcome> {
+        let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+        let (disk, warning) = self.load_latest_locked()?;
+        if disk.vault.is_some() {
+            return Err(Error::invalid(
+                "Remove the lock from this phone before syncing with a Mac.",
+            ));
+        }
+        db.validate()?;
+        let revision = disk.revision.saturating_add(1);
+        let data = DataFile {
+            schema_version: SCHEMA_VERSION,
+            revision,
+            updated_at: now(),
+            db: db.clone(),
+            vault: None,
+            recovered_from: None,
+        };
+        let history = HistoryFile::from_snapshot("Synced with Mac", db, None, revision);
+        persist::save_data_clean(&self.paths, &data)?;
+        persist::save_history_clean(&self.paths, &history)?;
+        self.vault_key = None;
+        self.data = data;
+        self.history = history;
+        self.last_mtime = mtime(&self.paths.data());
+        self.warning = warning;
+        Ok(Outcome {
+            label: "Synced with Mac".to_string(),
+            ..Outcome::default()
+        })
+    }
+
     pub fn undo(&mut self) -> Result<Outcome> {
         self.time_travel(Travel::Undo)
     }
