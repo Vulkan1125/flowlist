@@ -19,7 +19,9 @@ import dev.flowlist.android.ui.Perspective
 import dev.flowlist.android.ui.drawerCount
 import dev.flowlist.android.ui.filterViewTasks
 import dev.flowlist.android.ui.groupSections
+import dev.flowlist.android.ui.AppBackground
 import dev.flowlist.android.ui.ThemeSettings
+import dev.flowlist.android.ui.backgroundFor
 import dev.flowlist.android.ui.themeColors
 import dev.flowlist.android.ui.projectIconChoices
 import dev.flowlist.android.ui.PerspectiveDraft
@@ -486,4 +488,27 @@ class DataTest {
         val tomato = themeColors(ThemeSettings(family = Family.Tomato), dark = false)
         assertEquals(androidx.compose.ui.graphics.Color(0xFFEB8909), tomato.warning)
     }
+
+    @Test
+    fun separate_light_and_dark_wallpapers_follow_the_appearance() {
+        val light = java.io.File.createTempFile("flowlist-light", ".png").apply { deleteOnExit() }
+        val dark = java.io.File.createTempFile("flowlist-dark", ".png").apply { deleteOnExit() }
+        val theme = ThemeSettings()
+        val shared = AppPreferences(customWallpaper = light.path)
+        assertTrue(shared.backgroundFor(theme, false) is AppBackground.Custom)
+        assertTrue(shared.backgroundFor(theme, true) is AppBackground.Custom)
+        val separate = AppPreferences(
+            customWallpaper = light.path,
+            wallpaperSeparate = true,
+            wallpaperLight = light.path,
+            wallpaperDark = dark.path,
+        )
+        val lightBg = separate.backgroundFor(theme, false) as AppBackground.Custom
+        val darkBg = separate.backgroundFor(theme, true) as AppBackground.Custom
+        assertEquals(light.path, lightBg.path)
+        assertEquals(dark.path, darkBg.path)
+        assertEquals(AppBackground.None, separate.copy(useWallpaper = false).backgroundFor(theme, true))
+        assertEquals(AppBackground.None, separate.copy(wallpaperDark = null).backgroundFor(theme, true))
+    }
+
 }

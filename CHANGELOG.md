@@ -11,8 +11,10 @@
   exports the library as Flowlist JSON and imports a backup or a Mac export.
   Sequential blocked rows are dimmed, locked and name their blocker; On Hold
   projects refuse completion with a clear message and show a stalled marker in
-  the project list; Single action projects hide step and subtask controls; and
-  project pages reveal hidden completed roots behind a Completed (n) row.
+  the project list; Single action projects hide step and subtask controls;
+  project pages reveal hidden completed roots behind a Completed (n) row; and
+  Appearance → Background keeps separate light and dark wallpapers, with the
+  default shared photo carried into both when split.
 
 ## 0.14.5
 
