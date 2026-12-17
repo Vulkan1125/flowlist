@@ -1,6 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.14.6
+
+A Flowlist release adding the `flowlist show` task inspector and the Android parity and polish work since 0.14.5.
+
+- **`flowlist show <ID>` (alias `info`).** Prints one task’s full detail in a
+  calm labelled sheet: status and availability with the blocker or defer
+  reason, project path and heading, parent, tags, priority and flag, estimate,
+  due/defer/planned dates with exact values, repeat, notification overrides,
+  notes, checklist, subtasks and attachments, then timestamps. Optional lines
+  are omitted when empty (`--all` shows them as `—`), `--no-notes` leaves out
+  the notes body, and `--json` returns the task value plus `heading`,
+  `heading_title`, `parent_title`, `availability_key`, `blocked_by` and
+  `subtasks`. Completed and trashed tasks stay inspectable; locked items stay
+  hidden until `flowlist unlock`.
 
 - **Standalone Android app with optional Mac sync.** Android now creates and
   keeps its own on-phone library through a JNI bridge to the shared Rust
@@ -108,17 +121,6 @@
   field-toned rows, chips and pill buttons across editors and sheets. Each
   family now has a tinted canvas with clean raised cards and surfaces, plus
   full wallpaper dynamic-colour roles and larger widget radii/type.
-
-- **`flowlist show <ID>` (alias `info`).** Prints one task’s full detail in a
-  calm labelled sheet: status and availability with the blocker or defer
-  reason, project path and heading, parent, tags, priority and flag, estimate,
-  due/defer/planned dates with exact values, repeat, notification overrides,
-  notes, checklist, subtasks and attachments, then timestamps. Optional lines
-  are omitted when empty (`--all` shows them as `—`), `--no-notes` leaves out
-  the notes body, and `--json` returns the task value plus `heading`,
-  `heading_title`, `parent_title`, `availability_key`, `blocked_by` and
-  `subtasks`. Completed and trashed tasks stay inspectable; locked items stay
-  hidden until `flowlist unlock`.
 
 ## 0.14.5
 
