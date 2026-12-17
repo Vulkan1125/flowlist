@@ -156,6 +156,8 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] `--fullscreen`/`--no-fullscreen` on tasks and projects, `--step-mode`
       for parallel/sequential/one-off steps
 - [x] `review`, `review done`
+- [x] `show` (alias `info`) for one task’s full detail, with `--all`,
+      `--no-notes` and `--json`
 - [x] `search`, `stats`, `where`
 - [x] `export`, `import`, `doctor`
 - [x] `undo`, `redo`

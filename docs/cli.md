@@ -195,6 +195,26 @@ columns dropped. The default text list prints each group as a bold
 heading without colour. `--format tsv` prints a headed, tab-separated table for
 `column -t`, with group rows marked `## Name · count`; `--json` is unchanged.
 
+### `show`
+
+```sh
+flowlist show <ID> [--all] [--no-notes]
+flowlist info <ID>        # alias
+```
+
+Prints everything about one task in one labelled sheet: status and
+availability (with the blocker or defer reason), project path and heading,
+parent, tags, priority and flag, estimate, due/defer/planned dates with exact
+values, repeat, notification overrides, notes, checklist progress, subtasks and
+attachments, then created/modified/completed/trashed timestamps. Completed and
+trashed tasks stay inspectable by id or an unambiguous prefix.
+
+Optional lines are left out when empty; `--all` includes them as `—` and
+`--no-notes` drops the notes body. `--json` returns the task value plus
+`heading`, `heading_title`, `parent_title`, `availability_key`, `blocked_by`
+(the tag, sequence task, parent task or project blocking it) and `subtasks`.
+Locked items stay hidden until `flowlist unlock`.
+
 ### Scripting the list
 
 ```sh

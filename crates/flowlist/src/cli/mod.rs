@@ -19,15 +19,15 @@ use flowlist_core::ids::{
 };
 use flowlist_core::model::{
     BuiltinPerspective, Condition, DefaultNotification, DueWindow, FilterNode, GroupBy, IconSpec,
-    Perspective, Priority, ProjectKind, ProjectStatus, RepeatRule, SortBy, TagStatus, TaskAlert,
-    TaskStatus,
+    Perspective, Priority, ProjectKind, ProjectStatus, RepeatRule, SortBy, TagStatus, Task,
+    TaskAlert, TaskStatus,
 };
 use flowlist_core::parse::{
     parse_duration, parse_quick, parse_repeat, parse_stamp, with_default_time,
 };
 use flowlist_core::paths::DataPaths;
 use flowlist_core::persist;
-use flowlist_core::query::{self, Availability, Group};
+use flowlist_core::query::{self, Availability, Group, availability};
 use flowlist_core::store::Store;
 use flowlist_core::time::{Stamp, local_date, now};
 use flowlist_core::{export, search, stats, taskpaper};
@@ -110,6 +110,9 @@ per-command file (add the printed script to $PROFILE).")]
     /// List tasks from a perspective, project, tag or saved filter.
     #[command(alias = "ls")]
     List(ListArgs),
+    /// Show everything about one task.
+    #[command(alias = "info")]
+    Show(ShowArgs),
     /// Mark tasks complete (or incomplete with --undo).
     #[command(alias = "complete")]
     Done(DoneArgs),
@@ -1024,6 +1027,19 @@ pub struct SearchArgs {
 }
 
 #[derive(Args, Debug, Clone)]
+pub struct ShowArgs {
+    /// Task id, or an unambiguous prefix.
+    #[arg(value_name = "ID")]
+    pub id: String,
+    /// Include empty fields in the text view.
+    #[arg(long)]
+    pub all: bool,
+    /// Leave the notes body out of the text view.
+    #[arg(long)]
+    pub no_notes: bool,
+}
+
+#[derive(Args, Debug, Clone)]
 pub struct ExportArgs {
     /// json | taskpaper
     #[arg(long, default_value = "taskpaper")]
@@ -1273,6 +1289,7 @@ fn try_run() -> Result<()> {
         CliCommand::Log(args) => cmd_log(&cli, args, &paint),
         CliCommand::Completions(args) => cmd_completions(args, &paint),
         CliCommand::List(args) => cmd_list(&cli, args, &paint),
+        CliCommand::Show(args) => cmd_show(&cli, args, &paint),
         CliCommand::Done(args) => cmd_done(&cli, args, &paint),
         CliCommand::Edit(args) => cmd_edit(&cli, args, &paint),
         CliCommand::Remove(args) => cmd_remove(&cli, args, &paint),
@@ -2105,6 +2122,377 @@ fn cmd_list(cli: &Cli, args: ListArgs, paint: &Paint) -> Result<()> {
         println!("{}", paint.dim("No tasks."));
     }
     Ok(())
+}
+
+fn cmd_show(cli: &Cli, args: ShowArgs, paint: &Paint) -> Result<()> {
+    let mut store = open_store(cli)?;
+    store.refresh()?;
+    let id = match store.db().resolve_task(&args.id) {
+        Ok(id) => id,
+        Err(error) => {
+            let db = store.db();
+            let spec = args.id.trim();
+            if !db.locked.is_empty() && !store.is_unlocked() {
+                bail!(
+                    "No unlocked task matches “{spec}”. Locked folders and projects stay hidden; run `flowlist unlock` first."
+                );
+            }
+            if let Ok(project) = db.resolve_project(spec) {
+                bail!(
+                    "“{spec}” is a project ({}), not a task. `flowlist show` currently inspects tasks only.",
+                    db.project_path(&project)
+                );
+            }
+            if db.resolve_folder(spec).is_ok() {
+                bail!(
+                    "“{spec}” is a folder, not a task. `flowlist show` currently inspects tasks only."
+                );
+            }
+            if db.resolve_tag(spec).is_ok() {
+                bail!(
+                    "“{spec}” is a tag, not a task. `flowlist show` currently inspects tasks only."
+                );
+            }
+            if db.resolve_perspective(spec).is_ok() {
+                bail!(
+                    "“{spec}” is a perspective, not a task. `flowlist show` currently inspects tasks only."
+                );
+            }
+            return Err(anyhow!("{error}"));
+        }
+    };
+    let db = store.db();
+    if cli.json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&render::task_detail_value(db, &id))?
+        );
+        return Ok(());
+    }
+    let task = db
+        .tasks
+        .get(&id)
+        .ok_or_else(|| anyhow!("task not found: {id}"))?;
+    let at = now();
+    println!("{}", task_detail_text(db, &id, task, at, paint, &args));
+    Ok(())
+}
+
+fn detail_stamp(stamp: &Stamp, at: chrono::DateTime<Utc>) -> String {
+    format!("{} ({})", stamp.label(at), stamp.to_input_string())
+}
+
+fn detail_project_label(db: &Db, task: &Task) -> String {
+    let Some(project_id) = db.effective_project(&task.id) else {
+        return "Inbox".to_string();
+    };
+    let mut label = db.project_path(&project_id);
+    let heading_title = task.heading.as_ref().and_then(|heading| {
+        db.projects.get(&project_id).and_then(|project| {
+            project
+                .headings
+                .iter()
+                .find(|item| &item.id == heading)
+                .map(|item| item.title.clone())
+        })
+    });
+    if let Some(title) = heading_title {
+        label.push_str(" › ");
+        label.push_str(&title);
+    }
+    label
+}
+
+fn push_detail_field(
+    lines: &mut Vec<String>,
+    paint: &Paint,
+    label: &str,
+    value: Option<String>,
+    all: bool,
+) {
+    let prefix = paint.dim(&format!("{label:<12} "));
+    match value {
+        Some(value) => lines.push(format!("{prefix}{value}")),
+        None if all => lines.push(format!("{prefix}{}", paint.dim("—"))),
+        None => {}
+    }
+}
+
+fn task_detail_text(
+    db: &Db,
+    id: &TaskId,
+    task: &Task,
+    at: chrono::DateTime<Utc>,
+    paint: &Paint,
+    args: &ShowArgs,
+) -> String {
+    let all = args.all;
+    let status = availability::availability(db, id, at);
+    let state = if task.is_trashed() {
+        "Trashed".to_string()
+    } else if task.completed {
+        "Completed".to_string()
+    } else {
+        match status {
+            Availability::Deferred(_) | Availability::ProjectDeferred(_, _) => format!(
+                "Open · {}",
+                status
+                    .detail(db)
+                    .unwrap_or_else(|| status.label().to_string())
+            ),
+            _ => {
+                let mut text = format!("Open · {}", status.label());
+                if let Some(detail) = status.detail(db) {
+                    text.push_str(&format!(" — {detail}"));
+                }
+                text
+            }
+        }
+    };
+    let painted_state = if task.is_trashed() {
+        paint.dim(&state)
+    } else if task.completed || matches!(status, Availability::Available) {
+        paint.green(&state)
+    } else {
+        paint.yellow(&state)
+    };
+
+    let mut lines = vec![
+        paint.bold(&format!("Task · {}", task.id.short())),
+        task.title.clone(),
+        String::new(),
+    ];
+    push_detail_field(&mut lines, paint, "Status", Some(painted_state), all);
+
+    let project = detail_project_label(db, task);
+    push_detail_field(&mut lines, paint, "Project", Some(project), all);
+
+    let parent = task.parent.as_ref().map(|parent| {
+        db.tasks
+            .get(parent)
+            .map(|parent_task| format!("{} ({})", parent_task.title, parent.short()))
+            .unwrap_or_else(|| parent.short().to_string())
+    });
+    push_detail_field(&mut lines, paint, "Parent", parent, all);
+
+    let mut tags: Vec<String> = task
+        .tags
+        .iter()
+        .filter_map(|tag| render::tag_path(db, tag))
+        .map(|path| format!("#{path}"))
+        .collect();
+    tags.sort();
+    let tags = (!tags.is_empty()).then(|| tags.join("  "));
+    push_detail_field(&mut lines, paint, "Tags", tags, all);
+
+    let mut priority_parts = Vec::new();
+    if let Some(priority) = task.priority {
+        priority_parts.push(priority.label().to_string());
+    }
+    if task.flagged {
+        priority_parts.push("Flagged".to_string());
+    }
+    let priority = (!priority_parts.is_empty()).then(|| priority_parts.join(" · "));
+    push_detail_field(&mut lines, paint, "Priority", priority, all);
+
+    let estimate = task.estimate_min.map(|minutes| {
+        let human = flowlist_core::time::format_duration(minutes);
+        if minutes >= 60 {
+            format!("{human} ({minutes} min)")
+        } else {
+            human
+        }
+    });
+    push_detail_field(&mut lines, paint, "Estimate", estimate, all);
+
+    push_detail_field(
+        &mut lines,
+        paint,
+        "Due",
+        task.due.as_ref().map(|stamp| detail_stamp(stamp, at)),
+        all,
+    );
+    push_detail_field(
+        &mut lines,
+        paint,
+        "Defer",
+        task.defer.as_ref().map(|stamp| detail_stamp(stamp, at)),
+        all,
+    );
+    push_detail_field(
+        &mut lines,
+        paint,
+        "Planned",
+        task.planned.as_ref().map(|stamp| detail_stamp(stamp, at)),
+        all,
+    );
+    push_detail_field(
+        &mut lines,
+        paint,
+        "Repeat",
+        task.repeat.as_ref().map(|rule| rule.description()),
+        all,
+    );
+
+    let fullscreen = if task.fullscreen_reminder {
+        Some("On".to_string())
+    } else if all {
+        Some("Off".to_string())
+    } else {
+        None
+    };
+    push_detail_field(&mut lines, paint, "Fullscreen", fullscreen, all);
+
+    let alerts = (!task.alerts.is_empty()).then(|| TaskAlert::format_list(&task.alerts));
+    push_detail_field(&mut lines, paint, "Alerts", alerts, all);
+
+    let mut muted: Vec<&str> = task
+        .removed_notifications
+        .iter()
+        .map(|kind| kind.slug())
+        .collect();
+    muted.sort();
+    let muted = (!muted.is_empty()).then(|| muted.join(", "));
+    push_detail_field(&mut lines, paint, "Muted", muted, all);
+
+    let extra_alerts = (!task.custom_notifications.is_empty()).then(|| {
+        task.custom_notifications
+            .iter()
+            .map(|stamp| stamp.to_input_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    });
+    push_detail_field(&mut lines, paint, "Extra alerts", extra_alerts, all);
+
+    if !args.no_notes && (!task.notes.is_empty() || all) {
+        lines.push(String::new());
+        lines.push(paint.bold("Notes"));
+        if task.notes.is_empty() {
+            lines.push(format!("  {}", paint.dim("—")));
+        } else {
+            for line in task.notes.lines() {
+                lines.push(format!("  {line}"));
+            }
+        }
+    }
+
+    let (done, total) = task.checklist_progress();
+    if total > 0 || all {
+        lines.push(String::new());
+        lines.push(paint.bold(&format!("Checklist ({done}/{total})")));
+        if task.checklist.is_empty() {
+            lines.push(format!("  {}", paint.dim("—")));
+        } else {
+            for item in &task.checklist {
+                if item.completed {
+                    lines.push(format!(
+                        "  {} {}",
+                        paint.green("[x]"),
+                        paint.dim(&item.title)
+                    ));
+                } else {
+                    lines.push(format!("  {} {}", paint.dim("[ ]"), item.title));
+                }
+            }
+        }
+    }
+
+    let children: Vec<&Task> = task
+        .child_order
+        .iter()
+        .filter_map(|child| db.tasks.get(child))
+        .collect();
+    if !children.is_empty() || all {
+        lines.push(String::new());
+        lines.push(paint.bold(&format!("Subtasks ({})", children.len())));
+        if children.is_empty() {
+            lines.push(format!("  {}", paint.dim("—")));
+        } else {
+            for child in children {
+                let child_status = availability::availability(db, &child.id, at);
+                let marker = if child.completed {
+                    paint.green("✓")
+                } else {
+                    match child_status {
+                        Availability::Available => paint.green("○"),
+                        Availability::Deferred(_) | Availability::ProjectDeferred(_, _) => {
+                            paint.yellow("◷")
+                        }
+                        _ => paint.dim("⊘"),
+                    }
+                };
+                let title = if child.completed {
+                    paint.dim(&child.title)
+                } else {
+                    child.title.clone()
+                };
+                lines.push(format!(
+                    "  {marker} {title}  {}",
+                    paint.dim(child.id.short())
+                ));
+            }
+        }
+    }
+
+    if !task.attachments.is_empty() || all {
+        lines.push(String::new());
+        lines.push(paint.bold(&format!(
+            "Attachments ({})",
+            task.attachments.len()
+        )));
+        if task.attachments.is_empty() {
+            lines.push(format!("  {}", paint.dim("—")));
+        } else {
+            for attachment in &task.attachments {
+                lines.push(format!("  {attachment}"));
+            }
+        }
+    }
+
+    let local_time = |date: chrono::DateTime<Utc>| {
+        date.with_timezone(&chrono::Local)
+            .format("%Y-%m-%d %H:%M")
+            .to_string()
+    };
+    lines.push(String::new());
+    push_detail_field(
+        &mut lines,
+        paint,
+        "Created",
+        Some(local_time(task.created_at)),
+        true,
+    );
+    push_detail_field(
+        &mut lines,
+        paint,
+        "Modified",
+        Some(local_time(task.modified_at)),
+        true,
+    );
+    if let Some(completed_at) = task.completed_at {
+        push_detail_field(
+            &mut lines,
+            paint,
+            "Completed",
+            Some(local_time(completed_at)),
+            true,
+        );
+    } else if all {
+        push_detail_field(&mut lines, paint, "Completed", None, true);
+    }
+    if let Some(trashed_at) = task.trashed_at {
+        push_detail_field(
+            &mut lines,
+            paint,
+            "Trashed",
+            Some(local_time(trashed_at)),
+            true,
+        );
+    } else if all {
+        push_detail_field(&mut lines, paint, "Trashed", None, true);
+    }
+
+    lines.join("\n")
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

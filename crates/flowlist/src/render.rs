@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 
 use flowlist_core::db::Db;
 use flowlist_core::ids::{ProjectId, TagId, TaskId};
-use flowlist_core::model::{ProjectStatus, TaskAlert};
-use flowlist_core::query::Group;
+use flowlist_core::model::{ProjectStatus, Task, TaskAlert};
+use flowlist_core::query::{Availability, Group};
 use flowlist_core::query::availability;
 use flowlist_core::stats::Stats;
 use flowlist_core::time::now;
@@ -19,6 +19,7 @@ pub fn task_value(db: &Db, id: &TaskId) -> Value {
     let project_path = db
         .effective_project(id)
         .map(|project| db.project_path(&project));
+    let heading_title = task_heading_title(db, task);
     let tags: Vec<String> = task
         .tags
         .iter()
@@ -31,6 +32,8 @@ pub fn task_value(db: &Db, id: &TaskId) -> Value {
         "notes": task.notes,
         "project": task.project.as_ref().map(ToString::to_string),
         "project_path": project_path,
+        "heading": task.heading.as_ref().map(ToString::to_string),
+        "heading_title": heading_title,
         "parent": task.parent.as_ref().map(ToString::to_string),
         "tags": tags,
         "checklist": task.checklist.iter().map(|item| json!({
@@ -74,11 +77,128 @@ pub fn task_value(db: &Db, id: &TaskId) -> Value {
         "one_off": task.steps_one_off,
         "attachments": task.attachments,
         "availability": status.label(),
+        "availability_key": availability_key(&status),
         "availability_detail": status.detail(db),
+        "blocked_by": blocked_by_value(db, &status),
         "depth": db.task_depth(id),
         "created_at": task.created_at.to_rfc3339(),
         "modified_at": task.modified_at.to_rfc3339(),
     })
+}
+
+/// Everything about one task: the list shape plus its heading, parent title
+/// and direct subtasks. Used by the CLI `show` command.
+pub fn task_detail_value(db: &Db, id: &TaskId) -> Value {
+    let mut value = task_value(db, id);
+    let Some(task) = db.tasks.get(id) else {
+        return Value::Null;
+    };
+    let Some(object) = value.as_object_mut() else {
+        return value;
+    };
+    let parent_title = task
+        .parent
+        .as_ref()
+        .and_then(|parent| db.tasks.get(parent))
+        .map(|parent| parent.title.clone());
+    let subtasks: Vec<Value> = task
+        .child_order
+        .iter()
+        .filter_map(|child_id| {
+            let child = db.tasks.get(child_id)?;
+            let status = availability::availability(db, child_id, now());
+            Some(json!({
+                "id": child.id.to_string(),
+                "short_id": child.id.short(),
+                "title": child.title,
+                "completed": child.completed,
+                "trashed": child.is_trashed(),
+                "availability": status.label(),
+                "availability_key": availability_key(&status),
+                "availability_detail": status.detail(db),
+            }))
+        })
+        .collect();
+    object.insert("parent_title".into(), json!(parent_title));
+    object.insert("subtasks".into(), json!(subtasks));
+    value
+}
+
+fn task_heading_title(db: &Db, task: &Task) -> Option<String> {
+    let heading = task.heading.as_ref()?;
+    let project = task
+        .project
+        .as_ref()
+        .and_then(|project| db.projects.get(project))?;
+    project
+        .headings
+        .iter()
+        .find(|item| &item.id == heading)
+        .map(|item| item.title.clone())
+}
+
+fn availability_key(status: &Availability) -> &'static str {
+    match status {
+        Availability::Available => "available",
+        Availability::Completed => "completed",
+        Availability::ProjectOnHold(_) => "project_on_hold",
+        Availability::ProjectDone(_) => "project_done",
+        Availability::ProjectDropped(_) => "project_dropped",
+        Availability::Deferred(_) => "deferred",
+        Availability::ProjectDeferred(_, _) => "project_deferred",
+        Availability::BlockedByTag(_) => "blocked_by_tag",
+        Availability::BlockedBySequence(_) => "blocked_by_sequence",
+        Availability::ParentUnavailable(_) => "parent_unavailable",
+    }
+}
+
+fn blocked_by_value(db: &Db, status: &Availability) -> Value {
+    match status {
+        Availability::BlockedByTag(id) => db
+            .tags
+            .get(id)
+            .map(|tag| {
+                json!({
+                    "kind": "tag",
+                    "id": id.to_string(),
+                    "name": tag.name,
+                    "path": db.tag_path(id),
+                })
+            })
+            .unwrap_or(Value::Null),
+        Availability::BlockedBySequence(id) | Availability::ParentUnavailable(id) => db
+            .tasks
+            .get(id)
+            .map(|task| {
+                json!({
+                    "kind": if matches!(status, Availability::BlockedBySequence(_)) {
+                        "sequence"
+                    } else {
+                        "parent"
+                    },
+                    "id": id.to_string(),
+                    "short_id": id.short(),
+                    "title": task.title,
+                })
+            })
+            .unwrap_or(Value::Null),
+        Availability::ProjectOnHold(id)
+        | Availability::ProjectDone(id)
+        | Availability::ProjectDropped(id) => db
+            .projects
+            .get(id)
+            .map(|project| {
+                json!({
+                    "kind": "project",
+                    "id": id.to_string(),
+                    "short_id": id.short(),
+                    "name": project.name,
+                    "status": status_key(project.status),
+                })
+            })
+            .unwrap_or(Value::Null),
+        _ => Value::Null,
+    }
 }
 
 pub fn groups_value(db: &Db, groups: &[Group]) -> Value {
