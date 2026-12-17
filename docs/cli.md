@@ -253,7 +253,7 @@ Use `none` to clear dates, estimates, repeat rules, projects or parents.
 `--alerts none` clears extra relative alerts. Notification types are `defer`,
 `planned`, `latest_start` and `due`. Custom notifications accept a date or
 date/time; date-only values use the custom-notification default time. The same
-notification flags work on `task edit` and `project edit`.
+notification flags work on `edit` and `project edit`.
 Completing a repeating task increments the last number in its title, so
 `Week 3 review` spawns `Week 4 review`; `--series` on `remove` moves every
 occurrence of that chain to Trash instead of only the named one. Hourly and

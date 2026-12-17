@@ -2,10 +2,11 @@
 
 The `flowlist` command is the same app without the window. It reads and writes
 the same library as the GUI, the phone and the MCP server, and shares the same
-undo history.
+undo history. It is a thin, scriptable front end over the shared command
+engine: every mutation is undoable and every command accepts `--json`.
 
-This page is the complete command reference. Every command accepts
-`--help`, `--json` and `--data-dir <DIR>` unless noted.
+This page is the complete command reference. Run `flowlist <command> --help`
+for the exact flags of your build.
 
 ## Install the command
 
@@ -37,8 +38,8 @@ flowlist uninstall-cli
 
 ## Global conventions
 
-```text
-flowlist [--data-dir <DIR>] [--json] <COMMAND>
+```sh
+flowlist [GLOBAL OPTIONS] <COMMAND> [OPTIONS]
 ```
 
 | Option | Meaning |
@@ -46,34 +47,43 @@ flowlist [--data-dir <DIR>] [--json] <COMMAND>
 | `--data-dir <DIR>` | Library directory. Defaults to the platform data directory. |
 | `FLOWLIST_HOME` | Environment alternative to `--data-dir`. |
 | `--json` | Machine-readable output where the command supports it. |
-| `--version` | Print the version. |
-| `--help` | Print help for the command or subcommand. |
+| `-q, --quiet` | Suppress success output; errors still reach stderr. |
+| `--color <auto\|always\|never>` | Colour control; `NO_COLOR` is honoured by `auto`. |
+| `-h, --help` | Print help for the command or subcommand. |
+| `-V, --version` | Print the version. |
 
 Task ids may be full ULIDs, any unambiguous prefix, or the short
 eight-character suffix shown in list output.
 
-## Quick entry
+## Quick-entry syntax
 
-`add` accepts the same line as the GUI:
+`flowlist add` and the GUI capture bar share one parser.
 
 ```sh
-flowlist add 'Draft the launch email #writing ::Website due:friday est:45m // ask Sam'
+flowlist add 'Draft launch email #Work/Website ::Work/Launch due:tomorrow est:45m ! // ask Sam'
 ```
 
 | Token | Meaning |
 | --- | --- |
-| `#writing`, `#work/website` | Tag. Nested tags are created. |
-| `::Website`, `::Work/Website` | Project. Created if missing. |
-| `due:friday`, `defer:tomorrow`, `planned:(next monday)`, `due:3d` | Dates. Compact offsets and parenthesised phrases work. |
-| `est:45m`, `est:2h30m` | Estimate. |
-| `repeat:every week` | Repeat rule (`hourly`, `every 30 minutes`, `every month on the third Thursday`, `every 2 months on the last weekend day`). |
+| `#Tag`, `#Parent/Child` | Attach a tag; missing tags are created. |
+| `::Project`, `::Folder/Project` | File into a project; missing containers are created. |
+| `due:`, `defer:` | Natural-language dates (`due:(next friday 5pm)`) or compact offsets (`due:3d`). |
+| `planned:` | Planning date; never changes availability. |
+| `fsr:` | Full-screen reminder time (`fsr:1h30m`, `fsr:2d`); bare `fsr` follows due. |
+| `est:` / `estimate:` | Duration (`15m`, `1h30m`). |
+| `repeat:` | Repeat rule (`every 2 weeks`, `every week after completion`, `hourly`, `every 30 minutes`, `every month on the third Thursday`, `every 2 months on the last weekend day`). |
+| `@1`, `@2`, `@3` | Priority: high, medium, low. |
 | `!` | Flag. |
-| `// text` | Note. |
-| `fsr`, `fsr:1h30m` | Full-screen reminder follows due, or fires at an offset. |
+| `//` | The rest of the line is a note. |
 
-## `add`
+Wrap date and project phrases containing spaces in parentheses, for example
+`due:(next monday 9am)` and `::(Work/Website Redesign)`.
 
-```text
+## Tasks
+
+### `add`
+
+```sh
 flowlist add [OPTIONS] [TEXT]...
 ```
 
@@ -85,60 +95,156 @@ flowlist add [OPTIONS] [TEXT]...
 | `--defer <DEFER>` | Defer date. |
 | `--planned <PLANNED>` | Planned date. Never changes availability. |
 | `--estimate <ESTIMATE>` | `30m`, `1h30m`, and similar. |
-| `--repeat <REPEAT>` | Repeat rule. |
+| `--repeat <REPEAT>` | Repeat rule, or `none`. |
 | `--note <NOTE>` | Notes. |
 | `--flag` | Flag the task. |
 | `--priority <PRIORITY>` | `low`, `medium`, `high`. |
 | `--parent <PARENT>` | Make this a subtask. |
+| `--fullscreen` | Opt into full-screen reminders. |
 | `--attach <ATTACHMENTS>` | File path or `http(s)` link. Repeatable. |
 | `--alerts <ALERTS>` | Relative alerts such as `due:-15m, defer`. |
 | `--remove-notification <KIND>` | Remove a default: `defer`, `planned`, `latest_start`, `due`. |
 | `--custom-notification <WHEN>` | Absolute custom notification date/time. |
+| `--stdin` | Read one task from a pipe. |
 
-## `list`
+Alerts use `due` / `defer` / `planned` with signed offsets, for example
+`--alerts 'due:-15m, defer, planned:+1h'`. Alerts are extra to the default
+notifications; `--remove-notification due` removes a default. Absolute custom
+notifications accept a date or date/time.
 
-```text
+`--stdin` reads the task from a pipe; multi-line text is refused with a pointer
+to `paste`, so a piped outline never becomes one oddly shaped task.
+
+### `paste`
+
+```sh
+flowlist paste [--file PATH] [--project PATH] [--tag TAG]... [--parent ID] [--dry-run]
+```
+
+Reads an indented outline and creates it as a parent/child tree in one undo
+step, using the same rules as the GUI's `⌘⇧V`: spaces and tabs indent, a deeper
+line is a child, a leading bullet or number is decoration, and a blank line
+starts a new root. A tab after the title is treated as another column and
+ignored.
+
+```sh
+cat outline.txt | flowlist paste --project Website
+flowlist paste --file outline.txt --dry-run
+```
+
+`--project` files every root (children inherit it), `--tag` applies to the
+roots, and `--parent` nests the roots under an existing task. `--dry-run`
+prints the tree with two spaces per level and writes nothing.
+
+### `log`
+
+```sh
+flowlist log [--limit N] [--json]
+```
+
+The stored change history, newest first: the revision each change produced, its
+local time and its label. `→` marks the entry the library is currently at;
+entries above it were undone and carry `(redo)`. The footer repeats what `undo`
+and `redo` would do. `--limit` defaults to 20 and `--limit 0` shows everything.
+
+`--json` carries the same order, with `revision`, `at`, `label`, `current` and
+`redo` on each entry, plus the library `revision`, `cursor`, `undo` and `redo`.
+
+### `agenda`
+
+```sh
+flowlist agenda [--hide-overdue] [--available] [--limit N] [--format ...]
+```
+
+Answers "what should I do now" in three groups: **Overdue**, **Due today**, then
+**Planned today**, each with a count and a total footer. A task both due and
+planned today is listed once, under Due today. `--hide-overdue` drops the first
+group, `--available` keeps only tasks available now, and `--limit` caps rows
+across the groups in that order.
+
+It composes the same filters as `list`, so `--format table`, `--format tsv`,
+`--format json`, `--tidy` and `--columns` behave exactly as they do there.
+
+### `calendar`
+
+```sh
+flowlist calendar [MONTH] [--months N] [--weeks] [--project PATH]
+```
+
+A multi-month terminal calendar for due and planned work. It starts at this
+month and shows four, reduced to what fits the terminal; `MONTH` (`2027-01`)
+moves the start, and an explicit `--months` wraps onto further rows instead of
+dropping months (up to 24).
+
+Each day is a two-digit number plus one marker, so the information survives a
+pipe:
+
+| Marker | Meaning |
+| --- | --- |
+| `@` | today |
+| `!` | overdue |
+| `~` | due within `due_soon_days` |
+| `*` | due later |
+| `.` | planned |
+
+One marker per day, in that order of precedence. On a terminal the marker also
+carries colour — today reversed, overdue red, due soon yellow, due bold,
+planned blue and weekend numbers dim — while `--color never` keeps the glyphs.
+Days from the neighbouring months are left blank, so the grid only shows the
+month named above it. `--weeks` adds ISO week numbers following the week-start
+setting. `--json` lists every day with `overdue`, `due` and `planned` counts
+plus the marker.
+
+### `list`
+
+```sh
 flowlist list [OPTIONS]
 ```
 
-Views:
+Choose a view or filter:
 
-| Option | Meaning |
+| Flag | Meaning |
 | --- | --- |
 | `--inbox` | Inbox tasks. |
-| `--today` | Overdue, due today, deferred to today and planned today. |
-| `--forecast` | Upcoming dated work. |
+| `--today` | Due today, deferred to today, and overdue. |
 | `--flagged` | Flagged tasks. |
-| `--review` | Review queue. |
+| `--forecast` | Forecast buckets. |
+| `--review` | Projects due for review. |
 | `--completed` | Completed tasks. |
-| `--trash` | Tasks in Trash. |
-| `--changed` | Recently changed tasks. |
-| `--attachments` | Tasks with file or link attachments. |
-| `--fullscreen` | Tasks with an active full-screen reminder. |
-| `--archive` | Finished and dropped projects. |
-| `--priority <PRIORITY>` | `low`, `medium`, `high`. |
-| `--available` | Only tasks available now. |
-
-Filters:
-
-| Option | Meaning |
-| --- | --- |
-| `-t, --tag <TAG>` | Tag path. |
-| `-p, --project <PROJECT>` | Project path. |
-| `--folder <FOLDER>` | Folder path. |
-| `-P, --perspective <PERSPECTIVE>` | Saved or built-in perspective. |
-| `-s, --search <SEARCH>` | Text search. |
-| `--due <DUE>` | Window or date: `today`, `overdue`, `next7`, `2026-12-01`. |
-| `--planned <PLANNED>` | Window or date. |
-| `--limit <LIMIT>` | Maximum rows. |
-| `--include-completed` | Include completed tasks. |
-
-Ordering:
-
-| Option | Values |
-| --- | --- |
-| `--sort <SORT>` | `manual`, `due`, `defer`, `planned`, `name`, `priority`, `flagged`, `estimate`, `created`, `completed`, `due_flagged`, `tag`, `added`, `changed`, `dropped`, `review`. |
+| `--trash` | Tasks currently in Trash. |
+| `--changed` | Tasks edited within the Changed window. |
+| `--attachments` | Open tasks that have attachments (files or links). |
+| `--fullscreen` | Tasks with an effective full-screen reminder. |
+| `--archive` | Tasks in archived projects. |
+| `--available` | Only available tasks. |
+| `--priority high\|medium\|low` | Only tasks with that priority. |
+| `-t, --tag <PATH>` | Tasks with a tag. |
+| `-p, --project <PATH>` | Tasks in a project. |
+| `--folder <PATH>` | Tasks in a folder tree. |
+| `-P, --perspective <NAME\|ID>` | A saved perspective. |
+| `-s, --search <TEXT>` | Text filter. |
+| `--due <WINDOW>` | `today`, `overdue`, `next7`, or a date. |
+| `--planned <WINDOW>` | `today`, `overdue`, `next7`, or a date. |
+| `--sort <ORDER>` | `manual`, `due`, `defer`, `planned`, `name`, `priority`, `flagged`, `estimate`, `created`, `completed`, `due_flagged`, `tag`, `added`, `changed`, `dropped`, `review`. |
 | `--group <GROUP>` | `none`, `project`, `folder`, `tag`, `tags_combined`, `due`, `defer`, `planned`, `completed`, `dropped`, `added`, `changed`, `review`, `flagged`, `estimate`. |
+| `--limit <N>` | Maximum rows. |
+| `--include-completed` | Include completed tasks. |
+| `--format text\|table\|tsv\|json` | Output shape; the default is the text list. |
+| `--tidy` | Alias for `--format table`. |
+| `--columns <LIST>` | Table/tsv columns: `id`, `task`, `project`, `tags`, `due`, `defer`, `planned`, `est`, `priority`, `flag`, or the presets `default`, `minimal`, `all`; `--columns help` lists them. |
+| `--ids-only` | One short task id per line, nothing else. |
+| `--count` | The number of matching tasks, and nothing else. |
+
+The table is a boxed grid, one row per task, with group headings merged across
+the width. It uses `COLUMNS`, or the terminal's own width, and 100 when neither
+is available. Column widths come from the content in the current listing, so a
+view with no dates does not reserve a date column, and the table stays packed
+instead of stretching to the window. Long cells end in `…`; at narrow widths a
+wide Tags column is squeezed first, then the task column, and only then are
+columns dropped. The default text list prints each group as a bold
+`Name · count` heading with a blank line between groups, so it still reads as a
+heading without colour. `--format tsv` prints a headed, tab-separated table for
+`column -t`, with group rows marked `## Name · count`; `--json` is unchanged.
 
 Filters combine:
 
@@ -146,351 +252,486 @@ Filters combine:
 flowlist list --today -t writing --priority high --sort due
 ```
 
-## `done`
+### `show`
+
+```sh
+flowlist show <ID> [--all] [--no-notes]
+flowlist info <ID>        # alias
+```
+
+Prints everything about one task in one calm labelled sheet:
+
+- status and availability, including the blocker or defer reason
+- project path and heading, parent task, tags
+- priority and flag, estimate
+- due, defer and planned dates with exact values
+- repeat rule and notification overrides
+- notes, checklist progress, subtasks and attachments
+- created, modified, completed and trashed timestamps
 
 ```text
-flowlist done [OPTIONS] <ID>...
+Task · 8K2M4Q7D
+Draft the launch email
+
+Status       Open · Available
+Project      Work / Website › Launch
+Tags         #work  #writing
+Priority     High
+Estimate     45m
+Due          Sunday (2026-12-20)
+Planned      Friday (2026-12-18)
+
+Notes
+  Ask Sam for the final copy.
+
+Checklist (1/2)
+  [x] Outline
+  [ ] Schedule send
+
+Subtasks (1)
+  ○ Review the draft  4P7N2W9C
+
+Attachments (1)
+  https://example.com/brief
+
+Created      2026-12-15 10:20
+Modified     2026-12-16 18:02
 ```
 
 | Option | Meaning |
 | --- | --- |
-| `--undo` | Reopen the task instead of completing it. |
+| `--all` | Include empty optional lines as `—`. |
+| `--no-notes` | Leave out the notes body in the text view. |
 
-Completing a repeating task creates its next occurrence. Hourly and minute
-rules need a clock time on the due or defer date; a date-only task is rejected
-with a message naming that date, such as **Add a time to the due date first**.
+Optional lines are left out when empty. `show` and its `info` alias accept a
+full ULID, an unambiguous prefix or the short eight-character suffix. Completed
+and trashed tasks stay inspectable, and locked items stay hidden until
+`flowlist unlock`.
 
-## `edit`
+With `--json`, `show` returns the full task object plus `heading`,
+`heading_title`, `parent_title`, `availability_key`, `blocked_by` (the tag,
+sequence task, parent task or project blocking it) and `subtasks` (each with
+`id`, `short_id`, `title`, `completed`, `trashed` and availability).
 
-```text
-flowlist edit [OPTIONS] <ID>
+### Scripting the list
+
+```sh
+flowlist list --today --ids-only | xargs flowlist done
+flowlist list --due overdue --count
+flowlist list --format tsv --columns id,task,due | column -t -s $'\t'
 ```
 
-| Option | Meaning |
-| --- | --- |
-| `--title <TITLE>` | New title. |
-| `--notes <NOTES>` | New notes. |
-| `--due <DUE>` | Date phrase, or `none` to clear. |
-| `--defer <DEFER>` | Date phrase, or `none`. |
-| `--planned <PLANNED>` | Date phrase, or `none`. |
-| `--estimate <ESTIMATE>` | `30m`, `1h30m`, or `none`. |
-| `--flag` / `--unflag` | Flag state. |
-| `--repeat <REPEAT>` | Repeat rule, or `none`. |
-| `-p, --project <PROJECT>` | Project path, or `inbox` to clear. |
-| `--parent <PARENT>` | Parent task id, or `none` to clear. |
-| `--sequential` | Work through children in order. |
-| `--priority <PRIORITY>` | `low`, `medium`, `high`, or `none`. |
-| `--attach <ATTACHMENTS>` | Add a file or link. Repeatable. |
-| `--clear-attachments` | Remove every attachment. |
-| `--alerts <ALERTS>` | Relative alerts; `none` clears them. |
-| `--remove-notification <KIND>` | Remove a default notification. |
-| `--restore-notification <KIND>` | Restore a removed default. |
-| `--custom-notification <WHEN>` | Add an absolute notification. |
-| `--clear-custom-notifications` | Remove every absolute notification. |
+`--ids-only` and `--count` print no colour, headings or blank lines; with
+`--json` they yield an array of ids and `{"count": n}`. `-q` silences the
+success line of a mutation (`Added`, `Updated`, `Completed`, …) and leaves
+errors on stderr; it cannot be combined with `--json`. In the list, `--quiet`
+does not hide the requested rows.
 
-## `remove`
+`--color always` forces colour even into a pipe, `never` strips it, and `auto`
+(the default) colours only a terminal and only when `NO_COLOR` is unset.
 
-```text
-flowlist remove [OPTIONS] <ID>...
+### `done`, `remove`, `edit`
+
+```sh
+flowlist done <ID>... [--undo]
+flowlist remove <ID>... [--series]   # move to Trash; --series takes the chain
+flowlist edit <ID> [--title ...] [--notes ...] [--due ...] [--defer ...] \
+  [--estimate ...] [--flag|--unflag] [--repeat ...] [--project ...] \
+  [--parent ...] [--sequential] [--step-mode parallel|sequential|one_off] \
+  [--fullscreen|--no-fullscreen] [--priority ...] [--alerts ...] \
+  [--remove-notification TYPE]... [--restore-notification TYPE]... \
+  [--custom-notification DATE]... [--clear-custom-notifications] \
+  [--attach <PATH>]... [--clear-attachments]
 ```
 
-| Option | Meaning |
-| --- | --- |
-| `--series` | Move the whole repeating series to Trash. |
+`--step-mode one_off` converts child tasks into checklist steps in the same
+undo step; `parallel` and `sequential` switch back. `add` and both project
+commands accept `--fullscreen` to opt into full-screen reminders.
 
-## `trash`
+Use `none` to clear dates, estimates, repeat rules, projects or parents.
+`--alerts none` clears extra relative alerts. Notification types are `defer`,
+`planned`, `latest_start` and `due`. Custom notifications accept a date or
+date/time; date-only values use the custom-notification default time. The same
+notification flags work on `edit` and `project edit`.
 
-```text
-flowlist trash [OPTIONS]
+Completing a repeating task increments the last number in its title, so
+`Week 3 review` spawns `Week 4 review`; `--series` on `remove` moves every
+occurrence of that chain to Trash instead of only the named one. Hourly and
+minute rules need a time on the due or defer date: a date-only task is rejected
+with a message naming that date, such as **Add a time to the due date first**,
+instead of being given a guessed clock time.
+
+### Trash
+
+Deleting a task moves it and its subtasks to Trash, where it stays until it is
+restored, purged, or removed by the retention policy in Settings.
+
+```sh
+flowlist list --trash
+flowlist trash --restore <ID>...
+flowlist trash --delete <ID>...   # delete forever
+flowlist trash --empty            # empty the whole bin
 ```
 
-| Option | Meaning |
-| --- | --- |
-| `--restore <ID>` | Restore these tasks and their subtrees. |
-| `--delete <ID>` | Permanently delete these tasks and their subtrees. |
-| `--empty` | Permanently delete everything in Trash. |
+`trash_retention_days` in the library settings controls automatic emptying; `0`
+keeps trashed tasks forever. Both restoring and purging are undoable until the
+library is compacted.
 
-## `mv`
+### `mv`
 
-```text
-flowlist mv [OPTIONS] <ID>...
+```sh
+flowlist mv <ID>... --project <PATH>
+flowlist mv <ID>... --parent <TASK>
+flowlist mv <ID>... --inbox
+flowlist mv <ID>... --before <TASK> | --after <TASK> | --start
 ```
 
-| Option | Meaning |
-| --- | --- |
-| `-p, --project <PROJECT>` | Destination project. |
-| `--folder <FOLDER>` | Destination folder. |
-| `--parent <PARENT>` | Destination parent task. |
-| `--inbox` | Move to the Inbox. |
-| `--before <BEFORE>` | Place before this sibling. |
-| `--after <AFTER>` | Place after this sibling. |
-| `--start` | Place at the start. |
+### `convert`
 
-## `convert`
-
-Turn a task and its subtasks into a project:
-
-```text
-flowlist convert [OPTIONS] <ID>
+```sh
+flowlist convert <TASK> [--folder <PATH>]
 ```
 
-| Option | Meaning |
-| --- | --- |
-| `--folder <FOLDER>` | Folder for the new project. Defaults to the task’s folder. |
+Turns a task and its top-level subtasks into a project as one undoable step.
+The new project keeps the task's notes, tags, due/defer dates, attachments and
+sequential setting; leftover checklist items become tasks so nothing is lost.
+The command prints the created project.
 
-## `checklist`
+### `undo` / `redo`
 
-**`flowlist checklist list <TASK> [--hide-done]`**
-
-**`flowlist checklist add <TASK> <TITLE>... [--before <INDEX>]`**
-
-**`flowlist checklist set <TASK> <ITEM> [--title <TITLE>] [--done] [--undone]`**
-
-**`flowlist checklist move <TASK> <ITEM> --to <INDEX>`**
-
-**`flowlist checklist remove <TASK> <ITEM>`**
-
-Checklist items are lightweight steps. They never appear as tasks in a
-perspective.
-
-## `undo` and `redo`
-
-```text
-flowlist undo [--steps <N>]
-flowlist redo [--steps <N>]
+```sh
+flowlist undo [--steps N]
+flowlist redo [--steps N]
 ```
 
 Both default to one step. The history is shared by every surface.
 
-## `tag`
+## Checklists
 
-**`flowlist tag add <PATH>`**
+Checklist items are lightweight steps inside one task. They never appear as
+tasks, have no project/dates/tags, and are copied to the next occurrence when a
+repeating task is completed.
 
-| Option | Meaning |
-| --- | --- |
-| `--parent <PARENT>` | Parent tag path. |
-| `--status <STATUS>` | `available`, `blocked`, `on-hold`. |
-| `--lat <LAT>` / `--lon <LON>` | Optional location. |
+```sh
+flowlist checklist list <TASK> [--hide-done]
+flowlist checklist add <TASK> <TITLE>... [--before <INDEX>]
+flowlist checklist set <TASK> <ITEM> [--title <TEXT>] [--done|--undone]
+flowlist checklist move <TASK> <ITEM> --to <INDEX>
+flowlist checklist remove <TASK> <ITEM>
+```
 
-**`flowlist tag set <ID>`**
+Aliases: `check`, `ls`, `edit`, `mv`, `rm`.
 
-| Option | Meaning |
-| --- | --- |
-| `--name <NAME>` | Rename. |
-| `--parent <PARENT>` | Parent path, or `none`. |
-| `--status <STATUS>` | `available`, `blocked`, `on-hold`. |
-| `--lat <LAT>` / `--lon <LON>` | Location. |
-| `--clear-location` | Remove coordinates. |
+`<TASK>` and `<ITEM>` accept a full ULID, an unambiguous prefix or the short
+eight-character suffix. Human-readable `list` output shows progress as `☑ n/m`.
 
-**`flowlist tag remove <ID>`**
+## Projects and folders
 
-**`flowlist tags`**
+```sh
+flowlist project add <NAME> [--folder <PATH>] [--note ...] [--due ...] \
+  [--planned ...] [--defer ...] [--review-days N] [--sequential] \
+  [--fullscreen] [--icon <ICON>]
+flowlist project list [--closed]  # open, or done/dropped/archived
+flowlist project edit <ID> [--name ...] [--note ...] [--folder <PATH>|none] \
+  [--planned ...] \
+  [--due ...] [--defer ...] [--review-days N] [--next-review DATE] \
+  [--sequential] [--fullscreen|--no-fullscreen] [--icon <ICON>] \
+  [--alerts ...] [--remove-notification TYPE]... \
+  [--restore-notification TYPE]... [--custom-notification DATE]... \
+  [--clear-custom-notifications]
+flowlist project status <ID> active|on-hold|done|dropped
+flowlist project move <ID> [--folder <PATH>|none] [--before <ID>|--after <ID>|--start]
+flowlist project archive <ID>... [--undo]
+flowlist project delete <ID>      # tasks move to Trash; undo restores both
+flowlist project review <ID> [--on DATE]
 
-List tags with their paths and usage.
+flowlist folder add <PATH> [--fullscreen]
+flowlist folder list
+flowlist folder rename <ID> <NAME>
+flowlist folder archive <ID> [--undo]  # every project inside the folder
+flowlist folder remove <ID>      # nested folders and projects go too; tasks move to Trash
+```
 
-## `project`
+`project move` reorders a project among its siblings or files it into another
+folder. With no `--folder`, it stays where it is; `none` moves it to the library
+root; `--before`, `--after` and `--start` choose the position, and the last wins
+in a fresh folder.
 
-**`flowlist project add <NAME>`**
-
-| Option | Meaning |
-| --- | --- |
-| `--folder <FOLDER>` | Folder path. |
-| `--note <NOTE>` | Notes. |
-| `--due`, `--defer`, `--planned` | Project dates. |
-| `--review-days <DAYS>` | Review interval. Moves next review unless `--next-review` is given. |
-| `--sequential` | Sequential project. |
-| `--kind <KIND>` | `parallel`, `sequential`, `single_actions`. |
-| `--completion <MODE>` | `auto` marks the project done with its last task; `manual` leaves it active. |
-| `--icon <ICON>` | Named icon or one emoji. |
-| `--attach <ATTACHMENTS>` | File or link. Repeatable. |
-
-**`flowlist project list [--closed]`**
-
-`--closed` includes Done, Dropped and archived projects.
-
-**`flowlist project edit <ID>`**
-
-Options: `--name`, `--note`, `--folder`, `--due`, `--defer`, `--planned`,
-`--review-days`, `--next-review`, `--completion`, `--sequential`, `--kind`, `--icon`,
-`--attach`, `--clear-attachments`, `--alerts`, `--remove-notification`,
-`--restore-notification`, `--custom-notification`, `--clear-custom-notifications`.
 `--review-days` moves the next review to the last reviewed date plus the new
 interval; `--next-review` sets an explicit date and wins. `--completion auto`
 marks the project done with its last open task; `manual` keeps it active.
+`project status` accepts `active`, `on-hold`, `done` and `dropped`; done and
+dropped projects archive automatically when Settings → Workflow → Archive is
+on, otherwise they stay in the library with a tick or ×.
 
-**`flowlist project status <ID> <STATUS>`**
+Project icons: `project`, `folder`, `star`, `briefcase`, `home`, `heart`,
+`book`, `code`, `rocket`, `coffee`, and more, or one emoji such as `🏃`. Like
+task attachments, project attachments store a local file path or an http(s)
+link; files are never copied into the library.
 
-`active`, `on-hold`, `done`, `dropped`. Done and Dropped archive automatically
-when Settings → Workflow → Archive is on; otherwise they stay in the library
-with a tick or ×.
+## Tags
 
-**`flowlist project archive <ID>... [--undo]`**
+Tags are contexts and can be nested.
 
-Archives one or more projects in one undoable step. `--undo` restores them.
-Archived projects stay out of the active project list and perspectives.
-
-**`flowlist project review <ID> [--on <DATE>]`**
-
-**`flowlist project delete <ID>`**
-
-The project’s tasks move to Trash.
-
-## `folder`
-
-**`flowlist folder add <PATH>`**
-
-**`flowlist folder list`**
-
-**`flowlist folder rename <ID> <NAME>`**
-
-**`flowlist folder archive <ID> [--undo]`**
-
-Archives every project inside the folder, including nested folders, in one
-undoable step. `--undo` restores them.
-
-**`flowlist folder remove <ID>`**
-
-Nested folders and their projects are removed; tasks move to Trash.
-
-## `perspective`
-
-**`flowlist perspective add <NAME>`**
-
-| Option | Meaning |
-| --- | --- |
-| `--filter <JSON>` | Filter tree as JSON. |
-| `--group-by <GROUP>` | Grouping value. |
-| `--sort <SORT>` | Sort value for actions. |
-| `--project-group <GROUP>` | Group matching projects by `project`, `folder`, `due`, `defer`, `planned`, `review`, `added` or `changed`. |
-| `--project-sort <SORT>` | Sort matching projects by `name`, `due`, `defer`, `planned`, `review`, `created`, `added`, `changed` or `manual`. |
-| `--show-completed` | Include completed tasks. |
-| `--pinned` | Keep above the saved section. |
-| `--icon <ICON>` | Named icon or one emoji. |
-| `--description <TEXT>` | One-line subtitle. |
-
-**`flowlist perspective edit <ID>`**
-
-Change a saved view's name, filter, grouping, sort, pin, completed setting,
-icon or description without recreating it. Use `--show-completed` /
-`--hide-completed` and `--pinned` / `--unpinned` to set the booleans.
-
-**`flowlist perspective list`**
-
-**`flowlist perspective remove <ID>`**
-
-Filter JSON uses the shared tree shape:
-
-```json
-{
-  "type": "all",
-  "nodes": [
-    { "type": "condition", "condition": { "type": "availability", "value": "available" } },
-    { "type": "none", "nodes": [
-      { "type": "condition", "condition": { "type": "tag", "id": "<tag-id>", "include_children": true } }
-    ]}
-  ]
-}
+```sh
+flowlist tag add <PATH> [--parent <PATH>] [--status available|blocked|on-hold] \
+  [--lat L] [--lon L]
+flowlist tags
+flowlist tag set <ID> [--name ...] [--parent <PATH>|none] \
+  [--status available|blocked|on-hold] [--lat L] [--lon L] [--clear-location]
+flowlist tag remove <ID>
 ```
 
-## `review`
+## Perspectives
 
-```text
-flowlist review
-flowlist review done <ID> [--on <DATE>]
+```sh
+flowlist perspective add <NAME> [--filter '<JSON FILTER>'] \
+  [--group-by <GROUP>] [--sort <ORDER>] [--show-completed] [--pinned] \
+  [--icon <SLUG|EMOJI>] [--description <TEXT>]   # --note still works
+flowlist perspective edit <ID> [--name ...] [--filter ...] \
+  [--group-by ...] [--sort ...] [--show-completed|--hide-completed] \
+  [--pinned|--unpinned] [--icon ...] [--description ...]
+flowlist perspective list
+flowlist perspective remove <ID>
 ```
 
-`review` lists projects due for review. `review done` marks one reviewed and
-schedules the next date.
+Moves and edits that would put a task's due date after its project/parent due,
+or its defer date before the container defer, are rejected. Adjust the task or
+the project first; the GUI offers the same change as a confirmation sheet.
 
-## `search`
+The filter is a JSON `FilterNode` tree. A simple flagged filter:
 
-```text
-flowlist search [OPTIONS] <QUERY>
+```sh
+flowlist perspective add 'Flagged work' \
+  --filter '{"type":"condition","condition":{"type":"flagged","value":true}}'
 ```
 
-| Option | Meaning |
-| --- | --- |
-| `--limit <LIMIT>` | Maximum hits. Default `25`. |
+## Review
 
-Searches tasks, projects, folders, tags and perspectives.
+```sh
+flowlist review                 # list projects due for review
+flowlist review done <ID> [--on YYYY-MM-DD]
+```
 
-## `settings`
+Reviewing a project advances its next review date by its review interval.
 
-```text
+## Settings
+
+```sh
 flowlist settings
 flowlist settings set KEY=VALUE...
 ```
 
-Reads or changes library-wide defaults. Examples:
+`settings` prints the library-wide settings, or the same object with `--json`.
+`settings set` changes one or more values in one undoable step:
 
 ```sh
-flowlist settings
-flowlist settings set trash_retention_days=30 forecast_flagged=true
-flowlist settings set default_due_time=17:00 forecast_tag=errand
+flowlist settings set trash_retention_days=30 forecast_flagged=true \
+  default_due_time=17:00 forecast_tag=errand
 ```
 
-Use `none` to clear an optional time, tag or location. Supported keys include
-the review and completed windows, trash retention, Forecast tag and flags,
-default notifications, notification time, near me location and radius, and
-auto-archive.
+Supported keys are `default_review_days`, `show_completed_days`, `changed_days`,
+`week_starts_on`, `due_soon_days`, `default_due_time`, `default_defer_time`,
+`current_location`, `current_location_name`, `home_tag`,
+`nearby_radius_km`, `nearby_map_provider` (`apple`, `maptiler` or `mapbox`),
+`trash_retention_days`,
+`forecast_due_counts`, `forecast_tag`, `forecast_flagged`,
+`default_defer_notification`, `default_planned_notification`,
+`default_latest_start_notification`, `default_due_notification`,
+`default_custom_notification_time`, `auto_archive_closed_projects`,
+`column_header_align` and `column_value_align`. Times use `HH:MM`; `none`
+clears an optional time, tag, home tag or location. `home_tag` takes a tag path
+or id and makes that tag's location the centre Nearby measures from. Alignment
+keys take `left`, `center` (or `centre`) or `right`.
 
-## `stats`
+## Locked folders and projects
 
-```text
-flowlist stats
+```sh
+flowlist unlock                 # prompt for the passphrase (hidden input)
+flowlist unlock --for 30m       # keep this terminal unlocked for 30 minutes
+flowlist unlock --recovery      # use the one-time recovery key
+flowlist lock                   # lock the terminal session now
+flowlist lock --reset --yes     # forgotten passphrase: delete locked items
 ```
 
-Counts open, available, flagged, due, overdue, projects and the review queue.
+Locked items are hidden from `list`, `search`, `stats` and exports, and direct
+commands targeting them explain how to unlock. The CLI session token lives in
+the platform credential store with a TTL and is separate from the GUI session;
+MCP never reads it and stays locked even while the CLI is unlocked. Full JSON
+exports keep the encrypted vault; TaskPaper exports omit locked items.
 
-## `export`
+## Search, stats and location
 
-```text
-flowlist export [OPTIONS]
-```
-
-| Option | Meaning |
-| --- | --- |
-| `--format <FORMAT>` | `json` or `taskpaper`. Default `taskpaper`. |
-| `-o, --output <FILE>` | Write to a file instead of stdout. |
-| `--backup` | Write a timestamped copy of `data.json` into `backups/`. |
-
-## `import`
-
-```text
-flowlist import [OPTIONS] <FILE>
-```
-
-| Option | Meaning |
-| --- | --- |
-| `--format <FORMAT>` | `auto`, `json` or `taskpaper`. |
-| `--merge` | Merge into the current library instead of replacing it. |
-
-## `doctor`
-
-```text
-flowlist doctor [--fix]
-```
-
-Checks dangling references and ordering arrays. `--fix` repairs them.
-
-## `where`
-
-```text
+```sh
+flowlist search <QUERY> [--limit N]
+flowlist stats [--format text|table|json] [--bars|--no-bars] [--ascii]
 flowlist where
 ```
 
-Prints the library location.
+`search` covers tasks (including checklist titles), projects, folders, tags and
+perspectives, and takes `--limit` (default 25). `stats` prints
+open/available/flagged/due counts plus project, tag and folder totals. `where`
+prints the library location.
+
+On a terminal `stats` adds compact bars for the due buckets and for the busiest
+projects, scaled to the largest bucket and capped to the width budget. Bars use
+block characters when the locale is UTF-8 and `#` otherwise; `--ascii` forces
+`#`. A pipe gets the plain numbers, and `--bars` asks for the charts anyway;
+`--no-bars` hides them on a terminal. `--format table` draws the same counters
+and bars in the boxed grid the list uses. `--json` is unchanged.
+
+## Output and automation
+
+Every command accepts `--json` (before or after the subcommand) and prints one
+JSON value. Ids are full ULIDs, and every object also carries the short
+eight-character `short_id` shown in human output; both forms work wherever a
+command takes an `<ID>`.
+
+- `add` returns the created task.
+- `list` returns `{ "groups": [...], "count": N }`, preserving the view's
+  sections and task order.
+- `show` returns the full task object plus heading, blocker and subtask detail.
+- `stats` returns flat counters such as `open_tasks`, `available`,
+  `projects_due_review` and `trashed_tasks`.
+- Mutations return the affected entity or a small result object and are always
+  recorded in the same undo history the GUI uses.
+
+Piping into something that quits early (`flowlist list | head`) ends the command
+with `SIGPIPE` (status 141), the usual Unix behaviour, instead of a panic and a
+stack trace. The library is saved before any output is written.
+
+### Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | The command did what was asked. |
+| `1` | The library or the machine failed: I/O, a lock timeout, a corrupt or too-new file, an install failure. |
+| `2` | The request was wrong: unknown command or flag, empty title, bad date, unknown id, incompatible flags. |
+
+An error is one `error: …` line on stderr; `RUST_BACKTRACE` does not add a
+backtrace, and `--quiet` silences only success output. Clap's own argument
+errors also exit 2.
+
+A script can therefore read a task, edit it, and undo the change without
+touching the data file:
+
+```sh
+id=$(flowlist add 'Ship the release' --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+flowlist show "$id"
+flowlist edit "$id" --due tomorrow --priority high --json
+flowlist done "$id" --json
+flowlist undo --json
+```
+
+## Shell completions
+
+```sh
+flowlist completions --install          # detect $SHELL and write it
+flowlist completions zsh --install      # or name the shell
+```
+
+The script comes from the same clap definition as the parser, so new commands
+and flags appear without a second list to maintain. `--install` writes it to the
+shell's standard user location and says how to activate it:
+
+| Shell | Written to | Activates |
+| --- | --- | --- |
+| fish | `~/.config/fish/completions/flowlist.fish` | a new shell (automatic) |
+| bash | `~/.local/share/bash-completion/completions/flowlist` | a new shell with bash-completion 2.x |
+| zsh | `~/.zfunc/_flowlist` | `fpath=(~/.zfunc $fpath)` in `~/.zshrc`, then restart |
+| elvish | `~/.config/elvish/lib/flowlist.elv` | `use flowlist` in `rc.elv`, then restart |
+| powershell | — | refused with the `$PROFILE` line to run |
+
+`XDG_CONFIG_HOME` and `XDG_DATA_HOME` are honoured, and `HOME` is respected for
+zsh. Re-run `--install` after upgrading Flowlist so the script picks up new
+flags; it overwrites the previous generated file.
+
+To print instead of install — packaging, or a system-wide directory — use the
+plain form and redirect it yourself:
+
+```sh
+flowlist completions fish > /opt/homebrew/share/fish/vendor_completions.d/flowlist.fish
+```
+
+## Import, export and repair
+
+```sh
+flowlist export [--format taskpaper|json] [-o FILE] [--backup]
+flowlist import <FILE> [--format auto|json|taskpaper|eml] [--merge]
+flowlist doctor [--fix]
+```
+
+- `export` defaults to TaskPaper on stdout.
+- `--backup` writes a timestamped copy of `data.json` into `backups/`.
+- `import` replaces the library unless `--merge` is passed.
+- `import message.eml` adds one task: the subject becomes the title, the
+  plain-text body the note (an HTML-only body is reduced to text), and every
+  MIME attachment is copied into `attachments/` and attached. `.eml` is
+  detected by extension under `--format auto`; `-` reads the message from
+  stdin (`flowlist import - --format eml < message.eml`).
+- `doctor` reports dangling ids and order arrays; `--fix` repairs them.
+
+JSON output from `export --format json` is a complete, portable library and can
+be re-imported into any Flowlist installation.
+
+## Windows and PowerShell
+
+The CLI is a normal Windows executable and needs no separate installer.
+
+### Install the command
+
+```powershell
+flowlist install-cli
+```
+
+This copies `flowlist.exe` to `%LOCALAPPDATA%\Flowlist\bin` and adds that
+folder to your user PATH. Open a new Windows Terminal afterwards.
+`flowlist uninstall-cli` removes the copy and its PATH entry. The Settings →
+Updates card does the same.
+
+### Completions
+
+```powershell
+flowlist completions powershell --install
+```
+
+This writes `%LOCALAPPDATA%\Flowlist\completions\flowlist.ps1` and
+dot-sources it from
+`Documents\PowerShell\Microsoft.PowerShell_profile.ps1` (or the Windows
+PowerShell profile when that is the one in use). Open a new PowerShell.
+
+### Pipes and colour
+
+`flowlist list | Select-Object -First 5` ends cleanly. Windows has no SIGPIPE;
+Flowlist treats a closed pipe as a normal stop and exits 0, with no panic or
+stack trace. Windows Terminal understands ANSI, and Flowlist switches on
+virtual-terminal processing for older consoles; `--color auto|always|never` and
+`NO_COLOR` behave as they do on macOS.
+
+```powershell
+$id = (flowlist add 'Ship it' --json | ConvertFrom-Json).id
+flowlist list --today --ids-only | ForEach-Object { flowlist done $_ }
+flowlist list --format table --columns task,due,flag
+$env:FLOWLIST_HOME = 'D:\Flowlist'
+```
+
+### Not yet on Windows
+
+The login-time mobile server (`serve --install-agent`) and the GUI uninstaller
+are still macOS-only. Start the server manually with `flowlist serve`; remove
+the app through Settings → Apps; `flowlist uninstall-cli` removes only the
+command. The Windows installer will own startup and uninstall.
 
 ## `serve`
 
-```text
+```sh
 flowlist serve [OPTIONS]
 ```
 
 | Option | Meaning |
 | --- | --- |
 | `--port <PORT>` | Port. Default `7777`. |
-| `--bind <BIND>` | Interface. Default `0.0.0.0`. |
+| `--bind <BIND>` | Interface. Default `0.0.0.0`, so phones on the LAN can reach it. |
 | `--install-agent` | Install and start the login-time server. |
 | `--uninstall-agent` | Stop and remove the login-time server. |
 | `--status` | Print whether the server is running and the pairing code. |
@@ -503,15 +744,16 @@ points at an app that is gone; running `--install-agent` again repairs it.
 
 ## `mcp`
 
-```text
+```sh
 flowlist mcp
 ```
 
-Starts the MCP server on stdio. See [Using the MCP server](Using-the-MCP).
+Starts the Model Context Protocol server on stdin/stdout. See
+[Using the MCP server](Using-the-MCP).
 
 ## `gui`
 
-```text
+```sh
 flowlist gui
 ```
 
@@ -519,7 +761,7 @@ Opens the desktop window with the same library.
 
 ## `install-cli` and `uninstall-cli`
 
-```text
+```sh
 flowlist install-cli
 flowlist uninstall-cli
 ```
@@ -528,7 +770,7 @@ Link or unlink the command in a folder on `PATH`.
 
 ## `uninstall`
 
-```text
+```sh
 flowlist uninstall [OPTIONS]
 ```
 
@@ -539,7 +781,7 @@ flowlist uninstall [OPTIONS]
 | `-y, --yes` | Do not ask for confirmation. |
 | `--dry-run` | Print what would be removed. |
 
-Without `--yes` the command asks you to type `uninstall` and refuses to run in
+Without `--yes`, the command asks you to type `uninstall` and refuses to run in
 a non-interactive shell.
 
 ## Scripting
@@ -548,6 +790,7 @@ Every command that returns data accepts `--json`:
 
 ```sh
 flowlist list --today --json | jq '.groups[].tasks[].title'
+flowlist show 8K2M4Q7D --json | jq '{title, due, checklist_total}'
 flowlist stats --json
 flowlist search "launch" --limit 5 --json
 ```
@@ -560,6 +803,10 @@ projects, ambiguous ids and invalid dates fail before anything is written.
 ```sh
 # Capture into a project with dates and an estimate
 flowlist add "Draft the homepage copy" -p "Website relaunch" --due tomorrow --estimate 45m
+
+# Inspect one task in detail, or the same fields as JSON
+flowlist show 8K2M4Q7D
+flowlist info 8K2M4Q7D --json
 
 # Today, grouped by project
 flowlist list --today --group project --sort due
