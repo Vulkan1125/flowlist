@@ -477,7 +477,10 @@ while CI owns build and test.
       coral paperclip) share the same editorial ink-and-fill art and are
       vertically centred like Inbox/Today; Trash, Changed and Priorities stay
       quiet text. Archive and Trash swipe rows use opaque card surfaces with
-      actions only visible during swipes. The New task FAB shrinks to a round `+` only when
+      actions only visible during swipes. Settings home shows only the
+      Settings title (no Preferences overline, menu or search button) and the
+      sidebar cannot be swiped or opened from inside Settings. Mist dark mode
+      uses a seafoam teal accent matching light mode rather than blue. The New task FAB shrinks to a round `+` only when
       the list actually consumes downward scroll (non-scrollable views keep it
       extended) and returns to extended on consumed upward scroll or view
       changes. Estimate values display as `45m`, `1h 30m`,

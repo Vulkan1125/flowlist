@@ -81,7 +81,10 @@
   an envelope holding a photo with a coral paperclip. Trash, Changed and
   Priorities stay quiet text. Archive and Trash swipe rows now use opaque card
   surfaces with actions shown only while swiping, fixing the red/see-through
-  Archive list. Bottom dock press feedback uses the same
+  Archive list. Settings home now shows just the Settings title (no
+  Preferences overline, menu button or search button) and the navigation
+  drawer is disabled while inside Settings. Mist dark mode now uses a seafoam
+  teal accent matching Mist light instead of blue (macOS and Android). Bottom dock press feedback uses the same
   tonal icon pill as the selected item instead of a mismatched ripple. Saved
   perspectives gain a direct Pin to top / Unpin from top action in their
   overflow menu (the Pin switch also remains in the editor). View options use
