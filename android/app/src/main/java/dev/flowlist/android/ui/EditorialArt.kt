@@ -56,7 +56,7 @@ private fun editorialPalette(dark: Boolean): EditorialPalette = if (dark) {
     )
 }
 
-/** Soft editorial still life: paper-green pods with a yellow butterfly. */
+/** Soft editorial still life: a quiet morning desk by a sunlit window. */
 @Composable
 fun TodayIllustration(modifier: Modifier = Modifier) {
     val dark = flow.background.luminance() < 0.45f
@@ -64,209 +64,275 @@ fun TodayIllustration(modifier: Modifier = Modifier) {
     Canvas(modifier.size(200.dp, 150.dp)) {
         scaleEditorial {
             val outline = p.ink.copy(alpha = if (dark) 0.72f else 0.62f)
-            // Ground shadow.
+            val softLine = p.ink.copy(alpha = if (dark) 0.42f else 0.4f)
+
+            // Ground shadow under the desk.
             drawOval(
                 color = p.shadow,
-                topLeft = Offset(48f, 127f),
-                size = Size(104f, 11f),
+                topLeft = Offset(30f, 132f),
+                size = Size(140f, 9f),
             )
 
-            // Leaves and stems either side of the paper pods.
-            val paleLeafLeft = Path().apply {
-                moveTo(74f, 127f)
-                cubicTo(57f, 126f, 36f, 110f, 34f, 88f)
-                cubicTo(54f, 88f, 74f, 104f, 78f, 126f)
+            // Arched window with morning sun.
+            val window = Path().apply {
+                moveTo(60f, 94f)
+                lineTo(60f, 46f)
+                cubicTo(60f, 25f, 76f, 13f, 100f, 13f)
+                cubicTo(124f, 13f, 140f, 25f, 140f, 46f)
+                lineTo(140f, 94f)
                 close()
             }
-            drawPath(paleLeafLeft, p.sagePale)
-            val paleLeafRight = Path().apply {
-                moveTo(126f, 127f)
-                cubicTo(143f, 126f, 164f, 110f, 166f, 88f)
-                cubicTo(146f, 88f, 126f, 104f, 122f, 126f)
+            drawEditorialFill(window, p.cream, outline, 1.35f)
+            // Warm sun inside the window.
+            drawCircle(p.yellow, 13f, Offset(107f, 38f))
+            // Soft cloud.
+            val cloud = Path().apply {
+                moveTo(70f, 50f)
+                cubicTo(68f, 44f, 76f, 41f, 81f, 45f)
+                cubicTo(84f, 38f, 96f, 40f, 97f, 47f)
+                cubicTo(104f, 46f, 107f, 53f, 101f, 55f)
+                lineTo(73f, 55f)
+                cubicTo(69f, 55f, 68f, 52f, 70f, 50f)
                 close()
             }
-            drawPath(paleLeafRight, p.sagePale)
+            drawPath(cloud, p.sagePale)
+            // Window mullions.
+            drawLine(softLine, Offset(100f, 13f), Offset(100f, 94f), 1.1f, StrokeCap.Round)
+            drawLine(softLine, Offset(60f, 57f), Offset(140f, 57f), 1.1f, StrokeCap.Round)
+            // Little sill.
+            val sill = Path().apply {
+                moveTo(52f, 94f)
+                lineTo(148f, 94f)
+                lineTo(147f, 99f)
+                lineTo(53f, 99f)
+                close()
+            }
+            drawEditorialFill(sill, p.sage, outline, 1.2f)
 
-            val stemLeft = Path().apply {
-                moveTo(61f, 129f)
-                cubicTo(58f, 117f, 53f, 106f, 47f, 96f)
-            }
-            drawEditorialLine(stemLeft, p.ink.copy(alpha = 0.42f), 1.2f)
-            val stemRight = Path().apply {
-                moveTo(139f, 129f)
-                cubicTo(142f, 117f, 147f, 106f, 153f, 96f)
-            }
-            drawEditorialLine(stemRight, p.ink.copy(alpha = 0.42f), 1.2f)
-
-            val darkLeafLeft = Path().apply {
-                moveTo(82f, 129f)
-                cubicTo(70f, 124f, 58f, 116f, 54f, 100f)
-                cubicTo(68f, 102f, 80f, 114f, 85f, 127f)
+            // Desk surface.
+            val desk = Path().apply {
+                moveTo(18f, 118f)
+                cubicTo(52f, 114f, 80f, 116f, 100f, 116f)
+                cubicTo(124f, 116f, 150f, 113f, 182f, 118f)
+                cubicTo(176f, 130f, 160f, 135f, 100f, 135f)
+                cubicTo(40f, 135f, 24f, 130f, 18f, 118f)
                 close()
             }
-            drawPath(darkLeafLeft, p.leaf)
-            val darkLeafRight = Path().apply {
-                moveTo(118f, 129f)
-                cubicTo(130f, 124f, 142f, 116f, 146f, 100f)
-                cubicTo(132f, 102f, 120f, 114f, 115f, 127f)
-                close()
-            }
-            drawPath(darkLeafRight, p.leaf)
-            val veinLeft = Path().apply {
-                moveTo(80f, 126f)
-                cubicTo(72f, 118f, 64f, 110f, 58f, 102f)
-            }
-            drawEditorialLine(veinLeft, p.ink.copy(alpha = 0.34f), 0.9f)
-            val veinRight = Path().apply {
-                moveTo(120f, 126f)
-                cubicTo(128f, 118f, 136f, 110f, 142f, 102f)
-            }
-            drawEditorialLine(veinRight, p.ink.copy(alpha = 0.34f), 0.9f)
-
-            // Floating dots and pebbles.
-            drawCircle(p.coral, 3.6f, Offset(43f, 83f))
-            drawCircle(p.yellow, 2.7f, Offset(51f, 71f))
-            drawCircle(p.sage, 2.2f, Offset(31f, 101f))
-            drawCircle(p.coral.copy(alpha = 0.75f), 1.8f, Offset(36f, 115f))
-            drawCircle(p.yellow, 2.8f, Offset(157f, 79f))
-            drawCircle(p.coral, 3.2f, Offset(168f, 101f))
-            drawCircle(p.sage, 2.2f, Offset(163f, 114f))
-            drawCircle(p.yellow.copy(alpha = 0.85f), 1.8f, Offset(174f, 72f))
-
-            // Central paper-green pods.
-            val leftPod = Path().apply {
-                moveTo(95f, 82f)
-                cubicTo(84f, 77f, 73f, 88f, 71f, 101f)
-                cubicTo(69f, 115f, 76f, 128f, 89f, 129f)
-                cubicTo(98f, 130f, 101f, 120f, 100f, 107f)
-                cubicTo(100f, 98f, 99f, 88f, 95f, 82f)
-                close()
-            }
-            drawEditorialFill(leftPod, p.sagePale, outline, 1.15f)
-            val rightPod = Path().apply {
-                moveTo(105f, 82f)
-                cubicTo(116f, 77f, 127f, 88f, 129f, 101f)
-                cubicTo(131f, 115f, 124f, 128f, 111f, 129f)
-                cubicTo(102f, 130f, 99f, 120f, 100f, 107f)
-                cubicTo(100f, 98f, 101f, 88f, 105f, 82f)
-                close()
-            }
-            drawEditorialFill(rightPod, p.cream, outline, 1.15f)
-
-            val creaseLeft = Path().apply {
-                moveTo(86f, 94f)
-                cubicTo(80f, 103f, 80f, 116f, 86f, 123f)
-            }
-            drawEditorialLine(creaseLeft, p.ink.copy(alpha = 0.34f), 1.0f)
-            val creaseRight = Path().apply {
-                moveTo(114f, 94f)
-                cubicTo(120f, 103f, 120f, 116f, 114f, 123f)
-            }
-            drawEditorialLine(creaseRight, p.ink.copy(alpha = 0.34f), 1.0f)
+            drawEditorialFill(desk, p.sagePale, outline, 1.4f)
+            // Desk front edge line.
             drawEditorialLine(
                 Path().apply {
-                    moveTo(78f, 112f)
-                    cubicTo(77f, 118f, 79f, 123f, 83f, 126f)
+                    moveTo(22f, 121f)
+                    cubicTo(48f, 130f, 70f, 132f, 100f, 132f)
+                    cubicTo(132f, 132f, 156f, 129f, 178f, 121f)
                 },
-                p.ink.copy(alpha = 0.18f),
+                p.ink.copy(alpha = 0.22f),
+                0.95f,
+            )
+
+            // Potted plant on the left.
+            val leafLeft = Path().apply {
+                moveTo(47f, 101f)
+                cubicTo(38f, 96f, 29f, 90f, 25f, 80f)
+                cubicTo(38f, 81f, 47f, 88f, 51f, 100f)
+                close()
+            }
+            drawPath(leafLeft, p.leaf)
+            val leafRight = Path().apply {
+                moveTo(48f, 101f)
+                cubicTo(55f, 92f, 62f, 84f, 67f, 76f)
+                cubicTo(56f, 76f, 47f, 85f, 44f, 100f)
+                close()
+            }
+            drawPath(leafRight, p.sage)
+            val leafTop = Path().apply {
+                moveTo(46f, 100f)
+                cubicTo(42f, 90f, 44f, 78f, 50f, 69f)
+                cubicTo(56f, 78f, 55f, 91f, 50f, 100f)
+                close()
+            }
+            drawPath(leafTop, p.leaf)
+            drawEditorialLine(
+                Path().apply {
+                    moveTo(47f, 100f)
+                    cubicTo(42f, 92f, 34f, 87f, 28f, 82f)
+                },
+                p.ink.copy(alpha = 0.32f),
+                0.9f,
+            )
+            drawEditorialLine(
+                Path().apply {
+                    moveTo(47f, 100f)
+                    cubicTo(51f, 91f, 58f, 84f, 64f, 79f)
+                },
+                p.ink.copy(alpha = 0.32f),
+                0.9f,
+            )
+            val pot = Path().apply {
+                moveTo(36f, 104f)
+                lineTo(59f, 104f)
+                lineTo(56f, 120f)
+                cubicTo(55f, 123f, 53f, 124f, 50f, 124f)
+                lineTo(45f, 124f)
+                cubicTo(42f, 124f, 40f, 123f, 39f, 120f)
+                close()
+            }
+            drawEditorialFill(pot, p.coral, p.ink.copy(alpha = 0.65f), 1.15f)
+            val potRim = Path().apply {
+                moveTo(34f, 100f)
+                lineTo(61f, 100f)
+                lineTo(60f, 105f)
+                lineTo(35f, 105f)
+                close()
+            }
+            drawEditorialFill(potRim, p.coral, p.ink.copy(alpha = 0.65f), 1.1f)
+            drawEditorialLine(
+                Path().apply {
+                    moveTo(40f, 111f)
+                    cubicTo(46f, 113f, 51f, 113f, 56f, 111f)
+                },
+                p.ink.copy(alpha = 0.28f),
                 0.9f,
             )
 
-            // Yellow butterfly resting on the pods.
-            val upperWingLeft = Path().apply {
-                moveTo(100f, 64f)
-                cubicTo(95f, 49f, 79f, 35f, 61f, 38f)
-                cubicTo(45f, 41f, 46f, 59f, 64f, 67f)
-                cubicTo(78f, 73f, 92f, 70f, 100f, 64f)
+            // Open notebook in the centre, with a coral bookmark.
+            val bookmark = Path().apply {
+                moveTo(105f, 116f)
+                lineTo(109f, 116f)
+                lineTo(108f, 130f)
+                lineTo(105f, 127f)
+                lineTo(102f, 130f)
                 close()
             }
-            val upperWingRight = Path().apply {
-                moveTo(100f, 64f)
-                cubicTo(105f, 49f, 121f, 35f, 139f, 38f)
-                cubicTo(155f, 41f, 154f, 59f, 136f, 67f)
-                cubicTo(122f, 73f, 108f, 70f, 100f, 64f)
+            drawPath(bookmark, p.coral)
+            val leftPage = Path().apply {
+                moveTo(108f, 92f)
+                cubicTo(98f, 89f, 84f, 89f, 76f, 91f)
+                cubicTo(73f, 99f, 72f, 108f, 74f, 117f)
+                cubicTo(84f, 115f, 97f, 117f, 107f, 121f)
                 close()
             }
-            val lowerWingLeft = Path().apply {
-                moveTo(100f, 67f)
-                cubicTo(88f, 65f, 73f, 70f, 66f, 81f)
-                cubicTo(78f, 87f, 93f, 80f, 100f, 69f)
+            val rightPage = Path().apply {
+                moveTo(108f, 92f)
+                cubicTo(118f, 89f, 133f, 88f, 141f, 91f)
+                cubicTo(145f, 99f, 146f, 108f, 143f, 117f)
+                cubicTo(134f, 114f, 119f, 116f, 107f, 121f)
                 close()
             }
-            val lowerWingRight = Path().apply {
-                moveTo(100f, 67f)
-                cubicTo(112f, 65f, 127f, 70f, 134f, 81f)
-                cubicTo(122f, 87f, 107f, 80f, 100f, 69f)
-                close()
+            drawEditorialFill(leftPage, p.cream, outline, 1.25f)
+            drawEditorialFill(rightPage, p.cream, outline, 1.25f)
+            drawEditorialLine(
+                Path().apply {
+                    moveTo(108f, 92f)
+                    lineTo(107f, 121f)
+                },
+                p.ink.copy(alpha = 0.45f),
+                1.0f,
+            )
+            // Soft ruled lines on the pages.
+            for ((i, y) in listOf(98f, 104f, 110f).withIndex()) {
+                drawEditorialLine(
+                    Path().apply {
+                        moveTo(82f, y - 1f + i * 0.6f)
+                        cubicTo(90f, y - 2f, 98f, y - 1f, 103f, y + 0.5f)
+                    },
+                    p.ink.copy(alpha = 0.32f),
+                    0.9f,
+                )
             }
-            drawEditorialFill(lowerWingLeft, p.yellow, outline, 1.2f)
-            drawEditorialFill(lowerWingRight, p.yellow, outline, 1.2f)
-            drawEditorialFill(upperWingLeft, p.yellow, outline, 1.5f)
-            drawEditorialFill(upperWingRight, p.yellow, outline, 1.5f)
+            for ((i, y) in listOf(99f, 105f).withIndex()) {
+                drawEditorialLine(
+                    Path().apply {
+                        moveTo(113f, y + i * 0.4f)
+                        cubicTo(120f, y - 1f, 128f, y - 1f, 136f, y + 0.5f)
+                    },
+                    p.ink.copy(alpha = 0.32f),
+                    0.9f,
+                )
+            }
+            // Small note mark on the right page.
+            drawCircle(p.yellow, 2.2f, Offset(113f, 112f))
+            drawEditorialLine(
+                Path().apply {
+                    moveTo(118f, 112f)
+                    lineTo(132f, 111f)
+                },
+                p.ink.copy(alpha = 0.3f),
+                0.9f,
+            )
 
-            // Wing line work.
-            val wingMark = p.ink.copy(alpha = if (dark) 0.72f else 0.7f)
+            // Yellow pencil resting across the desk.
+            val pencil = Path().apply {
+                moveTo(142f, 125f)
+                lineTo(166f, 118f)
+                lineTo(167f, 121f)
+                lineTo(143f, 128f)
+                close()
+            }
+            drawEditorialFill(pencil, p.yellow, p.ink.copy(alpha = 0.55f), 1.0f)
             drawEditorialLine(
                 Path().apply {
-                    moveTo(84f, 57f)
-                    cubicTo(78f, 49f, 67f, 47f, 58f, 52f)
+                    moveTo(166f, 118f)
+                    lineTo(172f, 117f)
+                    lineTo(168f, 121f)
                 },
-                wingMark,
-                1.2f,
+                p.ink.copy(alpha = 0.65f),
+                0.95f,
             )
-            drawEditorialLine(
-                Path().apply {
-                    moveTo(86f, 61f)
-                    cubicTo(76f, 64f, 66f, 62f, 58f, 58f)
-                },
-                wingMark,
-                1.1f,
-            )
-            drawEditorialLine(
-                Path().apply {
-                    moveTo(116f, 57f)
-                    cubicTo(122f, 49f, 133f, 47f, 142f, 52f)
-                },
-                wingMark,
-                1.2f,
-            )
-            drawEditorialLine(
-                Path().apply {
-                    moveTo(114f, 61f)
-                    cubicTo(124f, 64f, 134f, 62f, 142f, 58f)
-                },
-                wingMark,
-                1.1f,
-            )
-            drawCircle(p.ink.copy(alpha = 0.75f), 1.6f, Offset(71f, 55f))
-            drawCircle(p.ink.copy(alpha = 0.75f), 1.6f, Offset(129f, 55f))
 
-            // Body, head and antennae.
+            // Warm mug on the right with a wisp of steam.
+            val handle = Path().apply {
+                moveTo(166f, 101f)
+                cubicTo(176f, 100f, 177f, 113f, 166f, 112f)
+            }
+            drawEditorialLine(handle, outline, 1.6f)
+            val mug = Path().apply {
+                moveTo(148f, 99f)
+                lineTo(166f, 99f)
+                lineTo(165f, 116f)
+                cubicTo(165f, 120f, 162f, 122f, 158f, 122f)
+                lineTo(156f, 122f)
+                cubicTo(152f, 122f, 149f, 120f, 149f, 116f)
+                close()
+            }
+            drawEditorialFill(mug, p.cream, outline, 1.3f)
+            drawOval(
+                color = p.ink.copy(alpha = 0.82f),
+                topLeft = Offset(148.5f, 96.5f),
+                size = Size(17.5f, 5f),
+            )
             drawLine(
-                color = p.ink,
-                start = Offset(100f, 57f),
-                end = Offset(100f, 78f),
-                strokeWidth = 3.2f,
+                color = outline,
+                start = Offset(148.5f, 99f),
+                end = Offset(166f, 99f),
+                strokeWidth = 1.2f,
                 cap = StrokeCap.Round,
             )
-            drawCircle(p.ink, 2.9f, Offset(100f, 54f))
-            val antennaLeft = Path().apply {
-                moveTo(99f, 52f)
-                cubicTo(95f, 45f, 89f, 40f, 86f, 35f)
+            // Coral band on the mug.
+            drawLine(
+                color = p.coral,
+                start = Offset(151f, 109f),
+                end = Offset(163.5f, 109f),
+                strokeWidth = 1.7f,
+                cap = StrokeCap.Round,
+            )
+            val steam1 = Path().apply {
+                moveTo(153f, 93f)
+                cubicTo(150f, 89f, 156f, 87f, 153f, 82f)
             }
-            val antennaRight = Path().apply {
-                moveTo(101f, 52f)
-                cubicTo(105f, 45f, 111f, 40f, 114f, 35f)
+            val steam2 = Path().apply {
+                moveTo(160f, 93f)
+                cubicTo(163f, 89f, 158f, 86f, 161f, 82f)
             }
-            drawEditorialLine(antennaLeft, p.ink, 1.1f)
-            drawEditorialLine(antennaRight, p.ink, 1.1f)
-            drawCircle(p.ink, 1.3f, Offset(86f, 35f))
-            drawCircle(p.ink, 1.3f, Offset(114f, 35f))
+            drawEditorialLine(steam1, p.ink.copy(alpha = 0.3f), 1.0f)
+            drawEditorialLine(steam2, p.ink.copy(alpha = 0.24f), 1.0f)
 
-            // A few tiny sparks in the air.
-            drawCircle(p.yellow, 2.2f, Offset(43f, 37f))
-            drawCircle(p.coral, 2.0f, Offset(157f, 41f))
-            drawCircle(p.sage, 1.6f, Offset(160f, 56f))
+            // Scattered quiet dots.
+            drawCircle(p.yellow, 2.2f, Offset(47f, 39f))
+            drawCircle(p.coral, 2.6f, Offset(167f, 63f))
+            drawCircle(p.sage, 2.0f, Offset(23f, 102f))
+            drawCircle(p.coral.copy(alpha = 0.8f), 1.8f, Offset(176f, 76f))
+            drawCircle(p.yellow.copy(alpha = 0.85f), 1.7f, Offset(30f, 64f))
         }
     }
 }

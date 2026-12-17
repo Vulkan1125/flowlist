@@ -69,9 +69,9 @@
   is on, Planned stays visible but disabled with an explanation instead of
   vanishing, and Reset view options restores them atomically. Inbox zero and
   Nothing due today now use soft editorial illustrations directly on the
-  canvas — cream/sage paper pods with a yellow butterfly, and an open paper
-  tray with a coral paper plane — with ink linework and scattered colour dots
-  instead of boxed doodle tiles. Bottom dock press feedback uses the same
+  canvas — a quiet morning desk by a sunlit window with an open notebook, mug,
+  potted plant and pencil, and an open paper tray with a coral paper plane —
+  with ink linework and scattered colour dots instead of boxed doodle tiles. Bottom dock press feedback uses the same
   tonal icon pill as the selected item instead of a mismatched ripple. Saved
   perspectives gain a direct Pin to top / Unpin from top action in their
   overflow menu (the Pin switch also remains in the editor). View options use
