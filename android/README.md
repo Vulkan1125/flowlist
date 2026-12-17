@@ -117,7 +117,9 @@ The core builder also reads `ANDROID_NDK_HOME`, `ANDROID_HOME` or
   check sheet, storage box, paper tags, folded map with pin, envelope with
   photo and coral paperclip); Trash, Changed and Priorities stay quiet text.
   Archive and Trash swipe rows use opaque cards and only reveal actions while
-  swiping. Bottom dock press
+  swiping. Settings home has a plain title-only header (no Preferences
+  overline, menu or search) and the drawer is not triggerable inside Settings.
+  Mist dark mode uses a seafoam teal accent matching light mode. Bottom dock press
   tint matches the selected icon pill exactly. Saved perspective menus include
   Pin to top / Unpin from top. View options use compact Sort / Group / Priority
   dropdown rows, and the shared dropdown selector/menu is slim (38dp rows,

@@ -528,6 +528,7 @@ fun MainScreen(
         selectedIds = emptySet()
         fabCompact.value = false
         fabScrollAccum.floatValue = 0f
+        if (tab == Tab.Settings) drawer.close()
     }
     val toasts = remember { Toasts(scope) }
     val snackbarHost = toasts.host
@@ -824,7 +825,7 @@ fun MainScreen(
     }
     ModalNavigationDrawer(
         drawerState = drawer,
-        gesturesEnabled = !wide,
+        gesturesEnabled = !wide && tab != Tab.Settings,
         drawerContent = {
             ModalDrawerSheet(
                 modifier = Modifier.width(310.dp).fillMaxHeight(),
@@ -1226,6 +1227,9 @@ fun MainScreen(
                 } else {
                     null
                 },
+                showMenuButton = tab != Tab.Settings,
+                showSearchButton = tab != Tab.Settings,
+                showSubtitle = tab != Tab.Settings,
                 plannedDates = preferences.forecastPlanned,
                 onPlannedDatesChange = if (forecastActive) {
                     { enabled ->
@@ -3756,6 +3760,9 @@ private fun Header(
     selecting: Boolean = false,
     onSelect: (() -> Unit)? = null,
     onResetOptions: (() -> Unit)? = null,
+    showMenuButton: Boolean = true,
+    showSearchButton: Boolean = true,
+    showSubtitle: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     var viewSheet by remember { mutableStateOf(false) }
@@ -3801,28 +3808,30 @@ private fun Header(
                 .padding(start = 16.dp, end = 16.dp, top = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Surface(
-                onClick = onBack ?: onMenu,
-                modifier = Modifier.size(44.dp),
-                shape = CircleShape,
-                color = colors.card,
-                contentColor = colors.ink,
-                border = BorderStroke(1.dp, colors.hairline.copy(alpha = 0.85f)),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = if (onBack != null) {
-                            Icons.AutoMirrored.Rounded.ArrowBack
-                        } else {
-                            Icons.Rounded.Menu
-                        },
-                        contentDescription = if (onBack != null) "Back" else "Library",
-                        tint = colors.ink,
-                        modifier = Modifier.size(22.dp),
-                    )
+            if (onBack != null || showMenuButton) {
+                Surface(
+                    onClick = onBack ?: onMenu,
+                    modifier = Modifier.size(44.dp),
+                    shape = CircleShape,
+                    color = colors.card,
+                    contentColor = colors.ink,
+                    border = BorderStroke(1.dp, colors.hairline.copy(alpha = 0.85f)),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (onBack != null) {
+                                Icons.AutoMirrored.Rounded.ArrowBack
+                            } else {
+                                Icons.Rounded.Menu
+                            },
+                            contentDescription = if (onBack != null) "Back" else "Library",
+                            tint = colors.ink,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                 }
+                Spacer(modifier = Modifier.width(12.dp))
             }
-            Spacer(modifier = Modifier.width(12.dp))
             BoxWithConstraints(modifier = Modifier.weight(1f)) {
                 val available = maxWidth.value
                 val cap = when {
@@ -3842,18 +3851,20 @@ private fun Header(
                     lineHeight = (fitted * 1.12f).sp,
                 )
                 Column {
-                    Text(
-                        text = subtitle.ifBlank { "Flowlist" }.uppercase(Locale.getDefault()),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.5.sp,
-                            lineHeight = 14.sp,
-                            letterSpacing = 0.55.sp,
-                        ),
-                        color = colors.accent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(modifier = Modifier.height(1.dp))
+                    if (showSubtitle) {
+                        Text(
+                            text = subtitle.ifBlank { "Flowlist" }.uppercase(Locale.getDefault()),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.5.sp,
+                                lineHeight = 14.sp,
+                                letterSpacing = 0.55.sp,
+                            ),
+                            color = colors.accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(modifier = Modifier.height(1.dp))
+                    }
                     Text(
                         text = title,
                         style = titleStyle,
@@ -3863,48 +3874,52 @@ private fun Header(
                     )
                 }
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            Surface(
-                onClick = onSearch,
-                modifier = Modifier.size(44.dp),
-                shape = CircleShape,
-                color = colors.card,
-                contentColor = colors.ink,
-                border = BorderStroke(1.dp, colors.hairline.copy(alpha = 0.85f)),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Outlined.Search,
-                        contentDescription = "Search tasks",
-                        tint = colors.ink,
-                        modifier = Modifier.size(21.dp),
-                    )
-                }
-            }
-            if (hasOptions) {
+            if (showSearchButton || hasOptions) {
                 Spacer(modifier = Modifier.width(8.dp))
-                Surface(
-                    onClick = { viewSheet = true },
-                    modifier = Modifier.size(44.dp),
-                    shape = CircleShape,
-                    color = if (hasActive) colors.accent.copy(alpha = 0.14f) else colors.card,
-                    contentColor = colors.ink,
-                    border = BorderStroke(
-                        1.dp,
-                        if (hasActive) {
-                            colors.accent.copy(alpha = 0.4f)
-                        } else {
-                            colors.hairline.copy(alpha = 0.85f)
-                        },
-                    ),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Tune,
-                            contentDescription = "View options",
-                            tint = if (hasActive) colors.accent else colors.ink,
-                            modifier = Modifier.size(21.dp),
-                        )
+                if (showSearchButton) {
+                    Surface(
+                        onClick = onSearch,
+                        modifier = Modifier.size(44.dp),
+                        shape = CircleShape,
+                        color = colors.card,
+                        contentColor = colors.ink,
+                        border = BorderStroke(1.dp, colors.hairline.copy(alpha = 0.85f)),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.Search,
+                                contentDescription = "Search tasks",
+                                tint = colors.ink,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                    }
+                }
+                if (hasOptions) {
+                    if (showSearchButton) Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        onClick = { viewSheet = true },
+                        modifier = Modifier.size(44.dp),
+                        shape = CircleShape,
+                        color = if (hasActive) colors.accent.copy(alpha = 0.14f) else colors.card,
+                        contentColor = colors.ink,
+                        border = BorderStroke(
+                            1.dp,
+                            if (hasActive) {
+                                colors.accent.copy(alpha = 0.4f)
+                            } else {
+                                colors.hairline.copy(alpha = 0.85f)
+                            },
+                        ),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = "View options",
+                                tint = if (hasActive) colors.accent else colors.ink,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
                     }
                 }
             }
