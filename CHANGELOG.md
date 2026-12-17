@@ -46,7 +46,7 @@
   audit, declaration text and remaining blockers (background location,
   privacy-policy hosting and store review). The Android UI has a full layout
   and design overhaul: bundled Manrope typography with an editorial title and
-  overline header, circular tonal menu/search buttons and a scrolling toolbar
+  overline header, circular tonal menu/search buttons and a wrapping toolbar
   of labelled Sort/Group/Available/Priority/Select pills; task rows as rounded
   tonal cards with 26 dp check rings and accent section markers; a floating
   custom bottom dock with animated icon pills; an extended New task FAB; a

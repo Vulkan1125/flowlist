@@ -433,9 +433,9 @@ while CI owns build and test.
       shell with a layout pass built around a calm layered canvas, Manrope
       typography and Material 3 Expressive surfaces. The main header is now an
       editorial title stack (accent overline, large title, circular tonal
-      menu/search buttons) with a horizontally scrolling labelled toolbar of
-      Sort / Group / Available / Priority / Select pills instead of icon-only
-      controls. Task rows are rounded tonal cards with roomier 68dp layouts,
+      menu/search buttons) with a wrapping toolbar of labelled Sort / Group /
+      Available / Priority / Select pills instead of icon-only controls, so no
+      action hides offscreen on narrow phones. Task rows are rounded tonal cards with roomier 68dp layouts,
       26dp check rings and accent-dash section headers; the bottom navigation
       is a floating custom dock with icon pills and animated selection; capture
       is an extended New task FAB. Settings home is a two-column bento grid of

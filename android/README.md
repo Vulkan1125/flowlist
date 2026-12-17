@@ -93,7 +93,7 @@ The core builder also reads `ANDROID_NDK_HOME`, `ANDROID_HOME` or
   launcher icon in the family's colour.
 - Material 3 Expressive layout and typography: bundled Manrope variable font
   (SIL OFL, see `third_party/Manrope-OFL.txt`), accent overline headers with
-  circular tonal menu/search buttons and scrolling labelled filter pills,
+  circular tonal menu/search buttons and wrapping labelled filter pills,
   task cards with rounded surfaces, a custom floating bottom dock, extended
   New task FAB, bento Settings grid, progress-card projects, a tonal Forecast
   calendar card, icon-tile drawer, and tinted canvas/raised card surfaces with
