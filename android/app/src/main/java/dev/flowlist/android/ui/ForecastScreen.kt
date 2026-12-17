@@ -3,6 +3,7 @@ package dev.flowlist.android.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -261,7 +262,6 @@ fun ForecastScreen(
                         .padding(horizontal = 16.dp)
                         .clip(FlowCardShape)
                         .background(colors.card)
-                        .animateContentSize(animationSpec = tween(220))
                         .padding(top = 14.dp),
                 ) {
                     Row(
@@ -297,56 +297,6 @@ fun ForecastScreen(
                             }
                         }
                     }
-                    AnimatedVisibility(
-                        visible = expanded,
-                        enter = fadeIn(tween(160)) + expandVertically(tween(220)),
-                        exit = fadeOut(tween(120)) + shrinkVertically(tween(180)),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 14.dp, end = 14.dp, top = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Surface(
-                                onClick = { selectedKey = today.toString() },
-                                shape = CircleShape,
-                                color = colors.accent.copy(alpha = 0.13f),
-                                contentColor = colors.accent,
-                            ) {
-                                Text(
-                                    text = "Today",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = colors.accent,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                                )
-                            }
-                            Spacer(modifier = Modifier.weight(1f))
-                            Surface(
-                                onClick = { shiftMonth(-1) },
-                                modifier = Modifier.size(38.dp),
-                                shape = CircleShape,
-                                color = colors.field,
-                                contentColor = colors.ink,
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.ChevronLeft, "Previous month", tint = colors.ink, modifier = Modifier.size(22.dp))
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Surface(
-                                onClick = { shiftMonth(1) },
-                                modifier = Modifier.size(38.dp),
-                                shape = CircleShape,
-                                color = colors.field,
-                                contentColor = colors.ink,
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.ChevronRight, "Next month", tint = colors.ink, modifier = Modifier.size(22.dp))
-                                }
-                            }
-                        }
-                    }
                     ForecastCalendar(
                         expanded = expanded,
                         today = today,
@@ -354,6 +304,9 @@ fun ForecastScreen(
                         month = month,
                         weekStartsMonday = weekStartsMonday,
                         counts = counts,
+                        onToday = { selectedKey = today.toString() },
+                        onPreviousMonth = { shiftMonth(-1) },
+                        onNextMonth = { shiftMonth(1) },
                         onSelect = { selectedKey = it.toString() },
                         onWeekChange = { selectedKey = it.toString() },
                         onExpandedChange = {
@@ -544,6 +497,9 @@ private fun ForecastCalendar(
     month: YearMonth,
     weekStartsMonday: Boolean,
     counts: Map<LocalDate, Int>,
+    onToday: () -> Unit,
+    onPreviousMonth: () -> Unit,
+    onNextMonth: () -> Unit,
     onSelect: (LocalDate) -> Unit,
     onWeekChange: (LocalDate) -> Unit,
     onExpandedChange: (Boolean) -> Unit,
@@ -555,12 +511,12 @@ private fun ForecastCalendar(
     val threshold = with(density) { 34.dp.toPx() }
     val progress by animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,
-        animationSpec = tween(260),
+        animationSpec = spring(dampingRatio = 0.9f, stiffness = 360f),
         label = "calendar-expansion",
     )
     val weeks = weeksInMonth(month, weekStartsMonday)
     val collapsedHeight = with(density) { 70.dp.toPx() }
-    val expandedHeight = with(density) { (22.dp + 50.dp * weeks).toPx() }
+    val expandedHeight = with(density) { (38.dp + 22.dp + 50.dp * weeks).toPx() }
     val height = collapsedHeight + (expandedHeight - collapsedHeight) * progress
     val stripAlpha = (1f - progress * 1.6f).coerceIn(0f, 1f)
     val fullAlpha = ((progress - 0.15f) / 0.85f).coerceIn(0f, 1f)
@@ -592,6 +548,52 @@ private fun ForecastCalendar(
         ) {
             if (progress > 0.005f) {
                 Column(modifier = Modifier.alpha(fullAlpha)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp)
+                            .height(34.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            onClick = onToday,
+                            shape = CircleShape,
+                            color = colors.accent.copy(alpha = 0.13f),
+                            contentColor = colors.accent,
+                        ) {
+                            Text(
+                                text = "Today",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.accent,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.weight(1f))
+                        Surface(
+                            onClick = onPreviousMonth,
+                            modifier = Modifier.size(32.dp),
+                            shape = CircleShape,
+                            color = colors.field,
+                            contentColor = colors.ink,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.ChevronLeft, "Previous month", tint = colors.ink, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(
+                            onClick = onNextMonth,
+                            modifier = Modifier.size(32.dp),
+                            shape = CircleShape,
+                            color = colors.field,
+                            contentColor = colors.ink,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.ChevronRight, "Next month", tint = colors.ink, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
                     WeekdayHeader(weekStartsMonday)
                     MonthGrid(
                         month = month,

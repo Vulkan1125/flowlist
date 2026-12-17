@@ -106,6 +106,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -1139,6 +1142,21 @@ fun MainScreen(
                     }
                 } else {
                     null
+                },
+                onResetOptions = {
+                    var next = preferences
+                    if (activeProject != null) {
+                        val key = projectKey!!
+                        next = next.withSort(key, "manual").withPriority(key, "all")
+                        if (groupable) next = next.withGroup(key, "none")
+                    } else {
+                        if (sortable) next = next.withSort(sortKey, "manual")
+                        if (groupable && activeSaved == null) next = next.withGroup(sortKey, "none")
+                        if (filtersApply) {
+                            next = next.withAvailable(sortKey, false).withPriority(sortKey, "all")
+                        }
+                    }
+                    onPreferencesChange(next)
                 },
             )
             }
@@ -3271,31 +3289,247 @@ private fun DockItem(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun HeaderIconButton(
-    icon: ImageVector,
-    description: String,
-    active: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+private fun ViewOptionPill(label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = flow
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (selected) colors.accent else colors.field)
+            .border(
+                1.dp,
+                if (selected) Color.Transparent else colors.hairline.copy(alpha = 0.8f),
+                CircleShape,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) colors.onAccent else colors.ink,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+@Composable
+private fun ViewSectionLabel(text: String) {
+    Text(
+        text = text.uppercase(),
+        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.8.sp),
+        fontWeight = FontWeight.Bold,
+        color = flow.faint,
+        modifier = Modifier.padding(top = 20.dp, bottom = 8.dp),
+    )
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun ViewOptionsSheet(
+    title: String,
+    sort: String,
+    onSort: ((String) -> Unit)?,
+    group: String,
+    onGroup: ((String) -> Unit)?,
+    groupOptions: List<Pair<String, String>>,
+    available: Boolean,
+    onAvailable: ((Boolean) -> Unit)?,
+    priority: String,
+    onPriority: ((String) -> Unit)?,
+    selecting: Boolean,
+    onSelect: (() -> Unit)?,
+    hasActive: Boolean,
+    onClear: (() -> Unit)?,
+    onDismiss: () -> Unit,
 ) {
     val colors = flow
-    Surface(
-        onClick = onClick,
-        modifier = modifier.size(38.dp),
-        shape = CircleShape,
-        color = if (active) colors.accent else colors.card,
-        contentColor = if (active) colors.onAccent else colors.ink,
-        border = if (active) null else BorderStroke(1.dp, colors.hairline.copy(alpha = 0.85f)),
-        tonalElevation = 0.dp,
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheet,
+        containerColor = colors.sheet,
+        shape = FlowSheetShape,
+        dragHandle = { SheetHandle() },
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = description,
-                tint = if (active) colors.onAccent else colors.ink.copy(alpha = 0.72f),
-                modifier = Modifier.size(19.dp),
-            )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "VIEW OPTIONS",
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.1.sp),
+                        color = colors.accent,
+                    )
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colors.ink,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Surface(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(40.dp),
+                    shape = CircleShape,
+                    color = colors.field,
+                    contentColor = colors.ink,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "Close view options",
+                            tint = colors.ink,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+            if (onSort != null) {
+                ViewSectionLabel("Sort by")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    sortOptions.forEach { option ->
+                        ViewOptionPill(
+                            label = sortOptionLabel(option),
+                            selected = sort == option,
+                        ) { onSort(option) }
+                    }
+                }
+            }
+            if (onGroup != null) {
+                ViewSectionLabel("Group by")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    groupOptions.forEach { (option, label) ->
+                        ViewOptionPill(label = label, selected = group == option) {
+                            onGroup(option)
+                        }
+                    }
+                }
+            }
+            if (onAvailable != null) {
+                ViewSectionLabel("Show")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(colors.field)
+                        .clickable { onAvailable(!available) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Available only",
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.W600),
+                            color = colors.ink,
+                        )
+                        Text(
+                            text = "Hide blocked, deferred and completed tasks",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.faint,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Switch(
+                        checked = available,
+                        onCheckedChange = null,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = colors.onAccent,
+                            checkedTrackColor = colors.accent,
+                            uncheckedThumbColor = colors.faint,
+                            uncheckedTrackColor = colors.sheet,
+                            uncheckedBorderColor = colors.hairline,
+                        ),
+                    )
+                }
+            }
+            if (onPriority != null) {
+                ViewSectionLabel("Priority")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(
+                        "all" to "Any",
+                        "high" to "High",
+                        "medium" to "Medium",
+                        "low" to "Low",
+                    ).forEach { (value, label) ->
+                        ViewOptionPill(label = label, selected = priority == value) {
+                            onPriority(value)
+                        }
+                    }
+                }
+            }
+            if (onSelect != null) {
+                Spacer(modifier = Modifier.height(22.dp))
+                Surface(
+                    onClick = {
+                        onDismiss()
+                        onSelect()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp),
+                    shape = CircleShape,
+                    color = colors.field,
+                    contentColor = colors.ink,
+                    border = BorderStroke(1.dp, colors.hairline.copy(alpha = 0.85f)),
+                    tonalElevation = 0.dp,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = if (selecting) Icons.Rounded.Close else Icons.Rounded.Checklist,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (selecting) "Exit select mode" else "Select tasks",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.ink,
+                        )
+                    }
+                }
+            }
+            if (hasActive && onClear != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(CircleShape)
+                        .clickable(onClick = onClear)
+                        .padding(vertical = 11.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Reset view options",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.accent,
+                    )
+                }
+            }
         }
     }
 }
@@ -3318,26 +3552,31 @@ private fun Header(
     onBack: (() -> Unit)? = null,
     selecting: Boolean = false,
     onSelect: (() -> Unit)? = null,
+    onResetOptions: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    var sortMenu by remember { mutableStateOf(false) }
-    var groupMenu by remember { mutableStateOf(false) }
-    var filterMenu by remember { mutableStateOf(false) }
+    var viewSheet by remember { mutableStateOf(false) }
     val colors = flow
-    val menuShape = RoundedCornerShape(22.dp)
-    val groupLabel = if (group == "none") {
-        "Group"
-    } else {
-        "Group · " + (groupOptions.firstOrNull { it.first == group }?.second ?: group)
-    }
-    val hasToolbar = onSort != null || onGroup != null || onAvailable != null ||
+    val hasOptions = onSort != null || onGroup != null || onAvailable != null ||
         onPriority != null || onSelect != null
-    val activeSummary = buildList {
-        if (onSort != null && sort != "manual") add(sortOptionLabel(sort))
-        if (onGroup != null && group != "none") add(groupLabel.removePrefix("Group · "))
+    val activeParts = buildList {
+        if (onSort != null && sort != "manual") add("Sort · ${sortOptionLabel(sort)}")
+        if (onGroup != null && group != "none") {
+            add("Group · " + (groupOptions.firstOrNull { it.first == group }?.second ?: group))
+        }
         if (onAvailable != null && available) add("Available")
-        if (onPriority != null && priority != "all") add(priority.replaceFirstChar { it.uppercase() })
-    }.joinToString(" · ")
+        if (onPriority != null && priority != "all") {
+            add("Priority · " + priority.replaceFirstChar { it.uppercase() })
+        }
+    }
+    val activeSummary = activeParts.joinToString(" · ")
+    val hasActive = activeParts.isNotEmpty()
+    val resetView: () -> Unit = onResetOptions ?: {
+        if (onSort != null && sort != "manual") onSort("manual")
+        if (onGroup != null && group != "none") onGroup("none")
+        if (onAvailable != null && available) onAvailable(false)
+        if (onPriority != null && priority != "all") onPriority("all")
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -3351,7 +3590,7 @@ private fun Header(
         ) {
             Surface(
                 onClick = onBack ?: onMenu,
-                modifier = Modifier.size(46.dp),
+                modifier = Modifier.size(44.dp),
                 shape = CircleShape,
                 color = colors.card,
                 contentColor = colors.ink,
@@ -3374,7 +3613,11 @@ private fun Header(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = subtitle.ifBlank { "Flowlist" }.uppercase(Locale.getDefault()),
-                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.15.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.5.sp,
+                        lineHeight = 14.sp,
+                        letterSpacing = 0.55.sp,
+                    ),
                     color = colors.accent,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -3382,7 +3625,7 @@ private fun Header(
                 Spacer(modifier = Modifier.height(1.dp))
                 Text(
                     text = title,
-                    style = if (title.length > 12) {
+                    style = if (title.length > 7) {
                         MaterialTheme.typography.headlineLarge
                     } else {
                         MaterialTheme.typography.displaySmall
@@ -3393,256 +3636,143 @@ private fun Header(
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
-            Surface(
-                onClick = onSearch,
-                modifier = Modifier.size(46.dp),
-                shape = CircleShape,
-                color = colors.card,
-                contentColor = colors.ink,
-                border = BorderStroke(1.dp, colors.hairline.copy(alpha = 0.85f)),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Outlined.Search,
-                        contentDescription = "Search tasks",
-                        tint = colors.ink,
-                        modifier = Modifier.size(22.dp),
-                    )
+            if (hasOptions) {
+                Surface(
+                    modifier = Modifier.height(44.dp),
+                    shape = CircleShape,
+                    color = colors.card,
+                    border = BorderStroke(1.dp, colors.hairline.copy(alpha = 0.85f)),
+                    tonalElevation = 0.dp,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 38.dp, height = 44.dp)
+                                .clip(CircleShape)
+                                .clickable(onClick = onSearch),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Search,
+                                contentDescription = "Search tasks",
+                                tint = colors.ink,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(20.dp)
+                                .background(colors.hairline),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(width = 38.dp, height = 44.dp)
+                                .clip(CircleShape)
+                                .background(if (hasActive) colors.accent.copy(alpha = 0.14f) else Color.Transparent)
+                                .clickable { viewSheet = true },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = "View options",
+                                tint = if (hasActive) colors.accent else colors.ink,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+            } else {
+                Surface(
+                    onClick = onSearch,
+                    modifier = Modifier.size(44.dp),
+                    shape = CircleShape,
+                    color = colors.card,
+                    contentColor = colors.ink,
+                    border = BorderStroke(1.dp, colors.hairline.copy(alpha = 0.85f)),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = "Search tasks",
+                            tint = colors.ink,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                 }
             }
         }
-
-        if (hasToolbar) {
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(
+        if (hasActive && activeSummary.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Surface(
+                onClick = { viewSheet = true },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                shape = CircleShape,
+                color = colors.field,
+                border = BorderStroke(1.dp, colors.hairline.copy(alpha = 0.75f)),
+                tonalElevation = 0.dp,
             ) {
-                if (onSort != null) {
-                    Box {
-                        HeaderIconButton(
-                            icon = Icons.Rounded.SwapVert,
-                            description = "Sort tasks",
-                            active = sort != "manual",
-                            onClick = { sortMenu = true },
-                        )
-                        DropdownMenu(
-                            expanded = sortMenu,
-                            onDismissRequest = { sortMenu = false },
-                            modifier = Modifier.width(244.dp),
-                            shape = menuShape,
-                            containerColor = colors.raised,
-                            tonalElevation = 0.dp,
-                            shadowElevation = 12.dp,
-                            border = BorderStroke(1.dp, colors.hairline),
-                        ) {
-                            Text(
-                                text = "Sort by",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = colors.ink,
-                                modifier = Modifier.padding(start = 18.dp, top = 14.dp, bottom = 6.dp),
-                            )
-                            sortOptions.forEach { option ->
-                                val selected = option == sort
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = sortOptionLabel(option),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = if (selected) FontWeight.W600 else FontWeight.W400,
-                                            color = if (selected) colors.accent else colors.ink,
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        if (selected) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Check,
-                                                contentDescription = null,
-                                                tint = colors.accent,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        } else {
-                                            Spacer(modifier = Modifier.size(18.dp))
-                                        }
-                                    },
-                                    onClick = {
-                                        sortMenu = false
-                                        onSort(option)
-                                    },
-                                    modifier = Modifier
-                                        .padding(horizontal = 8.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(
-                                            if (selected) colors.accent.copy(alpha = 0.12f) else Color.Transparent,
-                                        ),
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
-                        }
-                    }
-                }
-                if (onGroup != null) {
-                    Box {
-                        HeaderIconButton(
-                            icon = Icons.Rounded.Layers,
-                            description = "Group tasks",
-                            active = group != "none",
-                            onClick = { groupMenu = true },
-                        )
-                        DropdownMenu(
-                            expanded = groupMenu,
-                            onDismissRequest = { groupMenu = false },
-                            modifier = Modifier.width(244.dp),
-                            shape = menuShape,
-                            containerColor = colors.raised,
-                            tonalElevation = 0.dp,
-                            shadowElevation = 12.dp,
-                            border = BorderStroke(1.dp, colors.hairline),
-                        ) {
-                            Text(
-                                text = "Group by",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = colors.ink,
-                                modifier = Modifier.padding(start = 18.dp, top = 14.dp, bottom = 6.dp),
-                            )
-                            groupOptions.forEach { (option, label) ->
-                                val selected = option == group
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = if (selected) FontWeight.W600 else FontWeight.W400,
-                                            color = if (selected) colors.accent else colors.ink,
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        if (selected) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Check,
-                                                contentDescription = null,
-                                                tint = colors.accent,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        } else {
-                                            Spacer(modifier = Modifier.size(18.dp))
-                                        }
-                                    },
-                                    onClick = {
-                                        groupMenu = false
-                                        onGroup(option)
-                                    },
-                                    modifier = Modifier
-                                        .padding(horizontal = 8.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(
-                                            if (selected) colors.accent.copy(alpha = 0.12f) else Color.Transparent,
-                                        ),
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
-                        }
-                    }
-                }
-                if (onAvailable != null) {
-                    HeaderIconButton(
-                        icon = Icons.Rounded.CheckCircle,
-                        description = "Available only",
-                        active = available,
-                        onClick = { onAvailable(!available) },
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(34.dp)
+                        .padding(start = 12.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(15.dp),
                     )
-                }
-                if (onPriority != null) {
-                    Box {
-                        HeaderIconButton(
-                            icon = Icons.Rounded.FilterAlt,
-                            description = "Filter by priority",
-                            active = priority != "all",
-                            onClick = { filterMenu = true },
-                        )
-                        DropdownMenu(
-                            expanded = filterMenu,
-                            onDismissRequest = { filterMenu = false },
-                            modifier = Modifier.width(244.dp),
-                            shape = menuShape,
-                            containerColor = colors.raised,
-                            tonalElevation = 0.dp,
-                            shadowElevation = 12.dp,
-                            border = BorderStroke(1.dp, colors.hairline),
-                        ) {
-                            Text(
-                                text = "Priority",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = colors.ink,
-                                modifier = Modifier.padding(start = 18.dp, top = 14.dp, bottom = 6.dp),
-                            )
-                            listOf(
-                                "all" to "All priorities",
-                                "high" to "High priority",
-                                "medium" to "Medium priority",
-                                "low" to "Low priority",
-                            ).forEach { (value, label) ->
-                                val selected = value == priority
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = if (selected) FontWeight.W600 else FontWeight.W400,
-                                            color = if (selected) colors.accent else colors.ink,
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        if (selected) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Check,
-                                                contentDescription = null,
-                                                tint = colors.accent,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        } else {
-                                            Spacer(modifier = Modifier.size(18.dp))
-                                        }
-                                    },
-                                    onClick = {
-                                        filterMenu = false
-                                        onPriority(value)
-                                    },
-                                    modifier = Modifier
-                                        .padding(horizontal = 8.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(
-                                            if (selected) colors.accent.copy(alpha = 0.12f) else Color.Transparent,
-                                        ),
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
-                        }
-                    }
-                }
-                if (onSelect != null) {
-                    HeaderIconButton(
-                        icon = if (selecting) Icons.Rounded.Close else Icons.Rounded.Checklist,
-                        description = if (selecting) "Exit select mode" else "Select tasks",
-                        active = selecting,
-                        onClick = onSelect,
-                    )
-                }
-                if (activeSummary.isNotEmpty()) {
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = activeSummary,
                         style = MaterialTheme.typography.labelMedium,
-                        color = colors.faint,
+                        fontWeight = FontWeight.W600,
+                        color = colors.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(start = 2.dp),
+                        modifier = Modifier.weight(1f),
                     )
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = resetView),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Reset view options",
+                            tint = colors.faint,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
                 }
             }
         }
+    }
+    if (viewSheet) {
+        ViewOptionsSheet(
+            title = title,
+            sort = sort,
+            onSort = onSort,
+            group = group,
+            onGroup = onGroup,
+            groupOptions = groupOptions,
+            available = available,
+            onAvailable = onAvailable,
+            priority = priority,
+            onPriority = onPriority,
+            selecting = selecting,
+            onSelect = onSelect,
+            hasActive = hasActive,
+            onClear = if (hasActive) resetView else null,
+            onDismiss = { viewSheet = false },
+        )
     }
 }
 
@@ -4097,7 +4227,7 @@ private fun BrowseList(
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 120.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(entries) { entry ->
                 when (entry) {
@@ -4249,119 +4379,98 @@ private fun BrowseList(
                             else -> colors.faint
                         }
                         val meta = when {
-                            entry.project.status == "done" -> "Done · $done done"
+                            entry.project.status == "done" -> "Done · $done ${if (done == 1) "task" else "tasks"}"
                             entry.project.status == "dropped" -> "Dropped"
                             entry.project.status == "on_hold" -> "$active active · On hold"
                             total == 0 -> "No tasks yet"
                             stalled -> "All caught up · Stalled"
-                            else -> "$active active · $done of $total done"
+                            else -> "$active active · $done/$total done"
                         }
                         Box(modifier = Modifier.fillMaxWidth().padding(start = (entry.depth * 14).dp)) {
-                            Column(
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(FlowCardShape)
+                                    .clip(RoundedCornerShape(20.dp))
                                     .background(colors.card)
                                     .clickable { onOpen(entry.project) }
-                                    .padding(start = 15.dp, end = 8.dp, top = 14.dp, bottom = 15.dp),
+                                    .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(46.dp)
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .background(tone.copy(alpha = 0.13f)),
-                                        contentAlignment = Alignment.Center,
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(13.dp))
+                                        .background(tone.copy(alpha = 0.13f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = projectIcon(entry.project.icon),
+                                        contentDescription = null,
+                                        tint = tone,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(11.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = entry.project.name,
+                                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.W600),
+                                        color = colors.ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = meta,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (stalled || entry.project.status == "on_hold") {
+                                            colors.warning
+                                        } else {
+                                            colors.faint
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Box {
+                                    IconButton(
+                                        onClick = { menu = true },
+                                        modifier = Modifier.size(32.dp),
                                     ) {
                                         Icon(
-                                            imageVector = projectIcon(entry.project.icon),
-                                            contentDescription = null,
-                                            tint = tone,
-                                            modifier = Modifier.size(23.dp),
+                                            imageVector = Icons.Rounded.MoreVert,
+                                            contentDescription = "Project actions",
+                                            tint = colors.faint,
+                                            modifier = Modifier.size(19.dp),
                                         )
                                     }
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = entry.project.name,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = colors.ink,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text(
-                                            text = meta,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (stalled || entry.project.status == "on_hold") {
-                                                colors.warning
-                                            } else {
-                                                colors.faint
+                                    DropdownMenu(
+                                        expanded = menu,
+                                        onDismissRequest = { menu = false },
+                                        containerColor = colors.raised,
+                                        shape = RoundedCornerShape(20.dp),
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("Edit project") },
+                                            onClick = {
+                                                menu = false
+                                                onEditProject(entry.project)
                                             },
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Archive") },
+                                            onClick = {
+                                                menu = false
+                                                onArchiveProject(entry.project)
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Delete project", color = colors.danger) },
+                                            onClick = {
+                                                menu = false
+                                                onDeleteProject(entry.project)
+                                            },
                                         )
                                     }
-                                    Box {
-                                        IconButton(
-                                            onClick = { menu = true },
-                                            modifier = Modifier.size(36.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.MoreVert,
-                                                contentDescription = "Project actions",
-                                                tint = colors.faint,
-                                                modifier = Modifier.size(20.dp),
-                                            )
-                                        }
-                                        DropdownMenu(
-                                            expanded = menu,
-                                            onDismissRequest = { menu = false },
-                                            containerColor = colors.raised,
-                                            shape = RoundedCornerShape(20.dp),
-                                        ) {
-                                            DropdownMenuItem(
-                                                text = { Text("Edit project") },
-                                                onClick = {
-                                                    menu = false
-                                                    onEditProject(entry.project)
-                                                },
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text("Archive") },
-                                                onClick = {
-                                                    menu = false
-                                                    onArchiveProject(entry.project)
-                                                },
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text("Delete project", color = colors.danger) },
-                                                onClick = {
-                                                    menu = false
-                                                    onDeleteProject(entry.project)
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(13.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(end = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    LinearProgressIndicator(
-                                        progress = { if (total == 0) 0f else done.toFloat() / total },
-                                        modifier = Modifier.weight(1f).height(6.dp).clip(CircleShape),
-                                        color = if (entry.project.status == "done") colors.success else colors.accent,
-                                        trackColor = colors.field,
-                                        drawStopIndicator = {},
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(
-                                        text = "$done/$total",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.faint,
-                                    )
                                 }
                             }
                         }
@@ -4972,7 +5081,7 @@ private fun DueNowDetail(task: TaskView, modifier: Modifier = Modifier, onToggle
         task.priority?.let {
             detailLine("Priority", it.replaceFirstChar { c -> c.uppercase() }, colors.ink, colors.faint)
         }
-        task.estimateMin?.let { detailLine("Estimate", "${it}m", colors.ink, colors.faint) }
+        task.estimateMin?.let { detailLine("Estimate", formatEstimate(it), colors.ink, colors.faint) }
         if (task.tags.isNotEmpty()) {
             detailLine("Tags", task.tags.joinToString(" ") { "#$it" }, colors.ink, colors.faint)
         }

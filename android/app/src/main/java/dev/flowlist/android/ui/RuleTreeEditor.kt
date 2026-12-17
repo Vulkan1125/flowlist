@@ -376,16 +376,16 @@ private fun ruleSummary(
             val min = ruleNumber(condition, "min_minutes")
             val max = ruleNumber(condition, "max_minutes")
             when {
-                min != null && max != null -> "Estimate ${min}–${max}m"
-                min != null -> "Estimate at least ${min}m"
-                max != null -> "Estimate at most ${max}m"
+                min != null && max != null -> "Estimate ${formatEstimate(min)}–${formatEstimate(max)}"
+                min != null -> "Estimate at least ${formatEstimate(min)}"
+                max != null -> "Estimate at most ${formatEstimate(max)}"
                 else -> "Any estimate"
             }
         }
         "status_kind" -> if (ruleText(condition, "value") == "flagged") "Flagged" else "Due soon"
         "has_estimate" -> if (ruleBool(condition, "value") == false) "No estimate" else "Has estimate"
-        "estimate_less_than" -> "Estimate under ${ruleNumber(condition, "minutes") ?: 0}m"
-        "estimate_greater_than" -> "Estimate over ${ruleNumber(condition, "minutes") ?: 0}m"
+        "estimate_less_than" -> "Estimate under ${formatEstimate(ruleNumber(condition, "minutes") ?: 0)}"
+        "estimate_greater_than" -> "Estimate over ${formatEstimate(ruleNumber(condition, "minutes") ?: 0)}"
         "has_date" -> "${fieldLabel(ruleText(condition, "field"))} ${
             if (ruleBool(condition, "value") == false) "is missing" else "is set"
         }"

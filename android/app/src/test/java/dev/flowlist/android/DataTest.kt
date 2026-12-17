@@ -40,6 +40,7 @@ import dev.flowlist.android.ui.AppBackground
 import dev.flowlist.android.ui.ThemeSettings
 import dev.flowlist.android.ui.backgroundFor
 import dev.flowlist.android.ui.themeColors
+import dev.flowlist.android.ui.formatEstimate
 import dev.flowlist.android.ui.projectIcon
 import dev.flowlist.android.ui.projectIconChoices
 import dev.flowlist.android.ui.projectIconPaths
@@ -959,6 +960,19 @@ class DataTest {
         // Legacy "running" projects use the same person glyph as the Mac.
         assertEquals("person", projectIcon("running").name)
         assertEquals("project", projectIcon("unknown").name)
+    }
+
+
+    @Test
+    fun estimates_format_as_hours_and_minutes() {
+        assertEquals("", formatEstimate(null))
+        assertEquals("", formatEstimate(0))
+        assertEquals("45m", formatEstimate(45))
+        assertEquals("1h", formatEstimate(60))
+        assertEquals("1h 5m", formatEstimate(65))
+        assertEquals("1h 30m", formatEstimate(90))
+        assertEquals("5h", formatEstimate(300))
+        assertEquals("10h 15m", formatEstimate(615))
     }
 
 }
