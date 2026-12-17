@@ -4250,7 +4250,8 @@ fun ForecastList(
                     EmptyState(
                         title = "An open fortnight",
                         body = "Give a task or project a date and it appears here.",
-                        doodle = { ForecastDoodle() },
+                        framed = false,
+                        doodle = { ForecastIllustration() },
                     )
                 }
             }
@@ -4429,7 +4430,8 @@ private fun BrowseList(
                 EmptyState(
                     title = "No projects yet",
                     body = "Create a project here to organise your tasks.",
-                    doodle = { BrowseDoodle() },
+                    framed = false,
+                    doodle = { BrowseIllustration() },
                 )
             }
             return@Column

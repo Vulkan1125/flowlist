@@ -78,6 +78,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.flowlist.android.data.Db
@@ -642,7 +643,11 @@ fun MoreDestination(
             view == MoreView.Review -> LazyColumn {
                 if (db.reviewProjects().isEmpty()) {
                     item(key = "review-empty") {
-                        EmptyLine("No projects are due for review.")
+                        SpotEmptyState(
+                            title = "Nothing to review",
+                            body = "Projects due for review will appear here.",
+                            art = { ReviewIllustration() },
+                        )
                     }
                 }
                 items(db.reviewProjects(), key = { it.id }) { project ->
@@ -679,6 +684,9 @@ fun MoreDestination(
                 pending = pending,
                 onToggle = onToggle,
                 onTask = onTask,
+                emptyTitle = "Nothing flagged",
+                emptyBody = "Flag a task to keep it close in this view.",
+                emptyArt = { FlaggedIllustration() },
             )
             view == MoreView.Completed -> TaskList(
                 tasks = sortTasks(
@@ -691,11 +699,18 @@ fun MoreDestination(
                 pending = pending,
                 onToggle = onToggle,
                 onTask = onTask,
+                emptyTitle = "Nothing completed yet",
+                emptyBody = "Finished tasks will collect here.",
+                emptyArt = { CompletedIllustration() },
             )
             view == MoreView.Archive -> LazyColumn {
                 if (db.archivedProjects().isEmpty()) {
                     item(key = "archive-empty") {
-                        EmptyLine("No archived projects yet.")
+                        SpotEmptyState(
+                            title = "Nothing archived",
+                            body = "Archived projects will wait here.",
+                            art = { ArchiveIllustration() },
+                        )
                     }
                 }
                 items(db.archivedProjects(), key = { it.id }) { project ->
@@ -788,7 +803,11 @@ fun MoreDestination(
                 }
                 if (db.tags.isEmpty()) {
                     item(key = "tags-empty") {
-                        EmptyLine("No tags yet.")
+                        SpotEmptyState(
+                            title = "No tags yet",
+                            body = "Add tags to group tasks across projects.",
+                            art = { TagsIllustration() },
+                        )
                     }
                 }
                 items(
@@ -919,7 +938,11 @@ fun MoreDestination(
                 )
                 if (attachments.isEmpty()) {
                     item(key = "attachments-empty") {
-                        EmptyLine("No attachments yet.")
+                        SpotEmptyState(
+                            title = "No attachments yet",
+                            body = "Files and links attached to tasks will gather here.",
+                            art = { AttachmentsIllustration() },
+                        )
                     }
                 }
                 groupSections(db, attachments, group, sort).forEach { section ->
@@ -1008,6 +1031,40 @@ fun MoreDestination(
 }
 
 @Composable
+private fun SpotEmptyState(
+    title: String,
+    body: String? = null,
+    art: @Composable () -> Unit,
+) {
+    val colors = flow
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 32.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        art()
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.ink,
+            textAlign = TextAlign.Center,
+        )
+        if (body != null) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.faint,
+                lineHeight = 21.sp,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
 private fun EmptyLine(text: String) {
     Text(
         text = text,
@@ -1068,17 +1125,24 @@ private fun TaskList(
     pending: Set<String>,
     onToggle: (TaskView) -> Unit,
     onTask: (TaskView) -> Unit,
+    emptyTitle: String? = null,
+    emptyBody: String? = null,
+    emptyArt: (@Composable () -> Unit)? = null,
 ) {
     val sections = groupSections(db, tasks, group, sort)
     LazyColumn(contentPadding = PaddingValues(bottom = 20.dp)) {
         if (tasks.isEmpty()) {
             item(key = "empty") {
-                Text(
-                    text = "Nothing here.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = flow.faint,
-                    modifier = Modifier.padding(20.dp),
-                )
+                if (emptyArt != null && emptyTitle != null) {
+                    SpotEmptyState(title = emptyTitle, body = emptyBody, art = emptyArt)
+                } else {
+                    Text(
+                        text = "Nothing here.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = flow.faint,
+                        modifier = Modifier.padding(20.dp),
+                    )
+                }
             }
         }
         sections.forEach { section ->
@@ -1120,13 +1184,18 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
     val origin = deviceLocation ?: db.settings.currentLocation
     if (origin == null) {
         val hasPermission = DeviceLocation.hasForeground(context)
-        Column(modifier = Modifier.fillMaxWidth()) {
-            EmptyLine(
-                if (hasPermission) {
-                    "Finding your location…"
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            SpotEmptyState(
+                title = if (hasPermission) "Finding your location…" else "Location needed",
+                body = if (hasPermission) {
+                    "Your tagged places will appear once the phone finds you."
                 } else {
                     "Allow location access or set the library location in Settings → Nearby."
                 },
+                art = { NearbyIllustration() },
             )
             TextButton(
                 onClick = {
@@ -1142,7 +1211,7 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
                         )
                     }
                 },
-                modifier = Modifier.padding(horizontal = 20.dp),
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
             ) {
                 Text(
                     text = if (hasPermission) "Try again" else "Use my location",
@@ -1160,7 +1229,11 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
         .filter { (_, km) -> km <= radius }
         .sortedBy { (_, km) -> km }
     if (nearby.isEmpty()) {
-        EmptyLine("No tagged places within ${radius.toInt()} km.")
+        SpotEmptyState(
+            title = "Nothing nearby",
+            body = "No tagged places within ${radius.toInt()} km.",
+            art = { NearbyIllustration() },
+        )
         return
     }
     LazyColumn(contentPadding = PaddingValues(bottom = 20.dp)) {
