@@ -40,7 +40,9 @@ import dev.flowlist.android.ui.AppBackground
 import dev.flowlist.android.ui.ThemeSettings
 import dev.flowlist.android.ui.backgroundFor
 import dev.flowlist.android.ui.themeColors
+import dev.flowlist.android.ui.projectIcon
 import dev.flowlist.android.ui.projectIconChoices
+import dev.flowlist.android.ui.projectIconPaths
 import dev.flowlist.android.ui.PerspectiveDraft
 import dev.flowlist.android.ui.draftFrom
 import dev.flowlist.android.ui.toFilter
@@ -944,6 +946,19 @@ class DataTest {
             ),
         )
         assertTrue(itemReminders(far, now).isEmpty())
+    }
+
+
+    @Test
+    fun project_icons_match_the_mac_icon_set() {
+        assertEquals(projectIconChoices.map { it.first }.toSet(), projectIconPaths.keys)
+        assertTrue(projectIconPaths.values.all { paths -> paths.isNotEmpty() })
+        assertEquals("apple", projectIcon("apple").name)
+        // The Mac's Apple mark is the apple path, never Material's leaf fallback.
+        assertTrue(projectIconPaths.getValue("apple").first().data.startsWith("M12 20.94"))
+        // Legacy "running" projects use the same person glyph as the Mac.
+        assertEquals("person", projectIcon("running").name)
+        assertEquals("project", projectIcon("unknown").name)
     }
 
 }

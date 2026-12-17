@@ -93,11 +93,16 @@ The core builder also reads `ANDROID_NDK_HOME`, `ANDROID_HOME` or
   launcher icon in the family's colour.
 - Material 3 Expressive layout and typography: bundled Manrope variable font
   (SIL OFL, see `third_party/Manrope-OFL.txt`), accent overline headers with
-  circular tonal menu/search buttons and wrapping labelled filter pills,
-  task cards with rounded surfaces, a custom floating bottom dock, extended
-  New task FAB, bento Settings grid, progress-card projects, a tonal Forecast
-  calendar card, icon-tile drawer, and tinted canvas/raised card surfaces with
-  full wallpaper dynamic-colour roles.
+  circular tonal menu/search buttons and one compact row of Sort/Group/
+  Available/Priority/Select icon actions, task cards with rounded surfaces, a
+  custom floating bottom dock, extended New task FAB, bento Settings grid,
+  progress-card projects, a tonal Forecast calendar card, icon-tile drawer, and
+  tinted canvas/raised card surfaces with full wallpaper dynamic-colour roles.
+- Project icons are generated from the same Lucide paths as the Mac app, so
+  named project icons match on both platforms.
+- Notes open in a rendered card with Write/Preview modes and a formatting
+  toolbar; tags are chosen from a searchable tag picker in task, project,
+  batch, perspective and Forecast-tag editors.
 - Full task editing (title, notes, dates, project, priority, flag, estimate,
   tags and repeat rules), a Forecast calendar, a home-screen widget and due
   reminders.

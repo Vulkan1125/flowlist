@@ -3040,26 +3040,13 @@ private fun LibraryDrawer(
 
 @Composable
 private fun DrawerSectionLabel(text: String) {
-    val colors = flow
-    Row(
+    Text(
+        text = text.uppercase(),
+        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.05.sp),
+        fontWeight = FontWeight.W700,
+        color = flow.faint,
         modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 18.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .width(14.dp)
-                .height(3.dp)
-                .clip(CircleShape)
-                .background(colors.accent),
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = text.uppercase(),
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.1.sp),
-            fontWeight = FontWeight.W700,
-            color = colors.faint,
-        )
-    }
+    )
 }
 
 @Composable
@@ -3285,9 +3272,9 @@ private fun DockItem(
 }
 
 @Composable
-private fun HeaderToolbarChip(
-    label: String,
+private fun HeaderIconButton(
     icon: ImageVector,
+    description: String,
     active: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -3295,36 +3282,24 @@ private fun HeaderToolbarChip(
     val colors = flow
     Surface(
         onClick = onClick,
-        modifier = modifier.height(38.dp),
+        modifier = modifier.size(38.dp),
         shape = CircleShape,
         color = if (active) colors.accent else colors.card,
         contentColor = if (active) colors.onAccent else colors.ink,
         border = if (active) null else BorderStroke(1.dp, colors.hairline.copy(alpha = 0.85f)),
         tonalElevation = 0.dp,
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = icon,
-                contentDescription = null,
-                tint = if (active) colors.onAccent else colors.ink.copy(alpha = 0.7f),
-                modifier = Modifier.size(15.dp),
-            )
-            Spacer(modifier = Modifier.width(5.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = if (active) colors.onAccent else colors.ink,
-                maxLines = 1,
-                softWrap = false,
+                contentDescription = description,
+                tint = if (active) colors.onAccent else colors.ink.copy(alpha = 0.72f),
+                modifier = Modifier.size(19.dp),
             )
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Header(
     title: String,
@@ -3355,13 +3330,14 @@ private fun Header(
     } else {
         "Group · " + (groupOptions.firstOrNull { it.first == group }?.second ?: group)
     }
-    val priorityLabel = if (priority == "all") {
-        "Priority"
-    } else {
-        "Priority · " + priority.replaceFirstChar { it.uppercase() }
-    }
     val hasToolbar = onSort != null || onGroup != null || onAvailable != null ||
         onPriority != null || onSelect != null
+    val activeSummary = buildList {
+        if (onSort != null && sort != "manual") add(sortOptionLabel(sort))
+        if (onGroup != null && group != "none") add(groupLabel.removePrefix("Group · "))
+        if (onAvailable != null && available) add("Available")
+        if (onPriority != null && priority != "all") add(priority.replaceFirstChar { it.uppercase() })
+    }.joinToString(" · ")
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -3437,19 +3413,19 @@ private fun Header(
         }
 
         if (hasToolbar) {
-            Spacer(modifier = Modifier.height(14.dp))
-            FlowRow(
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onSort != null) {
                     Box {
-                        HeaderToolbarChip(
-                            label = if (sort == "manual") "Sort" else "Sort · ${sortOptionLabel(sort)}",
+                        HeaderIconButton(
                             icon = Icons.Rounded.SwapVert,
+                            description = "Sort tasks",
                             active = sort != "manual",
                             onClick = { sortMenu = true },
                         )
@@ -3510,9 +3486,9 @@ private fun Header(
                 }
                 if (onGroup != null) {
                     Box {
-                        HeaderToolbarChip(
-                            label = groupLabel,
+                        HeaderIconButton(
                             icon = Icons.Rounded.Layers,
+                            description = "Group tasks",
                             active = group != "none",
                             onClick = { groupMenu = true },
                         )
@@ -3572,18 +3548,18 @@ private fun Header(
                     }
                 }
                 if (onAvailable != null) {
-                    HeaderToolbarChip(
-                        label = "Available",
+                    HeaderIconButton(
                         icon = Icons.Rounded.CheckCircle,
+                        description = "Available only",
                         active = available,
                         onClick = { onAvailable(!available) },
                     )
                 }
                 if (onPriority != null) {
                     Box {
-                        HeaderToolbarChip(
-                            label = priorityLabel,
+                        HeaderIconButton(
                             icon = Icons.Rounded.FilterAlt,
+                            description = "Filter by priority",
                             active = priority != "all",
                             onClick = { filterMenu = true },
                         )
@@ -3648,11 +3624,21 @@ private fun Header(
                     }
                 }
                 if (onSelect != null) {
-                    HeaderToolbarChip(
-                        label = if (selecting) "Done" else "Select",
+                    HeaderIconButton(
                         icon = if (selecting) Icons.Rounded.Close else Icons.Rounded.Checklist,
+                        description = if (selecting) "Exit select mode" else "Select tasks",
                         active = selecting,
                         onClick = onSelect,
+                    )
+                }
+                if (activeSummary.isNotEmpty()) {
+                    Text(
+                        text = activeSummary,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.faint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(start = 2.dp),
                     )
                 }
             }

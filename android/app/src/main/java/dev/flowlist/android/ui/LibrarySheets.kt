@@ -170,6 +170,9 @@ fun ProjectEditorSheet(
     var kind by remember(project?.id) { mutableStateOf(project?.kind ?: "parallel") }
     var iconSlug by remember(project?.id) { mutableStateOf(project?.icon ?: "project") }
     var notes by remember(project?.id) { mutableStateOf(project?.notes.orEmpty()) }
+    var noteEditing by remember(project?.id) {
+        mutableStateOf(project?.notes.isNullOrBlank())
+    }
     var reviewDays by remember(project?.id) {
         mutableStateOf((project?.reviewIntervalDays ?: defaultReviewDays).toString())
     }
@@ -194,6 +197,7 @@ fun ProjectEditorSheet(
         mutableStateOf(project?.tags?.toSet().orEmpty())
     }
     var iconPickerOpen by remember { mutableStateOf(false) }
+    var showTagPicker by remember { mutableStateOf(false) }
     var dateTarget by remember { mutableStateOf("due") }
     var showDateSheet by remember { mutableStateOf(false) }
     var dateError by remember { mutableStateOf<String?>(null) }
@@ -349,24 +353,16 @@ fun ProjectEditorSheet(
                 }
             }
 
-            LibraryLabel("Notes")
-            OutlinedTextField(
+            NoteEditor(
                 value = notes,
                 onValueChange = { notes = it },
-                placeholder = { Text("Anything worth keeping", color = colors.faint) },
-                minLines = 3,
-                colors = libraryFieldColors(),
-                modifier = Modifier.fillMaxWidth(),
+                editing = noteEditing,
+                onEditingChange = { noteEditing = it },
+                placeholder = "Anything worth keeping…",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 18.dp),
             )
-            if (notes.isNotBlank() && isRichNote(notes)) {
-                RichNotes(
-                    notes = notes,
-                    color = colors.ink,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp, start = 4.dp, end = 4.dp),
-                )
-            }
 
             LibraryLabel("Review every")
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -422,29 +418,25 @@ fun ProjectEditorSheet(
                         modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
                     )
                     LibraryLabel("Tags")
-                    if (tags.isEmpty()) {
-                        Text(
-                            text = "No tags yet",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.faint,
+                    if (selectedTags.isNotEmpty()) {
+                        SelectedTagChips(
+                            tags = tags,
+                            selected = selectedTags,
+                            onRemove = { selectedTags = selectedTags - it },
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                         )
                     } else {
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            tags.sortedBy { it.name.lowercase() }.forEach { tag ->
-                                LibraryPill(tag.name, tag.id in selectedTags) {
-                                    selectedTags = if (tag.id in selectedTags) {
-                                        selectedTags - tag.id
-                                    } else {
-                                        selectedTags + tag.id
-                                    }
-                                }
-                            }
-                        }
+                        Text(
+                            text = if (tags.isEmpty()) "No tags yet" else "No tags selected",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.faint,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
                     }
+                    TagPickerButton(
+                        label = if (selectedTags.isEmpty()) "Add tags" else "Change tags",
+                        onClick = { showTagPicker = true },
+                    )
                     LibraryLabel("Attachments")
                     attachments.forEach { path ->
                         Row(
@@ -681,6 +673,17 @@ fun ProjectEditorSheet(
                 }
             }
         }
+    }
+    if (showTagPicker) {
+        TagPickerSheet(
+            title = "Project tags",
+            tags = tags,
+            selected = selectedTags,
+            onToggle = { id ->
+                selectedTags = if (id in selectedTags) selectedTags - id else selectedTags + id
+            },
+            onDismiss = { showTagPicker = false },
+        )
     }
     if (showDateSheet) {
         DueDateSheet(
@@ -982,18 +985,14 @@ fun TagEditorDialog(
                     )
                 }
 
-                LibraryLabel("Inside")
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    LibraryPill("No parent", parent == null) { parent = null }
-                    options.forEach { item ->
-                        LibraryPill("#${item.name}", parent == item.id) { parent = item.id }
-                    }
-                }
+                TagSingleSelectField(
+                    label = "Inside",
+                    tags = options,
+                    selectedId = parent,
+                    anyLabel = "No parent",
+                    onSelect = { parent = it },
+                    modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                )
                 LibraryLabel("Geotag")
                 OutlinedTextField(
                     value = placeQuery,

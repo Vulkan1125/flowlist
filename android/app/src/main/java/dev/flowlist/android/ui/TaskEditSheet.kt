@@ -185,6 +185,7 @@ fun TaskEditSheet(
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var title by remember(task.id) { mutableStateOf(task.title) }
     var notes by remember(task.id) { mutableStateOf(task.notes) }
+    var noteEditing by remember(task.id) { mutableStateOf(task.notes.isBlank()) }
     var project by remember(task.id) { mutableStateOf(task.project) }
     val singleActionProject = remember(project, projects) {
         projects.firstOrNull { it.id == project }?.kind == "single_actions"
@@ -275,6 +276,7 @@ fun TaskEditSheet(
     val density = LocalDensity.current
     var newProjectOpen by remember { mutableStateOf(false) }
     var newTagOpen by remember { mutableStateOf(false) }
+    var showTagPicker by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var datePickerTarget by remember { mutableStateOf("due") }
     var showDueSheet by remember { mutableStateOf(false) }
@@ -443,33 +445,15 @@ fun TaskEditSheet(
                 )
             }
 
-            OutlinedTextField(
+            NoteEditor(
                 value = notes,
                 onValueChange = { notes = it },
-                placeholder = { Text("Add a note", color = colors.faint) },
-                textStyle = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, color = colors.ink),
-                colors = borderlessColors(),
-                minLines = 2,
+                editing = noteEditing,
+                onEditingChange = { noteEditing = it },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 2.dp),
+                    .padding(top = 10.dp),
             )
-            if (notes.isNotBlank() && isRichNote(notes)) {
-                Text(
-                    text = "PREVIEW",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.faint,
-                    modifier = Modifier.padding(start = 4.dp, top = 4.dp),
-                )
-                RichNotes(
-                    notes = notes,
-                    color = colors.ink,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                )
-            }
 
             Spacer(modifier = Modifier.height(12.dp))
             Label("Attachments")
@@ -1707,63 +1691,25 @@ fun TaskEditSheet(
             if (tags.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(16.dp))
                 Label("Tags")
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    tags.sortedBy { it.name.lowercase() }.forEach { tag ->
-                        val active = tag.id in selectedTags
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(if (active) colors.accent.copy(alpha = 0.15f) else colors.field)
-                                .border(
-                                    1.dp,
-                                    if (active) colors.accent.copy(alpha = 0.4f) else colors.hairline.copy(alpha = 0.8f),
-                                    CircleShape,
-                                )
-                                .clickable {
-                                    selectedTags = if (active) {
-                                        selectedTags - tag.id
-                                    } else {
-                                        selectedTags + tag.id
-                                    }
-                                }
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (tag.location != null) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Place,
-                                        contentDescription = "Geotagged",
-                                        tint = if (active) colors.accent else colors.faint,
-                                        modifier = Modifier.size(11.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                }
-                                Text(
-                                    text = "#${tag.name}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (active) colors.accent else colors.ink,
-                                )
-                            }
-                        }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(colors.accent.copy(alpha = 0.12f))
-                            .clickable { newTagOpen = true }
-                            .padding(horizontal = 13.dp, vertical = 7.dp),
-                    ) {
-                        Text(
-                            text = "+",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.accent,
-                        )
-                    }
+                if (selectedTags.isNotEmpty()) {
+                    SelectedTagChips(
+                        tags = tags,
+                        selected = selectedTags,
+                        onRemove = { selectedTags = selectedTags - it },
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    )
+                } else {
+                    Text(
+                        text = "No tags selected",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.faint,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
                 }
+                TagPickerButton(
+                    label = if (selectedTags.isEmpty()) "Add tags" else "Change tags",
+                    onClick = { showTagPicker = true },
+                )
             }
 
             Spacer(modifier = Modifier.height(26.dp))
@@ -2086,6 +2032,22 @@ fun TaskEditSheet(
             pendingProjectName = name
             onCreateProject(name)
         }
+    }
+
+    if (showTagPicker) {
+        TagPickerSheet(
+            title = "Task tags",
+            tags = tags,
+            selected = selectedTags,
+            onToggle = { id ->
+                selectedTags = if (id in selectedTags) selectedTags - id else selectedTags + id
+            },
+            onDismiss = { showTagPicker = false },
+            onNewTag = {
+                showTagPicker = false
+                newTagOpen = true
+            },
+        )
     }
 
     if (newTagOpen) {

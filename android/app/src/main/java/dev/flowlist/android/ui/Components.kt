@@ -688,26 +688,13 @@ fun Hairline(modifier: Modifier = Modifier) {
 
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
-    val colors = flow
-    Row(
+    Text(
+        text = text.uppercase(),
+        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.05.sp),
+        fontWeight = FontWeight.W700,
+        color = flow.faint,
         modifier = modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .width(14.dp)
-                .height(3.dp)
-                .clip(CircleShape)
-                .background(colors.accent),
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = text.uppercase(),
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.1.sp),
-            fontWeight = FontWeight.W700,
-            color = colors.faint,
-        )
-    }
+    )
 }
 
 /** Rounded tonal surface used for standalone task rows outside swipe lists. */
@@ -938,101 +925,3 @@ val projectIconChoices = listOf(
     "video" to "Video",
     "clock" to "Clock",
 )
-/// The Mac draws Lucide's stethoscope; Material's nearest mark is a heart
-/// monitor, which reads as a different icon at 16dp. Mirror the Mac path so a
-/// Health project looks the same on both platforms.
-private val StethoscopeIcon: ImageVector by lazy {
-    ImageVector.Builder(
-        name = "Stethoscope",
-        defaultWidth = 24.dp,
-        defaultHeight = 24.dp,
-        viewportWidth = 24f,
-        viewportHeight = 24f,
-    ).apply {
-        addPath(
-            pathData = PathParser().parsePathString(
-                "M11 2v2 M5 2v2 M5 3H4a2 2 0 0 0-2 2v4a6 6 0 0 0 12 0V5a2 2 0 0 0-2-2h-1 " +
-                    "M8 15a6 6 0 0 0 12 0v-3",
-            ).toNodes(),
-            stroke = SolidColor(Color.Black),
-            strokeLineWidth = 2f,
-            strokeLineCap = StrokeCap.Round,
-            strokeLineJoin = StrokeJoin.Round,
-        )
-        addPath(
-            pathData = PathParser().parsePathString(
-                "M18 10a2 2 0 1 0 4 0a2 2 0 1 0-4 0",
-            ).toNodes(),
-            stroke = SolidColor(Color.Black),
-            strokeLineWidth = 2f,
-            strokeLineCap = StrokeCap.Round,
-            strokeLineJoin = StrokeJoin.Round,
-        )
-    }.build()
-}
-
-fun projectIcon(slug: String): ImageVector = when (slug) {
-    "folder" -> Icons.Outlined.Folder
-    "star" -> Icons.Outlined.Star
-    "briefcase" -> Icons.Outlined.Work
-    "home" -> Icons.Outlined.Home
-    "heart" -> Icons.Outlined.Favorite
-    "book" -> Icons.Outlined.MenuBook
-    "code" -> Icons.Outlined.Code
-    "rocket" -> Icons.Outlined.RocketLaunch
-    "coffee" -> Icons.Outlined.LocalCafe
-    "hash" -> Icons.Outlined.Numbers
-    "plane" -> Icons.Outlined.Flight
-    "apple" -> Icons.Outlined.Eco
-    "basketball" -> Icons.Outlined.SportsBasketball
-    "beach_ball" -> Icons.Outlined.SportsVolleyball
-    "cake" -> Icons.Outlined.Cake
-    "book_open" -> Icons.Outlined.AutoStories
-    "garden" -> Icons.Outlined.Yard
-    "record" -> Icons.Outlined.Album
-    "square" -> Icons.Outlined.CropSquare
-    "growth" -> Icons.Outlined.TrendingUp
-    "checklist" -> Icons.Outlined.Checklist
-    "terminal" -> Icons.Outlined.Terminal
-    "analytics" -> Icons.Outlined.PieChart
-    "document" -> Icons.Outlined.Description
-    "dog" -> Icons.Outlined.Pets
-    "money" -> Icons.Outlined.AttachMoney
-    "rupee" -> Icons.Outlined.CurrencyRupee
-    "euro" -> Icons.Outlined.Euro
-    "pound" -> Icons.Outlined.CurrencyPound
-    "yen" -> Icons.Outlined.CurrencyYen
-    "won" -> Icons.Outlined.Payments
-    "ruble" -> Icons.Outlined.CurrencyRuble
-    "bitcoin" -> Icons.Outlined.CurrencyBitcoin
-    "franc" -> Icons.Outlined.CurrencyFranc
-    "lira" -> Icons.Outlined.CurrencyLira
-    "mail" -> Icons.Outlined.MailOutline
-    "smile" -> Icons.Outlined.Mood
-    "flag" -> Icons.Outlined.Flag
-    "gift" -> Icons.Outlined.CardGiftcard
-    "support" -> Icons.Outlined.HeadsetMic
-    "flask" -> Icons.Outlined.Science
-    "laptop" -> Icons.Outlined.Laptop
-    "phone" -> Icons.Outlined.Smartphone
-    "lightbulb" -> Icons.Outlined.Lightbulb
-    "podcast" -> Icons.Outlined.Mic
-    "moon" -> Icons.Outlined.DarkMode
-    "paintbrush" -> Icons.Outlined.Brush
-    "palette" -> Icons.Outlined.Palette
-    "person" -> Icons.Outlined.Person
-    "team" -> Icons.Outlined.People
-    "pill" -> Icons.Outlined.Medication
-    "pin" -> Icons.Outlined.PushPin
-    "pizza" -> Icons.Outlined.LocalPizza
-    "puzzle" -> Icons.Outlined.Extension
-    "study" -> Icons.Outlined.School
-    "sofa" -> Icons.Outlined.Weekend
-    "sparkles" -> Icons.Outlined.AutoAwesome
-    "stethoscope" -> StethoscopeIcon
-    "sun" -> Icons.Outlined.LightMode
-    "telescope" -> Icons.Outlined.TravelExplore
-    "video" -> Icons.Outlined.Videocam
-    "clock" -> Icons.Outlined.AccessTime
-    else -> Icons.Outlined.Assignment
-}

@@ -81,6 +81,7 @@ fun BatchEditSheet(
     var estimateMode by remember { mutableStateOf("keep") }
     var estimateText by remember { mutableStateOf("") }
     var dateTarget by remember { mutableStateOf<String?>(null) }
+    var tagPickerMode by remember { mutableStateOf<String?>(null) }
     var projectMenu by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val folderNames = folders.associate { it.id to it.name }
@@ -106,6 +107,7 @@ fun BatchEditSheet(
         estimateMode = "keep"
         estimateText = ""
         error = null
+        tagPickerMode = null
     }
 
     fun toggleAdd(id: String) {
@@ -223,27 +225,38 @@ fun BatchEditSheet(
             }
 
             if (tags.isNotEmpty()) {
-                BatchLabel("Add tags")
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    tags.sortedBy { it.name.lowercase() }.forEach { tag ->
-                        TagPill("#${tag.name}", tag.id in addTags) { toggleAdd(tag.id) }
-                    }
+                BatchLabel("Tags")
+                if (addTags.isNotEmpty()) {
+                    Text(
+                        text = "Add",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.faint,
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                    SelectedTagChips(
+                        tags = tags,
+                        selected = addTags,
+                        onRemove = { toggleAdd(it) },
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                    )
                 }
-                BatchLabel("Remove tags")
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    tags.sortedBy { it.name.lowercase() }.forEach { tag ->
-                        TagPill("#${tag.name}", tag.id in removeTags, danger = true) {
-                            toggleRemove(tag.id)
-                        }
-                    }
+                if (removeTags.isNotEmpty()) {
+                    Text(
+                        text = "Remove",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.danger,
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                    SelectedTagChips(
+                        tags = tags,
+                        selected = removeTags,
+                        onRemove = { toggleRemove(it) },
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TagPickerButton(label = "Add tags", onClick = { tagPickerMode = "add" })
+                    TagPickerButton(label = "Remove tags", onClick = { tagPickerMode = "remove" })
                 }
             }
 
@@ -357,6 +370,18 @@ fun BatchEditSheet(
                 }
             }
         }
+    }
+
+    tagPickerMode?.let { mode ->
+        TagPickerSheet(
+            title = if (mode == "add") "Add tags" else "Remove tags",
+            tags = tags,
+            selected = if (mode == "add") addTags else removeTags,
+            onToggle = { id ->
+                if (mode == "add") toggleAdd(id) else toggleRemove(id)
+            },
+            onDismiss = { tagPickerMode = null },
+        )
     }
 
     if (dateTarget != null) {
