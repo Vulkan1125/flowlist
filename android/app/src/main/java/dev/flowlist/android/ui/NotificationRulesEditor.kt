@@ -155,7 +155,7 @@ fun NotificationRulesEditor(
                             },
                         )
                     }
-                    .padding(vertical = 2.dp),
+                    .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Checkbox(
@@ -167,6 +167,7 @@ fun NotificationRulesEditor(
                         uncheckedColor = colors.hairline,
                     ),
                 )
+                Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = kindLabel(kind),

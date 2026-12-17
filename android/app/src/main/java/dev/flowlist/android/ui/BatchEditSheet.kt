@@ -134,6 +134,7 @@ fun BatchEditSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        modifier = Modifier.flowSheetInsets(),
         sheetState = sheet,
         containerColor = colors.sheet,
         shape = FlowSheetShape,

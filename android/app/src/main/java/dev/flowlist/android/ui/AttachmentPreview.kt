@@ -57,6 +57,7 @@ fun AttachmentPreviewSheet(
     val isPdf = name.substringAfterLast('.', "").equals("pdf", ignoreCase = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        modifier = Modifier.flowSheetInsets(),
         sheetState = sheet,
         containerColor = colors.sheet,
         shape = FlowSheetShape,

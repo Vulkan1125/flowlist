@@ -185,7 +185,7 @@ fun TaskEditSheet(
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var title by remember(task.id) { mutableStateOf(task.title) }
     var notes by remember(task.id) { mutableStateOf(task.notes) }
-    var noteEditing by remember(task.id) { mutableStateOf(task.notes.isBlank()) }
+    var noteEditing by remember(task.id) { mutableStateOf(false) }
     var project by remember(task.id) { mutableStateOf(task.project) }
     val singleActionProject = remember(project, projects) {
         projects.firstOrNull { it.id == project }?.kind == "single_actions"

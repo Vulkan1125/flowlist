@@ -432,11 +432,12 @@ while CI owns build and test.
 - [x] **Android layout and design overhaul** — replaced the old list-style
       shell with a layout pass built around a calm layered canvas, Manrope
       typography and Material 3 Expressive surfaces. The main header is an
-      editorial title stack (accent overline, large title, menu circle and one
-      split Search/View capsule). View opens a View options sheet with Sort,
-      Group, Available only, Priority, Select and Reset; the main screen stays
-      free of a persistent icon row and only shows one slim summary pill when a
-      non-default sort/group/filter is active, with a one-tap clear button.
+      editorial title stack (accent overline, responsive large title, menu
+      circle and separate circular Search and View buttons). View opens a View
+      options sheet with Sort, Group, Available only, Priority, Select and
+      Reset; the main screen stays free of a persistent icon row and only shows
+      one slim summary pill when a non-default sort/group/filter is active,
+      with a one-tap clear button.
       Task rows are compact rounded tonal cards (54dp minimum, 24dp check rings,
       tighter 12dp side padding) with plain letter-spaced section headers (no
       accent dashes); the bottom navigation is a floating custom dock with icon
@@ -445,18 +446,24 @@ while CI owns build and test.
       move their titles outside cards, and the drawer uses icon tiles, a tonal
       Focus card and clean section labels. Library projects are compact rows
       (38dp icon tile, one metadata line; progress bars stay on the project
-      page), Forecast puts Month/Agenda and Planned/Due only into one compact
-      row and wraps the week strip/month grid in a large tonal calendar card
-      whose chevron, Today/arrows and week/month grid all share one spring
-      height animation, and estimate values display as `45m`, `1h 30m`, `5h`
-      in tasks, details, rule summaries and the editor (`300` shows `= 5h`).
-      Sheets use field-toned date rows, tonal chips, pill buttons and outside
-      labels. **Project icons are now
+      page) with folders collapsed by default, Forecast puts Month/Agenda and
+      Planned/Due only into one compact row and wraps the week strip/month
+      grid in a revamped tonal calendar card: previous/next arrows flank the
+      month title (stepping weeks when collapsed and months when expanded),
+      Today and Show week/Show month sit in the footer around the drag handle,
+      the week strip pages into past weeks, and one spring progress drives the
+      card height and crossfade together. Estimate values display as `45m`,
+      `1h 30m`, `5h` in tasks, details, rule summaries and the editor (`300`
+      shows `= 5h`). Sheets sit below the status bar and dialogs use all-round
+      corners; notification checkboxes have extra breathing room; field-toned
+      date rows, tonal chips, pill buttons and outside labels. **Project icons
+      are now
       generated from the exact Lucide paths the Mac draws** (`ProjectIcons.kt`),
       so every named project icon (including Apple vs leaf) matches across
-      platforms. Notes use one shared `NoteEditor`: existing notes open as a
-      rendered card with a Write/Preview toggle; Write mode has a compact
-      formatting toolbar and the raw Markdown and rendered copy are never shown
+      platforms. Notes use one shared `NoteEditor`: an empty note shows an
+      **Add note** button instead of an empty text box, existing notes open as
+      a rendered card with a Write/Preview toggle, and Write mode has a compact
+      formatting toolbar so raw Markdown and rendered copy are never shown
       together. Tags are chosen from a searchable `TagPickerSheet` (multi or
       single select) instead of walls of chips in task, project, batch and
       perspective editors and Settings' Forecast-tag field. Added the bundled

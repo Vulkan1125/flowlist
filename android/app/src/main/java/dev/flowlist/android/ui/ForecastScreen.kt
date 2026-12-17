@@ -1,14 +1,8 @@
 package dev.flowlist.android.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -38,8 +32,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +54,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -121,7 +114,6 @@ fun ForecastScreen(
     var expanded by rememberSaveable { mutableStateOf(false) }
     val selected = LocalDate.parse(selectedKey)
     val month = YearMonth.from(selected)
-    val monthFormatter = remember { DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()) }
     val dayFormatter = remember { DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault()) }
     val context = LocalContext.current
     var calendarRefresh by remember { mutableIntStateOf(0) }
@@ -261,42 +253,8 @@ fun ForecastScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
                         .clip(FlowCardShape)
-                        .background(colors.card)
-                        .padding(top = 14.dp),
+                        .background(colors.card),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = month.format(monthFormatter),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = colors.ink,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Surface(
-                            onClick = { expanded = !expanded },
-                            modifier = Modifier.size(34.dp),
-                            shape = CircleShape,
-                            color = colors.field,
-                            contentColor = colors.ink,
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (expanded) {
-                                        Icons.Rounded.ExpandLess
-                                    } else {
-                                        Icons.Rounded.ExpandMore
-                                    },
-                                    contentDescription = if (expanded) "Show week" else "Show full month",
-                                    tint = colors.ink,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
-                    }
                     ForecastCalendar(
                         expanded = expanded,
                         today = today,
@@ -305,8 +263,20 @@ fun ForecastScreen(
                         weekStartsMonday = weekStartsMonday,
                         counts = counts,
                         onToday = { selectedKey = today.toString() },
-                        onPreviousMonth = { shiftMonth(-1) },
-                        onNextMonth = { shiftMonth(1) },
+                        onPrevious = {
+                            if (expanded) {
+                                shiftMonth(-1)
+                            } else {
+                                selectedKey = selected.minusWeeks(1).toString()
+                            }
+                        },
+                        onNext = {
+                            if (expanded) {
+                                shiftMonth(1)
+                            } else {
+                                selectedKey = selected.plusWeeks(1).toString()
+                            }
+                        },
                         onSelect = { selectedKey = it.toString() },
                         onWeekChange = { selectedKey = it.toString() },
                         onExpandedChange = {
@@ -490,6 +460,31 @@ fun CalendarEventRow(event: PhoneEvent) {
 }
 
 @Composable
+private fun CalendarNavButton(
+    icon: ImageVector,
+    description: String,
+    onClick: () -> Unit,
+) {
+    val colors = flow
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.size(34.dp),
+        shape = CircleShape,
+        color = colors.field,
+        contentColor = colors.ink,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = description,
+                tint = colors.ink,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+    }
+}
+
+@Composable
 private fun ForecastCalendar(
     expanded: Boolean,
     today: LocalDate,
@@ -498,14 +493,15 @@ private fun ForecastCalendar(
     weekStartsMonday: Boolean,
     counts: Map<LocalDate, Int>,
     onToday: () -> Unit,
-    onPreviousMonth: () -> Unit,
-    onNextMonth: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
     onSelect: (LocalDate) -> Unit,
     onWeekChange: (LocalDate) -> Unit,
     onExpandedChange: (Boolean) -> Unit,
 ) {
     val colors = flow
     val density = LocalDensity.current
+    val monthFormatter = remember { DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()) }
     var dragTotal by remember { mutableFloatStateOf(0f) }
     var dragTriggered by remember { mutableStateOf(false) }
     val threshold = with(density) { 34.dp.toPx() }
@@ -515,9 +511,9 @@ private fun ForecastCalendar(
         label = "calendar-expansion",
     )
     val weeks = weeksInMonth(month, weekStartsMonday)
-    val collapsedHeight = with(density) { 70.dp.toPx() }
-    val expandedHeight = with(density) { (38.dp + 22.dp + 50.dp * weeks).toPx() }
-    val height = collapsedHeight + (expandedHeight - collapsedHeight) * progress
+    val stripHeight = with(density) { 61.dp.toPx() }
+    val monthHeight = with(density) { (28.dp + 50.dp * weeks).toPx() }
+    val contentHeight = stripHeight + (monthHeight - stripHeight) * progress
     val stripAlpha = (1f - progress * 1.6f).coerceIn(0f, 1f)
     val fullAlpha = ((progress - 0.15f) / 0.85f).coerceIn(0f, 1f)
 
@@ -539,62 +535,51 @@ private fun ForecastCalendar(
         dragTriggered = false
     }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp)
+                .height(36.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CalendarNavButton(
+                icon = Icons.Rounded.ChevronLeft,
+                description = if (expanded) "Previous month" else "Previous week",
+                onClick = onPrevious,
+            )
+            Text(
+                text = month.format(monthFormatter),
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.ink,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 4.dp),
+            )
+            CalendarNavButton(
+                icon = Icons.Rounded.ChevronRight,
+                description = if (expanded) "Next month" else "Next week",
+                onClick = onNext,
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(with(density) { height.toDp() })
+                .height(with(density) { contentHeight.toDp() })
                 .clipToBounds(),
         ) {
             if (progress > 0.005f) {
                 Column(modifier = Modifier.alpha(fullAlpha)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp)
-                            .height(34.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Surface(
-                            onClick = onToday,
-                            shape = CircleShape,
-                            color = colors.accent.copy(alpha = 0.13f),
-                            contentColor = colors.accent,
-                        ) {
-                            Text(
-                                text = "Today",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = colors.accent,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                            )
-                        }
-                        Spacer(modifier = Modifier.weight(1f))
-                        Surface(
-                            onClick = onPreviousMonth,
-                            modifier = Modifier.size(32.dp),
-                            shape = CircleShape,
-                            color = colors.field,
-                            contentColor = colors.ink,
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.ChevronLeft, "Previous month", tint = colors.ink, modifier = Modifier.size(18.dp))
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Surface(
-                            onClick = onNextMonth,
-                            modifier = Modifier.size(32.dp),
-                            shape = CircleShape,
-                            color = colors.field,
-                            contentColor = colors.ink,
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.ChevronRight, "Next month", tint = colors.ink, modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    }
                     Spacer(modifier = Modifier.height(4.dp))
                     WeekdayHeader(weekStartsMonday)
+                    Spacer(modifier = Modifier.height(2.dp))
                     MonthGrid(
                         month = month,
                         weekStartsMonday = weekStartsMonday,
@@ -606,8 +591,9 @@ private fun ForecastCalendar(
             }
             if (progress < 0.995f) {
                 Column(modifier = Modifier.alpha(stripAlpha)) {
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(1.dp))
                     VerticalDragSurface(
+                        modifier = Modifier.height(60.dp),
                         onDragStart = ::dragStarted,
                         onDrag = ::dragBy,
                         onDragEnd = ::dragEnded,
@@ -624,23 +610,69 @@ private fun ForecastCalendar(
                 }
             }
         }
-        VerticalDragSurface(
-            modifier = Modifier.height(30.dp),
-            onDragStart = ::dragStarted,
-            onDrag = ::dragBy,
-            onDragEnd = ::dragEnded,
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                Surface(
+                    onClick = onToday,
+                    shape = CircleShape,
+                    color = colors.accent.copy(alpha = 0.13f),
+                    contentColor = colors.accent,
+                ) {
+                    Text(
+                        text = "Today",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.accent,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    )
+                }
+            }
             Box(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.width(56.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier = Modifier
-                        .width(36.dp)
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(colors.faint.copy(alpha = 0.3f)),
-                )
+                VerticalDragSurface(
+                    modifier = Modifier.height(44.dp),
+                    onDragStart = ::dragStarted,
+                    onDrag = ::dragBy,
+                    onDragEnd = ::dragEnded,
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(40.dp)
+                                .height(5.dp)
+                                .clip(CircleShape)
+                                .background(colors.faint.copy(alpha = 0.35f)),
+                        )
+                    }
+                }
+            }
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                Surface(
+                    onClick = { onExpandedChange(!expanded) },
+                    shape = CircleShape,
+                    color = colors.field,
+                    contentColor = colors.ink,
+                ) {
+                    Text(
+                        text = if (expanded) "Show week" else "Show month",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.ink,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                    )
+                }
             }
         }
     }
@@ -691,13 +723,14 @@ private fun WeekStrip(
     onSelect: (LocalDate) -> Unit,
     onWeekChange: (LocalDate) -> Unit,
 ) {
-    val base = startOfWeek(today, weekStartsMonday)
+    val origin = startOfWeek(today, weekStartsMonday)
+        .minusWeeks(STRIP_CENTER_PAGE.toLong())
     val pagerState = rememberPagerState(
-        initialPage = weekPage(selected, base, weekStartsMonday),
+        initialPage = weekPage(selected, origin, weekStartsMonday),
         pageCount = { STRIP_PAGE_COUNT },
     )
     LaunchedEffect(pagerState.settledPage) {
-        val start = base.plusWeeks(pagerState.settledPage.toLong())
+        val start = origin.plusWeeks(pagerState.settledPage.toLong())
         if (selected < start || selected > start.plusDays(6)) {
             val offset =
                 ((selected.dayOfWeek.value - start.dayOfWeek.value + 7) % 7).toLong()
@@ -705,7 +738,7 @@ private fun WeekStrip(
         }
     }
     LaunchedEffect(selected) {
-        val page = weekPage(selected, base, weekStartsMonday)
+        val page = weekPage(selected, origin, weekStartsMonday)
         if (page != pagerState.currentPage) {
             pagerState.animateScrollToPage(page)
         }
@@ -717,7 +750,7 @@ private fun WeekStrip(
             .height(60.dp),
         beyondViewportPageCount = 1,
     ) { page ->
-        val start = base.plusWeeks(page.toLong())
+        val start = origin.plusWeeks(page.toLong())
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
             repeat(7) { index ->
                 val date = start.plusDays(index.toLong())
@@ -797,6 +830,7 @@ private fun RowScope.WeekDayCell(
 }
 
 private const val STRIP_PAGE_COUNT = 5_000
+private const val STRIP_CENTER_PAGE = 2_500
 
 private fun startOfWeek(date: LocalDate, weekStartsMonday: Boolean): LocalDate {
     val first = if (weekStartsMonday) DayOfWeek.MONDAY else DayOfWeek.SUNDAY
