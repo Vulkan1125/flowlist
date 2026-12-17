@@ -3,6 +3,7 @@ package dev.flowlist.android.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -30,6 +31,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
@@ -112,6 +121,7 @@ fun ForecastScreen(
     val today = LocalDate.now()
     var selectedKey by rememberSaveable { mutableStateOf(today.toString()) }
     var expanded by rememberSaveable { mutableStateOf(false) }
+    var showFilters by rememberSaveable { mutableStateOf(false) }
     val selected = LocalDate.parse(selectedKey)
     val month = YearMonth.from(selected)
     val dayFormatter = remember { DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault()) }
@@ -194,12 +204,16 @@ fun ForecastScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        val filtersActive = dueOnly || !planned
+        val filterSummary = when {
+            dueOnly -> "Due only"
+            !planned -> "Planned off"
+            else -> "Filters"
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
@@ -214,10 +228,42 @@ fun ForecastScreen(
                     SegmentPill("Agenda", !monthMode) { onViewChange("agenda") }
                 }
             }
-            if (!dueOnly) {
-                FilterPill("Planned", planned) { onPlannedChange(!planned) }
+            Spacer(modifier = Modifier.weight(1f))
+            Surface(
+                onClick = { showFilters = true },
+                shape = CircleShape,
+                color = if (filtersActive) colors.accent.copy(alpha = 0.13f) else colors.card,
+                contentColor = if (filtersActive) colors.accent else colors.ink,
+                border = BorderStroke(
+                    1.dp,
+                    if (filtersActive) {
+                        colors.accent.copy(alpha = 0.35f)
+                    } else {
+                        colors.hairline.copy(alpha = 0.85f)
+                    },
+                ),
+                tonalElevation = 0.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = null,
+                        tint = if (filtersActive) colors.accent else colors.ink,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = filterSummary,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (filtersActive) colors.accent else colors.ink,
+                        maxLines = 1,
+                    )
+                }
             }
-            FilterPill("Due only", dueOnly) { onDueOnlyChange(!dueOnly) }
         }
 
         if (!monthMode) {
@@ -289,35 +335,14 @@ fun ForecastScreen(
                 }
             }
             item(key = "month-day-heading") {
-                Row(
+                Text(
+                    text = selected.format(dayFormatter),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.ink,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = selected.format(dayFormatter).uppercase(),
-                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.0.sp),
-                        fontWeight = FontWeight.W700,
-                        color = colors.faint,
-                        modifier = Modifier.weight(1f),
-                    )
-                    val total = dayTasks.size + dayProjects.size + dayEvents.size
-                    if (total > 0) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(colors.card)
-                                .padding(horizontal = 9.dp, vertical = 3.dp),
-                        ) {
-                            Text(
-                                text = "$total",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.faint,
-                            )
-                        }
-                    }
-                }
+                )
             }
             if (dayTasks.isEmpty() && dayProjects.isEmpty() && dayEvents.isEmpty()) {
                 item(key = "month-day-empty") {
@@ -329,19 +354,28 @@ fun ForecastScreen(
                     )
                 }
             } else {
+                val showGroupLabels = listOf(
+                    dayEvents.isNotEmpty(),
+                    dayProjects.isNotEmpty(),
+                    dayTasks.isNotEmpty(),
+                ).count { it } > 1
                 if (dayEvents.isNotEmpty()) {
-                    item(key = "month-day-calendar") { SectionLabel("Calendar") }
+                    if (showGroupLabels) {
+                        item(key = "month-day-calendar") { SectionLabel("Calendar") }
+                    }
                     items(dayEvents, key = { "event-${it.id}" }) { event ->
                         CalendarEventRow(event)
                     }
                 }
                 if (dayProjects.isNotEmpty()) {
-                    item(key = "month-day-projects") { SectionLabel("Projects") }
+                    if (showGroupLabels) {
+                        item(key = "month-day-projects") { SectionLabel("Projects") }
+                    }
                     items(dayProjects, key = { "project-${it.id}" }) { project ->
                         ForecastProjectRow(project = project, onOpen = { onProject(project) })
                     }
                 }
-                if (dayTasks.isNotEmpty()) {
+                if (dayTasks.isNotEmpty() && showGroupLabels) {
                     item(key = "month-day-tasks") { SectionLabel("Tasks") }
                 }
                 items(dayTasks, key = { it.id }) { task ->
@@ -358,6 +392,156 @@ fun ForecastScreen(
                 }
             }
         }
+    }
+    if (showFilters) {
+        ForecastFiltersSheet(
+            planned = planned,
+            dueOnly = dueOnly,
+            onPlannedChange = onPlannedChange,
+            onDueOnlyChange = onDueOnlyChange,
+            onDismiss = { showFilters = false },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ForecastFiltersSheet(
+    planned: Boolean,
+    dueOnly: Boolean,
+    onPlannedChange: (Boolean) -> Unit,
+    onDueOnlyChange: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = flow
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.flowSheetInsets(),
+        sheetState = sheet,
+        containerColor = colors.sheet,
+        shape = FlowSheetShape,
+        dragHandle = { SheetHandle() },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 22.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "FILTERS",
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.1.sp),
+                        color = colors.accent,
+                    )
+                    Text(
+                        text = "Forecast dates",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colors.ink,
+                    )
+                }
+                Surface(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(40.dp),
+                    shape = CircleShape,
+                    color = colors.field,
+                    contentColor = colors.ink,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close filters",
+                            tint = colors.ink,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+            FilterToggleRow(
+                title = "Planned dates",
+                body = if (dueOnly) {
+                    "Not used while due dates only is on"
+                } else {
+                    "Include tasks planned for a date"
+                },
+                checked = planned,
+                enabled = !dueOnly,
+                onCheckedChange = onPlannedChange,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            FilterToggleRow(
+                title = "Due dates only",
+                body = "Only show tasks with a due date",
+                checked = dueOnly,
+                enabled = true,
+                onCheckedChange = onDueOnlyChange,
+            )
+            if (dueOnly || !planned) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Reset filters",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.accent,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable {
+                            onPlannedChange(true)
+                            onDueOnlyChange(false)
+                        }
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterToggleRow(
+    title: String,
+    body: String,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val colors = flow
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (enabled) colors.field else colors.field.copy(alpha = 0.55f))
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = if (enabled) colors.ink else colors.faint,
+            )
+            Text(
+                text = body,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.faint,
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            enabled = enabled,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = colors.onAccent,
+                checkedTrackColor = colors.accent,
+                uncheckedThumbColor = colors.faint,
+                uncheckedTrackColor = colors.sheet,
+                uncheckedBorderColor = colors.hairline,
+            ),
+        )
     }
 }
 
@@ -511,7 +695,7 @@ private fun ForecastCalendar(
         label = "calendar-expansion",
     )
     val weeks = weeksInMonth(month, weekStartsMonday)
-    val stripHeight = with(density) { 61.dp.toPx() }
+    val stripHeight = with(density) { 57.dp.toPx() }
     val monthHeight = with(density) { (28.dp + 50.dp * weeks).toPx() }
     val contentHeight = stripHeight + (monthHeight - stripHeight) * progress
     val stripAlpha = (1f - progress * 1.6f).coerceIn(0f, 1f)
@@ -593,7 +777,7 @@ private fun ForecastCalendar(
                 Column(modifier = Modifier.alpha(stripAlpha)) {
                     Spacer(modifier = Modifier.height(1.dp))
                     VerticalDragSurface(
-                        modifier = Modifier.height(60.dp),
+                        modifier = Modifier.height(56.dp),
                         onDragStart = ::dragStarted,
                         onDrag = ::dragBy,
                         onDragEnd = ::dragEnded,
@@ -614,24 +798,20 @@ private fun ForecastCalendar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(44.dp)
-                .padding(horizontal = 10.dp),
+                .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                Surface(
-                    onClick = onToday,
-                    shape = CircleShape,
-                    color = colors.accent.copy(alpha = 0.13f),
-                    contentColor = colors.accent,
-                ) {
-                    Text(
-                        text = "Today",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.accent,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                    )
-                }
+                Text(
+                    text = "Today",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.accent,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onToday)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                )
             }
             Box(
                 modifier = Modifier.width(56.dp),
@@ -658,21 +838,17 @@ private fun ForecastCalendar(
                 }
             }
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                Surface(
-                    onClick = { onExpandedChange(!expanded) },
-                    shape = CircleShape,
-                    color = colors.field,
-                    contentColor = colors.ink,
-                ) {
-                    Text(
-                        text = if (expanded) "Show week" else "Show month",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.ink,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                    )
-                }
+                Text(
+                    text = if (expanded) "Show week" else "Show month",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.ink,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable { onExpandedChange(!expanded) }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                )
             }
         }
     }
@@ -747,7 +923,7 @@ private fun WeekStrip(
         state = pagerState,
         modifier = Modifier
             .fillMaxWidth()
-            .height(60.dp),
+            .height(56.dp),
         beyondViewportPageCount = 1,
     ) { page ->
         val start = origin.plusWeeks(page.toLong())
@@ -782,14 +958,13 @@ private fun RowScope.WeekDayCell(
     Column(
         modifier = Modifier
             .weight(1f)
-            .height(58.dp)
+            .height(56.dp)
             .padding(horizontal = 2.dp)
             .clip(RoundedCornerShape(15.dp))
             .background(
                 when {
                     dayTarget -> colors.accent.copy(alpha = 0.24f)
                     selected -> colors.accent
-                    today -> colors.field
                     else -> Color.Transparent
                 },
             )
@@ -817,15 +992,19 @@ private fun RowScope.WeekDayCell(
                 else -> colors.ink
             },
         )
-        Box(modifier = Modifier.height(12.dp), contentAlignment = Alignment.Center) {
-            if (count > 0) {
-                Text(
-                    text = "$count",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (selected) colors.onAccent.copy(alpha = 0.85f) else colors.accent,
-                )
-            }
-        }
+        Spacer(modifier = Modifier.height(3.dp))
+        Box(
+            modifier = Modifier
+                .size(5.dp)
+                .clip(CircleShape)
+                .background(
+                    when {
+                        selected || count <= 0 -> Color.Transparent
+                        today -> colors.accent
+                        else -> colors.accent.copy(alpha = 0.55f)
+                    },
+                ),
+        )
     }
 }
 
@@ -960,7 +1139,6 @@ private fun MonthGrid(
                                     when {
                                         dayTarget -> colors.accent.copy(alpha = 0.24f)
                                         isSelected -> colors.accent
-                                        isToday -> colors.field
                                         else -> Color.Transparent
                                     },
                                 )
@@ -982,13 +1160,19 @@ private fun MonthGrid(
                                         else -> colors.ink
                                     },
                                 )
-                                if (count > 0) {
-                                    Text(
-                                        text = "$count",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (isSelected) colors.onAccent.copy(alpha = 0.85f) else colors.accent,
-                                    )
-                                }
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(4.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            when {
+                                                isSelected || count <= 0 -> Color.Transparent
+                                                isToday -> colors.accent
+                                                else -> colors.accent.copy(alpha = 0.55f)
+                                            },
+                                        ),
+                                )
                             }
                         }
                     } else {

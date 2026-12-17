@@ -24,6 +24,7 @@ import dev.flowlist.android.data.GeoDto
 import dev.flowlist.android.data.label
 import dev.flowlist.android.notify.DeviceLocation
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -56,6 +58,8 @@ import dev.flowlist.android.data.attachmentDisplayName
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -206,6 +210,7 @@ fun ProjectEditorSheet(
     var linkText by remember { mutableStateOf("") }
     var linkName by remember { mutableStateOf("") }
     var attachmentError by remember { mutableStateOf<String?>(null) }
+    var moreActions by remember { mutableStateOf(false) }
     val attachmentScope = rememberCoroutineScope()
     val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -254,55 +259,101 @@ fun ProjectEditorSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            LibraryLabel("Folder")
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                LibraryPill("No folder", folder == null) { folder = null }
-                sortedFolders.forEach { item ->
-                    LibraryPill(item.name, folder == item.id) { folder = item.id }
-                }
+            Spacer(modifier = Modifier.height(8.dp))
+            FlowDropdownField(
+                label = "Folder",
+                value = folder?.let { id ->
+                    sortedFolders.firstOrNull { it.id == id }?.name
+                } ?: "No folder",
+                options = buildList {
+                    add(
+                        FlowDropdownOption(label = "No folder", selected = folder == null) {
+                            folder = null
+                        },
+                    )
+                    sortedFolders.forEach { item ->
+                        add(
+                            FlowDropdownOption(
+                                label = item.name,
+                                selected = folder == item.id,
+                            ) {
+                                folder = item.id
+                            },
+                        )
+                    }
+                },
+            )
+            FlowDropdownField(
+                label = "Type",
+                value = when (kind) {
+                    "sequential" -> "Sequential"
+                    "single_actions" -> "Single action"
+                    else -> "Parallel"
+                },
+                options = listOf(
+                    FlowDropdownOption(label = "Parallel", selected = kind == "parallel") {
+                        kind = "parallel"
+                    },
+                    FlowDropdownOption(label = "Sequential", selected = kind == "sequential") {
+                        kind = "sequential"
+                    },
+                    FlowDropdownOption(label = "Single action", selected = kind == "single_actions") {
+                        kind = "single_actions"
+                    },
+                ),
+            )
+            if (project != null) {
+                FlowDropdownField(
+                    label = "Status",
+                    value = when (status) {
+                        "on_hold" -> "On Hold"
+                        "done" -> "Done"
+                        "dropped" -> "Dropped"
+                        else -> "Active"
+                    },
+                    options = listOf(
+                        FlowDropdownOption(label = "Active", selected = status == "active") {
+                            status = "active"
+                        },
+                        FlowDropdownOption(label = "On Hold", selected = status == "on_hold") {
+                            status = "on_hold"
+                        },
+                        FlowDropdownOption(label = "Done", selected = status == "done") {
+                            status = "done"
+                        },
+                        FlowDropdownOption(label = "Dropped", selected = status == "dropped") {
+                            status = "dropped"
+                        },
+                    ),
+                )
             }
-
-            LibraryLabel("Type")
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                listOf(
-                    "parallel" to "Parallel",
-                    "sequential" to "Sequential",
-                    "single_actions" to "Single action",
-                ).forEach { (key, label) ->
-                    LibraryPill(label, kind == key) { kind = key }
-                }
-            }
-
-            LibraryLabel("Icon")
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
+                    .padding(vertical = 3.dp)
                     .clip(RoundedCornerShape(14.dp))
+                    .background(colors.field)
                     .clickable { iconPickerOpen = !iconPickerOpen }
-                    .padding(vertical = 9.dp),
+                    .padding(horizontal = 12.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Text(
+                    text = "Icon",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.faint,
+                    modifier = Modifier.width(78.dp),
+                )
                 Icon(
                     imageVector = projectIcon(iconSlug),
                     contentDescription = "Current icon",
                     tint = colors.accent,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(20.dp),
                 )
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = projectIconChoices.firstOrNull { it.first == iconSlug }?.second
                         ?: "Project",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                     color = colors.ink,
                     modifier = Modifier.weight(1f),
                 )
@@ -314,10 +365,11 @@ fun ProjectEditorSheet(
                     },
                     contentDescription = if (iconPickerOpen) "Hide icons" else "Change icon",
                     tint = colors.faint,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
             if (iconPickerOpen) {
+                Spacer(modifier = Modifier.height(4.dp))
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -350,6 +402,7 @@ fun ProjectEditorSheet(
                         }
                     }
                 }
+                Spacer(modifier = Modifier.height(4.dp))
             }
 
             NoteEditor(
@@ -477,50 +530,20 @@ fun ProjectEditorSheet(
                             color = colors.danger,
                         )
                     }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { filePicker.launch(arrayOf("*/*")) }
-                            .padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = null,
-                            tint = colors.accent,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "Add attachment",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.accent,
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
+                    FlowMenuRow(
+                        text = "Add attachment",
+                        options = listOf(
+                            FlowDropdownOption(label = "Choose file") {
+                                filePicker.launch(arrayOf("*/*"))
+                            },
+                            FlowDropdownOption(label = "Add link") {
                                 linkText = ""
                                 linkName = ""
                                 linkOpen = true
-                            }
-                            .padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Link,
-                            contentDescription = null,
-                            tint = colors.accent,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "Add link",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.accent,
-                        )
-                    }
+                            },
+                        ),
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
                     LibraryLabel("Completion")
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -589,25 +612,6 @@ fun ProjectEditorSheet(
                 }
             }
 
-            if (project != null) {
-                LibraryLabel("Status")
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf(
-                        "active" to "Active",
-                        "on_hold" to "On Hold",
-                        "done" to "Done",
-                        "dropped" to "Dropped",
-                    ).forEach { (key, label) ->
-                        LibraryPill(label, status == key) { status = key }
-                    }
-                }
-            }
-
             Spacer(modifier = Modifier.height(20.dp))
             if (dateError != null) {
                 Text(
@@ -617,17 +621,10 @@ fun ProjectEditorSheet(
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (onDelete != null) {
-                    TextButton(onClick = onDelete) {
-                        Text("Delete", color = colors.danger)
-                    }
-                }
-                Spacer(modifier = Modifier.weight(1f))
-                TextButton(onClick = onDismiss) {
-                    Text("Cancel", color = colors.faint)
-                }
-                Spacer(modifier = Modifier.width(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Button(
                     onClick = {
                         val dueDate = due?.local()?.toLocalDate()
@@ -663,12 +660,55 @@ fun ProjectEditorSheet(
                         }
                     },
                     enabled = canSave,
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accent,
                         contentColor = colors.onAccent,
+                        disabledContainerColor = colors.field,
+                        disabledContentColor = colors.faint,
                     ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp),
                 ) {
                     Text(if (project == null) "Create" else "Save")
+                }
+                if (onDelete != null) {
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Box {
+                        Surface(
+                            onClick = { moreActions = true },
+                            modifier = Modifier.size(50.dp),
+                            shape = CircleShape,
+                            color = colors.field,
+                            contentColor = colors.ink,
+                            border = BorderStroke(1.dp, colors.hairline.copy(alpha = 0.7f)),
+                            tonalElevation = 0.dp,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = "More actions",
+                                    tint = colors.ink,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = moreActions,
+                            onDismissRequest = { moreActions = false },
+                            containerColor = colors.raised,
+                            shape = RoundedCornerShape(20.dp),
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Delete project", color = colors.danger) },
+                                onClick = {
+                                    moreActions = false
+                                    onDelete()
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }

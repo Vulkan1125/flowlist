@@ -57,20 +57,29 @@
   Settings bento grid with tonal tiles and section titles outside cards; a
   redesigned drawer with icon tiles and clean section labels; compact Library
   project rows (progress stays on the project page) with folders collapsed by
-  default; a Forecast chip row and revamped tonal calendar card whose month
-  navigation flanks the month title, with Today and Show week/month in the
-  footer, past-week paging, and one spring animation for height, week strip and
-  month grid. Modal sheets stay below the Android status bar and dialogs use
-  all-round corners. Exact Mac-matching project icon vectors (including
-  Apple); a unified notes editor that shows **Add note** instead of an empty
-  box, with existing notes opening in Preview and a Write/Preview toggle and
-  formatting toolbar instead of stacked raw Markdown; searchable tag pickers
-  for tasks, projects, batch edits, perspective filters and the Forecast tag;
-  roomier notification checkboxes; human estimate formatting (`45m`, `1h 30m`,
-  `5h`); and field-toned rows, chips and pill buttons across editors and
-  sheets. Each family now has a tinted canvas with clean raised cards and
-  surfaces, plus full wallpaper dynamic-colour roles and larger widget
-  radii/type.
+  default. Forecast is deliberately quiet: the month card has navigation
+  flanking the month title, plain-text Today and Show week/month actions around
+  the drag handle, small dots instead of day counts, a simple filled selected
+  day and a single spring animation. Forecast filters (Planned dates and Due
+  dates only) live behind one subtle Filters button and sheet; when Due dates
+  only is on, Planned stays visible but disabled with an explanation instead
+  of vanishing, and a Reset action restores both. The New task FAB collapses
+  to a round `+` when scrolling down and returns to `+ New task` on scrolling
+  up or changing views. Task and project editors trade walls of pills and
+  stacked bottom buttons for single-row dropdown selectors (Repeat, Priority,
+  Subtask mode, Folder, Type, Status), one Add attachment and one Add reminder
+  menu row, and a primary Save with a More overflow for Convert to project,
+  Move to Trash, Delete whole series or Delete project. Modal sheets stay
+  below the Android status bar and dialogs use all-round corners. Exact
+  Mac-matching project icon vectors (including Apple); a unified notes editor
+  that shows **Add note** instead of an empty box, with existing notes opening
+  in Preview and a Write/Preview toggle and formatting toolbar instead of
+  stacked raw Markdown; searchable tag pickers for tasks, projects, batch
+  edits, perspective filters and the Forecast tag; roomier notification
+  checkboxes; human estimate formatting (`45m`, `1h 30m`, `5h`); and
+  field-toned rows, chips and pill buttons across editors and sheets. Each
+  family now has a tinted canvas with clean raised cards and surfaces, plus
+  full wallpaper dynamic-colour roles and larger widget radii/type.
 
 ## 0.14.5
 

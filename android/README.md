@@ -96,12 +96,19 @@ The core builder also reads `ANDROID_NDK_HOME`, `ANDROID_HOME` or
   menu circle and separate circular Search/View buttons (View opens a
   sort/group/filter/select sheet; active options collapse to one slim clearable
   pill), compact rounded task cards, a custom floating bottom dock, extended
-  New task FAB, bento Settings grid, compact Library project rows with folders
-  collapsed by default, and a revamped single-animation Forecast calendar card
-  with arrows flanking the month title, Today and Show week/month controls, and
-  past-week paging. Sheets stay below the status bar; dialogs have all-round
-  corners; icon-tile drawer; tinted canvas/raised card surfaces with full
-  wallpaper dynamic-colour roles.
+  New task FAB (which collapses to a round `+` while scrolling down and
+  expands on scroll up), bento Settings grid, compact Library project rows with
+  folders collapsed by default, and a quiet single-animation Forecast calendar
+  card: arrows flank the month title, plain-text Today and Show week/month
+  actions surround the drag handle, day markers are dots instead of counts,
+  and past-week paging works. Forecast filters live in one sheet; Planned
+  stays visible but disabled while Due only is on. Sheets stay below the status
+  bar; dialogs have all-round corners; icon-tile drawer; tinted canvas/raised
+  card surfaces with full wallpaper dynamic-colour roles.
+- Task and project editors use dropdown selector rows (Repeat, Priority,
+  Subtask mode, Folder, Type, Status), single Add attachment / Add reminder
+  menus, and a primary Save with a More overflow for Convert to project, Move
+  to Trash, Delete series and Delete project.
 - Empty notes show an **Add note** button; existing notes open in Preview with
   Write/Preview modes.
 - Estimates show in hours and minutes (`45m`, `1h 30m`, `5h`) across task rows,
