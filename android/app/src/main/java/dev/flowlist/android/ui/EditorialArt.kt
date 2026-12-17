@@ -61,7 +61,7 @@ private fun editorialPalette(dark: Boolean): EditorialPalette = if (dark) {
 fun TodayIllustration(modifier: Modifier = Modifier) {
     val dark = flow.background.luminance() < 0.45f
     val p = remember(dark) { editorialPalette(dark) }
-    Canvas(modifier.size(200.dp, 150.dp)) {
+    Canvas(modifier.size(224.dp, 168.dp)) {
         scaleEditorial {
             val outline = p.ink.copy(alpha = if (dark) 0.72f else 0.62f)
             val softLine = p.ink.copy(alpha = if (dark) 0.42f else 0.4f)
@@ -69,11 +69,11 @@ fun TodayIllustration(modifier: Modifier = Modifier) {
             // Ground shadow under the desk.
             drawOval(
                 color = p.shadow,
-                topLeft = Offset(30f, 132f),
-                size = Size(140f, 9f),
+                topLeft = Offset(28f, 132f),
+                size = Size(144f, 9f),
             )
 
-            // Arched window with morning sun.
+            // Arched window with morning sun (or a crescent moon at night).
             val window = Path().apply {
                 moveTo(60f, 94f)
                 lineTo(60f, 46f)
@@ -83,8 +83,84 @@ fun TodayIllustration(modifier: Modifier = Modifier) {
                 close()
             }
             drawEditorialFill(window, p.cream, outline, 1.35f)
-            // Warm sun inside the window.
-            drawCircle(p.yellow, 13f, Offset(107f, 38f))
+            // Subtle inner arch line for depth.
+            drawEditorialLine(
+                Path().apply {
+                    moveTo(64f, 92f)
+                    lineTo(64f, 47f)
+                    cubicTo(64f, 29f, 78f, 18f, 100f, 18f)
+                    cubicTo(122f, 18f, 136f, 29f, 136f, 47f)
+                    lineTo(136f, 92f)
+                },
+                p.ink.copy(alpha = 0.16f),
+                0.9f,
+            )
+            if (dark) {
+                // Crescent moon carved from the window sky.
+                drawCircle(p.yellow, 12.5f, Offset(109f, 38f))
+                drawCircle(p.cream, 11f, Offset(103.5f, 33f))
+                // Little stars.
+                drawCircle(p.yellow, 1.25f, Offset(78f, 31f))
+                drawCircle(p.yellow, 1.0f, Offset(88f, 23f))
+                drawCircle(p.yellow, 1.45f, Offset(127f, 28f))
+                drawCircle(p.yellow.copy(alpha = 0.75f), 0.9f, Offset(83f, 40f))
+                drawEditorialLine(
+                    Path().apply {
+                        moveTo(120f, 42f)
+                        lineTo(124f, 42f)
+                    },
+                    p.yellow.copy(alpha = 0.8f),
+                    0.9f,
+                )
+                drawEditorialLine(
+                    Path().apply {
+                        moveTo(122f, 40f)
+                        lineTo(122f, 44f)
+                    },
+                    p.yellow.copy(alpha = 0.8f),
+                    0.9f,
+                )
+            } else {
+                // Warm morning sun with a couple of tiny rays.
+                drawCircle(p.yellow, 13f, Offset(107f, 38f))
+                drawEditorialLine(
+                    Path().apply {
+                        moveTo(88f, 26f)
+                        lineTo(85f, 22f)
+                    },
+                    p.yellow,
+                    1.2f,
+                )
+                drawEditorialLine(
+                    Path().apply {
+                        moveTo(119f, 21f)
+                        lineTo(121f, 17f)
+                    },
+                    p.yellow,
+                    1.2f,
+                )
+                drawEditorialLine(
+                    Path().apply {
+                        moveTo(126f, 33f)
+                        lineTo(130f, 31f)
+                    },
+                    p.yellow,
+                    1.2f,
+                )
+                // Two tiny birds in the distance.
+                val bird1 = Path().apply {
+                    moveTo(73f, 30f)
+                    cubicTo(75f, 27.5f, 77f, 27.5f, 78.5f, 30f)
+                    cubicTo(80f, 27.5f, 82f, 27.5f, 84f, 30f)
+                }
+                val bird2 = Path().apply {
+                    moveTo(83f, 23f)
+                    cubicTo(84.5f, 21f, 86f, 21f, 87f, 23f)
+                    cubicTo(88f, 21f, 89.5f, 21f, 91f, 23f)
+                }
+                drawEditorialLine(bird1, p.ink.copy(alpha = 0.42f), 0.85f)
+                drawEditorialLine(bird2, p.ink.copy(alpha = 0.34f), 0.8f)
+            }
             // Soft cloud.
             val cloud = Path().apply {
                 moveTo(70f, 50f)
@@ -96,9 +172,10 @@ fun TodayIllustration(modifier: Modifier = Modifier) {
                 close()
             }
             drawPath(cloud, p.sagePale)
-            // Window mullions.
+            // Window mullions and latch.
             drawLine(softLine, Offset(100f, 13f), Offset(100f, 94f), 1.1f, StrokeCap.Round)
             drawLine(softLine, Offset(60f, 57f), Offset(140f, 57f), 1.1f, StrokeCap.Round)
+            drawCircle(p.ink.copy(alpha = 0.35f), 1.4f, Offset(100f, 57f))
             // Little sill.
             val sill = Path().apply {
                 moveTo(52f, 94f)
@@ -109,7 +186,7 @@ fun TodayIllustration(modifier: Modifier = Modifier) {
             }
             drawEditorialFill(sill, p.sage, outline, 1.2f)
 
-            // Desk surface.
+            // Desk surface with faint wood grain.
             val desk = Path().apply {
                 moveTo(18f, 118f)
                 cubicTo(52f, 114f, 80f, 116f, 100f, 116f)
@@ -119,7 +196,6 @@ fun TodayIllustration(modifier: Modifier = Modifier) {
                 close()
             }
             drawEditorialFill(desk, p.sagePale, outline, 1.4f)
-            // Desk front edge line.
             drawEditorialLine(
                 Path().apply {
                     moveTo(22f, 121f)
@@ -129,8 +205,31 @@ fun TodayIllustration(modifier: Modifier = Modifier) {
                 p.ink.copy(alpha = 0.22f),
                 0.95f,
             )
+            drawEditorialLine(
+                Path().apply {
+                    moveTo(38f, 125f)
+                    cubicTo(54f, 128f, 66f, 129f, 78f, 129.5f)
+                },
+                p.ink.copy(alpha = 0.13f),
+                0.85f,
+            )
+            drawEditorialLine(
+                Path().apply {
+                    moveTo(122f, 129.5f)
+                    cubicTo(136f, 128.5f, 148f, 126.5f, 160f, 124f)
+                },
+                p.ink.copy(alpha = 0.13f),
+                0.85f,
+            )
 
             // Potted plant on the left.
+            val backLeaf = Path().apply {
+                moveTo(45f, 100f)
+                cubicTo(36f, 95f, 27f, 92f, 21f, 85f)
+                cubicTo(32f, 84f, 43f, 89f, 49f, 99f)
+                close()
+            }
+            drawPath(backLeaf, p.sagePale)
             val leafLeft = Path().apply {
                 moveTo(47f, 101f)
                 cubicTo(38f, 96f, 29f, 90f, 25f, 80f)
@@ -152,6 +251,7 @@ fun TodayIllustration(modifier: Modifier = Modifier) {
                 close()
             }
             drawPath(leafTop, p.leaf)
+            // Leaf veins.
             drawEditorialLine(
                 Path().apply {
                     moveTo(47f, 100f)
@@ -162,12 +262,31 @@ fun TodayIllustration(modifier: Modifier = Modifier) {
             )
             drawEditorialLine(
                 Path().apply {
+                    moveTo(39f, 90f)
+                    cubicTo(38f, 87f, 36f, 85f, 34f, 84f)
+                },
+                p.ink.copy(alpha = 0.22f),
+                0.75f,
+            )
+            drawEditorialLine(
+                Path().apply {
                     moveTo(47f, 100f)
                     cubicTo(51f, 91f, 58f, 84f, 64f, 79f)
                 },
                 p.ink.copy(alpha = 0.32f),
                 0.9f,
             )
+            drawEditorialLine(
+                Path().apply {
+                    moveTo(48f, 99f)
+                    cubicTo(48f, 89f, 49f, 80f, 50f, 72f)
+                },
+                p.ink.copy(alpha = 0.28f),
+                0.85f,
+            )
+            // Small yellow bud.
+            drawCircle(p.yellow, 2.6f, Offset(58f, 78f))
+            drawCircle(p.ink.copy(alpha = 0.35f), 0.9f, Offset(58f, 78f))
             val pot = Path().apply {
                 moveTo(36f, 104f)
                 lineTo(59f, 104f)
@@ -193,6 +312,22 @@ fun TodayIllustration(modifier: Modifier = Modifier) {
                 },
                 p.ink.copy(alpha = 0.28f),
                 0.9f,
+            )
+            // Small fallen leaf on the desk beside the pot.
+            val fallenLeaf = Path().apply {
+                moveTo(66f, 123f)
+                cubicTo(70f, 120f, 75f, 120f, 78f, 122f)
+                cubicTo(74f, 125f, 69f, 125f, 66f, 123f)
+                close()
+            }
+            drawPath(fallenLeaf, p.sage)
+            drawEditorialLine(
+                Path().apply {
+                    moveTo(67f, 123f)
+                    lineTo(76f, 122f)
+                },
+                p.ink.copy(alpha = 0.28f),
+                0.75f,
             )
 
             // Open notebook in the centre, with a coral bookmark.
@@ -229,7 +364,7 @@ fun TodayIllustration(modifier: Modifier = Modifier) {
                 p.ink.copy(alpha = 0.45f),
                 1.0f,
             )
-            // Soft ruled lines on the pages.
+            // Soft ruled lines and a coral margin on the pages.
             for ((i, y) in listOf(98f, 104f, 110f).withIndex()) {
                 drawEditorialLine(
                     Path().apply {
@@ -240,6 +375,14 @@ fun TodayIllustration(modifier: Modifier = Modifier) {
                     0.9f,
                 )
             }
+            drawEditorialLine(
+                Path().apply {
+                    moveTo(80f, 94f)
+                    cubicTo(78f, 102f, 78f, 109f, 79f, 116f)
+                },
+                p.coral.copy(alpha = 0.45f),
+                0.75f,
+            )
             for ((i, y) in listOf(99f, 105f).withIndex()) {
                 drawEditorialLine(
                     Path().apply {
@@ -270,17 +413,47 @@ fun TodayIllustration(modifier: Modifier = Modifier) {
                 close()
             }
             drawEditorialFill(pencil, p.yellow, p.ink.copy(alpha = 0.55f), 1.0f)
+            // Eraser and ferrule at the left end.
+            val eraser = Path().apply {
+                moveTo(138f, 126f)
+                lineTo(142f, 125f)
+                lineTo(143f, 128f)
+                lineTo(139f, 129f)
+                close()
+            }
+            drawEditorialFill(eraser, p.coral, p.ink.copy(alpha = 0.5f), 0.9f)
+            drawEditorialLine(
+                Path().apply {
+                    moveTo(143.5f, 124.7f)
+                    lineTo(144.5f, 127.8f)
+                },
+                p.ink.copy(alpha = 0.45f),
+                0.8f,
+            )
+            // Tip.
             drawEditorialLine(
                 Path().apply {
                     moveTo(166f, 118f)
-                    lineTo(172f, 117f)
-                    lineTo(168f, 121f)
+                    lineTo(173f, 116.5f)
+                    lineTo(167f, 121f)
                 },
                 p.ink.copy(alpha = 0.65f),
                 0.95f,
             )
+            drawCircle(p.ink.copy(alpha = 0.75f), 1.0f, Offset(172f, 116.8f))
 
-            // Warm mug on the right with a wisp of steam.
+            // Coaster and warm mug on the right.
+            drawOval(
+                color = p.sage,
+                topLeft = Offset(143f, 117f),
+                size = Size(32f, 8f),
+            )
+            drawOval(
+                color = p.ink.copy(alpha = 0.28f),
+                topLeft = Offset(143f, 117f),
+                size = Size(32f, 8f),
+                style = Stroke(width = 0.8f),
+            )
             val handle = Path().apply {
                 moveTo(166f, 101f)
                 cubicTo(176f, 100f, 177f, 113f, 166f, 112f)
@@ -296,6 +469,15 @@ fun TodayIllustration(modifier: Modifier = Modifier) {
                 close()
             }
             drawEditorialFill(mug, p.cream, outline, 1.3f)
+            // Subtle highlight on the mug.
+            drawEditorialLine(
+                Path().apply {
+                    moveTo(151.5f, 102f)
+                    lineTo(151.5f, 113f)
+                },
+                p.ink.copy(alpha = 0.14f),
+                0.8f,
+            )
             drawOval(
                 color = p.ink.copy(alpha = 0.82f),
                 topLeft = Offset(148.5f, 96.5f),
@@ -327,12 +509,31 @@ fun TodayIllustration(modifier: Modifier = Modifier) {
             drawEditorialLine(steam1, p.ink.copy(alpha = 0.3f), 1.0f)
             drawEditorialLine(steam2, p.ink.copy(alpha = 0.24f), 1.0f)
 
+            // Subtle hatching under notebook and mug.
+            drawEditorialLine(
+                Path().apply {
+                    moveTo(90f, 124f)
+                    lineTo(95f, 128f)
+                },
+                p.ink.copy(alpha = 0.14f),
+                0.8f,
+            )
+            drawEditorialLine(
+                Path().apply {
+                    moveTo(96f, 124f)
+                    lineTo(101f, 128f)
+                },
+                p.ink.copy(alpha = 0.12f),
+                0.8f,
+            )
+
             // Scattered quiet dots.
             drawCircle(p.yellow, 2.2f, Offset(47f, 39f))
             drawCircle(p.coral, 2.6f, Offset(167f, 63f))
             drawCircle(p.sage, 2.0f, Offset(23f, 102f))
             drawCircle(p.coral.copy(alpha = 0.8f), 1.8f, Offset(176f, 76f))
             drawCircle(p.yellow.copy(alpha = 0.85f), 1.7f, Offset(30f, 64f))
+            drawCircle(p.coral.copy(alpha = 0.75f), 1.6f, Offset(184f, 108f))
         }
     }
 }

@@ -107,10 +107,11 @@ The core builder also reads `ANDROID_NDK_HOME`, `ANDROID_HOME` or
   Calendar events) live in the top-right View options sheet under a Forecast
   section; Planned stays visible but disabled while Due only is on and Reset
   view options applies atomically. Inbox zero and Nothing due today use soft
-  editorial illustrations directly on the canvas — a quiet morning desk by a
-  sunlit window with notebook, mug, plant and pencil, and an open paper tray
-  with a coral paper plane — with ink linework and scattered dots instead of
-  boxed doodle tiles. Bottom dock press
+  editorial illustrations directly on the canvas — a larger, detailed quiet
+  morning desk by a window with notebook, mug on a coaster, plant, pencil and
+  birds (the sun turns into a crescent moon with stars in dark mode), and an
+  open paper tray with a coral paper plane — with ink linework and scattered
+  dots instead of boxed doodle tiles. Bottom dock press
   tint matches the selected icon pill exactly. Saved perspective menus include
   Pin to top / Unpin from top. View options use compact Sort / Group / Priority
   dropdown rows, and the shared dropdown selector/menu is slim (38dp rows,
