@@ -1262,20 +1262,14 @@ private fun LibrarySettings(
     }
     Spacer(modifier = Modifier.height(14.dp))
     SettingsCard("Forecast") {
-        SmallLabel("Undated tag")
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Pill("None", settings.forecastTag == null) {
-                onChange(settings.copy(forecastTag = null))
-            }
-            tags.sortedBy { it.name.lowercase() }.forEach { tag ->
-                Pill("#${tag.name}", settings.forecastTag == tag.id) {
-                    onChange(settings.copy(forecastTag = tag.id))
-                }
-            }
-        }
+        TagSingleSelectField(
+            label = "Undated tag",
+            tags = tags,
+            selectedId = settings.forecastTag,
+            anyLabel = "None",
+            onSelect = { onChange(settings.copy(forecastTag = it)) },
+            modifier = Modifier.fillMaxWidth(),
+        )
         Spacer(modifier = Modifier.height(10.dp))
         ToggleRow(
             title = "Show flagged undated tasks",

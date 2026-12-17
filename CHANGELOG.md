@@ -46,17 +46,21 @@
   audit, declaration text and remaining blockers (background location,
   privacy-policy hosting and store review). The Android UI has a full layout
   and design overhaul: bundled Manrope typography with an editorial title and
-  overline header, circular tonal menu/search buttons and a wrapping toolbar
-  of labelled Sort/Group/Available/Priority/Select pills; task rows as rounded
-  tonal cards with 26 dp check rings and accent section markers; a floating
-  custom bottom dock with animated icon pills; an extended New task FAB; a
-  two-column Settings bento grid with tonal tiles and section titles outside
-  cards; a redesigned drawer with icon tiles and accent section labels;
-  progress-card projects in Library; a Forecast chip row and large tonal
-  calendar card with accent-filled day pills; and field-toned rows, chips and
-  pill buttons across editors and sheets. Each family now has a tinted canvas
-  with clean raised cards and surfaces, plus full wallpaper dynamic-colour
-  roles and larger widget radii/type.
+  overline header, circular tonal menu/search buttons and one compact row of
+  Sort/Group/Available/Priority/Select icon actions; task rows as rounded
+  tonal cards with 26 dp check rings and clean section headers without accent
+  dashes; a floating custom bottom dock with animated icon pills; an extended
+  New task FAB; a two-column Settings bento grid with tonal tiles and section
+  titles outside cards; a redesigned drawer with icon tiles and clean section
+  labels; progress-card projects in Library; a Forecast chip row and large
+  tonal calendar card with accent-filled day pills; exact Mac-matching project
+  icon vectors (including Apple); a unified notes editor with Write/Preview
+  modes and formatting toolbar instead of stacked raw Markdown and preview;
+  searchable tag pickers for tasks, projects, batch edits, perspective filters
+  and the Forecast tag; and field-toned rows, chips and pill buttons across
+  editors and sheets. Each family now has a tinted canvas with clean raised
+  cards and surfaces, plus full wallpaper dynamic-colour roles and larger
+  widget radii/type.
 
 ## 0.14.5
 

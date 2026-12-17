@@ -705,15 +705,13 @@ fun PerspectiveEditorSheet(
                 onClear = { projectIds = emptySet() },
             )
 
-            PerspectiveMultiSelect(
+            TagMultiSelectField(
                 label = "Tags",
+                tags = tags,
                 selected = tagIds,
                 anyLabel = "Any tag",
-                options = tags.sortedBy { it.name.lowercase() }.map { it.id to "#${it.name}" },
-                onToggle = { id ->
-                    tagIds = if (id in tagIds) tagIds - id else tagIds + id
-                },
-                onClear = { tagIds = emptySet() },
+                onChange = { tagIds = it },
+                modifier = Modifier.padding(top = 12.dp),
             )
             if (tagIds.isNotEmpty()) {
                 Row(

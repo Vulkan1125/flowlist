@@ -372,14 +372,6 @@ fun ForecastScreen(
                         .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .width(14.dp)
-                            .height(3.dp)
-                            .clip(CircleShape)
-                            .background(colors.accent),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = selected.format(dayFormatter).uppercase(),
                         style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.0.sp),

@@ -431,26 +431,36 @@ while CI owns build and test.
       Privacy policy text is drafted in `docs/android-privacy.md`.
 - [x] **Android layout and design overhaul** — replaced the old list-style
       shell with a layout pass built around a calm layered canvas, Manrope
-      typography and Material 3 Expressive surfaces. The main header is now an
+      typography and Material 3 Expressive surfaces. The main header is an
       editorial title stack (accent overline, large title, circular tonal
-      menu/search buttons) with a wrapping toolbar of labelled Sort / Group /
-      Available / Priority / Select pills instead of icon-only controls, so no
-      action hides offscreen on narrow phones. Task rows are rounded tonal cards with roomier 68dp layouts,
-      26dp check rings and accent-dash section headers; the bottom navigation
-      is a floating custom dock with icon pills and animated selection; capture
-      is an extended New task FAB. Settings home is a two-column bento grid of
-      tonal tiles, section pages move their titles outside cards, and the
-      drawer uses icon tiles, a tonal Focus card and accent section labels.
-      Library projects are progress cards (`x of y` bars with stop indicators
-      disabled), Forecast puts Month/Agenda and Planned/Due only into one
-      compact chip row and wraps the week strip/month grid in a large tonal
-      calendar card, and sheets use field-toned date rows, tonal icon and tag
-      chips, pill buttons and outside labels. Added the bundled Manrope variable
-      font (SIL OFL, `android/third_party/Manrope-OFL.txt`) and derived each
-      family's tinted canvas/raised card/field/sheet hierarchy. Verified in
-      light and dark Tomato, Plain in light mode, on the 320dp emulator across
-      Today (task swipe), Forecast (week + expanded month), Library, project
-      page, Settings home/sections, drawer, task editor and welcome screens.
+      menu/search buttons) with one compact row of circular Sort / Group /
+      Available / Priority / Select icon actions and a subtle active-settings
+      summary. Task rows are rounded tonal cards with roomier 68dp layouts,
+      26dp check rings and plain letter-spaced section headers (no accent
+      dashes); the bottom navigation is a floating custom dock with icon pills
+      and animated selection; capture is an extended New task FAB. Settings
+      home is a two-column bento grid of tonal tiles, section pages move their
+      titles outside cards, and the drawer uses icon tiles, a tonal Focus card
+      and clean section labels. Library projects are progress cards (`x of y`
+      bars with stop indicators disabled), Forecast puts Month/Agenda and
+      Planned/Due only into one compact row and wraps the week strip/month grid
+      in a large tonal calendar card, and sheets use field-toned date rows,
+      tonal chips, pill buttons and outside labels. **Project icons are now
+      generated from the exact Lucide paths the Mac draws** (`ProjectIcons.kt`),
+      so every named project icon (including Apple vs leaf) matches across
+      platforms. Notes use one shared `NoteEditor`: existing notes open as a
+      rendered card with a Write/Preview toggle; Write mode has a compact
+      formatting toolbar and the raw Markdown and rendered copy are never shown
+      together. Tags are chosen from a searchable `TagPickerSheet` (multi or
+      single select) instead of walls of chips in task, project, batch and
+      perspective editors and Settings' Forecast-tag field. Added the bundled
+      Manrope variable font (SIL OFL, `android/third_party/Manrope-OFL.txt`) and
+      derived each family's tinted canvas/raised card/field/sheet hierarchy.
+      Verified in light and dark Tomato, Plain in light mode, on the 320dp
+      emulator across Today (task swipe), Forecast (week + expanded month),
+      Library, project pages/editors, Settings home/sections, drawer, task
+      editor, note preview/write modes, tag picker search/selection, icon
+      picker and welcome screens.
 
 ## Interaction polish
 
