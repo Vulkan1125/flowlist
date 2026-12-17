@@ -456,7 +456,8 @@ while CI owns build and test.
       instead of day counts, a simple filled selected day with no count, and
       one spring progress for height and crossfade; the week strip pages into
       past weeks. The day heading is a quiet sentence-case date with no count
-      badge, and single-section days skip the extra Tasks label. The New task
+      badge, and single-section days skip the extra Tasks label; Agenda day
+      headers use the same quiet headings and group-label rule. The New task
       FAB shrinks to a round `+` when scrolling down and returns to extended
       on scroll up or view changes. Estimate values display as `45m`, `1h 30m`,
       `5h` in tasks, details, rule summaries and the editor (`300` shows `= 5h`).

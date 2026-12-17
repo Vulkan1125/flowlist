@@ -101,7 +101,8 @@ The core builder also reads `ANDROID_NDK_HOME`, `ANDROID_HOME` or
   folders collapsed by default, and a quiet single-animation Forecast calendar
   card: arrows flank the month title, plain-text Today and Show week/month
   actions surround the drag handle, day markers are dots instead of counts,
-  and past-week paging works. Forecast filters live in one sheet; Planned
+  and past-week paging works; Agenda day headers drop count badges and
+  single-group labels. Forecast filters live in one sheet; Planned
   stays visible but disabled while Due only is on. Sheets stay below the status
   bar; dialogs have all-round corners; icon-tile drawer; tinted canvas/raised
   card surfaces with full wallpaper dynamic-colour roles.

@@ -4077,25 +4077,37 @@ fun ForecastList(
             val tasks = sortTasks(groups[date].orEmpty(), sort)
             val projects = projectGroups[date].orEmpty()
             val events = calendarEvents[date].orEmpty()
+            val showGroupLabels = listOf(
+                events.isNotEmpty(),
+                projects.isNotEmpty(),
+                tasks.isNotEmpty(),
+            ).count { it } > 1
             item(key = "day-$date") {
-                ForecastHeader(date, tasks.size + projects.size + events.size)
+                ForecastHeader(date)
             }
             if (events.isNotEmpty()) {
-                item(key = "day-calendar-$date") { SectionLabel("Calendar") }
+                if (showGroupLabels) {
+                    item(key = "day-calendar-$date") { SectionLabel("Calendar") }
+                }
                 items(events, key = { "day-$date-event-${it.id}" }) { event ->
                     CalendarEventRow(event)
                 }
-                if (projects.isNotEmpty() || tasks.isNotEmpty()) {
+                if (showGroupLabels && (projects.isNotEmpty() || tasks.isNotEmpty())) {
                     item(key = "day-calendar-divider-$date") {
                         Hairline(Modifier.padding(horizontal = 20.dp, vertical = 2.dp))
                     }
                 }
             }
             if (projects.isNotEmpty()) {
-                item(key = "day-projects-$date") { SectionLabel("Projects") }
+                if (showGroupLabels) {
+                    item(key = "day-projects-$date") { SectionLabel("Projects") }
+                }
                 items(projects, key = { "day-$date-project-${it.id}" }) { project ->
                     ForecastProjectRow(project = project, onOpen = { onProject(project) })
                 }
+            }
+            if (tasks.isNotEmpty() && showGroupLabels) {
+                item(key = "day-tasks-$date") { SectionLabel("Tasks") }
             }
             items(tasks, key = { "day-$date-task-${it.id}" }) { task ->
                 TaskTreeItem(
@@ -4144,7 +4156,7 @@ fun ForecastList(
 }
 
 @Composable
-private fun ForecastHeader(date: LocalDate, count: Int) {
+private fun ForecastHeader(date: LocalDate) {
     val colors = flow
     val today = LocalDate.now()
     val title = when (date) {
@@ -4152,32 +4164,15 @@ private fun ForecastHeader(date: LocalDate, count: Int) {
         today.plusDays(1) -> "Tomorrow"
         else -> date.format(DateTimeFormatter.ofPattern("EEEE, d MMM", Locale.getDefault()))
     }
-    Row(
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleMedium,
+        color = if (date.isBefore(today)) colors.danger else colors.ink,
         modifier = Modifier
             .fillMaxWidth()
             .background(colors.background)
             .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = if (date.isBefore(today)) colors.danger else colors.ink,
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(colors.card)
-                .padding(horizontal = 9.dp, vertical = 3.dp),
-        ) {
-            Text(
-                text = "$count",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.faint,
-            )
-        }
-    }
+    )
 }
 
 private data class ConfirmRequest(

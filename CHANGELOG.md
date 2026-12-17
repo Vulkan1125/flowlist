@@ -60,7 +60,9 @@
   default. Forecast is deliberately quiet: the month card has navigation
   flanking the month title, plain-text Today and Show week/month actions around
   the drag handle, small dots instead of day counts, a simple filled selected
-  day and a single spring animation. Forecast filters (Planned dates and Due
+  day and a single spring animation. Agenda day headers drop their count
+  badges and only show Calendar/Projects/Tasks labels when a day mixes groups.
+  Forecast filters (Planned dates and Due
   dates only) live behind one subtle Filters button and sheet; when Due dates
   only is on, Planned stays visible but disabled with an explanation instead
   of vanishing, and a Reset action restores both. The New task FAB collapses
