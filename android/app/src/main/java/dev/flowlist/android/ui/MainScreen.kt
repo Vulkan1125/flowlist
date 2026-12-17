@@ -3350,6 +3350,7 @@ private fun ViewOptionsSheet(
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        modifier = Modifier.flowSheetInsets(),
         sheetState = sheet,
         containerColor = colors.sheet,
         shape = FlowSheetShape,
@@ -3610,93 +3611,87 @@ private fun Header(
                 }
             }
             Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = subtitle.ifBlank { "Flowlist" }.uppercase(Locale.getDefault()),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.5.sp,
-                        lineHeight = 14.sp,
-                        letterSpacing = 0.55.sp,
-                    ),
-                    color = colors.accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            BoxWithConstraints(modifier = Modifier.weight(1f)) {
+                val available = maxWidth.value
+                val cap = when {
+                    title.length <= 6 -> 36f
+                    title.length <= 8 -> 32f
+                    else -> 30f
+                }
+                val fitted = (available / (title.length.coerceAtLeast(1) * 0.68f))
+                    .coerceIn(18f, cap)
+                val base = when {
+                    fitted >= 30f -> MaterialTheme.typography.displaySmall
+                    fitted >= 26f -> MaterialTheme.typography.headlineLarge
+                    else -> MaterialTheme.typography.headlineMedium
+                }
+                val titleStyle = base.copy(
+                    fontSize = fitted.sp,
+                    lineHeight = (fitted * 1.12f).sp,
                 )
-                Spacer(modifier = Modifier.height(1.dp))
-                Text(
-                    text = title,
-                    style = if (title.length > 7) {
-                        MaterialTheme.typography.headlineLarge
-                    } else {
-                        MaterialTheme.typography.displaySmall
-                    },
-                    color = colors.ink,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Column {
+                    Text(
+                        text = subtitle.ifBlank { "Flowlist" }.uppercase(Locale.getDefault()),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.5.sp,
+                            lineHeight = 14.sp,
+                            letterSpacing = 0.55.sp,
+                        ),
+                        color = colors.accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(modifier = Modifier.height(1.dp))
+                    Text(
+                        text = title,
+                        style = titleStyle,
+                        color = colors.ink,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             Spacer(modifier = Modifier.width(8.dp))
-            if (hasOptions) {
-                Surface(
-                    modifier = Modifier.height(44.dp),
-                    shape = CircleShape,
-                    color = colors.card,
-                    border = BorderStroke(1.dp, colors.hairline.copy(alpha = 0.85f)),
-                    tonalElevation = 0.dp,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(width = 38.dp, height = 44.dp)
-                                .clip(CircleShape)
-                                .clickable(onClick = onSearch),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Search,
-                                contentDescription = "Search tasks",
-                                tint = colors.ink,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .width(1.dp)
-                                .height(20.dp)
-                                .background(colors.hairline),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(width = 38.dp, height = 44.dp)
-                                .clip(CircleShape)
-                                .background(if (hasActive) colors.accent.copy(alpha = 0.14f) else Color.Transparent)
-                                .clickable { viewSheet = true },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Tune,
-                                contentDescription = "View options",
-                                tint = if (hasActive) colors.accent else colors.ink,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
+            Surface(
+                onClick = onSearch,
+                modifier = Modifier.size(44.dp),
+                shape = CircleShape,
+                color = colors.card,
+                contentColor = colors.ink,
+                border = BorderStroke(1.dp, colors.hairline.copy(alpha = 0.85f)),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.Search,
+                        contentDescription = "Search tasks",
+                        tint = colors.ink,
+                        modifier = Modifier.size(21.dp),
+                    )
                 }
-            } else {
+            }
+            if (hasOptions) {
+                Spacer(modifier = Modifier.width(8.dp))
                 Surface(
-                    onClick = onSearch,
+                    onClick = { viewSheet = true },
                     modifier = Modifier.size(44.dp),
                     shape = CircleShape,
-                    color = colors.card,
+                    color = if (hasActive) colors.accent.copy(alpha = 0.14f) else colors.card,
                     contentColor = colors.ink,
-                    border = BorderStroke(1.dp, colors.hairline.copy(alpha = 0.85f)),
+                    border = BorderStroke(
+                        1.dp,
+                        if (hasActive) {
+                            colors.accent.copy(alpha = 0.4f)
+                        } else {
+                            colors.hairline.copy(alpha = 0.85f)
+                        },
+                    ),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = Icons.Outlined.Search,
-                            contentDescription = "Search tasks",
-                            tint = colors.ink,
-                            modifier = Modifier.size(22.dp),
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = "View options",
+                            tint = if (hasActive) colors.accent else colors.ink,
+                            modifier = Modifier.size(21.dp),
                         )
                     }
                 }
@@ -4174,8 +4169,8 @@ private fun BrowseList(
     val db = snapshot?.db
     val projects = db?.projects?.values.orEmpty()
     val folders = db?.folders?.values.orEmpty()
-    var collapsedFolders by remember { mutableStateOf<Set<String>>(emptySet()) }
-    val entries = remember(snapshot, collapsedFolders) {
+    var expandedFolders by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val entries = remember(snapshot, expandedFolders) {
         val open = projects
             .filter { !it.archived && (it.status == "active" || it.status == "on_hold") }
             .sortedBy { it.name.lowercase() }
@@ -4188,7 +4183,7 @@ private fun BrowseList(
             }
             orderedFolders.filter { it.parent == folderId }.forEach { folder ->
                 rows += BrowseEntry.Folder(folder, depth)
-                if (folder.id !in collapsedFolders) {
+                if (folder.id in expandedFolders) {
                     rows += collect(folder.id, depth + 1)
                 }
             }
@@ -4237,12 +4232,12 @@ private fun BrowseList(
                             it.folder == entry.folder.id &&
                                 !it.archived && (it.status == "active" || it.status == "on_hold")
                         }
-                        val collapsed = entry.folder.id in collapsedFolders
+                        val folderExpanded = entry.folder.id in expandedFolders
                         val toggleFolder = {
-                            collapsedFolders = if (collapsed) {
-                                collapsedFolders - entry.folder.id
+                            expandedFolders = if (folderExpanded) {
+                                expandedFolders - entry.folder.id
                             } else {
-                                collapsedFolders + entry.folder.id
+                                expandedFolders + entry.folder.id
                             }
                         }
                         Box(modifier = Modifier.fillMaxWidth().padding(start = (entry.depth * 14).dp)) {
@@ -4260,15 +4255,15 @@ private fun BrowseList(
                                     modifier = Modifier.size(34.dp),
                                 ) {
                                     Icon(
-                                        imageVector = if (collapsed) {
-                                            Icons.Rounded.ChevronRight
-                                        } else {
+                                        imageVector = if (folderExpanded) {
                                             Icons.Rounded.ExpandMore
-                                        },
-                                        contentDescription = if (collapsed) {
-                                            "Expand folder"
                                         } else {
+                                            Icons.Rounded.ChevronRight
+                                        },
+                                        contentDescription = if (folderExpanded) {
                                             "Collapse folder"
+                                        } else {
+                                            "Expand folder"
                                         },
                                         tint = colors.faint,
                                         modifier = Modifier.size(20.dp),

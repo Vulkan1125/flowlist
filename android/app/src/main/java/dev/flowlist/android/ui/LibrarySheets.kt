@@ -170,9 +170,7 @@ fun ProjectEditorSheet(
     var kind by remember(project?.id) { mutableStateOf(project?.kind ?: "parallel") }
     var iconSlug by remember(project?.id) { mutableStateOf(project?.icon ?: "project") }
     var notes by remember(project?.id) { mutableStateOf(project?.notes.orEmpty()) }
-    var noteEditing by remember(project?.id) {
-        mutableStateOf(project?.notes.isNullOrBlank())
-    }
+    var noteEditing by remember(project?.id) { mutableStateOf(false) }
     var reviewDays by remember(project?.id) {
         mutableStateOf((project?.reviewIntervalDays ?: defaultReviewDays).toString())
     }
@@ -229,6 +227,7 @@ fun ProjectEditorSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        modifier = Modifier.flowSheetInsets(),
         sheetState = sheet,
         containerColor = colors.sheet,
         shape = FlowSheetShape,

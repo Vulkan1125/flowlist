@@ -157,6 +157,7 @@ fun SearchSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        modifier = Modifier.flowSheetInsets(),
         sheetState = sheet,
         containerColor = colors.sheet,
         shape = FlowSheetShape,
@@ -419,6 +420,7 @@ fun TagTasksSheet(
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        modifier = Modifier.flowSheetInsets(),
         sheetState = sheet,
         containerColor = colors.sheet,
         shape = FlowSheetShape,

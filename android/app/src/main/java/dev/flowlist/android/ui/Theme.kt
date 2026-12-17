@@ -5,7 +5,12 @@ import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -329,6 +334,12 @@ val FlowCardShape = RoundedCornerShape(24.dp)
 val FlowSmallCardShape = RoundedCornerShape(18.dp)
 val FlowFieldShape = RoundedCornerShape(16.dp)
 val FlowSheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+val FlowDialogShape = RoundedCornerShape(28.dp)
+
+/** Keeps a modal bottom sheet (and its scrolled content) clear of the status bar. */
+@Composable
+fun Modifier.flowSheetInsets(): Modifier =
+    windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
 val FlowFabShape = RoundedCornerShape(20.dp)
 val FlowPillShape = CircleShape
 
@@ -349,7 +360,7 @@ private val flowShapes = Shapes(
     small = RoundedCornerShape(16.dp),
     medium = RoundedCornerShape(20.dp),
     large = FlowCardShape,
-    extraLarge = FlowSheetShape,
+    extraLarge = FlowDialogShape,
 )
 
 private fun blend(from: Color, to: Color, fraction: Float): Color =

@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.FormatBold
 import androidx.compose.material.icons.rounded.FormatItalic
@@ -40,6 +41,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextRange
@@ -48,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 
 /**
  * One notes surface for task and project editors. Existing notes open as a
@@ -67,9 +71,18 @@ fun NoteEditor(
     var field by remember {
         mutableStateOf(TextFieldValue(value, TextRange(value.length)))
     }
+    val focusRequester = remember { FocusRequester() }
+    var focusOnOpen by remember { mutableStateOf(false) }
     LaunchedEffect(value) {
         if (value != field.text) {
             field = TextFieldValue(value, TextRange(value.length))
+        }
+    }
+    LaunchedEffect(editing, focusOnOpen) {
+        if (editing && focusOnOpen) {
+            delay(90)
+            runCatching { focusRequester.requestFocus() }
+            focusOnOpen = false
         }
     }
 
@@ -134,6 +147,38 @@ fun NoteEditor(
             }
         }
         Spacer(modifier = Modifier.height(8.dp))
+        if (!editing && value.isBlank()) {
+            Surface(
+                onClick = {
+                    focusOnOpen = true
+                    onEditingChange(true)
+                },
+                shape = CircleShape,
+                color = colors.field,
+                contentColor = colors.ink,
+                border = BorderStroke(1.dp, colors.hairline.copy(alpha = 0.7f)),
+                tonalElevation = 0.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Add note",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.ink,
+                    )
+                }
+            }
+            return@Column
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -150,6 +195,7 @@ fun NoteEditor(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .focusRequester(focusRequester)
                         .heightIn(min = 86.dp),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(
                         fontSize = 15.sp,
