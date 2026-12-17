@@ -103,16 +103,20 @@ The core builder also reads `ANDROID_NDK_HOME`, `ANDROID_HOME` or
   around the drag handle, Today appears only after picking a date other than
   today, day markers are dots instead of counts, and past-week paging works;
   Agenda day headers drop count badges and single-group labels. Forecast
-  filters live in one sheet with Planned, Due dates only and (when calendar
-  access is granted) Calendar events; Planned stays visible but disabled while
-  Due only is on and Reset filters applies atomically. Bottom dock press tint
-  matches the selected icon pill exactly. Saved perspective menus include Pin
-  to top / Unpin from top. View options use Sort / Group / Priority dropdown
-  rows, and the Forecast filter trigger is an icon-only funnel circle with an
-  active tint. The New task FAB only collapses when scroll is actually
-  consumed, so non-scrollable lists never resize it. Sheets stay below the
-  status bar; dialogs have all-round corners; icon-tile drawer; tinted
-  canvas/raised card surfaces with full wallpaper dynamic-colour roles.
+  filters (Planned dates, Due dates only and, when calendar access is granted,
+  Calendar events) live in the top-right View options sheet under a Forecast
+  section; Planned stays visible but disabled while Due only is on and Reset
+  view options applies atomically. Inbox zero and Nothing due today use soft
+  editorial illustrations directly on the canvas — paper pods with a yellow
+  butterfly, and an open paper tray with a coral paper plane — with ink
+  linework and scattered dots instead of boxed doodle tiles. Bottom dock press
+  tint matches the selected icon pill exactly. Saved perspective menus include
+  Pin to top / Unpin from top. View options use compact Sort / Group / Priority
+  dropdown rows, and the shared dropdown selector/menu is slim (38dp rows,
+  36dp content-width menu items). The New task FAB only collapses when scroll
+  is actually consumed, so non-scrollable lists never resize it. Sheets stay
+  below the status bar; dialogs have all-round corners; icon-tile drawer;
+  tinted canvas/raised card surfaces with full wallpaper dynamic-colour roles.
 - Task and project editors use dropdown selector rows (Repeat, Priority,
   Subtask mode, Folder, Type, Status), single Add attachment / Add reminder
   menus, and a primary Save with a More overflow for Convert to project, Move

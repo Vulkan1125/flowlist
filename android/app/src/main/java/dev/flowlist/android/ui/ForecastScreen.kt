@@ -101,10 +101,6 @@ fun ForecastScreen(
     availableOnly: Boolean = false,
     dueOnly: Boolean = false,
     planned: Boolean = true,
-    onDueOnlyChange: (Boolean) -> Unit = {},
-    onPlannedChange: (Boolean) -> Unit = {},
-    onCalendarEventsChange: (Boolean) -> Unit = {},
-    onResetFilters: (Boolean) -> Unit = {},
     onViewChange: (String) -> Unit,
     snapshot: Snapshot?,
     weekStartsMonday: Boolean,
@@ -123,14 +119,12 @@ fun ForecastScreen(
     val today = LocalDate.now()
     var selectedKey by rememberSaveable { mutableStateOf(today.toString()) }
     var expanded by rememberSaveable { mutableStateOf(false) }
-    var showFilters by rememberSaveable { mutableStateOf(false) }
     val selected = LocalDate.parse(selectedKey)
     val month = YearMonth.from(selected)
     val dayFormatter = remember { DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault()) }
     val context = LocalContext.current
     var calendarRefresh by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { calendarRefresh += 1 }
-    val calendarAvailable = PhoneCalendarStore.hasPermission(context)
 
     val visibleIds = remember(snapshot, priority, availableOnly) {
         val db = snapshot?.db ?: return@remember emptySet<String>()
@@ -207,18 +201,6 @@ fun ForecastScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        val filtersActive = dueOnly || !planned || (calendarAvailable && calendarEvents)
-        val filterDescription = when {
-            dueOnly && calendarAvailable && calendarEvents ->
-                "Forecast filters: due dates only, calendar events on"
-            dueOnly -> "Forecast filters: due dates only"
-            !planned && calendarAvailable && calendarEvents ->
-                "Forecast filters: planned dates off, calendar events on"
-            !planned -> "Forecast filters: planned dates off"
-            calendarAvailable && calendarEvents ->
-                "Forecast filters: calendar events on"
-            else -> "Forecast filters"
-        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -235,32 +217,6 @@ fun ForecastScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     SegmentPill("Month", monthMode) { onViewChange("month") }
                     SegmentPill("Agenda", !monthMode) { onViewChange("agenda") }
-                }
-            }
-            Spacer(modifier = Modifier.weight(1f))
-            Surface(
-                onClick = { showFilters = true },
-                modifier = Modifier.size(40.dp),
-                shape = CircleShape,
-                color = if (filtersActive) colors.accent.copy(alpha = 0.13f) else colors.card,
-                contentColor = if (filtersActive) colors.accent else colors.ink,
-                border = BorderStroke(
-                    1.dp,
-                    if (filtersActive) {
-                        colors.accent.copy(alpha = 0.35f)
-                    } else {
-                        colors.hairline.copy(alpha = 0.85f)
-                    },
-                ),
-                tonalElevation = 0.dp,
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.FilterAlt,
-                        contentDescription = filterDescription,
-                        tint = if (filtersActive) colors.accent else colors.ink,
-                        modifier = Modifier.size(19.dp),
-                    )
                 }
             }
         }
@@ -391,171 +347,6 @@ fun ForecastScreen(
                 }
             }
         }
-    }
-    if (showFilters) {
-        ForecastFiltersSheet(
-            planned = planned,
-            dueOnly = dueOnly,
-            calendarAvailable = calendarAvailable,
-            calendarEvents = calendarEvents,
-            onPlannedChange = onPlannedChange,
-            onDueOnlyChange = onDueOnlyChange,
-            onCalendarEventsChange = onCalendarEventsChange,
-            onResetFilters = { onResetFilters(calendarAvailable && calendarEvents) },
-            onDismiss = { showFilters = false },
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ForecastFiltersSheet(
-    planned: Boolean,
-    dueOnly: Boolean,
-    calendarAvailable: Boolean,
-    calendarEvents: Boolean,
-    onPlannedChange: (Boolean) -> Unit,
-    onDueOnlyChange: (Boolean) -> Unit,
-    onCalendarEventsChange: (Boolean) -> Unit,
-    onResetFilters: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val colors = flow
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.flowSheetInsets(),
-        sheetState = sheet,
-        containerColor = colors.sheet,
-        shape = FlowSheetShape,
-        dragHandle = { SheetHandle() },
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 22.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "FILTERS",
-                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.1.sp),
-                        color = colors.accent,
-                    )
-                    Text(
-                        text = "Forecast dates",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = colors.ink,
-                    )
-                }
-                Surface(
-                    onClick = onDismiss,
-                    modifier = Modifier.size(40.dp),
-                    shape = CircleShape,
-                    color = colors.field,
-                    contentColor = colors.ink,
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close filters",
-                            tint = colors.ink,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(14.dp))
-            FilterToggleRow(
-                title = "Planned dates",
-                body = if (dueOnly) {
-                    "Not used while due dates only is on"
-                } else {
-                    "Include tasks planned for a date"
-                },
-                checked = planned,
-                enabled = !dueOnly,
-                onCheckedChange = onPlannedChange,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            FilterToggleRow(
-                title = "Due dates only",
-                body = "Only show tasks with a due date",
-                checked = dueOnly,
-                enabled = true,
-                onCheckedChange = onDueOnlyChange,
-            )
-            if (calendarAvailable) {
-                Spacer(modifier = Modifier.height(8.dp))
-                FilterToggleRow(
-                    title = "Calendar events",
-                    body = "Show phone calendar dates on Forecast",
-                    checked = calendarEvents,
-                    enabled = true,
-                    onCheckedChange = onCalendarEventsChange,
-                )
-            }
-            if (dueOnly || !planned || (calendarAvailable && calendarEvents)) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Reset filters",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.accent,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable(onClick = onResetFilters)
-                        .padding(horizontal = 10.dp, vertical = 10.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun FilterToggleRow(
-    title: String,
-    body: String,
-    checked: Boolean,
-    enabled: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    val colors = flow
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(if (enabled) colors.field else colors.field.copy(alpha = 0.55f))
-            .clickable(enabled = enabled) { onCheckedChange(!checked) }
-            .padding(horizontal = 14.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = if (enabled) colors.ink else colors.faint,
-            )
-            Text(
-                text = body,
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.faint,
-            )
-        }
-        Spacer(modifier = Modifier.width(10.dp))
-        Switch(
-            checked = checked,
-            onCheckedChange = null,
-            enabled = enabled,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = colors.onAccent,
-                checkedTrackColor = colors.accent,
-                uncheckedThumbColor = colors.faint,
-                uncheckedTrackColor = colors.sheet,
-                uncheckedBorderColor = colors.hairline,
-            ),
-        )
     }
 }
 
@@ -1058,33 +849,6 @@ private fun SegmentPill(label: String, selected: Boolean, onClick: () -> Unit) {
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.W600,
             color = if (selected) colors.onAccent else colors.faint,
-        )
-    }
-}
-
-@Composable
-private fun FilterPill(label: String, selected: Boolean, onClick: () -> Unit) {
-    val colors = flow
-    Box(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(if (selected) colors.accent else colors.card)
-            .border(
-                1.dp,
-                if (selected) Color.Transparent else colors.hairline.copy(alpha = 0.85f),
-                CircleShape,
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.W600,
-            color = if (selected) colors.onAccent else colors.ink,
-            maxLines = 1,
-            softWrap = false,
         )
     }
 }

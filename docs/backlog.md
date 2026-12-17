@@ -447,11 +447,11 @@ while CI owns build and test.
       Focus card and clean section labels. Library projects are compact rows
       (38dp icon tile, one metadata line; progress bars stay on the project
       page) with folders collapsed by default. Forecast is kept quiet: the
-      top row is just the Month/Agenda switch and one Filters button opening
-      a small sheet with Planned dates, Due dates only and — only when
-      calendar access is granted — Calendar events (Planned stays visible but
-      disabled with an explanation while Due only is on, and Reset filters is
-      applied atomically). The tonal calendar card has previous/next arrows
+      top row is just the Month/Agenda switch; Planned dates, Due dates only
+      and (only when calendar access is granted) Calendar events live in the
+      top-right View options sheet under a Forecast section (Planned stays
+      visible but disabled with an explanation while Due only is on, and Reset
+      view options applies all changes atomically). The tonal calendar card has previous/next arrows
       flanking the month title (weeks when collapsed, months when expanded),
       plain-text Show week/Show month around the drag handle, dots instead of
       day counts, a simple filled selected day with no count, and one spring
@@ -463,9 +463,13 @@ while CI owns build and test.
       Bottom dock press feedback uses the same tonal icon pill as the selected
       state instead of a mismatched ripple, and saved perspective overflow
       menus include direct Pin to top / Unpin from top actions alongside the
-      editor switch. The Forecast filter trigger is an icon-only funnel circle
-      with active tint. View options use Sort / Group / Priority dropdown rows
-      instead of pill grids. The New task FAB shrinks to a round `+` only when
+      editor switch. View options use compact Sort / Group / Priority dropdown
+      rows instead of pill grids, and the shared dropdown field/menu is slim
+      (38dp rows and 36dp content-width menu items). The Inbox zero and Today
+      empty states use soft editorial illustrations directly on the canvas
+      (paper pods with a yellow butterfly; an open paper tray with a coral
+      paper plane) with ink linework and scattered dots instead of boxed doodle
+      tiles. The New task FAB shrinks to a round `+` only when
       the list actually consumes downward scroll (non-scrollable views keep it
       extended) and returns to extended on consumed upward scroll or view
       changes. Estimate values display as `45m`, `1h 30m`,

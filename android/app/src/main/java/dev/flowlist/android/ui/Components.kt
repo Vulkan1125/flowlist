@@ -737,6 +737,7 @@ fun EmptyState(
     title: String,
     body: String,
     modifier: Modifier = Modifier,
+    framed: Boolean = true,
     doodle: @Composable () -> Unit,
 ) {
     val colors = flow
@@ -746,16 +747,27 @@ fun EmptyState(
             .padding(horizontal = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            modifier = Modifier
-                .size(152.dp)
-                .clip(RoundedCornerShape(44.dp))
-                .background(colors.card),
-            contentAlignment = Alignment.Center,
-        ) {
-            doodle()
+        if (framed) {
+            Box(
+                modifier = Modifier
+                    .size(152.dp)
+                    .clip(RoundedCornerShape(44.dp))
+                    .background(colors.card),
+                contentAlignment = Alignment.Center,
+            ) {
+                doodle()
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(154.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                doodle()
+            }
         }
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(if (framed) 18.dp else 8.dp))
         Text(
             text = title,
             style = MaterialTheme.typography.titleLarge,
