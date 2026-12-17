@@ -142,6 +142,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -154,6 +155,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.ui.unit.sp
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import dev.flowlist.android.data.PhoneCalendarStore
 import dev.flowlist.android.data.AppPreferences
 import dev.flowlist.android.data.AppState
 import dev.flowlist.android.data.Db
@@ -1160,6 +1162,10 @@ fun MainScreen(
                         activeMore == MoreView.Priorities
                     )) ||
                 (activeMore == null && (tab == Tab.Inbox || tab == Tab.Today || tab == Tab.Forecast))
+            val forecastActive = activeProject == null &&
+                activeSaved == null &&
+                activeMore == null &&
+                tab == Tab.Forecast
             if (!(tab == Tab.Settings && settingsSection != null)) {
             Header(
                 title = activeProject?.name ?: activeSaved?.name ?: activeMore?.label ?: tab.label,
@@ -1220,6 +1226,30 @@ fun MainScreen(
                 } else {
                     null
                 },
+                plannedDates = preferences.forecastPlanned,
+                onPlannedDatesChange = if (forecastActive) {
+                    { enabled ->
+                        onPreferencesChange(preferences.copy(forecastPlanned = enabled))
+                    }
+                } else {
+                    null
+                },
+                forecastDueOnly = preferences.forecastDueOnly,
+                onForecastDueOnlyChange = if (forecastActive) {
+                    { enabled ->
+                        onPreferencesChange(preferences.copy(forecastDueOnly = enabled))
+                    }
+                } else {
+                    null
+                },
+                calendarEvents = preferences.calendarEvents,
+                onCalendarEventsChange = if (forecastActive) {
+                    { enabled ->
+                        onPreferencesChange(preferences.copy(calendarEvents = enabled))
+                    }
+                } else {
+                    null
+                },
                 onResetOptions = {
                     var next = preferences
                     if (activeProject != null) {
@@ -1232,6 +1262,13 @@ fun MainScreen(
                         if (filtersApply) {
                             next = next.withAvailable(sortKey, false).withPriority(sortKey, "all")
                         }
+                    }
+                    if (forecastActive) {
+                        next = next.copy(
+                            forecastPlanned = true,
+                            forecastDueOnly = false,
+                            calendarEvents = false,
+                        )
                     }
                     onPreferencesChange(next)
                 },
@@ -1406,28 +1443,6 @@ fun MainScreen(
                     availableOnly = viewAvailable,
                     dueOnly = preferences.forecastDueOnly,
                     planned = preferences.forecastPlanned,
-                    onDueOnlyChange = {
-                        onPreferencesChange(preferences.copy(forecastDueOnly = it))
-                    },
-                    onPlannedChange = {
-                        onPreferencesChange(preferences.copy(forecastPlanned = it))
-                    },
-                    onCalendarEventsChange = {
-                        onPreferencesChange(preferences.copy(calendarEvents = it))
-                    },
-                    onResetFilters = { resetCalendar ->
-                        onPreferencesChange(
-                            preferences.copy(
-                                forecastPlanned = true,
-                                forecastDueOnly = false,
-                                calendarEvents = if (resetCalendar) {
-                                    false
-                                } else {
-                                    preferences.calendarEvents
-                                },
-                            ),
-                        )
-                    },
                     onViewChange = { onPreferencesChange(preferences.copy(forecastView = it)) },
                     snapshot = snapshot,
                     weekStartsMonday = preferences.weekStartsMonday,
@@ -3426,6 +3441,13 @@ private fun ViewOptionsSheet(
     onAvailable: ((Boolean) -> Unit)?,
     priority: String,
     onPriority: ((String) -> Unit)?,
+    plannedDates: Boolean,
+    onPlannedDatesChange: ((Boolean) -> Unit)?,
+    forecastDueOnly: Boolean,
+    onForecastDueOnlyChange: ((Boolean) -> Unit)?,
+    calendarAvailable: Boolean,
+    calendarEvents: Boolean,
+    onCalendarEventsChange: ((Boolean) -> Unit)?,
     selecting: Boolean,
     onSelect: (() -> Unit)?,
     hasActive: Boolean,
@@ -3545,42 +3567,58 @@ private fun ViewOptionsSheet(
                     ),
                 )
             }
-            if (onAvailable != null) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(colors.field)
-                        .clickable { onAvailable(!available) }
-                        .padding(horizontal = 12.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Available only",
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.W600),
-                            color = colors.ink,
-                        )
-                        Text(
-                            text = "Hide blocked, deferred and completed tasks",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.faint,
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Switch(
-                        checked = available,
-                        onCheckedChange = null,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = colors.onAccent,
-                            checkedTrackColor = colors.accent,
-                            uncheckedThumbColor = colors.faint,
-                            uncheckedTrackColor = colors.sheet,
-                            uncheckedBorderColor = colors.hairline,
-                        ),
+            if (onPlannedDatesChange != null || onForecastDueOnlyChange != null ||
+                (onCalendarEventsChange != null && calendarAvailable)
+            ) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "Forecast",
+                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = colors.faint,
+                    modifier = Modifier.padding(start = 2.dp, bottom = 6.dp),
+                )
+                if (onPlannedDatesChange != null) {
+                    ViewToggleRow(
+                        title = "Planned dates",
+                        body = if (forecastDueOnly) {
+                            "Not used while due dates only is on"
+                        } else {
+                            "Include tasks planned for a date"
+                        },
+                        checked = plannedDates,
+                        enabled = !forecastDueOnly,
+                        onCheckedChange = onPlannedDatesChange,
                     )
                 }
+                if (onForecastDueOnlyChange != null) {
+                    ViewToggleRow(
+                        title = "Due dates only",
+                        body = "Only show tasks with a due date",
+                        checked = forecastDueOnly,
+                        enabled = true,
+                        onCheckedChange = onForecastDueOnlyChange,
+                    )
+                }
+                if (onCalendarEventsChange != null && calendarAvailable) {
+                    ViewToggleRow(
+                        title = "Calendar events",
+                        body = "Show phone calendar dates on Forecast",
+                        checked = calendarEvents,
+                        enabled = true,
+                        onCheckedChange = onCalendarEventsChange,
+                    )
+                }
+            }
+            if (onAvailable != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                ViewToggleRow(
+                    title = "Available only",
+                    body = "Hide blocked, deferred and completed tasks",
+                    checked = available,
+                    enabled = true,
+                    onCheckedChange = onAvailable,
+                )
             }
             if (onSelect != null) {
                 Spacer(modifier = Modifier.height(18.dp))
@@ -3640,6 +3678,60 @@ private fun ViewOptionsSheet(
 }
 
 @Composable
+private fun ViewToggleRow(
+    title: String,
+    body: String,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val colors = flow
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (enabled) colors.field else colors.field.copy(alpha = 0.55f))
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = if (enabled) colors.ink else colors.faint,
+            )
+            Text(
+                text = body,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                ),
+                color = colors.faint,
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            enabled = enabled,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = colors.onAccent,
+                checkedTrackColor = colors.accent,
+                uncheckedThumbColor = colors.faint,
+                uncheckedTrackColor = colors.sheet,
+                uncheckedBorderColor = colors.hairline,
+            ),
+        )
+    }
+}
+
+@Composable
 private fun Header(
     title: String,
     subtitle: String,
@@ -3654,6 +3746,12 @@ private fun Header(
     onAvailable: ((Boolean) -> Unit)? = null,
     priority: String = "all",
     onPriority: ((String) -> Unit)? = null,
+    plannedDates: Boolean = true,
+    onPlannedDatesChange: ((Boolean) -> Unit)? = null,
+    forecastDueOnly: Boolean = false,
+    onForecastDueOnlyChange: ((Boolean) -> Unit)? = null,
+    calendarEvents: Boolean = false,
+    onCalendarEventsChange: ((Boolean) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     selecting: Boolean = false,
     onSelect: (() -> Unit)? = null,
@@ -3662,8 +3760,13 @@ private fun Header(
 ) {
     var viewSheet by remember { mutableStateOf(false) }
     val colors = flow
+    val context = LocalContext.current
+    val calendarAvailable = onCalendarEventsChange != null &&
+        PhoneCalendarStore.hasPermission(context)
     val hasOptions = onSort != null || onGroup != null || onAvailable != null ||
-        onPriority != null || onSelect != null
+        onPriority != null || onSelect != null ||
+        onPlannedDatesChange != null || onForecastDueOnlyChange != null ||
+        onCalendarEventsChange != null
     val activeParts = buildList {
         if (onSort != null && sort != "manual") add("Sort · ${sortOptionLabel(sort)}")
         if (onGroup != null && group != "none") {
@@ -3672,6 +3775,11 @@ private fun Header(
         if (onAvailable != null && available) add("Available")
         if (onPriority != null && priority != "all") {
             add("Priority · " + priority.replaceFirstChar { it.uppercase() })
+        }
+        if (onPlannedDatesChange != null && !plannedDates) add("Planned off")
+        if (onForecastDueOnlyChange != null && forecastDueOnly) add("Due only")
+        if (onCalendarEventsChange != null && calendarAvailable && calendarEvents) {
+            add("Calendar on")
         }
     }
     val activeSummary = activeParts.joinToString(" · ")
@@ -3866,6 +3974,13 @@ private fun Header(
             onAvailable = onAvailable,
             priority = priority,
             onPriority = onPriority,
+            plannedDates = plannedDates,
+            onPlannedDatesChange = onPlannedDatesChange,
+            forecastDueOnly = forecastDueOnly,
+            onForecastDueOnlyChange = onForecastDueOnlyChange,
+            calendarAvailable = calendarAvailable,
+            calendarEvents = calendarEvents,
+            onCalendarEventsChange = onCalendarEventsChange,
             selecting = selecting,
             onSelect = onSelect,
             hasActive = hasActive,
@@ -4007,7 +4122,8 @@ private fun InboxList(
                     EmptyState(
                         title = "Inbox zero",
                         body = "A clean slate. Capture something and it lands here until you give it a date or project.",
-                        doodle = { InboxDoodle() },
+                        framed = false,
+                        doodle = { InboxIllustration() },
                     )
                 }
             }
@@ -4077,7 +4193,8 @@ private fun TodayList(
                     EmptyState(
                         title = "Nothing due today",
                         body = "Enjoy the quiet, or look ahead in Forecast.",
-                        doodle = { TodayDoodle() },
+                        framed = false,
+                        doodle = { TodayIllustration() },
                     )
                 }
             }

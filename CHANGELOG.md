@@ -64,18 +64,23 @@
   today and appears in accent only after another date is picked. Agenda day
   headers drop their count badges and only show Calendar/Projects/Tasks labels
   when a day mixes groups. Forecast filters (Planned dates, Due dates only and
-  — only when calendar access is granted — Calendar events) live behind one
-  subtle Filters button and sheet; when Due dates only is on, Planned stays
-  visible but disabled with an explanation instead of vanishing, and an atomic
-  Reset action restores all filters; the Forecast filter trigger is a quiet
-  circular funnel icon that tints when filters are active. Bottom dock press
-  feedback uses the same tonal icon pill as the selected item instead of a
-  mismatched ripple. Saved perspectives gain a direct Pin to top / Unpin from
-  top action in their overflow menu (the Pin switch also remains in the
-  editor). View options use Sort, Group and Priority dropdown rows instead of
-  pill grids. The New task FAB collapses to a round `+` only when the list
-  actually consumes downward scroll (so non-scrollable views do not resize it)
-  and returns to `+ New task` on consumed upward scroll or view changes. Task and project editors trade walls of pills and
+  — only when calendar access is granted — Calendar events) live in the
+  top-right View options sheet under a Forecast section; when Due dates only
+  is on, Planned stays visible but disabled with an explanation instead of
+  vanishing, and Reset view options restores them atomically. Inbox zero and
+  Nothing due today now use soft editorial illustrations directly on the
+  canvas — cream/sage paper pods with a yellow butterfly, and an open paper
+  tray with a coral paper plane — with ink linework and scattered colour dots
+  instead of boxed doodle tiles. Bottom dock press feedback uses the same
+  tonal icon pill as the selected item instead of a mismatched ripple. Saved
+  perspectives gain a direct Pin to top / Unpin from top action in their
+  overflow menu (the Pin switch also remains in the editor). View options use
+  compact Sort, Group and Priority dropdown rows instead of pill grids; the
+  shared dropdown selector/menu is slimmer (38dp rows, 36dp content-width menu
+  items) across every editor sheet. The New task FAB collapses to a round `+`
+  only when the list actually consumes downward scroll (so non-scrollable
+  views do not resize it) and returns to `+ New task` on consumed upward
+  scroll or view changes. Task and project editors trade walls of pills and
   stacked bottom buttons for single-row dropdown selectors (Repeat, Priority,
   Subtask mode, Folder, Type, Status), one Add attachment and one Add reminder
   menu row, and a primary Save with a More overflow for Convert to project,
