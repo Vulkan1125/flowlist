@@ -112,10 +112,12 @@ The core builder also reads `ANDROID_NDK_HOME`, `ANDROID_HOME` or
   and pencil (the sun turns into a crescent moon with stars in dark mode), and
   an open paper tray with a coral paper plane — with ink linework and scattered
   dots. Forecast, Browse, Flagged, Review, Completed, Archive, Tags, Nearby and
-  Attachments empty states use the same editorial family (desk calendar,
-  folder stack, pennant in a pot, hourglass, stamped check sheet, storage box,
-  paper tags, folded map with pin, clipped note with photo); Trash, Changed and
-  Priorities stay quiet text. Bottom dock press
+  Attachments empty states use the same editorial family and are centred in
+  the view (desk calendar, folder stack, pennant on a hill, hourglass, stamped
+  check sheet, storage box, paper tags, folded map with pin, envelope with
+  photo and coral paperclip); Trash, Changed and Priorities stay quiet text.
+  Archive and Trash swipe rows use opaque cards and only reveal actions while
+  swiping. Bottom dock press
   tint matches the selected icon pill exactly. Saved perspective menus include
   Pin to top / Unpin from top. View options use compact Sort / Group / Priority
   dropdown rows, and the shared dropdown selector/menu is slim (38dp rows,

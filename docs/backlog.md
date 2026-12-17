@@ -471,11 +471,13 @@ while CI owns build and test.
       notebook, mug on a coaster, plant and pencil, switching its sun for a
       crescent moon and stars in dark mode; an open paper tray with a coral
       paper plane). Forecast (desk calendar), Browse (folder stack), Flagged
-      (pennant in a pot), Review (hourglass), Completed (stamped check sheet),
-      Archive (storage box), Tags (paper tags with coral string), Nearby
-      (folded map with pin) and Attachments (clipped note with photo) share
-      the same editorial ink-and-fill art; Trash, Changed and Priorities stay
-      quiet text. The New task FAB shrinks to a round `+` only when
+      (pennant on a hill), Review (hourglass), Completed (stamped check
+      sheet), Archive (storage box), Tags (paper tags with coral string),
+      Nearby (folded map with pin) and Attachments (envelope with photo and
+      coral paperclip) share the same editorial ink-and-fill art and are
+      vertically centred like Inbox/Today; Trash, Changed and Priorities stay
+      quiet text. Archive and Trash swipe rows use opaque card surfaces with
+      actions only visible during swipes. The New task FAB shrinks to a round `+` only when
       the list actually consumes downward scroll (non-scrollable views keep it
       extended) and returns to extended on consumed upward scroll or view
       changes. Estimate values display as `45m`, `1h 30m`,
