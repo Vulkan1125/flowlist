@@ -75,10 +75,13 @@
   paper tray with a coral paper plane — with ink linework and scattered colour
   dots instead of boxed doodle tiles. Forecast, Browse, Flagged, Review,
   Completed, Archive, Tags, Nearby and Attachments empty states join the same
-  editorial art family (desk calendar, folder stack, pennant in a pot,
-  hourglass, stamped check sheet, storage box, paper tags with coral string,
-  folded map with pin and a clipped note with photo); Trash, Changed and
-  Priorities stay quiet text. Bottom dock press feedback uses the same
+  editorial art family and sit centred in the view like Inbox and Today: desk
+  calendar, folder stack, pennant on a little hill, hourglass, stamped check
+  sheet, storage box, paper tags with coral string, folded map with pin, and
+  an envelope holding a photo with a coral paperclip. Trash, Changed and
+  Priorities stay quiet text. Archive and Trash swipe rows now use opaque card
+  surfaces with actions shown only while swiping, fixing the red/see-through
+  Archive list. Bottom dock press feedback uses the same
   tonal icon pill as the selected item instead of a mismatched ripple. Saved
   perspectives gain a direct Pin to top / Unpin from top action in their
   overflow menu (the Pin switch also remains in the editor). View options use

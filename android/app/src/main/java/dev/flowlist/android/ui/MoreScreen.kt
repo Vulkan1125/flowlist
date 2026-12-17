@@ -72,6 +72,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -284,33 +285,40 @@ private fun TrashRow(
     }
     SwipeToDismissBox(
         state = state,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 2.dp)
+            .clip(FlowSmallCardShape),
         enableDismissFromStartToEnd = true,
         enableDismissFromEndToStart = true,
         backgroundContent = {
-            val start = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
-            val restores = if (start) restoreRight else !restoreRight
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(if (restores) colors.success else colors.danger)
-                    .padding(horizontal = 24.dp),
-                contentAlignment = if (start) Alignment.CenterStart else Alignment.CenterEnd,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+            val direction = state.dismissDirection
+            if (direction != SwipeToDismissBoxValue.Settled) {
+                val start = direction == SwipeToDismissBoxValue.StartToEnd
+                val restores = if (start) restoreRight else !restoreRight
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(if (restores) colors.success else colors.danger)
+                        .padding(horizontal = 24.dp),
+                    contentAlignment = if (start) Alignment.CenterStart else Alignment.CenterEnd,
                 ) {
-                    Icon(
-                        imageVector = if (restores) Icons.Rounded.Undo else Icons.Outlined.Delete,
-                        contentDescription = if (restores) "Restore" else "Delete",
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Text(
-                        text = if (restores) "Restore" else "Delete",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color.White,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (restores) Icons.Rounded.Undo else Icons.Outlined.Delete,
+                            contentDescription = if (restores) "Restore" else "Delete",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = if (restores) "Restore" else "Delete",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                        )
+                    }
                 }
             }
         },
@@ -341,10 +349,14 @@ private fun TrashContent(
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                if (selected) colors.accent.copy(alpha = 0.10f) else Color.Transparent,
+                if (selected) {
+                    colors.accent.copy(alpha = 0.10f).compositeOver(colors.background)
+                } else {
+                    colors.background
+                },
             )
             .clickable(enabled = selection != null, onClick = onSelect)
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (selection != null) {
@@ -455,32 +467,39 @@ private fun ArchiveProjectRow(
     )
     SwipeToDismissBox(
         state = state,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 3.dp)
+            .clip(FlowSmallCardShape),
         enableDismissFromStartToEnd = restoreLabel != null,
         enableDismissFromEndToStart = true,
         backgroundContent = {
-            val start = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(if (start) colors.success else colors.danger)
-                    .padding(horizontal = 24.dp),
-                contentAlignment = if (start) Alignment.CenterStart else Alignment.CenterEnd,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+            val direction = state.dismissDirection
+            if (direction != SwipeToDismissBoxValue.Settled) {
+                val start = direction == SwipeToDismissBoxValue.StartToEnd
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(if (start) colors.success else colors.danger)
+                        .padding(horizontal = 20.dp),
+                    contentAlignment = if (start) Alignment.CenterStart else Alignment.CenterEnd,
                 ) {
-                    Icon(
-                        imageVector = if (start) Icons.Rounded.Undo else Icons.Outlined.Delete,
-                        contentDescription = if (start) currentRestoreLabel else "Delete",
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Text(
-                        text = if (start) currentRestoreLabel.orEmpty() else "Delete",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color.White,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (start) Icons.Rounded.Undo else Icons.Outlined.Delete,
+                            contentDescription = if (start) currentRestoreLabel else "Delete",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = if (start) currentRestoreLabel.orEmpty() else "Delete",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                        )
+                    }
                 }
             }
         },
@@ -518,16 +537,16 @@ private fun ArchiveProjectContent(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color.Transparent)
+            .background(colors.card)
             .clickable { onOpen() }
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(start = 12.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
                 .size(38.dp)
                 .clip(RoundedCornerShape(13.dp))
-                .background(colors.card),
+                .background(colors.field),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -537,7 +556,7 @@ private fun ArchiveProjectContent(
                 modifier = Modifier.size(19.dp),
             )
         }
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(11.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 project.name,
@@ -643,11 +662,16 @@ fun MoreDestination(
             view == MoreView.Review -> LazyColumn {
                 if (db.reviewProjects().isEmpty()) {
                     item(key = "review-empty") {
-                        SpotEmptyState(
-                            title = "Nothing to review",
-                            body = "Projects due for review will appear here.",
-                            art = { ReviewIllustration() },
-                        )
+                        Box(
+                            modifier = Modifier.fillParentMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SpotEmptyState(
+                                title = "Nothing to review",
+                                body = "Projects due for review will appear here.",
+                                art = { ReviewIllustration() },
+                            )
+                        }
                     }
                 }
                 items(db.reviewProjects(), key = { it.id }) { project ->
@@ -706,11 +730,16 @@ fun MoreDestination(
             view == MoreView.Archive -> LazyColumn {
                 if (db.archivedProjects().isEmpty()) {
                     item(key = "archive-empty") {
-                        SpotEmptyState(
-                            title = "Nothing archived",
-                            body = "Archived projects will wait here.",
-                            art = { ArchiveIllustration() },
-                        )
+                        Box(
+                            modifier = Modifier.fillParentMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SpotEmptyState(
+                                title = "Nothing archived",
+                                body = "Archived projects will wait here.",
+                                art = { ArchiveIllustration() },
+                            )
+                        }
                     }
                 }
                 items(db.archivedProjects(), key = { it.id }) { project ->
@@ -765,44 +794,17 @@ fun MoreDestination(
                 }
             }
             view == MoreView.Nearby -> NearbyList(db, onOpenTag)
-            view == MoreView.Tags -> LazyColumn(
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                item(key = "new-tag") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(FlowSmallCardShape)
-                            .background(colors.card)
-                            .clickable(onClick = onNewTag)
-                            .padding(horizontal = 14.dp, vertical = 13.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+            view == MoreView.Tags -> if (db.tags.isEmpty()) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(colors.accent.copy(alpha = 0.12f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = null,
-                                tint = colors.accent,
-                                modifier = Modifier.size(19.dp),
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = "New tag",
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                            color = colors.ink,
-                        )
+                        NewTagRowCard(onNewTag)
                     }
-                }
-                if (db.tags.isEmpty()) {
-                    item(key = "tags-empty") {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         SpotEmptyState(
                             title = "No tags yet",
                             body = "Add tags to group tasks across projects.",
@@ -810,89 +812,96 @@ fun MoreDestination(
                         )
                     }
                 }
-                items(
-                    db.tags.values.sortedWith(
-                        compareByDescending<TagDto> { tagValue ->
-                            db.tagUsageCount(tagValue.id)
-                        }.thenBy { it.name.lowercase() },
-                    ),
-                    key = { it.id },
-                ) { item ->
-                    var menu by remember { mutableStateOf(false) }
-                    val count = db.tagUsageCount(item.id)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(FlowSmallCardShape)
-                            .background(colors.card),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    item(key = "new-tag") { NewTagRowCard(onNewTag) }
+                    items(
+                        db.tags.values.sortedWith(
+                            compareByDescending<TagDto> { tagValue ->
+                                db.tagUsageCount(tagValue.id)
+                            }.thenBy { it.name.lowercase() },
+                        ),
+                        key = { it.id },
+                    ) { item ->
+                        var menu by remember { mutableStateOf(false) }
+                        val count = db.tagUsageCount(item.id)
                         Row(
                             modifier = Modifier
-                                .weight(1f)
-                                .clickable { tag = item }
-                                .padding(start = 16.dp, top = 13.dp, bottom = 13.dp),
+                                .fillMaxWidth()
+                                .clip(FlowSmallCardShape)
+                                .background(colors.card),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                "#${item.name}",
-                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                                color = if (db.tagIsBlocked(item.id)) colors.faint else colors.ink,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (item.status != "available") {
-                                Text(
-                                    tagStatusLabel(item.status),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.warning,
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                            }
-                            Box(
+                            Row(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(colors.field)
-                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                                    .weight(1f)
+                                    .clickable { tag = item }
+                                    .padding(start = 16.dp, top = 13.dp, bottom = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    "$count",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.faint,
+                                    "#${item.name}",
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                    color = if (db.tagIsBlocked(item.id)) colors.faint else colors.ink,
+                                    modifier = Modifier.weight(1f),
                                 )
+                                if (item.status != "available") {
+                                    Text(
+                                        tagStatusLabel(item.status),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.warning,
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(colors.field)
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        "$count",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.faint,
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(4.dp))
                             }
-                            Spacer(modifier = Modifier.width(4.dp))
-                        }
-                        Box {
-                            IconButton(
-                                onClick = { menu = true },
-                                modifier = Modifier.size(38.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MoreVert,
-                                    contentDescription = "Tag actions",
-                                    tint = colors.faint,
-                                    modifier = Modifier.size(19.dp),
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = menu,
-                                onDismissRequest = { menu = false },
-                                containerColor = colors.raised,
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Edit tag") },
-                                    onClick = {
-                                        menu = false
-                                        onEditTag(item)
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Delete tag", color = colors.danger) },
-                                    onClick = {
-                                        menu = false
-                                        onDeleteTag(item)
-                                    },
-                                )
+                            Box {
+                                IconButton(
+                                    onClick = { menu = true },
+                                    modifier = Modifier.size(38.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MoreVert,
+                                        contentDescription = "Tag actions",
+                                        tint = colors.faint,
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = menu,
+                                    onDismissRequest = { menu = false },
+                                    containerColor = colors.raised,
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Edit tag") },
+                                        onClick = {
+                                            menu = false
+                                            onEditTag(item)
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Delete tag", color = colors.danger) },
+                                        onClick = {
+                                            menu = false
+                                            onDeleteTag(item)
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -938,11 +947,16 @@ fun MoreDestination(
                 )
                 if (attachments.isEmpty()) {
                     item(key = "attachments-empty") {
-                        SpotEmptyState(
-                            title = "No attachments yet",
-                            body = "Files and links attached to tasks will gather here.",
-                            art = { AttachmentsIllustration() },
-                        )
+                        Box(
+                            modifier = Modifier.fillParentMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SpotEmptyState(
+                                title = "No attachments yet",
+                                body = "Files and links attached to tasks will gather here.",
+                                art = { AttachmentsIllustration() },
+                            )
+                        }
                     }
                 }
                 groupSections(db, attachments, group, sort).forEach { section ->
@@ -1026,6 +1040,41 @@ fun MoreDestination(
             },
             dismissButton = { TextButton(onClick = { purgeTarget = null }) { Text("Cancel") } },
             containerColor = colors.sheet,
+        )
+    }
+}
+
+@Composable
+private fun NewTagRowCard(onNewTag: () -> Unit) {
+    val colors = flow
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(FlowSmallCardShape)
+            .background(colors.card)
+            .clickable(onClick = onNewTag)
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.accent.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = null,
+                tint = colors.accent,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = "New tag",
+            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+            color = colors.ink,
         )
     }
 }
@@ -1134,7 +1183,12 @@ private fun TaskList(
         if (tasks.isEmpty()) {
             item(key = "empty") {
                 if (emptyArt != null && emptyTitle != null) {
-                    SpotEmptyState(title = emptyTitle, body = emptyBody, art = emptyArt)
+                    Box(
+                        modifier = Modifier.fillParentMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SpotEmptyState(title = emptyTitle, body = emptyBody, art = emptyArt)
+                    }
                 } else {
                     Text(
                         text = "Nothing here.",
@@ -1184,39 +1238,44 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
     val origin = deviceLocation ?: db.settings.currentLocation
     if (origin == null) {
         val hasPermission = DeviceLocation.hasForeground(context)
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
         ) {
-            SpotEmptyState(
-                title = if (hasPermission) "Finding your location…" else "Location needed",
-                body = if (hasPermission) {
-                    "Your tagged places will appear once the phone finds you."
-                } else {
-                    "Allow location access or set the library location in Settings → Nearby."
-                },
-                art = { NearbyIllustration() },
-            )
-            TextButton(
-                onClick = {
-                    if (hasPermission) {
-                        scope.launch { deviceLocation = DeviceLocation.current(context) }
-                    } else {
-                        requested = true
-                        locationPermission.launch(
-                            arrayOf(
-                                Manifest.permission.ACCESS_FINE_LOCATION,
-                                Manifest.permission.ACCESS_COARSE_LOCATION,
-                            ),
-                        )
-                    }
-                },
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(
-                    text = if (hasPermission) "Try again" else "Use my location",
-                    color = colors.accent,
+                SpotEmptyState(
+                    title = if (hasPermission) "Finding your location…" else "Location needed",
+                    body = if (hasPermission) {
+                        "Your tagged places will appear once the phone finds you."
+                    } else {
+                        "Allow location access or set the library location in Settings → Nearby."
+                    },
+                    art = { NearbyIllustration() },
                 )
+                TextButton(
+                    onClick = {
+                        if (hasPermission) {
+                            scope.launch { deviceLocation = DeviceLocation.current(context) }
+                        } else {
+                            requested = true
+                            locationPermission.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                                ),
+                            )
+                        }
+                    },
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = if (hasPermission) "Try again" else "Use my location",
+                        color = colors.accent,
+                    )
+                }
             }
         }
         return
@@ -1229,11 +1288,16 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
         .filter { (_, km) -> km <= radius }
         .sortedBy { (_, km) -> km }
     if (nearby.isEmpty()) {
-        SpotEmptyState(
-            title = "Nothing nearby",
-            body = "No tagged places within ${radius.toInt()} km.",
-            art = { NearbyIllustration() },
-        )
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
+            SpotEmptyState(
+                title = "Nothing nearby",
+                body = "No tagged places within ${radius.toInt()} km.",
+                art = { NearbyIllustration() },
+            )
+        }
         return
     }
     LazyColumn(contentPadding = PaddingValues(bottom = 20.dp)) {
