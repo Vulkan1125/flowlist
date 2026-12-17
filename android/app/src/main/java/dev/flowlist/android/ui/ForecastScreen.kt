@@ -33,7 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
@@ -208,11 +208,16 @@ fun ForecastScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         val filtersActive = dueOnly || !planned || (calendarAvailable && calendarEvents)
-        val filterSummary = when {
-            dueOnly -> "Due only"
-            !planned -> "Planned off"
-            calendarAvailable && calendarEvents -> "Calendar on"
-            else -> "Filters"
+        val filterDescription = when {
+            dueOnly && calendarAvailable && calendarEvents ->
+                "Forecast filters: due dates only, calendar events on"
+            dueOnly -> "Forecast filters: due dates only"
+            !planned && calendarAvailable && calendarEvents ->
+                "Forecast filters: planned dates off, calendar events on"
+            !planned -> "Forecast filters: planned dates off"
+            calendarAvailable && calendarEvents ->
+                "Forecast filters: calendar events on"
+            else -> "Forecast filters"
         }
         Row(
             modifier = Modifier
@@ -235,6 +240,7 @@ fun ForecastScreen(
             Spacer(modifier = Modifier.weight(1f))
             Surface(
                 onClick = { showFilters = true },
+                modifier = Modifier.size(40.dp),
                 shape = CircleShape,
                 color = if (filtersActive) colors.accent.copy(alpha = 0.13f) else colors.card,
                 contentColor = if (filtersActive) colors.accent else colors.ink,
@@ -248,23 +254,12 @@ fun ForecastScreen(
                 ),
                 tonalElevation = 0.dp,
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = Icons.Rounded.Tune,
-                        contentDescription = null,
+                        imageVector = Icons.Rounded.FilterAlt,
+                        contentDescription = filterDescription,
                         tint = if (filtersActive) colors.accent else colors.ink,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = filterSummary,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (filtersActive) colors.accent else colors.ink,
-                        maxLines = 1,
+                        modifier = Modifier.size(19.dp),
                     )
                 }
             }

@@ -368,20 +368,25 @@ fun MainScreen(
     val fabScrollAccum = remember { mutableFloatStateOf(0f) }
     val fabScrollConnection = remember {
         object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
                 if (source == NestedScrollSource.UserInput) {
-                    if (available.y < 0f) {
+                    val dy = consumed.y
+                    if (dy < -0.5f) {
                         if (fabScrollAccum.floatValue > 0f) fabScrollAccum.floatValue = 0f
                         fabScrollAccum.floatValue =
-                            (fabScrollAccum.floatValue + available.y).coerceAtLeast(-140f)
+                            (fabScrollAccum.floatValue + dy).coerceAtLeast(-140f)
                         if (fabScrollAccum.floatValue < -44f) {
                             fabCompact.value = true
                             fabScrollAccum.floatValue = 0f
                         }
-                    } else if (available.y > 0f) {
+                    } else if (dy > 0.5f) {
                         if (fabScrollAccum.floatValue < 0f) fabScrollAccum.floatValue = 0f
                         fabScrollAccum.floatValue =
-                            (fabScrollAccum.floatValue + available.y).coerceAtMost(90f)
+                            (fabScrollAccum.floatValue + dy).coerceAtMost(90f)
                         if (fabScrollAccum.floatValue > 28f) {
                             fabCompact.value = false
                             fabScrollAccum.floatValue = 0f
@@ -3408,44 +3413,7 @@ private fun DockItem(
     }
 }
 
-@Composable
-private fun ViewOptionPill(label: String, selected: Boolean, onClick: () -> Unit) {
-    val colors = flow
-    Box(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(if (selected) colors.accent else colors.field)
-            .border(
-                1.dp,
-                if (selected) Color.Transparent else colors.hairline.copy(alpha = 0.8f),
-                CircleShape,
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (selected) colors.onAccent else colors.ink,
-            maxLines = 1,
-            softWrap = false,
-        )
-    }
-}
-
-@Composable
-private fun ViewSectionLabel(text: String) {
-    Text(
-        text = text.uppercase(),
-        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.8.sp),
-        fontWeight = FontWeight.Bold,
-        color = flow.faint,
-        modifier = Modifier.padding(top = 20.dp, bottom = 8.dp),
-    )
-}
-
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun ViewOptionsSheet(
     title: String,
@@ -3514,42 +3482,78 @@ private fun ViewOptionsSheet(
                     }
                 }
             }
+            Spacer(modifier = Modifier.height(14.dp))
             if (onSort != null) {
-                ViewSectionLabel("Sort by")
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    sortOptions.forEach { option ->
-                        ViewOptionPill(
+                FlowDropdownField(
+                    label = "Sort",
+                    value = sortOptionLabel(sort),
+                    options = sortOptions.map { option ->
+                        FlowDropdownOption(
                             label = sortOptionLabel(option),
                             selected = sort == option,
-                        ) { onSort(option) }
-                    }
-                }
+                        ) {
+                            onSort(option)
+                        }
+                    },
+                )
             }
             if (onGroup != null) {
-                ViewSectionLabel("Group by")
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    groupOptions.forEach { (option, label) ->
-                        ViewOptionPill(label = label, selected = group == option) {
+                FlowDropdownField(
+                    label = "Group",
+                    value = groupOptions.firstOrNull { it.first == group }?.second ?: group,
+                    options = groupOptions.map { (option, label) ->
+                        FlowDropdownOption(label = label, selected = group == option) {
                             onGroup(option)
                         }
-                    }
-                }
+                    },
+                )
+            }
+            if (onPriority != null) {
+                FlowDropdownField(
+                    label = "Priority",
+                    value = when (priority) {
+                        "high" -> "High"
+                        "medium" -> "Medium"
+                        "low" -> "Low"
+                        else -> "Any"
+                    },
+                    options = listOf(
+                        FlowDropdownOption(label = "Any", selected = priority == "all") {
+                            onPriority("all")
+                        },
+                        FlowDropdownOption(
+                            label = "High",
+                            selected = priority == "high",
+                            tone = colors.danger,
+                        ) {
+                            onPriority("high")
+                        },
+                        FlowDropdownOption(
+                            label = "Medium",
+                            selected = priority == "medium",
+                            tone = colors.warning,
+                        ) {
+                            onPriority("medium")
+                        },
+                        FlowDropdownOption(
+                            label = "Low",
+                            selected = priority == "low",
+                            tone = LowPriorityBlue,
+                        ) {
+                            onPriority("low")
+                        },
+                    ),
+                )
             }
             if (onAvailable != null) {
-                ViewSectionLabel("Show")
+                Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(14.dp))
                         .background(colors.field)
                         .clickable { onAvailable(!available) }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .padding(horizontal = 12.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
@@ -3578,26 +3582,8 @@ private fun ViewOptionsSheet(
                     )
                 }
             }
-            if (onPriority != null) {
-                ViewSectionLabel("Priority")
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf(
-                        "all" to "Any",
-                        "high" to "High",
-                        "medium" to "Medium",
-                        "low" to "Low",
-                    ).forEach { (value, label) ->
-                        ViewOptionPill(label = label, selected = priority == value) {
-                            onPriority(value)
-                        }
-                    }
-                }
-            }
             if (onSelect != null) {
-                Spacer(modifier = Modifier.height(22.dp))
+                Spacer(modifier = Modifier.height(18.dp))
                 Surface(
                     onClick = {
                         onDismiss()

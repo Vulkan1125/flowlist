@@ -67,12 +67,15 @@
   — only when calendar access is granted — Calendar events) live behind one
   subtle Filters button and sheet; when Due dates only is on, Planned stays
   visible but disabled with an explanation instead of vanishing, and an atomic
-  Reset action restores all filters. Bottom dock press feedback uses the same
-  tonal icon pill as the selected item instead of a mismatched ripple. Saved
-  perspectives gain a direct Pin to top / Unpin from top action in their
-  overflow menu (the Pin switch also remains in the editor). The New task FAB collapses
-  to a round `+` when scrolling down and returns to `+ New task` on scrolling
-  up or changing views. Task and project editors trade walls of pills and
+  Reset action restores all filters; the Forecast filter trigger is a quiet
+  circular funnel icon that tints when filters are active. Bottom dock press
+  feedback uses the same tonal icon pill as the selected item instead of a
+  mismatched ripple. Saved perspectives gain a direct Pin to top / Unpin from
+  top action in their overflow menu (the Pin switch also remains in the
+  editor). View options use Sort, Group and Priority dropdown rows instead of
+  pill grids. The New task FAB collapses to a round `+` only when the list
+  actually consumes downward scroll (so non-scrollable views do not resize it)
+  and returns to `+ New task` on consumed upward scroll or view changes. Task and project editors trade walls of pills and
   stacked bottom buttons for single-row dropdown selectors (Repeat, Priority,
   Subtask mode, Folder, Type, Status), one Add attachment and one Add reminder
   menu row, and a primary Save with a More overflow for Convert to project,
