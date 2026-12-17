@@ -15,6 +15,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
@@ -139,6 +143,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.window.Dialog
@@ -777,6 +782,33 @@ fun MainScreen(
         }
     }
 
+    val togglePerspectivePin: (PerspectiveDto) -> Unit = { item ->
+        val pinned = !item.pinned
+        if (savedPerspective?.id == item.id) {
+            savedPerspective = savedPerspective?.copy(pinned = pinned)
+        }
+        scope.launch {
+            repository.savePerspective(
+                id = item.id,
+                name = item.name,
+                filter = item.filter ?: buildJsonObject { },
+                groupBy = item.groupBy,
+                sort = item.sort,
+                projectGroupBy = item.projectGroupBy,
+                projectSort = item.projectSort,
+                showCompleted = item.showCompleted,
+                pinned = pinned,
+                position = item.position,
+                icon = item.icon,
+                description = item.description,
+            )
+            toasts.show(
+                message = if (pinned) "Pinned “${item.name}”" else "Unpinned “${item.name}”",
+                duration = SnackbarDuration.Short,
+            )
+        }
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     // A tablet has room for a rail; landscape phones keep the bottom bar.
     val wide = maxWidth >= 720.dp && maxHeight >= 560.dp
@@ -856,6 +888,7 @@ fun MainScreen(
                         perspectiveEditor = PerspectiveEditorTarget(item)
                         scope.launch { drawer.close() }
                     },
+                    onTogglePinPerspective = togglePerspectivePin,
                     onDeletePerspective = { item ->
                         confirm = ConfirmRequest(
                             title = "Delete perspective?",
@@ -1373,6 +1406,22 @@ fun MainScreen(
                     },
                     onPlannedChange = {
                         onPreferencesChange(preferences.copy(forecastPlanned = it))
+                    },
+                    onCalendarEventsChange = {
+                        onPreferencesChange(preferences.copy(calendarEvents = it))
+                    },
+                    onResetFilters = { resetCalendar ->
+                        onPreferencesChange(
+                            preferences.copy(
+                                forecastPlanned = true,
+                                forecastDueOnly = false,
+                                calendarEvents = if (resetCalendar) {
+                                    false
+                                } else {
+                                    preferences.calendarEvents
+                                },
+                            ),
+                        )
                     },
                     onViewChange = { onPreferencesChange(preferences.copy(forecastView = it)) },
                     snapshot = snapshot,
@@ -2461,6 +2510,7 @@ private fun SavedPerspectiveRow(
     showCount: Boolean = true,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
+    onTogglePin: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val colors = flow
@@ -2542,6 +2592,15 @@ private fun SavedPerspectiveRow(
                 onDismissRequest = { menu = false },
                 containerColor = colors.raised,
             ) {
+                DropdownMenuItem(
+                    text = {
+                        Text(if (item.pinned) "Unpin from top" else "Pin to top")
+                    },
+                    onClick = {
+                        menu = false
+                        onTogglePin()
+                    },
+                )
                 DropdownMenuItem(
                     text = { Text("Edit perspective") },
                     onClick = {
@@ -2696,6 +2755,7 @@ private fun LibraryDrawer(
     onSaved: (PerspectiveDto) -> Unit,
     onNewPerspective: () -> Unit,
     onEditPerspective: (PerspectiveDto) -> Unit,
+    onTogglePinPerspective: (PerspectiveDto) -> Unit,
     onDeletePerspective: (PerspectiveDto) -> Unit,
 ) {
     val colors = flow
@@ -2965,6 +3025,7 @@ private fun LibraryDrawer(
                     showCount = !sidebar.isCountHidden("custom:${item.id}"),
                     onOpen = { onSaved(item) },
                     onEdit = { onEditPerspective(item) },
+                    onTogglePin = { onTogglePinPerspective(item) },
                     onDelete = { onDeletePerspective(item) },
                 )
             }
@@ -3035,6 +3096,7 @@ private fun LibraryDrawer(
                 showCount = !sidebar.isCountHidden("custom:${item.id}"),
                 onOpen = { onSaved(item) },
                 onEdit = { onEditPerspective(item) },
+                onTogglePin = { onTogglePinPerspective(item) },
                 onDelete = { onDeletePerspective(item) },
             )
         }
@@ -3279,13 +3341,25 @@ private fun DockItem(
     modifier: Modifier = Modifier,
 ) {
     val colors = flow
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val focused by interactionSource.collectIsFocusedAsState()
     val container by animateColorAsState(
-        if (selected) colors.accent.copy(alpha = 0.14f) else Color.Transparent,
+        when {
+            selected -> colors.accent.copy(alpha = 0.14f)
+            pressed -> colors.accent.copy(alpha = 0.10f)
+            focused -> colors.accent.copy(alpha = 0.07f)
+            else -> Color.Transparent
+        },
         animationSpec = FlowMotion.effects,
         label = "dock-container",
     )
     val tint by animateColorAsState(
-        if (selected) colors.accent else colors.faint,
+        when {
+            selected -> colors.accent
+            pressed -> colors.accent
+            else -> colors.faint
+        },
         animationSpec = FlowMotion.effects,
         label = "dock-tint",
     )
@@ -3293,7 +3367,13 @@ private fun DockItem(
         modifier = modifier
             .fillMaxHeight()
             .clip(RoundedCornerShape(24.dp))
-            .clickable(onClick = onClick)
+            .selectable(
+                selected = selected,
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Tab,
+                onClick = onClick,
+            )
             .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -3328,7 +3408,6 @@ private fun DockItem(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ViewOptionPill(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = flow

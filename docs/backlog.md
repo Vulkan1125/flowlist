@@ -448,16 +448,22 @@ while CI owns build and test.
       (38dp icon tile, one metadata line; progress bars stay on the project
       page) with folders collapsed by default. Forecast is kept quiet: the
       top row is just the Month/Agenda switch and one Filters button opening
-      a small sheet with Planned dates and Due dates only (Planned stays
-      visible but disabled with an explanation while Due only is on, plus a
-      Reset action). The tonal calendar card has previous/next arrows flanking
-      the month title (weeks when collapsed, months when expanded), plain-text
-      Today and Show week/Show month actions around the drag handle, dots
-      instead of day counts, a simple filled selected day with no count, and
-      one spring progress for height and crossfade; the week strip pages into
-      past weeks. The day heading is a quiet sentence-case date with no count
-      badge, and single-section days skip the extra Tasks label; Agenda day
-      headers use the same quiet headings and group-label rule. The New task
+      a small sheet with Planned dates, Due dates only and — only when
+      calendar access is granted — Calendar events (Planned stays visible but
+      disabled with an explanation while Due only is on, and Reset filters is
+      applied atomically). The tonal calendar card has previous/next arrows
+      flanking the month title (weeks when collapsed, months when expanded),
+      plain-text Show week/Show month around the drag handle, dots instead of
+      day counts, a simple filled selected day with no count, and one spring
+      progress for height and crossfade; the week strip pages into past weeks.
+      Today stays hidden while the selected day is today and appears after
+      another date is selected. The day heading is a quiet sentence-case date
+      with no count badge, and single-section days skip the extra Tasks label;
+      Agenda day headers use the same quiet headings and group-label rule.
+      Bottom dock press feedback uses the same tonal icon pill as the selected
+      state instead of a mismatched ripple, and saved perspective overflow
+      menus include direct Pin to top / Unpin from top actions alongside the
+      editor switch. The New task
       FAB shrinks to a round `+` when scrolling down and returns to extended
       on scroll up or view changes. Estimate values display as `45m`, `1h 30m`,
       `5h` in tasks, details, rule summaries and the editor (`300` shows `= 5h`).

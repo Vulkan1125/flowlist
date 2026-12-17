@@ -99,13 +99,17 @@ The core builder also reads `ANDROID_NDK_HOME`, `ANDROID_HOME` or
   New task FAB (which collapses to a round `+` while scrolling down and
   expands on scroll up), bento Settings grid, compact Library project rows with
   folders collapsed by default, and a quiet single-animation Forecast calendar
-  card: arrows flank the month title, plain-text Today and Show week/month
-  actions surround the drag handle, day markers are dots instead of counts,
-  and past-week paging works; Agenda day headers drop count badges and
-  single-group labels. Forecast filters live in one sheet; Planned
-  stays visible but disabled while Due only is on. Sheets stay below the status
-  bar; dialogs have all-round corners; icon-tile drawer; tinted canvas/raised
-  card surfaces with full wallpaper dynamic-colour roles.
+  card: arrows flank the month title, plain-text Show week/month actions sit
+  around the drag handle, Today appears only after picking a date other than
+  today, day markers are dots instead of counts, and past-week paging works;
+  Agenda day headers drop count badges and single-group labels. Forecast
+  filters live in one sheet with Planned, Due dates only and (when calendar
+  access is granted) Calendar events; Planned stays visible but disabled while
+  Due only is on and Reset filters applies atomically. Bottom dock press tint
+  matches the selected icon pill exactly. Saved perspective menus include Pin
+  to top / Unpin from top. Sheets stay below the status bar; dialogs have
+  all-round corners; icon-tile drawer; tinted canvas/raised card surfaces with
+  full wallpaper dynamic-colour roles.
 - Task and project editors use dropdown selector rows (Repeat, Priority,
   Subtask mode, Folder, Type, Status), single Add attachment / Add reminder
   menus, and a primary Save with a More overflow for Convert to project, Move
