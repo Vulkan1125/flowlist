@@ -169,18 +169,20 @@ fun FlowDropdownField(
                 modifier = Modifier.weight(1f),
             )
             Spacer(modifier = Modifier.width(6.dp))
-            Icon(
-                imageVector = Icons.Rounded.ExpandMore,
-                contentDescription = null,
-                tint = colors.faint,
-                modifier = Modifier.size(16.dp),
-            )
+            Box {
+                Icon(
+                    imageVector = Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = colors.faint,
+                    modifier = Modifier.size(16.dp),
+                )
+                SelectorMenu(
+                    expanded = expanded,
+                    onDismiss = { expanded = false },
+                    options = options,
+                )
+            }
         }
-        SelectorMenu(
-            expanded = expanded,
-            onDismiss = { expanded = false },
-            options = options,
-        )
     }
 }
 
@@ -223,17 +225,19 @@ fun FlowMenuRow(
                 modifier = Modifier.weight(1f),
             )
             Spacer(modifier = Modifier.width(6.dp))
-            Icon(
-                imageVector = Icons.Rounded.ExpandMore,
-                contentDescription = null,
-                tint = colors.faint,
-                modifier = Modifier.size(16.dp),
-            )
+            Box {
+                Icon(
+                    imageVector = Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = colors.faint,
+                    modifier = Modifier.size(16.dp),
+                )
+                SelectorMenu(
+                    expanded = expanded,
+                    onDismiss = { expanded = false },
+                    options = options,
+                )
+            }
         }
-        SelectorMenu(
-            expanded = expanded,
-            onDismiss = { expanded = false },
-            options = options,
-        )
     }
 }

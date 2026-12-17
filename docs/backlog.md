@@ -465,7 +465,7 @@ while CI owns build and test.
       menus include direct Pin to top / Unpin from top actions alongside the
       editor switch. View options use compact Sort / Group / Priority dropdown
       rows instead of pill grids, and the shared dropdown field/menu is slim
-      (38dp rows and 36dp content-width menu items). The Inbox zero and Today
+      (38dp rows and 36dp content-width menu items anchored at the chevron). The Inbox zero and Today
       empty states use soft editorial illustrations directly on the canvas
       (paper pods with a yellow butterfly; an open paper tray with a coral
       paper plane) with ink linework and scattered dots instead of boxed doodle
