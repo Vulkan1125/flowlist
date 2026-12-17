@@ -3303,16 +3303,16 @@ private fun HeaderToolbarChip(
         tonalElevation = 0.dp,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp),
+            modifier = Modifier.padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = if (active) colors.onAccent else colors.ink.copy(alpha = 0.7f),
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(15.dp),
             )
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(5.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
@@ -3324,6 +3324,7 @@ private fun HeaderToolbarChip(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Header(
     title: String,
@@ -3437,18 +3438,17 @@ private fun Header(
 
         if (hasToolbar) {
             Spacer(modifier = Modifier.height(14.dp))
-            Row(
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (onSort != null) {
                     Box {
                         HeaderToolbarChip(
-                            label = "Sort · ${sortOptionLabel(sort)}",
+                            label = if (sort == "manual") "Sort" else "Sort · ${sortOptionLabel(sort)}",
                             icon = Icons.Rounded.SwapVert,
                             active = sort != "manual",
                             onClick = { sortMenu = true },
@@ -3573,7 +3573,7 @@ private fun Header(
                 }
                 if (onAvailable != null) {
                     HeaderToolbarChip(
-                        label = "Available only",
+                        label = "Available",
                         icon = Icons.Rounded.CheckCircle,
                         active = available,
                         onClick = { onAvailable(!available) },
