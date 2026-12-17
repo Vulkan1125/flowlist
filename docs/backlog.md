@@ -415,8 +415,10 @@ while CI owns build and test.
       keep a light and a dark wallpaper. Shared stays the default; turning the
       switch on carries the current photo into both slots, and the app and
       full-screen reminder follow the active appearance.
-- [ ] **Import and export** — add JSON/TaskPaper import and TaskPaper export
-      to the phone, matching the Mac's import sheet and export shortcut.
+- [ ] **Import and export parity** — Settings → Library → Backup already
+      exports Flowlist JSON and imports a JSON backup or Mac export (replace
+      only). Still missing: TaskPaper import/export, merge-vs-replace import
+      choice, and `.eml` email import.
 - [x] **Play Store readiness audit** — Android now builds against API 36
       (`compileSdk`/`targetSdk` 36, AGP 8.10.1), packages 64-bit-only native
       libraries, and `scripts/release.sh` signs both the sideloaded APK and a
@@ -510,6 +512,50 @@ while CI owns build and test.
       Library, project pages/editors, Settings home/sections, drawer, task
       editor, note preview/write modes, tag picker search/selection, icon
       picker and welcome screens.
+
+## Android ↔ Mac parity gaps (queued 17 Dec 2026)
+
+Follow-up from the Android ↔ Mac gap audit. Priorities for the next pass:
+
+- [ ] **Locked folders and projects (vault)** — Mac can lock a folder/project
+      subtree with a passphrase, generate a recovery key, use credential-store
+      quick unlock and auto-lock; Android has no lock/unlock UI or vault
+      commands (locked items from imports are hidden placeholders). Add the
+      Android vault flows and verify locked import/sync.
+- [ ] **Project headings editing** — Android renders Mac-created headings and
+      collapses them, but cannot add, rename, reorder or delete headings, or
+      assign a task to a heading from the task editor.
+- [ ] **Import/export parity** — add TaskPaper import and export, a
+      merge-vs-replace choice on import, and `.eml` email import if wanted;
+      keep the existing JSON export/replace backup.
+- [ ] **Archive / Completed cleanup automation** — Mac has per-device cleanup
+      rules that move archived projects and completed tasks older than N days
+      to Trash (daily/launch + Run now); Android only has the auto-archive
+      closed-projects switch. Port the cleanup settings and runner.
+- [ ] **Review calendar panel** — pair the Android Review list with a compact
+      month grid showing upcoming review dates (tap/drag to reschedule),
+      matching the Mac dashboard.
+- [ ] **Android note editor extras** — note text-size setting, word/character
+      counts and reading time, in-note Undo/Redo, expanded note view, and note
+      colour settings.
+- [ ] **Freeform custom accent picker** — Android currently offers preset
+      accent pairs and wallpaper-derived colour; add the Mac-style saturation/
+      brightness/hue picker and eyedropper.
+- [ ] **Layout customisation (phone-appropriate subset)** — Mac has per-view
+      Fluid/Columns layouts, density, hideable fields, column widths/order and
+      inline cell editing. Android keeps only the metadata-line switch today;
+      decide which pieces fit a phone (likely Compact density and per-field
+      metadata toggles first; Columns stays Mac-only unless requested).
+- [ ] **Latest Start as Forecast filter / sort key** — shared with Mac: the
+      Latest Start notification exists, but the derived date is not a Forecast
+      filter or sort key yet.
+- [ ] **Per-date time zones** — shared data-model gap: dates are stored as
+      instants in the system zone rather than floating or fixed-zone stamps.
+- [ ] **Play Store listing blockers** — hosted HTTPS privacy policy URL plus
+      in-app link, Play variant without background location/geofences or
+      declaration decision, Play Console owner actions/declarations/demo
+      videos, and `specialUse` foreground-service review risk (see
+      `docs/android-play.md`).
 
 ## Interaction polish
 
