@@ -446,18 +446,29 @@ while CI owns build and test.
       move their titles outside cards, and the drawer uses icon tiles, a tonal
       Focus card and clean section labels. Library projects are compact rows
       (38dp icon tile, one metadata line; progress bars stay on the project
-      page) with folders collapsed by default, Forecast puts Month/Agenda and
-      Planned/Due only into one compact row and wraps the week strip/month
-      grid in a revamped tonal calendar card: previous/next arrows flank the
-      month title (stepping weeks when collapsed and months when expanded),
-      Today and Show week/Show month sit in the footer around the drag handle,
-      the week strip pages into past weeks, and one spring progress drives the
-      card height and crossfade together. Estimate values display as `45m`,
-      `1h 30m`, `5h` in tasks, details, rule summaries and the editor (`300`
-      shows `= 5h`). Sheets sit below the status bar and dialogs use all-round
-      corners; notification checkboxes have extra breathing room; field-toned
-      date rows, tonal chips, pill buttons and outside labels. **Project icons
-      are now
+      page) with folders collapsed by default. Forecast is kept quiet: the
+      top row is just the Month/Agenda switch and one Filters button opening
+      a small sheet with Planned dates and Due dates only (Planned stays
+      visible but disabled with an explanation while Due only is on, plus a
+      Reset action). The tonal calendar card has previous/next arrows flanking
+      the month title (weeks when collapsed, months when expanded), plain-text
+      Today and Show week/Show month actions around the drag handle, dots
+      instead of day counts, a simple filled selected day with no count, and
+      one spring progress for height and crossfade; the week strip pages into
+      past weeks. The day heading is a quiet sentence-case date with no count
+      badge, and single-section days skip the extra Tasks label. The New task
+      FAB shrinks to a round `+` when scrolling down and returns to extended
+      on scroll up or view changes. Estimate values display as `45m`, `1h 30m`,
+      `5h` in tasks, details, rule summaries and the editor (`300` shows `= 5h`).
+      Task and project editors use single-row dropdown selectors (Repeat,
+      Priority, Subtask mode, Folder, Type, Status), one Add attachment menu
+      (file/link) and one Add reminder menu (relative alert/custom time, with
+      relative-to and timing dropdowns), and a primary Save plus a More
+      overflow holding Convert to project, Move to Trash, Delete whole series
+      or Delete project. Sheets sit below the status bar and dialogs use
+      all-round corners; notification checkboxes have extra breathing room;
+      field-toned date rows, tonal chips, pill buttons and outside labels.
+      **Project icons are now
       generated from the exact Lucide paths the Mac draws** (`ProjectIcons.kt`),
       so every named project icon (including Apple vs leaf) matches across
       platforms. Notes use one shared `NoteEditor`: an empty note shows an

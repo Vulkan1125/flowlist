@@ -23,7 +23,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -249,59 +248,70 @@ fun NotificationRulesEditor(
             )
         }
 
-        Row(
-            modifier = Modifier.padding(top = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(onClick = { addingAlert = !addingAlert }) {
-                Text(if (addingAlert) "Close alert picker" else "Add alert", color = colors.accent, fontSize = 13.sp)
-            }
-            TextButton(onClick = { showCustomSheet = true }) {
-                Text("Add custom time", color = colors.accent, fontSize = 13.sp)
-            }
-        }
+        FlowMenuRow(
+            text = "Add reminder",
+            options = listOf(
+                FlowDropdownOption(label = "Relative alert") {
+                    addingAlert = true
+                },
+                FlowDropdownOption(label = "Custom date & time") {
+                    showCustomSheet = true
+                },
+            ),
+            modifier = Modifier.padding(top = 6.dp),
+        )
         if (addingAlert) {
-            Text(
-                text = "Alert relative to",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.faint,
-            )
-            Row(
-                modifier = Modifier.padding(top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                alertEvents.forEach { event ->
-                    RulePill(eventLabel(event), alertEvent == event) { alertEvent = event }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "RELATIVE ALERT",
+                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.7.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = colors.faint,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = { addingAlert = false },
+                    modifier = Modifier.size(28.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close alert picker",
+                        tint = colors.faint,
+                        modifier = Modifier.size(16.dp),
+                    )
                 }
             }
+            FlowDropdownField(
+                label = "Relative to",
+                value = eventLabel(alertEvent),
+                options = alertEvents.map { event ->
+                    FlowDropdownOption(
+                        label = eventLabel(event),
+                        selected = alertEvent == event,
+                    ) { alertEvent = event }
+                },
+            )
             if (alertBase(alertEvent) == null) {
                 Text(
                     text = "Add a ${eventLabel(alertEvent).lowercase()} date to this item first.",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.warning,
-                    modifier = Modifier.padding(top = 6.dp),
+                    modifier = Modifier.padding(top = 6.dp, start = 4.dp),
                 )
             } else {
-                Text(
-                    text = "When",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.faint,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-                FlowRow(
-                    modifier = Modifier.padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    alertOffsets.forEach { offset ->
-                        val candidate = TaskAlertDto(alertEvent, offset)
-                        val exists = candidate in alerts
-                        RuleSmallChip(alertTimingLabel(offset)) {
-                            if (!exists) onAlertsChange(alerts + candidate)
+                FlowDropdownField(
+                    label = "When",
+                    value = "Choose timing",
+                    valueColor = colors.faint,
+                    options = alertOffsets.map { offset ->
+                        FlowDropdownOption(label = alertTimingLabel(offset)) {
+                            val candidate = TaskAlertDto(alertEvent, offset)
+                            if (candidate !in alerts) onAlertsChange(alerts + candidate)
                             addingAlert = false
                         }
-                    }
-                }
+                    },
+                )
             }
         }
     }

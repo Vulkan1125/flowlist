@@ -1,6 +1,7 @@
 package dev.flowlist.android.ui
 
 import androidx.compose.material3.Surface
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import android.app.DatePickerDialog
 
@@ -57,6 +58,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -278,6 +280,7 @@ fun TaskEditSheet(
     var newTagOpen by remember { mutableStateOf(false) }
     var showTagPicker by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var moreActions by remember { mutableStateOf(false) }
     var datePickerTarget by remember { mutableStateOf("due") }
     var showDueSheet by remember { mutableStateOf(false) }
     var showReminderSheet by remember { mutableStateOf(false) }
@@ -545,80 +548,71 @@ fun TaskEditSheet(
                     }
                 }
             }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onAddAttachment)
-                    .padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = null,
-                    tint = colors.accent,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = "Add attachment",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.accent,
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
+            FlowMenuRow(
+                text = "Add attachment",
+                options = listOf(
+                    FlowDropdownOption(label = "Choose file") {
+                        onAddAttachment()
+                    },
+                    FlowDropdownOption(label = "Add link") {
                         renamingLink = null
                         linkText = ""
                         linkName = ""
                         linkOpen = true
-                    }
-                    .padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Link,
-                    contentDescription = null,
-                    tint = colors.accent,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = "Add link",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.accent,
-                )
-            }
+                    },
+                ),
+                modifier = Modifier.padding(top = 4.dp),
+            )
 
             Spacer(modifier = Modifier.height(12.dp))
-            Label("Repeat")
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                PriorityPill("None", repeat == null, colors.accent) { setRepeat(null) }
-                PriorityPill("Hourly", repeatUnit == "hours", colors.accent) {
-                    setRule(
-                        unit = "hours",
-                        every = if (repeatUnit == "hours") repeatEvery else 1,
-                        pattern = JsonNull,
-                    )
+            val repeatSummary = if (repeat == null) {
+                "None"
+            } else {
+                when (repeatUnit) {
+                    "minutes" -> "Minutes"
+                    "hours" -> "Hourly"
+                    "days" -> "Daily"
+                    "weeks" -> "Weekly"
+                    "months" -> "Monthly"
+                    "years" -> "Yearly"
+                    else -> "Daily"
                 }
-                PriorityPill("Minutes", repeatUnit == "minutes", colors.accent) {
-                    setRule(
-                        unit = "minutes",
-                        every = if (repeatUnit == "minutes") repeatEvery else 30,
-                        pattern = JsonNull,
-                    )
-                }
-                PriorityPill("Daily", repeatUnit == "days", colors.accent) { setRepeat("days") }
-                PriorityPill("Weekly", repeatUnit == "weeks", colors.accent) { setRepeat("weeks") }
-                PriorityPill("Monthly", repeatUnit == "months", colors.accent) { setRepeat("months") }
-                PriorityPill("Yearly", repeatUnit == "years", colors.accent) { setRepeat("years") }
             }
+            FlowDropdownField(
+                label = "Repeat",
+                value = repeatSummary,
+                options = listOf(
+                    FlowDropdownOption(label = "None", selected = repeat == null) {
+                        setRepeat(null)
+                    },
+                    FlowDropdownOption(label = "Hourly", selected = repeatUnit == "hours") {
+                        setRule(
+                            unit = "hours",
+                            every = if (repeatUnit == "hours") repeatEvery else 1,
+                            pattern = JsonNull,
+                        )
+                    },
+                    FlowDropdownOption(label = "Minutes", selected = repeatUnit == "minutes") {
+                        setRule(
+                            unit = "minutes",
+                            every = if (repeatUnit == "minutes") repeatEvery else 30,
+                            pattern = JsonNull,
+                        )
+                    },
+                    FlowDropdownOption(label = "Daily", selected = repeatUnit == "days") {
+                        setRepeat("days")
+                    },
+                    FlowDropdownOption(label = "Weekly", selected = repeatUnit == "weeks") {
+                        setRepeat("weeks")
+                    },
+                    FlowDropdownOption(label = "Monthly", selected = repeatUnit == "months") {
+                        setRepeat("months")
+                    },
+                    FlowDropdownOption(label = "Yearly", selected = repeatUnit == "years") {
+                        setRepeat("years")
+                    },
+                ),
+            )
             if (repeat != null) {
                 val unitLabel = when (repeatUnit) {
                     "minutes" -> if (repeatEvery == 1) "minute" else "minutes"
@@ -767,27 +761,24 @@ fun TaskEditSheet(
                         )
                     }
                     if (repeatPatternKind == "nth_weekday") {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Label("Weekday")
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            listOf(
-                                0 to "Sun",
-                                1 to "Mon",
-                                2 to "Tue",
-                                3 to "Wed",
-                                4 to "Thu",
-                                5 to "Fri",
-                                6 to "Sat",
-                            ).forEach { (day, label) ->
-                                PriorityPill(
-                                    label,
-                                    repeatPatternWeekday == day,
-                                    colors.accent,
+                        val weekdayOptions = listOf(
+                            0 to "Sun",
+                            1 to "Mon",
+                            2 to "Tue",
+                            3 to "Wed",
+                            4 to "Thu",
+                            5 to "Fri",
+                            6 to "Sat",
+                        )
+                        val currentWeekday = repeatPatternWeekday ?: patternWeekday
+                        FlowDropdownField(
+                            label = "Weekday",
+                            value = weekdayOptions.firstOrNull { it.first == currentWeekday }?.second
+                                ?: "Mon",
+                            options = weekdayOptions.map { (day, label) ->
+                                FlowDropdownOption(
+                                    label = label,
+                                    selected = currentWeekday == day,
                                 ) {
                                     setRule(
                                         unit = "months",
@@ -797,8 +788,8 @@ fun TaskEditSheet(
                                         ),
                                     )
                                 }
-                            }
-                        }
+                            },
+                        )
                     }
                 }
                 if (repeatUnit == "days") {
@@ -837,45 +828,58 @@ fun TaskEditSheet(
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
-                Label("Schedule")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PriorityPill("Fixed", repeatSchedule == "fixed", colors.accent) {
-                        setRule(schedule = "fixed")
-                    }
-                    PriorityPill(
-                        "After completion",
-                        repeatSchedule == "after_completion",
-                        colors.accent,
-                    ) {
-                        setRule(schedule = "after_completion")
-                    }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Label("From")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PriorityPill("Due again", repeatMode == "due_again", colors.accent) {
-                        setRule(mode = "due_again")
-                    }
-                    PriorityPill("Defer another", repeatMode == "defer_another", colors.accent) {
-                        setRule(mode = "defer_another")
-                    }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Label("Ends")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PriorityPill("Never", repeatEndKind == "never", colors.accent) {
-                        setRule(endKind = "never")
-                    }
-                    PriorityPill("On date", repeatEndKind == "on_date", colors.accent) {
-                        setRule(
-                            endKind = "on_date",
-                            endDate = repeatEndValue ?: LocalDate.now().toString(),
-                        )
-                    }
-                    PriorityPill("After N", repeatEndKind == "after_count", colors.accent) {
-                        setRule(endKind = "after_count")
-                    }
-                }
+                FlowDropdownField(
+                    label = "Schedule",
+                    value = if (repeatSchedule == "after_completion") "After completion" else "Fixed",
+                    options = listOf(
+                        FlowDropdownOption(label = "Fixed", selected = repeatSchedule == "fixed") {
+                            setRule(schedule = "fixed")
+                        },
+                        FlowDropdownOption(
+                            label = "After completion",
+                            selected = repeatSchedule == "after_completion",
+                        ) {
+                            setRule(schedule = "after_completion")
+                        },
+                    ),
+                )
+                FlowDropdownField(
+                    label = "From",
+                    value = if (repeatMode == "defer_another") "Defer another" else "Due again",
+                    options = listOf(
+                        FlowDropdownOption(label = "Due again", selected = repeatMode == "due_again") {
+                            setRule(mode = "due_again")
+                        },
+                        FlowDropdownOption(
+                            label = "Defer another",
+                            selected = repeatMode == "defer_another",
+                        ) {
+                            setRule(mode = "defer_another")
+                        },
+                    ),
+                )
+                FlowDropdownField(
+                    label = "Ends",
+                    value = when (repeatEndKind) {
+                        "on_date" -> "On date"
+                        "after_count" -> "After N"
+                        else -> "Never"
+                    },
+                    options = listOf(
+                        FlowDropdownOption(label = "Never", selected = repeatEndKind == "never") {
+                            setRule(endKind = "never")
+                        },
+                        FlowDropdownOption(label = "On date", selected = repeatEndKind == "on_date") {
+                            setRule(
+                                endKind = "on_date",
+                                endDate = repeatEndValue ?: LocalDate.now().toString(),
+                            )
+                        },
+                        FlowDropdownOption(label = "After N", selected = repeatEndKind == "after_count") {
+                            setRule(endKind = "after_count")
+                        },
+                    ),
+                )
                 when (repeatEndKind) {
                     "on_date" -> {
                         Spacer(modifier = Modifier.height(4.dp))
@@ -1164,21 +1168,38 @@ fun TaskEditSheet(
                     "Subtasks · $activeDone/$activeTotal"
                 },
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PriorityPill("Parallel", stepMode == StepMode.Parallel, colors.accent) {
-                    stepMode = StepMode.Parallel
-                }
-                PriorityPill("Sequential", stepMode == StepMode.Sequential, colors.accent) {
-                    stepMode = StepMode.Sequential
-                }
-                PriorityPill("One-off", stepMode == StepMode.OneOff, colors.accent) {
-                    if (stepMode != StepMode.OneOff && orderedSubtasks.isNotEmpty()) {
-                        confirmOneOff = true
-                    } else {
-                        stepMode = StepMode.OneOff
-                    }
-                }
-            }
+            FlowDropdownField(
+                label = "Mode",
+                value = when (stepMode) {
+                    StepMode.Parallel -> "Parallel"
+                    StepMode.Sequential -> "Sequential"
+                    StepMode.OneOff -> "One-off"
+                },
+                options = listOf(
+                    FlowDropdownOption(
+                        label = "Parallel",
+                        selected = stepMode == StepMode.Parallel,
+                    ) {
+                        stepMode = StepMode.Parallel
+                    },
+                    FlowDropdownOption(
+                        label = "Sequential",
+                        selected = stepMode == StepMode.Sequential,
+                    ) {
+                        stepMode = StepMode.Sequential
+                    },
+                    FlowDropdownOption(
+                        label = "One-off",
+                        selected = stepMode == StepMode.OneOff,
+                    ) {
+                        if (stepMode != StepMode.OneOff && orderedSubtasks.isNotEmpty()) {
+                            confirmOneOff = true
+                        } else {
+                            stepMode = StepMode.OneOff
+                        }
+                    },
+                ),
+            )
             Spacer(modifier = Modifier.height(6.dp))
             if (stepMode != StepMode.OneOff) {
                 var firstIncomplete: String? = null
@@ -1552,13 +1573,29 @@ fun TaskEditSheet(
             }
 
             Spacer(modifier = Modifier.height(14.dp))
-            Label("Priority")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PriorityPill("None", priority == null, colors.ink) { priority = null }
-                PriorityPill("H", priority == "high", colors.danger) { priority = "high" }
-                PriorityPill("M", priority == "medium", colors.warning) { priority = "medium" }
-                PriorityPill("L", priority == "low", LowPriorityBlue) { priority = "low" }
-            }
+            FlowDropdownField(
+                label = "Priority",
+                value = when (priority) {
+                    "high" -> "High"
+                    "medium" -> "Medium"
+                    "low" -> "Low"
+                    else -> "None"
+                },
+                options = listOf(
+                    FlowDropdownOption(label = "None", selected = priority == null) {
+                        priority = null
+                    },
+                    FlowDropdownOption(label = "High", selected = priority == "high", tone = colors.danger) {
+                        priority = "high"
+                    },
+                    FlowDropdownOption(label = "Medium", selected = priority == "medium", tone = colors.warning) {
+                        priority = "medium"
+                    },
+                    FlowDropdownOption(label = "Low", selected = priority == "low", tone = LowPriorityBlue) {
+                        priority = "low"
+                    },
+                ),
+            )
 
             Spacer(modifier = Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1717,7 +1754,7 @@ fun TaskEditSheet(
                 )
             }
 
-            Spacer(modifier = Modifier.height(26.dp))
+            Spacer(modifier = Modifier.height(24.dp))
             dateError?.let { message ->
                 Text(
                     text = message,
@@ -1726,84 +1763,118 @@ fun TaskEditSheet(
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
-            Button(
-                onClick = {
-                    val edit = TaskEdit(
-                        title = title.trim(),
-                        notes = notes,
-                        project = project,
-                        due = due,
-                        defer = defer,
-                        planned = planned,
-                        priority = priority,
-                        flagged = flagged,
-                        fullscreenReminder = fullscreenReminder,
-                        reminderAt = reminderAt,
-                        reminderMatchDue = reminderMatchDue,
-                        estimateMin = estimate.toIntOrNull(),
-                        tags = selectedTags,
-                        repeat = repeat,
-                        sequential = stepMode == StepMode.Sequential,
-                        stepsOneOff = stepMode == StepMode.OneOff,
-                        alerts = alerts,
-                        removedNotifications = removedNotifications,
-                        customNotifications = customNotifications,
-                    )
-                    val dueDate = due?.local()?.toLocalDate()
-                    val deferDate = defer?.local()?.toLocalDate()
-                    val currentRepeat = repeat as? JsonObject
-                    val currentUnit = (currentRepeat?.get("unit") as? JsonPrimitive)?.content
-                    val currentMode = (currentRepeat?.get("mode") as? JsonPrimitive)?.content
-                        ?: "due_again"
-                    repeatError = repeatClockMessage(currentUnit, currentMode, due, defer)
-                    dateError = if (dueDate != null && deferDate != null && deferDate.isAfter(dueDate)) {
-                        "Defer can't be after the due date"
-                    } else {
-                        null
-                    }
-                    if (dateError == null && repeatError == null) {
-                        val repeats = task.repeat != null && edit.repeat != null
-                        if (repeats && edit.priority != task.priority) {
-                            pendingSave = edit
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = {
+                        val edit = TaskEdit(
+                            title = title.trim(),
+                            notes = notes,
+                            project = project,
+                            due = due,
+                            defer = defer,
+                            planned = planned,
+                            priority = priority,
+                            flagged = flagged,
+                            fullscreenReminder = fullscreenReminder,
+                            reminderAt = reminderAt,
+                            reminderMatchDue = reminderMatchDue,
+                            estimateMin = estimate.toIntOrNull(),
+                            tags = selectedTags,
+                            repeat = repeat,
+                            sequential = stepMode == StepMode.Sequential,
+                            stepsOneOff = stepMode == StepMode.OneOff,
+                            alerts = alerts,
+                            removedNotifications = removedNotifications,
+                            customNotifications = customNotifications,
+                        )
+                        val dueDate = due?.local()?.toLocalDate()
+                        val deferDate = defer?.local()?.toLocalDate()
+                        val currentRepeat = repeat as? JsonObject
+                        val currentUnit = (currentRepeat?.get("unit") as? JsonPrimitive)?.content
+                        val currentMode = (currentRepeat?.get("mode") as? JsonPrimitive)?.content
+                            ?: "due_again"
+                        repeatError = repeatClockMessage(currentUnit, currentMode, due, defer)
+                        dateError = if (dueDate != null && deferDate != null && deferDate.isAfter(dueDate)) {
+                            "Defer can't be after the due date"
                         } else {
-                            onSave(edit)
+                            null
+                        }
+                        if (dateError == null && repeatError == null) {
+                            val repeats = task.repeat != null && edit.repeat != null
+                            if (repeats && edit.priority != task.priority) {
+                                pendingSave = edit
+                            } else {
+                                onSave(edit)
+                            }
+                        }
+                    },
+                    enabled = title.isNotBlank(),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accent,
+                        contentColor = colors.onAccent,
+                        disabledContainerColor = colors.field,
+                        disabledContentColor = colors.faint,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp),
+                ) {
+                    Text("Save")
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Box {
+                    Surface(
+                        onClick = { moreActions = true },
+                        modifier = Modifier.size(50.dp),
+                        shape = CircleShape,
+                        color = colors.field,
+                        contentColor = colors.ink,
+                        border = BorderStroke(1.dp, colors.hairline.copy(alpha = 0.7f)),
+                        tonalElevation = 0.dp,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "More actions",
+                                tint = colors.ink,
+                                modifier = Modifier.size(22.dp),
+                            )
                         }
                     }
-                },
-                enabled = title.isNotBlank(),
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.accent,
-                    contentColor = colors.onAccent,
-                    disabledContainerColor = colors.field,
-                    disabledContentColor = colors.faint,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .height(50.dp),
-            ) {
-                Text("Save")
-            }
-            Spacer(modifier = Modifier.height(4.dp))
-            TextButton(
-                onClick = onConvertToProject,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Convert to project", color = colors.accent)
-            }
-            TextButton(
-                onClick = { confirmDelete = true },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Move to Trash", color = colors.danger)
-            }
-            if (task.repeat != null) {
-                TextButton(
-                    onClick = { confirmSeries = true },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Delete whole series", color = colors.danger)
+                    DropdownMenu(
+                        expanded = moreActions,
+                        onDismissRequest = { moreActions = false },
+                        containerColor = colors.raised,
+                        shape = RoundedCornerShape(20.dp),
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Convert to project", color = colors.ink) },
+                            onClick = {
+                                moreActions = false
+                                onConvertToProject()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Move to Trash", color = colors.danger) },
+                            onClick = {
+                                moreActions = false
+                                confirmDelete = true
+                            },
+                        )
+                        if (task.repeat != null) {
+                            DropdownMenuItem(
+                                text = { Text("Delete whole series", color = colors.danger) },
+                                onClick = {
+                                    moreActions = false
+                                    confirmSeries = true
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }

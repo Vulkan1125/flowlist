@@ -125,6 +125,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.alpha
@@ -355,6 +359,34 @@ fun MainScreen(
     var dragProjectPicker by remember { mutableStateOf(false) }
     var dragTagPicker by remember { mutableStateOf(false) }
     var search by rememberSaveable { mutableStateOf(false) }
+    val fabCompact = remember { mutableStateOf(false) }
+    val fabScrollAccum = remember { mutableFloatStateOf(0f) }
+    val fabScrollConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput) {
+                    if (available.y < 0f) {
+                        if (fabScrollAccum.floatValue > 0f) fabScrollAccum.floatValue = 0f
+                        fabScrollAccum.floatValue =
+                            (fabScrollAccum.floatValue + available.y).coerceAtLeast(-140f)
+                        if (fabScrollAccum.floatValue < -44f) {
+                            fabCompact.value = true
+                            fabScrollAccum.floatValue = 0f
+                        }
+                    } else if (available.y > 0f) {
+                        if (fabScrollAccum.floatValue < 0f) fabScrollAccum.floatValue = 0f
+                        fabScrollAccum.floatValue =
+                            (fabScrollAccum.floatValue + available.y).coerceAtMost(90f)
+                        if (fabScrollAccum.floatValue > 28f) {
+                            fabCompact.value = false
+                            fabScrollAccum.floatValue = 0f
+                        }
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
     var focusSheet by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<TaskView?>(null) }
     var dueNowIds by remember { mutableStateOf(initialDueNow) }
@@ -479,9 +511,11 @@ fun MainScreen(
             }.filterValues { it.isNotEmpty() }
         }
     }
-    LaunchedEffect(tab, moreView, savedPerspective) {
+    LaunchedEffect(tab, moreView, savedPerspective, project?.id) {
         selecting = false
         selectedIds = emptySet()
+        fabCompact.value = false
+        fabScrollAccum.floatValue = 0f
     }
     val toasts = remember { Toasts(scope) }
     val snackbarHost = toasts.host
@@ -912,40 +946,44 @@ fun MainScreen(
         },
         floatingActionButton = {
             if (tab != Tab.Settings && taskDrag.dragging == null) {
+                val compact = fabCompact.value
                 ExtendedFloatingActionButton(
+                    text = {
+                        Text(
+                            text = "New task",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = if (compact) "New task" else null,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    },
                     onClick = {
-                    if (preferences.haptics) {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    }
-                    captureInitial = ""
-                    captureProject = project?.id ?: validFocusTargets
-                        .singleOrNull()
-                        ?.takeIf { it.startsWith("project:") }
-                        ?.removePrefix("project:")
-                    captureAttachment = null
-                    captureAttachmentLabel = null
-                    capture = true
-                },
-                modifier = Modifier.height(58.dp),
-                containerColor = colors.accent,
-                contentColor = colors.onAccent,
-                shape = FlowFabShape,
-                elevation = FloatingActionButtonDefaults.elevation(
-                    defaultElevation = 6.dp,
-                    pressedElevation = 10.dp,
-                ),
-            ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "New task",
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
+                        if (preferences.haptics) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        captureInitial = ""
+                        captureProject = project?.id ?: validFocusTargets
+                            .singleOrNull()
+                            ?.takeIf { it.startsWith("project:") }
+                            ?.removePrefix("project:")
+                        captureAttachment = null
+                        captureAttachmentLabel = null
+                        capture = true
+                    },
+                    modifier = Modifier.height(58.dp),
+                    expanded = !compact,
+                    shape = FlowFabShape,
+                    containerColor = colors.accent,
+                    contentColor = colors.onAccent,
+                    elevation = FloatingActionButtonDefaults.elevation(
+                        defaultElevation = 6.dp,
+                        pressedElevation = 10.dp,
+                    ),
+                )
             }
         },
     ) { padding ->
@@ -1019,7 +1057,8 @@ fun MainScreen(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxHeight(),
+                    .fillMaxHeight()
+                    .nestedScroll(fabScrollConnection),
             ) {
             Column(modifier = Modifier.fillMaxSize()) {
             val activeMore = moreView
