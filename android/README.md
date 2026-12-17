@@ -113,7 +113,7 @@ The core builder also reads `ANDROID_NDK_HOME`, `ANDROID_HOME` or
   tint matches the selected icon pill exactly. Saved perspective menus include
   Pin to top / Unpin from top. View options use compact Sort / Group / Priority
   dropdown rows, and the shared dropdown selector/menu is slim (38dp rows,
-  36dp content-width menu items). The New task FAB only collapses when scroll
+  36dp content-width menu items anchored at the chevron). The New task FAB only collapses when scroll
   is actually consumed, so non-scrollable lists never resize it. Sheets stay
   below the status bar; dialogs have all-round corners; icon-tile drawer;
   tinted canvas/raised card surfaces with full wallpaper dynamic-colour roles.

@@ -77,7 +77,7 @@
   overflow menu (the Pin switch also remains in the editor). View options use
   compact Sort, Group and Priority dropdown rows instead of pill grids; the
   shared dropdown selector/menu is slimmer (38dp rows, 36dp content-width menu
-  items) across every editor sheet. The New task FAB collapses to a round `+`
+  items anchored at the chevron) across every editor sheet. The New task FAB collapses to a round `+`
   only when the list actually consumes downward scroll (so non-scrollable
   views do not resize it) and returns to `+ New task` on consumed upward
   scroll or view changes. Task and project editors trade walls of pills and
