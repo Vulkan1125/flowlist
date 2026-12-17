@@ -429,28 +429,28 @@ while CI owns build and test.
       privacy policy URL with an in-app link, Play Console account actions and
       the `specialUse` review risk. Sideloaded builds keep all features.
       Privacy policy text is drafted in `docs/android-privacy.md`.
-- [x] **Android Material 3 Expressive redesign** — reworked the phone UI
-      around a calm tonal design language while keeping local-first behaviour.
-      The theme now builds a complete Material 3 colour scheme from every
-      family palette (with wallpaper/background dynamic colour roles, tonal
-      card and sheet surfaces, and AMOLED-safe tones), a larger expressive type
-      scale, shared rounded shapes (16dp fields, 24dp cards, 28dp sheets,
-      circular chips) and spring/effects motion tokens. The main chrome uses a
-      split header with large title, search pill and circular tonal actions, a
-      floating pill bottom navigation bar with active indicator, a rounded-square
-      FAB and rounded-end side sheet; task rows gain spacing, 24dp check rings,
-      larger titles and no old hairlines. Settings groups its rows into tonal
-      cards with filled accent pills and modern switches, Forecast places
-      Month/Agenda and Planned/Due only on separate rows with accent-filled day
-      pills, Browse uses icon tiles and rounded action pills, project pages wrap
-      summary chips and show a visible progress track, and lists across More,
-      Search, task/project editors, batch edit, focus, share and date sheets use
-      the same containers and controls. The Glance widget and its preview adopt
-      the larger corners, type and spacing. Verified in light and dark Tomato
-      and Plain on the `flowlist-test` emulator across Today, Inbox empty,
-      Forecast (week and expanded month), Library, project page, open project
-      editor, Settings sections, task editor, capture sheet, search sheet,
-      drawer and welcome screens.
+- [x] **Android layout and design overhaul** — replaced the old list-style
+      shell with a layout pass built around a calm layered canvas, Manrope
+      typography and Material 3 Expressive surfaces. The main header is now an
+      editorial title stack (accent overline, large title, circular tonal
+      menu/search buttons) with a horizontally scrolling labelled toolbar of
+      Sort / Group / Available / Priority / Select pills instead of icon-only
+      controls. Task rows are rounded tonal cards with roomier 68dp layouts,
+      26dp check rings and accent-dash section headers; the bottom navigation
+      is a floating custom dock with icon pills and animated selection; capture
+      is an extended New task FAB. Settings home is a two-column bento grid of
+      tonal tiles, section pages move their titles outside cards, and the
+      drawer uses icon tiles, a tonal Focus card and accent section labels.
+      Library projects are progress cards (`x of y` bars with stop indicators
+      disabled), Forecast puts Month/Agenda and Planned/Due only into one
+      compact chip row and wraps the week strip/month grid in a large tonal
+      calendar card, and sheets use field-toned date rows, tonal icon and tag
+      chips, pill buttons and outside labels. Added the bundled Manrope variable
+      font (SIL OFL, `android/third_party/Manrope-OFL.txt`) and derived each
+      family's tinted canvas/raised card/field/sheet hierarchy. Verified in
+      light and dark Tomato, Plain in light mode, on the 320dp emulator across
+      Today (task swipe), Forecast (week + expanded month), Library, project
+      page, Settings home/sections, drawer, task editor and welcome screens.
 
 ## Interaction polish
 

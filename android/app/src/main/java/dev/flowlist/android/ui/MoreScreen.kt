@@ -175,7 +175,7 @@ fun MoreScreen(db: Db?, onOpen: (MoreView) -> Unit) {
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
-                                    .background(colors.sheet)
+                                    .background(colors.field)
                                     .padding(horizontal = 9.dp, vertical = 2.dp),
                             ) {
                                 Text(
@@ -832,7 +832,7 @@ fun MoreDestination(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
-                                    .background(colors.sheet)
+                                    .background(colors.field)
                                     .padding(horizontal = 8.dp, vertical = 2.dp),
                             ) {
                                 Text(
@@ -890,11 +890,13 @@ fun MoreDestination(
                         SectionLabel(label)
                     }
                     items(tasks, key = { it.id }) { task ->
-                        TaskRow(
-                            task = task.copy(pending = task.id in pending),
-                            onToggle = { onToggle(task) },
-                            onClick = { onTask(task) },
-                        )
+                        TaskCardSurface {
+                            TaskRow(
+                                task = task.copy(pending = task.id in pending),
+                                onToggle = { onToggle(task) },
+                                onClick = { onTask(task) },
+                            )
+                        }
                     }
                 }
             }
@@ -1084,11 +1086,13 @@ private fun TaskList(
                 item(key = "section-$label") { SectionLabel(label) }
             }
             items(section.tasks, key = { it.id }) { task ->
-                TaskRow(
-                    task = task.copy(pending = task.id in pending),
-                    onToggle = { onToggle(task) },
-                    onClick = { onTask(task) },
-                )
+                TaskCardSurface {
+                    TaskRow(
+                        task = task.copy(pending = task.id in pending),
+                        onToggle = { onToggle(task) },
+                        onClick = { onTask(task) },
+                    )
+                }
             }
         }
     }
