@@ -103,6 +103,8 @@ fun ForecastScreen(
     planned: Boolean = true,
     onDueOnlyChange: (Boolean) -> Unit = {},
     onPlannedChange: (Boolean) -> Unit = {},
+    onCalendarEventsChange: (Boolean) -> Unit = {},
+    onResetFilters: (Boolean) -> Unit = {},
     onViewChange: (String) -> Unit,
     snapshot: Snapshot?,
     weekStartsMonday: Boolean,
@@ -128,6 +130,7 @@ fun ForecastScreen(
     val context = LocalContext.current
     var calendarRefresh by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { calendarRefresh += 1 }
+    val calendarAvailable = PhoneCalendarStore.hasPermission(context)
 
     val visibleIds = remember(snapshot, priority, availableOnly) {
         val db = snapshot?.db ?: return@remember emptySet<String>()
@@ -204,10 +207,11 @@ fun ForecastScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        val filtersActive = dueOnly || !planned
+        val filtersActive = dueOnly || !planned || (calendarAvailable && calendarEvents)
         val filterSummary = when {
             dueOnly -> "Due only"
             !planned -> "Planned off"
+            calendarAvailable && calendarEvents -> "Calendar on"
             else -> "Filters"
         }
         Row(
@@ -397,8 +401,12 @@ fun ForecastScreen(
         ForecastFiltersSheet(
             planned = planned,
             dueOnly = dueOnly,
+            calendarAvailable = calendarAvailable,
+            calendarEvents = calendarEvents,
             onPlannedChange = onPlannedChange,
             onDueOnlyChange = onDueOnlyChange,
+            onCalendarEventsChange = onCalendarEventsChange,
+            onResetFilters = { onResetFilters(calendarAvailable && calendarEvents) },
             onDismiss = { showFilters = false },
         )
     }
@@ -409,8 +417,12 @@ fun ForecastScreen(
 private fun ForecastFiltersSheet(
     planned: Boolean,
     dueOnly: Boolean,
+    calendarAvailable: Boolean,
+    calendarEvents: Boolean,
     onPlannedChange: (Boolean) -> Unit,
     onDueOnlyChange: (Boolean) -> Unit,
+    onCalendarEventsChange: (Boolean) -> Unit,
+    onResetFilters: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = flow
@@ -480,7 +492,17 @@ private fun ForecastFiltersSheet(
                 enabled = true,
                 onCheckedChange = onDueOnlyChange,
             )
-            if (dueOnly || !planned) {
+            if (calendarAvailable) {
+                Spacer(modifier = Modifier.height(8.dp))
+                FilterToggleRow(
+                    title = "Calendar events",
+                    body = "Show phone calendar dates on Forecast",
+                    checked = calendarEvents,
+                    enabled = true,
+                    onCheckedChange = onCalendarEventsChange,
+                )
+            }
+            if (dueOnly || !planned || (calendarAvailable && calendarEvents)) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = "Reset filters",
@@ -488,10 +510,7 @@ private fun ForecastFiltersSheet(
                     color = colors.accent,
                     modifier = Modifier
                         .clip(CircleShape)
-                        .clickable {
-                            onPlannedChange(true)
-                            onDueOnlyChange(false)
-                        }
+                        .clickable(onClick = onResetFilters)
                         .padding(horizontal = 10.dp, vertical = 10.dp),
                 )
             }
@@ -802,16 +821,18 @@ private fun ForecastCalendar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                Text(
-                    text = "Today",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.accent,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable(onClick = onToday)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                )
+                if (selected != today) {
+                    Text(
+                        text = "Today",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.accent,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(onClick = onToday)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                    )
+                }
             }
             Box(
                 modifier = Modifier.width(56.dp),
