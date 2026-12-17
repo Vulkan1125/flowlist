@@ -150,7 +150,7 @@ fun CaptureSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(colors.card)
+                        .background(colors.field)
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -224,7 +224,7 @@ fun CaptureSheet(
                             borderColor = colors.hairline,
                         ),
                         colors = AssistChipDefaults.assistChipColors(
-                            containerColor = colors.card,
+                            containerColor = colors.field,
                             labelColor = colors.ink,
                         ),
                     )

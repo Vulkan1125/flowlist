@@ -44,15 +44,19 @@
   code to 64-bit ABIs, and the release script signs both the sideloaded APK and
   a Google Play App Bundle. `docs/android-play.md` records the Play readiness
   audit, declaration text and remaining blockers (background location,
-  privacy-policy hosting and store review). The Android UI has a modern
-  Material 3 Expressive overhaul: a complete tonal colour scheme and wallpaper
-  dynamic roles for all theme families, larger expressive typography, rounded
-  tonal cards and sheets, filled pill filters, a split search header with
-  circular actions, a floating pill bottom navigation bar, a rounded-square
-  capture button, roomier task rows with 24 dp check rings, grouped Settings
-  cards, a responsive Forecast toggle layout with accent-filled day pills,
-  modern project pages and editors, refreshed More/Search sheets, and updated
-  widgets with larger radii and typography.
+  privacy-policy hosting and store review). The Android UI has a full layout
+  and design overhaul: bundled Manrope typography with an editorial title and
+  overline header, circular tonal menu/search buttons and a scrolling toolbar
+  of labelled Sort/Group/Available/Priority/Select pills; task rows as rounded
+  tonal cards with 26 dp check rings and accent section markers; a floating
+  custom bottom dock with animated icon pills; an extended New task FAB; a
+  two-column Settings bento grid with tonal tiles and section titles outside
+  cards; a redesigned drawer with icon tiles and accent section labels;
+  progress-card projects in Library; a Forecast chip row and large tonal
+  calendar card with accent-filled day pills; and field-toned rows, chips and
+  pill buttons across editors and sheets. Each family now has a tinted canvas
+  with clean raised cards and surfaces, plus full wallpaper dynamic-colour
+  roles and larger widget radii/type.
 
 ## 0.14.5
 

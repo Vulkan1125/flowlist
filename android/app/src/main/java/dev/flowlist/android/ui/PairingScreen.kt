@@ -227,7 +227,7 @@ fun MacPairingForm(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                "Scan QR code on your Mac",
+                "Scan pairing QR code",
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
             )
@@ -336,7 +336,7 @@ fun MacPairingForm(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(colors.sheet)
+                    .background(colors.field)
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {

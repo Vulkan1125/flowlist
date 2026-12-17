@@ -28,11 +28,16 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import dev.flowlist.android.R
 import java.io.File
 
 enum class Family(val slug: String, val label: String, val hint: String) {
@@ -188,96 +193,134 @@ data class ThemePreview(val background: Color, val ink: Color, val accent: Color
 fun themePreview(family: Family, dark: Boolean): ThemePreview {
     val pair = palettes[family] ?: palettes.getValue(Family.Tomato)
     val palette = if (dark) pair.second else pair.first
+    val ink = Color(palette.ink)
+    val accent = Color(palette.accent)
+    val background = if (dark) {
+        blend(Color(palette.background), Color.Black, 0.16f)
+    } else {
+        blend(blend(Color(palette.background), ink, 0.035f), accent, 0.012f)
+    }
     return ThemePreview(
-        background = Color(palette.background),
-        ink = Color(palette.ink),
-        accent = Color(palette.accent),
+        background = background,
+        ink = ink,
+        accent = accent,
     )
 }
 
+@OptIn(ExperimentalTextApi::class)
+private fun manrope(weight: Int) = Font(
+    resId = R.font.manrope_variable,
+    weight = FontWeight(weight),
+    variationSettings = FontVariation.Settings(FontVariation.weight(weight)),
+)
+
+private val Manrope = FontFamily(
+    manrope(400),
+    manrope(500),
+    manrope(600),
+    manrope(700),
+    manrope(800),
+)
+
 private val typography = Typography(
     displayLarge = TextStyle(
-        fontSize = 44.sp,
-        lineHeight = 48.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = (-1.2).sp,
+        fontFamily = Manrope,
+        fontSize = 46.sp,
+        lineHeight = 50.sp,
+        fontWeight = FontWeight.W800,
+        letterSpacing = (-1.5).sp,
     ),
     displayMedium = TextStyle(
+        fontFamily = Manrope,
         fontSize = 40.sp,
         lineHeight = 44.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = (-1.0).sp,
+        fontWeight = FontWeight.W800,
+        letterSpacing = (-1.2).sp,
     ),
     displaySmall = TextStyle(
+        fontFamily = Manrope,
         fontSize = 36.sp,
         lineHeight = 40.sp,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.W800,
         letterSpacing = (-1.0).sp,
     ),
     headlineLarge = TextStyle(
+        fontFamily = Manrope,
         fontSize = 32.sp,
         lineHeight = 36.sp,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.W800,
         letterSpacing = (-0.7).sp,
     ),
     headlineMedium = TextStyle(
+        fontFamily = Manrope,
         fontSize = 28.sp,
         lineHeight = 33.sp,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.W700,
         letterSpacing = (-0.5).sp,
     ),
     headlineSmall = TextStyle(
+        fontFamily = Manrope,
         fontSize = 24.sp,
         lineHeight = 29.sp,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.W700,
         letterSpacing = (-0.3).sp,
     ),
     titleLarge = TextStyle(
+        fontFamily = Manrope,
         fontSize = 22.sp,
         lineHeight = 27.sp,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.W700,
         letterSpacing = (-0.2).sp,
     ),
     titleMedium = TextStyle(
+        fontFamily = Manrope,
         fontSize = 17.sp,
         lineHeight = 22.sp,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.W600,
         letterSpacing = (-0.1).sp,
     ),
     titleSmall = TextStyle(
+        fontFamily = Manrope,
         fontSize = 15.sp,
         lineHeight = 20.sp,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.W600,
     ),
     bodyLarge = TextStyle(
+        fontFamily = Manrope,
         fontSize = 16.sp,
         lineHeight = 24.sp,
-        fontWeight = FontWeight.Normal,
+        fontWeight = FontWeight.W400,
     ),
     bodyMedium = TextStyle(
+        fontFamily = Manrope,
         fontSize = 15.sp,
         lineHeight = 22.sp,
-        fontWeight = FontWeight.Normal,
+        fontWeight = FontWeight.W400,
     ),
     bodySmall = TextStyle(
+        fontFamily = Manrope,
         fontSize = 13.sp,
         lineHeight = 18.sp,
-        fontWeight = FontWeight.Normal,
+        fontWeight = FontWeight.W400,
     ),
     labelLarge = TextStyle(
+        fontFamily = Manrope,
         fontSize = 14.sp,
         lineHeight = 20.sp,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.W600,
     ),
     labelMedium = TextStyle(
+        fontFamily = Manrope,
         fontSize = 13.sp,
         lineHeight = 18.sp,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.W500,
     ),
     labelSmall = TextStyle(
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        fontWeight = FontWeight.Medium,
+        fontFamily = Manrope,
+        fontSize = 11.5.sp,
+        lineHeight = 15.sp,
+        fontWeight = FontWeight.W600,
+        letterSpacing = 0.1.sp,
     ),
 )
 
@@ -328,22 +371,33 @@ fun themeColors(settings: ThemeSettings, dark: Boolean): FlowColors {
     val onAccent = onColor(accent)
     val amoled = dark && settings.amoled
     val ink = Color(palette.ink)
-    val background = if (amoled) Color.Black else Color(palette.background)
-    val field = if (amoled) Color(0xFF0C0C0C) else Color(palette.field)
+    val rawBackground = Color(palette.background)
+    // A quietly tinted canvas with clean raised cards gives every family real
+    // surface hierarchy instead of grey cards floating on a white sheet.
+    val background = when {
+        amoled -> Color.Black
+        dark -> blend(rawBackground, Color.Black, 0.16f)
+        else -> blend(blend(rawBackground, ink, 0.035f), accent, 0.012f)
+    }
+    val card = when {
+        amoled -> Color(0xFF131313)
+        dark -> blend(background, ink, 0.075f)
+        else -> Color(palette.raised)
+    }
+    val sheet = when {
+        amoled -> Color(0xFF171717)
+        dark -> blend(background, ink, 0.105f)
+        else -> Color(palette.raised)
+    }
     val raised = when {
-        amoled -> Color(0xFF161616)
+        amoled -> Color(0xFF1C1C1C)
         dark -> blend(background, ink, 0.13f)
         else -> Color(palette.raised)
     }
-    val card = when {
-        amoled -> Color(0xFF0F0F0F)
-        dark -> blend(background, ink, 0.07f)
-        else -> blend(background, ink, 0.04f)
-    }
-    val sheet = when {
-        amoled -> Color(0xFF121212)
-        dark -> blend(background, ink, 0.11f)
-        else -> blend(background, ink, 0.02f)
+    val field = when {
+        amoled -> Color(0xFF1F1F1F)
+        dark -> blend(card, ink, 0.07f)
+        else -> blend(Color(palette.raised), ink, 0.045f)
     }
     // The per-family warning colours drift into brown in light mode, which
     // reads too close to danger red. Keep Tomato's orange and give every other
@@ -565,19 +619,19 @@ val flow: FlowColors
 val LocalFlow = staticCompositionLocalOf {
     FlowColors(
         dark = false,
-        background = Color.White,
-        field = Color(0xFFF5F5F5),
+        background = Color(0xFFF5F2F1),
+        field = Color(0xFFF3F1EF),
         raised = Color.White,
         ink = Color(0xFF202020),
-        faint = Color(0xFF808080),
-        hairline = Color(0xFFEDEDED),
+        faint = Color(0xFF7A7775),
+        hairline = Color(0xFFE9E5E3),
         success = Color(0xFF058527),
         warning = Color(0xFFEB8909),
         danger = Color(0xFFDC4C3E),
         accent = Color(0xFFDC4C3E),
         onAccent = Color.White,
-        card = Color(0xFFF7F7F7),
-        sheet = Color(0xFFFCFCFC),
+        card = Color.White,
+        sheet = Color.White,
     )
 }
 

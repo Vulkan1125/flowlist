@@ -326,7 +326,7 @@ fun ProjectEditorSheet(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(if (chosen) colors.accent.copy(alpha = 0.14f) else colors.card)
+                                .background(if (chosen) colors.accent.copy(alpha = 0.14f) else colors.field)
                                 .border(
                                     1.dp,
                                     if (chosen) colors.accent.copy(alpha = 0.45f) else colors.hairline.copy(alpha = 0.7f),
@@ -766,7 +766,7 @@ private fun ProjectDateRow(
             .fillMaxWidth()
             .padding(vertical = 3.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(colors.card)
+            .background(colors.field)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

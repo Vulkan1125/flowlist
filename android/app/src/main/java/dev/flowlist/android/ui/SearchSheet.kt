@@ -301,11 +301,13 @@ fun SearchSheet(
                             SearchSection("${tasks.size} task${if (tasks.size == 1) "" else "s"}")
                         }
                         items(tasks, key = { "task-${it.id}" }) { task ->
-                            TaskRow(
-                                task = task.copy(pending = task.id in pending),
-                                onToggle = { onToggle(task) },
-                                onClick = { onClick(task) },
-                            )
+                            TaskCardSurface(background = colors.field) {
+                                TaskRow(
+                                    task = task.copy(pending = task.id in pending),
+                                    onToggle = { onToggle(task) },
+                                    onClick = { onClick(task) },
+                                )
+                            }
                         }
                     }
                     if (!selecting && projects.isNotEmpty()) {
@@ -456,11 +458,13 @@ fun TagTasksSheet(
             } else {
                 LazyColumn(modifier = Modifier.fillMaxWidth()) {
                     items(tasks, key = { it.id }) { task ->
-                        TaskRow(
-                            task = task.copy(pending = task.id in pending),
-                            onToggle = { onToggle(task) },
-                            onClick = { onClick(task) },
-                        )
+                        TaskCardSurface(background = colors.field) {
+                            TaskRow(
+                                task = task.copy(pending = task.id in pending),
+                                onToggle = { onToggle(task) },
+                                onClick = { onClick(task) },
+                            )
+                        }
                     }
                 }
             }

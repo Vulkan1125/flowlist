@@ -91,10 +91,13 @@ The core builder also reads `ANDROID_NDK_HOME`, `ANDROID_HOME` or
   Dracula, Tokyo Night, Vesper, Graphite and Midnight. Light and dark families
   are chosen separately, with theme, wallpaper or custom accent tones and a
   launcher icon in the family's colour.
-- Material 3 Expressive design language: full tonal Material colour scheme with
-  wallpaper dynamic-colour roles, larger expressive type, rounded tonal cards
-  and sheets, filled pill controls, floating pill navigation, a rounded-square
-  capture button and refreshed home-screen widgets.
+- Material 3 Expressive layout and typography: bundled Manrope variable font
+  (SIL OFL, see `third_party/Manrope-OFL.txt`), accent overline headers with
+  circular tonal menu/search buttons and scrolling labelled filter pills,
+  task cards with rounded surfaces, a custom floating bottom dock, extended
+  New task FAB, bento Settings grid, progress-card projects, a tonal Forecast
+  calendar card, icon-tile drawer, and tinted canvas/raised card surfaces with
+  full wallpaper dynamic-colour roles.
 - Full task editing (title, notes, dates, project, priority, flag, estimate,
   tags and repeat rules), a Forecast calendar, a home-screen widget and due
   reminders.

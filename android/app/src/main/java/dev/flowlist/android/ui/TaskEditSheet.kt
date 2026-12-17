@@ -1528,9 +1528,9 @@ fun TaskEditSheet(
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = colors.accent,
-                        unfocusedBorderColor = colors.hairline,
-                        focusedContainerColor = colors.background,
-                        unfocusedContainerColor = colors.background,
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedContainerColor = colors.field,
+                        unfocusedContainerColor = colors.field,
                         focusedTextColor = colors.ink,
                         unfocusedTextColor = colors.ink,
                         cursorColor = colors.accent,
@@ -1717,7 +1717,7 @@ fun TaskEditSheet(
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(if (active) colors.accent.copy(alpha = 0.15f) else colors.card)
+                                .background(if (active) colors.accent.copy(alpha = 0.15f) else colors.field)
                                 .border(
                                     1.dp,
                                     if (active) colors.accent.copy(alpha = 0.4f) else colors.hairline.copy(alpha = 0.8f),
@@ -1963,9 +1963,9 @@ fun TaskEditSheet(
                         shape = RoundedCornerShape(14.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = colors.accent,
-                            unfocusedBorderColor = colors.hairline,
-                            focusedContainerColor = colors.background,
-                            unfocusedContainerColor = colors.background,
+                            unfocusedBorderColor = Color.Transparent,
+                            focusedContainerColor = colors.field,
+                            unfocusedContainerColor = colors.field,
                             focusedTextColor = colors.ink,
                             unfocusedTextColor = colors.ink,
                             cursorColor = colors.accent,
@@ -1981,9 +1981,9 @@ fun TaskEditSheet(
                         shape = RoundedCornerShape(14.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = colors.accent,
-                            unfocusedBorderColor = colors.hairline,
-                            focusedContainerColor = colors.background,
-                            unfocusedContainerColor = colors.background,
+                            unfocusedBorderColor = Color.Transparent,
+                            focusedContainerColor = colors.field,
+                            unfocusedContainerColor = colors.field,
                             focusedTextColor = colors.ink,
                             unfocusedTextColor = colors.ink,
                             cursorColor = colors.accent,
@@ -2123,9 +2123,9 @@ fun TaskEditSheet(
                         shape = RoundedCornerShape(14.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = colors.accent,
-                            unfocusedBorderColor = colors.hairline,
-                            focusedContainerColor = colors.background,
-                            unfocusedContainerColor = colors.background,
+                            unfocusedBorderColor = Color.Transparent,
+                            focusedContainerColor = colors.field,
+                            unfocusedContainerColor = colors.field,
                             focusedTextColor = colors.ink,
                             unfocusedTextColor = colors.ink,
                             cursorColor = colors.accent,
@@ -2210,9 +2210,9 @@ private fun NamePromptDialog(
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = colors.accent,
-                    unfocusedBorderColor = colors.hairline,
-                    focusedContainerColor = colors.background,
-                    unfocusedContainerColor = colors.background,
+                    unfocusedBorderColor = Color.Transparent,
+                    focusedContainerColor = colors.field,
+                    unfocusedContainerColor = colors.field,
                     focusedTextColor = colors.ink,
                     unfocusedTextColor = colors.ink,
                     cursorColor = colors.accent,
@@ -2263,7 +2263,7 @@ private fun EditRow(
             .fillMaxWidth()
             .padding(vertical = 3.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(colors.card)
+            .background(colors.field)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,

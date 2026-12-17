@@ -12,6 +12,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +34,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -92,6 +96,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -175,15 +180,18 @@ fun SettingsScreen(
             )
         } else {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Surface(
                     onClick = { onSectionChange(null) },
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(46.dp),
                     shape = CircleShape,
                     color = flow.card,
                     contentColor = flow.ink,
+                    border = BorderStroke(1.dp, flow.hairline.copy(alpha = 0.85f)),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -195,11 +203,18 @@ fun SettingsScreen(
                     }
                 }
                 Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    text = current.label,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = flow.ink,
-                )
+                Column {
+                    Text(
+                        text = "SETTINGS",
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.15.sp),
+                        color = flow.accent,
+                    )
+                    Text(
+                        text = current.label,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = flow.ink,
+                    )
+                }
             }
             Column(
                 modifier = Modifier
@@ -281,70 +296,86 @@ private fun SettingsHome(
     context: Context,
     onOpen: (SettingsSection) -> Unit,
 ) {
-    val colors = flow
-    LazyColumn(
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 112.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
-            Column(
+        gridItems(SettingsSection.entries, key = { it.name }) { section ->
+            SettingsTile(
+                section = section,
+                summary = summary(section, theme, preferences, librarySettings, state, context),
+                onClick = { onOpen(section) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsTile(
+    section: SettingsSection,
+    summary: String,
+    onClick: () -> Unit,
+) {
+    val colors = flow
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(170.dp)
+            .clip(FlowCardShape)
+            .background(colors.card)
+            .clickable(onClick = onClick)
+            .padding(15.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(FlowCardShape)
-                    .background(colors.card),
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(colors.accent.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center,
             ) {
-                SettingsSection.entries.forEachIndexed { index, section ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpen(section) }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(colors.accent.copy(alpha = 0.11f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                section.icon,
-                                contentDescription = null,
-                                tint = colors.accent,
-                                modifier = Modifier.size(21.dp),
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                section.label,
-                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = colors.ink,
-                            )
-                            Spacer(modifier = Modifier.height(1.dp))
-                            Text(
-                                text = summary(section, theme, preferences, librarySettings, state, context),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.faint,
-                            )
-                        }
-                        Icon(
-                            Icons.Rounded.ChevronRight,
-                            contentDescription = null,
-                            tint = colors.faint,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    if (index != SettingsSection.entries.lastIndex) {
-                        HorizontalDivider(
-                            color = colors.hairline.copy(alpha = 0.7f),
-                            modifier = Modifier.padding(start = 72.dp, end = 16.dp),
-                        )
-                    }
-                }
+                Icon(
+                    section.icon,
+                    contentDescription = null,
+                    tint = colors.accent,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(colors.field),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = colors.faint,
+                    modifier = Modifier.size(17.dp),
+                )
             }
         }
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+            section.label,
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = summary,
+            style = MaterialTheme.typography.labelSmall.copy(lineHeight = 16.sp),
+            color = colors.faint,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -2045,16 +2076,22 @@ private fun WallpaperSlot(
 @Composable
 private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     val colors = flow
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(FlowCardShape)
-            .background(colors.card)
-            .padding(18.dp),
-    ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = colors.ink)
-        Spacer(modifier = Modifier.height(14.dp))
-        content()
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = colors.ink,
+            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(FlowCardShape)
+                .background(colors.card)
+                .padding(18.dp),
+        ) {
+            content()
+        }
     }
 }
 

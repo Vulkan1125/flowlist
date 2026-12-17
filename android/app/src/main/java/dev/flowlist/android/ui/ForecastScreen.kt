@@ -1,6 +1,7 @@
 package dev.flowlist.android.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -8,6 +9,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -68,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.flowlist.android.data.PhoneCalendarStore
 import dev.flowlist.android.data.PhoneEvent
 import dev.flowlist.android.data.Snapshot
@@ -197,28 +201,30 @@ fun ForecastScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 2.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(colors.card)
+                    .border(1.dp, colors.hairline.copy(alpha = 0.85f), CircleShape)
+                    .padding(3.dp),
             ) {
-                ModePill("Month", monthMode) { onViewChange("month") }
-                ModePill("Agenda", !monthMode) { onViewChange("agenda") }
-            }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (!dueOnly) {
-                    ModePill("Planned", planned) { onPlannedChange(!planned) }
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    SegmentPill("Month", monthMode) { onViewChange("month") }
+                    SegmentPill("Agenda", !monthMode) { onViewChange("agenda") }
                 }
-                ModePill("Due only", dueOnly) { onDueOnlyChange(!dueOnly) }
             }
+            if (!dueOnly) {
+                FilterPill("Planned", planned) { onPlannedChange(!planned) }
+            }
+            FilterPill("Due only", dueOnly) { onDueOnlyChange(!dueOnly) }
         }
 
         if (!monthMode) {
@@ -241,122 +247,144 @@ fun ForecastScreen(
             return@Column
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 8.dp, top = 10.dp),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { expanded = !expanded },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = month.format(monthFormatter),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.ink,
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Icon(
-                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = if (expanded) "Show week" else "Show full month",
-                    tint = colors.faint,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-            AnimatedVisibility(
-                visible = expanded,
-                enter = fadeIn(tween(160)) + expandVertically(tween(220)),
-                exit = fadeOut(tween(120)) + shrinkVertically(tween(180)),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(colors.accent.copy(alpha = 0.12f))
-                            .clickable {
-                                selectedKey = today.toString()
-                            }
-                            .padding(horizontal = 15.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "Today",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.accent,
-                        )
-                    }
-                    Spacer(modifier = Modifier.weight(1f))
-                    Surface(
-                        onClick = { shiftMonth(-1) },
-                        modifier = Modifier.size(42.dp),
-                        shape = CircleShape,
-                        color = colors.card,
-                        contentColor = colors.ink,
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.ChevronLeft, "Previous month", tint = colors.ink, modifier = Modifier.size(24.dp))
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Surface(
-                        onClick = { shiftMonth(1) },
-                        modifier = Modifier.size(42.dp),
-                        shape = CircleShape,
-                        color = colors.card,
-                        contentColor = colors.ink,
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.ChevronRight, "Next month", tint = colors.ink, modifier = Modifier.size(24.dp))
-                        }
-                    }
-                }
-            }
-        }
-
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                top = 4.dp,
-                bottom = 100.dp,
+                top = 8.dp,
+                bottom = 120.dp,
             ),
         ) {
-            item(key = "month-calendar") {
-                ForecastCalendar(
-                    expanded = expanded,
-                    today = today,
-                    selected = selected,
-                    month = month,
-                    weekStartsMonday = weekStartsMonday,
-                    counts = counts,
-                    onSelect = { selectedKey = it.toString() },
-                    onWeekChange = { selectedKey = it.toString() },
-                    onExpandedChange = {
-                        expanded = it
-                        if (!it && selected < today) {
-                            selectedKey = today.toString()
+            item(key = "month-card") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(FlowCardShape)
+                        .background(colors.card)
+                        .animateContentSize(animationSpec = tween(220))
+                        .padding(top = 14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = month.format(monthFormatter),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = colors.ink,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Surface(
+                            onClick = { expanded = !expanded },
+                            modifier = Modifier.size(34.dp),
+                            shape = CircleShape,
+                            color = colors.field,
+                            contentColor = colors.ink,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (expanded) {
+                                        Icons.Rounded.ExpandLess
+                                    } else {
+                                        Icons.Rounded.ExpandMore
+                                    },
+                                    contentDescription = if (expanded) "Show week" else "Show full month",
+                                    tint = colors.ink,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
-                    },
-                )
+                    }
+                    AnimatedVisibility(
+                        visible = expanded,
+                        enter = fadeIn(tween(160)) + expandVertically(tween(220)),
+                        exit = fadeOut(tween(120)) + shrinkVertically(tween(180)),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 14.dp, top = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Surface(
+                                onClick = { selectedKey = today.toString() },
+                                shape = CircleShape,
+                                color = colors.accent.copy(alpha = 0.13f),
+                                contentColor = colors.accent,
+                            ) {
+                                Text(
+                                    text = "Today",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.accent,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                )
+                            }
+                            Spacer(modifier = Modifier.weight(1f))
+                            Surface(
+                                onClick = { shiftMonth(-1) },
+                                modifier = Modifier.size(38.dp),
+                                shape = CircleShape,
+                                color = colors.field,
+                                contentColor = colors.ink,
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Rounded.ChevronLeft, "Previous month", tint = colors.ink, modifier = Modifier.size(22.dp))
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Surface(
+                                onClick = { shiftMonth(1) },
+                                modifier = Modifier.size(38.dp),
+                                shape = CircleShape,
+                                color = colors.field,
+                                contentColor = colors.ink,
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Rounded.ChevronRight, "Next month", tint = colors.ink, modifier = Modifier.size(22.dp))
+                                }
+                            }
+                        }
+                    }
+                    ForecastCalendar(
+                        expanded = expanded,
+                        today = today,
+                        selected = selected,
+                        month = month,
+                        weekStartsMonday = weekStartsMonday,
+                        counts = counts,
+                        onSelect = { selectedKey = it.toString() },
+                        onWeekChange = { selectedKey = it.toString() },
+                        onExpandedChange = {
+                            expanded = it
+                            if (!it && selected < today) {
+                                selectedKey = today.toString()
+                            }
+                        },
+                    )
+                }
             }
             item(key = "month-day-heading") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp),
+                        .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .width(14.dp)
+                            .height(3.dp)
+                            .clip(CircleShape)
+                            .background(colors.accent),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = selected.format(dayFormatter),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.ink,
+                        text = selected.format(dayFormatter).uppercase(),
+                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.0.sp),
+                        fontWeight = FontWeight.W700,
+                        color = colors.faint,
                         modifier = Modifier.weight(1f),
                     )
                     val total = dayTasks.size + dayProjects.size + dayEvents.size
@@ -382,7 +410,7 @@ fun ForecastScreen(
                         text = "Nothing on this day.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.faint,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
                     )
                 }
             } else {
@@ -391,17 +419,15 @@ fun ForecastScreen(
                     items(dayEvents, key = { "event-${it.id}" }) { event ->
                         CalendarEventRow(event)
                     }
-                    if (dayProjects.isNotEmpty() || dayTasks.isNotEmpty()) {
-                        item(key = "month-day-calendar-divider") {
-                            Hairline(Modifier.padding(horizontal = 20.dp, vertical = 2.dp))
-                        }
-                    }
                 }
                 if (dayProjects.isNotEmpty()) {
                     item(key = "month-day-projects") { SectionLabel("Projects") }
                     items(dayProjects, key = { "project-${it.id}" }) { project ->
                         ForecastProjectRow(project = project, onOpen = { onProject(project) })
                     }
+                }
+                if (dayTasks.isNotEmpty()) {
+                    item(key = "month-day-tasks") { SectionLabel("Tasks") }
                 }
                 items(dayTasks, key = { it.id }) { task ->
                     TaskTreeItem(
@@ -428,6 +454,7 @@ fun ForecastProjectRow(project: dev.flowlist.android.data.ProjectDto, onOpen: ()
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 3.dp)
             .clip(FlowSmallCardShape)
+            .background(colors.card)
             .clickable(onClick = onOpen)
             .padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -475,12 +502,15 @@ fun CalendarEventRow(event: PhoneEvent) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 7.dp),
+            .padding(horizontal = 16.dp, vertical = 3.dp)
+            .clip(FlowSmallCardShape)
+            .background(colors.card)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(7.dp)
+                .size(8.dp)
                 .clip(CircleShape)
                 .background(dot),
         )
@@ -615,7 +645,7 @@ private fun ForecastCalendar(
                         .width(36.dp)
                         .height(4.dp)
                         .clip(CircleShape)
-                        .background(colors.hairline),
+                        .background(colors.faint.copy(alpha = 0.3f)),
                 )
             }
         }
@@ -732,7 +762,7 @@ private fun RowScope.WeekDayCell(
                 when {
                     dayTarget -> colors.accent.copy(alpha = 0.24f)
                     selected -> colors.accent
-                    today -> colors.card
+                    today -> colors.field
                     else -> Color.Transparent
                 },
             )
@@ -790,7 +820,27 @@ private fun weekPage(
 }
 
 @Composable
-private fun ModePill(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun SegmentPill(label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = flow
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (selected) colors.accent else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.W600,
+            color = if (selected) colors.onAccent else colors.faint,
+        )
+    }
+}
+
+@Composable
+private fun FilterPill(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = flow
     Box(
         modifier = Modifier
@@ -798,17 +848,20 @@ private fun ModePill(label: String, selected: Boolean, onClick: () -> Unit) {
             .background(if (selected) colors.accent else colors.card)
             .border(
                 1.dp,
-                if (selected) Color.Transparent else colors.hairline.copy(alpha = 0.8f),
+                if (selected) Color.Transparent else colors.hairline.copy(alpha = 0.85f),
                 CircleShape,
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 15.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.W600,
             color = if (selected) colors.onAccent else colors.ink,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -879,7 +932,7 @@ private fun MonthGrid(
                                     when {
                                         dayTarget -> colors.accent.copy(alpha = 0.24f)
                                         isSelected -> colors.accent
-                                        isToday -> colors.card
+                                        isToday -> colors.field
                                         else -> Color.Transparent
                                     },
                                 )
