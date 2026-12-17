@@ -2,125 +2,85 @@
 
 ## 0.14.6
 
-A Flowlist release adding the `flowlist show` task inspector and the Android parity and polish work since 0.14.5.
+A Flowlist release adding the `flowlist show` task inspector and a large Android parity and polish update.
+
+### CLI
 
 - **`flowlist show <ID>` (alias `info`).** Prints one task’s full detail in a
-  calm labelled sheet: status and availability with the blocker or defer
-  reason, project path and heading, parent, tags, priority and flag, estimate,
+  calm labelled sheet: status and availability with blocker or defer reason,
+  project path and heading, parent, tags, priority and flag, estimate,
   due/defer/planned dates with exact values, repeat, notification overrides,
-  notes, checklist, subtasks and attachments, then timestamps. Optional lines
-  are omitted when empty (`--all` shows them as `—`), `--no-notes` leaves out
-  the notes body, and `--json` returns the task value plus `heading`,
-  `heading_title`, `parent_title`, `availability_key`, `blocked_by` and
-  `subtasks`. Completed and trashed tasks stay inspectable; locked items stay
-  hidden until `flowlist unlock`.
+  notes, checklist, subtasks, attachments and timestamps. Use `--all`,
+  `--no-notes` or `--json`; completed and trashed tasks stay inspectable, and
+  locked items stay hidden until `flowlist unlock`.
 
-- **Standalone Android app with optional Mac sync.** Android now creates and
-  keeps its own on-phone library through a JNI bridge to the shared Rust
-  `flowlist-core`, with no Mac or network required. First launch offers **Use
-  Flowlist on this phone** and an optional **Or sync with a Mac** form; a Mac
-  can also be added later in Settings → Connection. The phone always stays
-  standalone: its edits apply locally right away and queue for the Mac while
-  offline, Mac edits pull in when its library changes, and pairing two
-  libraries that both have data asks whether to merge or choose one side.
-  Disconnecting a Mac keeps the phone library intact, and old paired companion
-  installs migrate to local mirrors automatically. Local libraries keep the
-  same quick-entry parsing, validation, undo history, trash and attachment
-  handling as the desktop. Settings → Library → Backup exports the library as
-  Flowlist JSON and imports a backup or a Mac export.
-  Sequential blocked rows are dimmed, locked and name their blocker; On Hold
-  projects refuse completion with a clear message and show a stalled marker in
-  the project list; Single action projects hide step and subtask controls;
-  project pages reveal hidden completed roots behind a Completed (n) row; and
-  Appearance → Background keeps separate light and dark wallpapers, with the
-  default shared photo carried into both when split. Settings → Calendar reads
-  the phone's own calendars (read-only, with permission), lets each calendar be
-  shown or hidden, and places its events under the Forecast month grid and in
-  Agenda. Project pages render project sections as quiet accent headings with
-  collapse toggles and visible counts; unheaded tasks stay above the first
-  heading and choosing another grouping shows regular groups instead. Focus
-  mode in the drawer scopes every perspective, count, project/folder list and
-  search to chosen projects or folders, with a clear-focus banner under the
-  header. Saved views render matching projects as tappable rows, nesting
-  matching actions under projects when grouped by folder or project. Rich notes
-  render the shared Markdown subset (headings, emphasis, strike, underline,
-  inline code, lists, quotes, rules and inline images) in project pages,
-  due-now details and live previews inside task and project editors. The
-  saved-view editor adds Simple and Comprehensive tabs: Comprehensive edits a
-  nested All / Any / None rule tree while Simple keeps the flat checkbox and
-  pop-up form, and the last tab is remembered per view. Per-item notifications
-  add task and project rules: switch default Defer/Planned/Latest Start/Due
-  reminders off or on per item, add relative alerts against dates, and set
-  absolute custom notification times, with global default switches in
-  Settings → Notifications and local alarms that reschedule with the library.
-  The Android build now targets Android 16 (API 36), limits packaged native
-  code to 64-bit ABIs, and the release script signs both the sideloaded APK and
-  a Google Play App Bundle. `docs/android-play.md` records the Play readiness
-  audit, declaration text and remaining blockers (background location,
-  privacy-policy hosting and store review). The Android UI has a full layout
-  and design overhaul: bundled Manrope typography with an editorial title and
-  overline header, menu circle and separate circular Search and View (sliders)
-  buttons; a responsive title scale keeps longer titles on one line on narrow
-  screens. View opens a sheet for Sort, Group, Available only, Priority,
-  Select and Reset; a single slim active-options pill appears only when
-  sort/group/filter is non-default, with one-tap clear. Task rows are compact
-  rounded tonal cards (54 dp minimum, 24 dp check rings) with clean
-  letter-spaced section headers without accent dashes; a floating custom
-  bottom dock with animated icon pills; an extended New task FAB; a two-column
-  Settings bento grid with tonal tiles and section titles outside cards; a
-  redesigned drawer with icon tiles and clean section labels; compact Library
-  project rows (progress stays on the project page) with folders collapsed by
-  default. Forecast is deliberately quiet: the month card has navigation
-  flanking the month title, plain-text Show week/month around the drag handle,
-  small dots instead of day counts, a simple filled selected day and a single
-  spring animation. The Today action stays hidden while the selected day is
-  today and appears in accent only after another date is picked. Agenda day
-  headers drop their count badges and only show Calendar/Projects/Tasks labels
-  when a day mixes groups. Forecast filters (Planned dates, Due dates only and
-  — only when calendar access is granted — Calendar events) live in the
-  top-right View options sheet under a Forecast section; when Due dates only
-  is on, Planned stays visible but disabled with an explanation instead of
-  vanishing, and Reset view options restores them atomically. Inbox zero and
-  Nothing due today now use soft editorial illustrations directly on the
-  canvas — an enlarged, detailed quiet morning desk by a curtained window
-  (open notebook with bookmark, mug on a coaster, potted plant and pencil; the
-  sun becomes a crescent moon with little stars in dark mode), and an open
-  paper tray with a coral paper plane — with ink linework and scattered colour
-  dots instead of boxed doodle tiles. Forecast, Browse, Flagged, Review,
-  Completed, Archive, Tags, Nearby and Attachments empty states join the same
-  editorial art family and sit centred in the view like Inbox and Today: desk
-  calendar, folder stack, pennant on a little hill, hourglass, stamped check
-  sheet, storage box, paper tags with coral string, folded map with pin, and
-  an envelope holding a photo with a coral paperclip. Trash, Changed and
-  Priorities stay quiet text. Archive and Trash swipe rows now use opaque card
-  surfaces with actions shown only while swiping, fixing the red/see-through
-  Archive list. Settings home now shows just the Settings title (no
-  Preferences overline, menu button or search button) and the navigation
-  drawer is disabled while inside Settings. Mist dark mode now uses a seafoam
-  teal accent matching Mist light instead of blue (macOS and Android). Bottom dock press feedback uses the same
-  tonal icon pill as the selected item instead of a mismatched ripple. Saved
-  perspectives gain a direct Pin to top / Unpin from top action in their
-  overflow menu (the Pin switch also remains in the editor). View options use
-  compact Sort, Group and Priority dropdown rows instead of pill grids; the
-  shared dropdown selector/menu is slimmer (38dp rows, 36dp content-width menu
-  items anchored at the chevron) across every editor sheet. The New task FAB collapses to a round `+`
-  only when the list actually consumes downward scroll (so non-scrollable
-  views do not resize it) and returns to `+ New task` on consumed upward
-  scroll or view changes. Task and project editors trade walls of pills and
-  stacked bottom buttons for single-row dropdown selectors (Repeat, Priority,
-  Subtask mode, Folder, Type, Status), one Add attachment and one Add reminder
-  menu row, and a primary Save with a More overflow for Convert to project,
-  Move to Trash, Delete whole series or Delete project. Modal sheets stay
-  below the Android status bar and dialogs use all-round corners. Exact
-  Mac-matching project icon vectors (including Apple); a unified notes editor
-  that shows **Add note** instead of an empty box, with existing notes opening
-  in Preview and a Write/Preview toggle and formatting toolbar instead of
-  stacked raw Markdown; searchable tag pickers for tasks, projects, batch
-  edits, perspective filters and the Forecast tag; roomier notification
-  checkboxes; human estimate formatting (`45m`, `1h 30m`, `5h`); and
-  field-toned rows, chips and pill buttons across editors and sheets. Each
-  family now has a tinted canvas with clean raised cards and surfaces, plus
-  full wallpaper dynamic-colour roles and larger widget radii/type.
+### Android
+
+- **Standalone on-phone library.** Android creates and keeps its own local
+  library through the shared Rust `flowlist-core`, with quick entry,
+  validation, undo history, trash and attachments — no Mac or network needed.
+  First launch offers **Use Flowlist on this phone**.
+- **Optional Mac sync.** Add a Mac later from Settings → Connection; edits
+  apply locally and queue while offline, Mac changes pull in automatically, and
+  pairing two non-empty libraries offers merge or choose one side. Disconnecting
+  keeps the phone library, and old paired companion installs migrate to local
+  mirrors automatically.
+- **Backup.** Settings → Library → Backup exports Flowlist JSON and imports a
+  backup or a Mac export.
+- **Saved views and focus.** Saved views render matching projects as tappable
+  rows and nest matching actions under them. The view editor adds Simple and
+  Comprehensive tabs, with Comprehensive editing a nested All/Any/None rule
+  tree. Drawer Focus mode scopes perspectives, counts, projects/folders and
+  search to chosen projects or folders, with a clear-focus banner.
+- **Project pages and headings.** Project sections render as quiet accent
+  headings with collapse toggles and counts; unheaded tasks stay above the
+  first heading. Sequential blocked rows are dimmed, locked and name their
+  blocker; On Hold projects refuse completion with a clear message and a
+  stalled marker; Single-action projects hide step and subtask controls;
+  completed roots reveal behind a Completed (n) row.
+- **Forecast and calendar.** Settings → Calendar reads the phone’s calendars
+  (read-only, with permission), lets each be shown or hidden, and places events
+  in the Forecast grid and Agenda. Forecast gets a quieter month card,
+  plain-text week/month toggle, small dots, one spring animation, and
+  Calendar/Projects/Tasks agenda labels only when a day mixes groups.
+- **Notifications.** Per-item rules switch default Defer/Planned/Latest
+  Start/Due reminders off or on, add relative alerts and absolute notification
+  times, with global defaults in Settings → Notifications and local alarms that
+  reschedule with the library.
+- **Rich notes.** The shared Markdown subset (headings, emphasis, strike,
+  underline, inline code, lists, quotes, rules and inline images) renders in
+  project pages, due-now details and live previews. A unified note editor shows
+  **Add note**, opens existing notes in Preview, and adds a Write/Preview toggle
+  and formatting toolbar.
+- **Calm design refresh.** Manrope typography, editorial header, separate
+  circular Search and View buttons, tonal task and project cards, a floating
+  custom dock, a two-column Settings bento grid, compact Library rows with
+  folders collapsed by default, and sheets clear of the status bar with
+  all-round dialog corners. Archive and Trash rows are opaque with actions
+  shown only while swiping, and Settings home is just the title with the drawer
+  disabled there.
+- **View options and editors.** View options use compact Sort, Group and
+  Priority dropdowns plus one active-options pill with one-tap clear; Forecast
+  filters sit under a Forecast section in View options. Editors use single-row
+  selectors, one Add attachment and one Add reminder row, and a primary Save
+  with a More overflow. The New task FAB collapses to a round `+` only when
+  the list consumes scroll, and saved perspectives can Pin to top from their
+  overflow menu.
+- **Empty-state artwork.** Inbox zero and Nothing due today use editorial
+  illustrations — a detailed morning desk that becomes a moonlit window in dark
+  mode, and a paper tray with a plane — joined by Forecast, Browse, Flagged,
+  Review, Completed, Archive, Tags, Nearby and Attachments. Trash, Changed and
+  Priorities stay quiet text.
+- **Appearance.** Separate light and dark wallpapers (the shared default photo
+  carries into both when split); Mist dark mode uses a seafoam teal accent
+  matching light instead of blue (macOS and Android); exact Mac-matching
+  project icon vectors; human estimate formatting (`45m`, `1h 30m`, `5h`);
+  searchable tag pickers and field-toned controls.
+- **Build and Play Store.** Targets Android 16 (API 36), limits packaged native
+  code to 64-bit ABIs, and signs both the sideloaded APK and a Google Play App
+  Bundle. `docs/android-play.md` records the Play readiness audit, declaration
+  text and remaining blockers (background location, privacy-policy hosting and
+  store review).
 
 ## 0.14.5
 
