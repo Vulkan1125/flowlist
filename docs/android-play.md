@@ -6,7 +6,7 @@ all existing features; anything that needs a product decision is listed under
 [Blockers for a Play listing](#blockers-for-a-play-listing).
 
 Package: `dev.flowlist.android`  
-Version in the tree at the time of this check: `0.13.0` (`versionCode 78`)
+Version in the tree: `0.14.6` (`versionCode 79`)
 
 ## Build requirements
 
@@ -19,7 +19,7 @@ Version in the tree at the time of this check: `0.13.0` (`versionCode 78`)
 | Debuggable flag off in release | `apkanalyzer manifest debuggable` returns `false` on the signed release APK | **Done** |
 | Release signing | Signed with `~/.config/flowlist/android-release.jks`, alias `flowlist` (keep this file and password safe; it becomes the Play upload key) | **Done locally** |
 | Base module size | 17 MB AAB, far below the 4 GB cumulative limit; no asset packs | **Done** |
-| Version code increments before each upload | `versionCode = 78` at present; bump for every Play upload and never reuse one | Release step |
+| Version code increments before each upload | `versionCode = 79` at present; bump for every Play upload and never reuse one | Release step |
 | New personal Play developer accounts | Closed test with 12 testers for 14 days before production access, if the account was created after 13 Nov 2023 | Account step |
 
 ### Verified commands (16 Dec 2026)
