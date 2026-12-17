@@ -759,9 +759,7 @@ fun EmptyState(
             }
         } else {
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(154.dp),
+                modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
                 doodle()

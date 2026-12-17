@@ -467,9 +467,10 @@ while CI owns build and test.
       rows instead of pill grids, and the shared dropdown field/menu is slim
       (38dp rows and 36dp content-width menu items anchored at the chevron). The Inbox zero and Today
       empty states use soft editorial illustrations directly on the canvas
-      (a quiet morning desk by a sunlit window with notebook, mug, plant and
-      pencil; an open paper tray with a coral paper plane) with ink linework
-      and scattered dots instead of boxed doodle tiles. The New task FAB shrinks to a round `+` only when
+      (a larger, detailed quiet morning desk by a window with notebook, mug on
+      a coaster, plant, pencil and birds, switching its sun for a crescent moon
+      and stars in dark mode; an open paper tray with a coral paper plane) with
+      ink linework and scattered dots instead of boxed doodle tiles. The New task FAB shrinks to a round `+` only when
       the list actually consumes downward scroll (non-scrollable views keep it
       extended) and returns to extended on consumed upward scroll or view
       changes. Estimate values display as `45m`, `1h 30m`,
