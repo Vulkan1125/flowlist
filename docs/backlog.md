@@ -463,9 +463,12 @@ while CI owns build and test.
       Bottom dock press feedback uses the same tonal icon pill as the selected
       state instead of a mismatched ripple, and saved perspective overflow
       menus include direct Pin to top / Unpin from top actions alongside the
-      editor switch. The New task
-      FAB shrinks to a round `+` when scrolling down and returns to extended
-      on scroll up or view changes. Estimate values display as `45m`, `1h 30m`,
+      editor switch. The Forecast filter trigger is an icon-only funnel circle
+      with active tint. View options use Sort / Group / Priority dropdown rows
+      instead of pill grids. The New task FAB shrinks to a round `+` only when
+      the list actually consumes downward scroll (non-scrollable views keep it
+      extended) and returns to extended on consumed upward scroll or view
+      changes. Estimate values display as `45m`, `1h 30m`,
       `5h` in tasks, details, rule summaries and the editor (`300` shows `= 5h`).
       Task and project editors use single-row dropdown selectors (Repeat,
       Priority, Subtask mode, Folder, Type, Status), one Add attachment menu
