@@ -119,10 +119,10 @@ fun CheckCircle(
         else -> colors.faint.copy(alpha = 0.55f)
     }
     val ring = if (checked) colors.accent else priorityTone
-    val ringWidth = if (!checked && (priority == "high" || priority == "medium")) 2.5.dp else 2.dp
+    val ringWidth = if (!checked && (priority == "high" || priority == "medium")) 2.25.dp else 1.8.dp
     Box(
         modifier = modifier
-            .size(26.dp)
+            .size(24.dp)
             .scale(scale)
             .alpha(if (enabled) 1f else 0.45f)
             .clip(CircleShape)
@@ -140,7 +140,7 @@ fun CheckCircle(
                 imageVector = Icons.Rounded.Check,
                 contentDescription = "Completed",
                 tint = colors.onAccent,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(14.dp),
             )
         }
     }
@@ -194,7 +194,7 @@ fun TaskRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 68.dp)
+            .heightIn(min = 54.dp)
             .background(
                 when {
                     dragging -> colors.raised
@@ -214,13 +214,13 @@ fun TaskRow(
             .clickable {
                 if (selection != null) selection.toggle(task.id) else onClick()
             }
-            .padding(start = (16 + depth * 18).dp, end = 14.dp, top = 14.dp, bottom = 14.dp),
+            .padding(start = (16 + depth * 18).dp, end = 12.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.Top,
     ) {
         if (selection != null) {
             Box(
                 modifier = Modifier
-                    .size(26.dp)
+                    .size(24.dp)
                     .clip(CircleShape)
                     .border(
                         2.dp,
@@ -236,7 +236,7 @@ fun TaskRow(
                         imageVector = Icons.Rounded.Check,
                         contentDescription = "Selected",
                         tint = colors.onAccent,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(14.dp),
                     )
                 }
             }
@@ -248,7 +248,7 @@ fun TaskRow(
                 enabled = !sequenceBlocked,
             )
         }
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(12.dp))
         Column(
             modifier = Modifier.weight(1f),
         ) {
@@ -257,7 +257,8 @@ fun TaskRow(
                     text = task.title,
                     style = MaterialTheme.typography.bodyLarge.copy(
                         fontWeight = FontWeight.W600,
-                        lineHeight = 22.sp,
+                        fontSize = 15.sp,
+                        lineHeight = 20.sp,
                     ),
                     color = if (task.completed) colors.faint else colors.ink,
                     textDecoration = if (task.completed) TextDecoration.LineThrough else null,
@@ -347,11 +348,11 @@ fun TaskRow(
                     add(DetailPart.Label(label, colors.faint))
                 }
                 if (task.checklistTotal > 0) add(DetailPart.Label("${task.checklistDone}/${task.checklistTotal}", colors.faint))
-                if (task.estimateMin != null) add(DetailPart.Label("${task.estimateMin}m", colors.faint))
+                task.estimateMin?.let { add(DetailPart.Label(formatEstimate(it), colors.faint)) }
                 if (task.tags.isNotEmpty()) add(DetailPart.Label(task.tags.joinToString(" ") { "#$it" }, colors.faint))
             }
             if (LocalShowRowMetadata.current && details.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(5.dp))
+                Spacer(modifier = Modifier.height(2.dp))
                 val inline = buildMap {
                     details.forEachIndexed { index, part ->
                         if (part is DetailPart.Glyph) {
@@ -396,7 +397,10 @@ fun TaskRow(
                 Text(
                     text = text,
                     inlineContent = inline,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -471,9 +475,9 @@ fun SwipeTaskRow(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .padding(horizontal = 12.dp, vertical = 3.dp)
             .then(
-                if (!dragging) Modifier.clip(RoundedCornerShape(22.dp)) else Modifier,
+                if (!dragging) Modifier.clip(RoundedCornerShape(18.dp)) else Modifier,
             )
             .background(colors.card),
     ) {
@@ -613,9 +617,9 @@ fun TaskTreeItem(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .padding(horizontal = 12.dp, vertical = 3.dp)
                 .then(
-                    if (!dragging) Modifier.clip(RoundedCornerShape(22.dp)) else Modifier,
+                    if (!dragging) Modifier.clip(RoundedCornerShape(18.dp)) else Modifier,
                 )
                 .background(colors.card),
         ) {
@@ -686,6 +690,18 @@ fun Hairline(modifier: Modifier = Modifier) {
     )
 }
 
+/** Compact human duration for task estimates: 45m, 1h, 1h 30m, 5h. */
+fun formatEstimate(minutes: Int?): String {
+    val value = minutes?.takeIf { it > 0 } ?: return ""
+    val hours = value / 60
+    val remainder = value % 60
+    return when {
+        hours == 0 -> "${remainder}m"
+        remainder == 0 -> "${hours}h"
+        else -> "${hours}h ${remainder}m"
+    }
+}
+
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
@@ -693,7 +709,7 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
         style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.05.sp),
         fontWeight = FontWeight.W700,
         color = flow.faint,
-        modifier = modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 8.dp),
+        modifier = modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp),
     )
 }
 
@@ -708,8 +724,8 @@ fun TaskCardSurface(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(22.dp))
+            .padding(horizontal = 12.dp, vertical = 3.dp)
+            .clip(RoundedCornerShape(18.dp))
             .background(background ?: colors.card),
     ) {
         content()

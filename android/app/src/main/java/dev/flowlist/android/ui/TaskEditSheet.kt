@@ -1652,7 +1652,12 @@ fun TaskEditSheet(
                 value = estimate,
                 onValueChange = { value -> estimate = value.filter(Char::isDigit).take(4) },
                 placeholder = { Text("Minutes", color = colors.faint) },
-                suffix = { if (estimate.isNotEmpty()) Text("min", color = colors.faint) },
+                suffix = {
+                    val minutes = estimate.toIntOrNull()
+                    if (minutes != null && minutes > 0) {
+                        Text("= ${formatEstimate(minutes)}", color = colors.accent)
+                    }
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
                 shape = FlowFieldShape,

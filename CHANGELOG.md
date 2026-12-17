@@ -46,21 +46,24 @@
   audit, declaration text and remaining blockers (background location,
   privacy-policy hosting and store review). The Android UI has a full layout
   and design overhaul: bundled Manrope typography with an editorial title and
-  overline header, circular tonal menu/search buttons and one compact row of
-  Sort/Group/Available/Priority/Select icon actions; task rows as rounded
-  tonal cards with 26 dp check rings and clean section headers without accent
+  overline header, menu circle and one split Search/View capsule. View opens a
+  sheet for Sort, Group, Available only, Priority, Select and Reset; a single
+  slim active-options pill appears only when sort/group/filter is non-default,
+  with one-tap clear. Task rows are compact rounded tonal cards (54 dp minimum,
+  24 dp check rings) with clean letter-spaced section headers without accent
   dashes; a floating custom bottom dock with animated icon pills; an extended
   New task FAB; a two-column Settings bento grid with tonal tiles and section
   titles outside cards; a redesigned drawer with icon tiles and clean section
-  labels; progress-card projects in Library; a Forecast chip row and large
-  tonal calendar card with accent-filled day pills; exact Mac-matching project
-  icon vectors (including Apple); a unified notes editor with Write/Preview
-  modes and formatting toolbar instead of stacked raw Markdown and preview;
+  labels; compact Library project rows (progress stays on the project page);
+  a Forecast chip row and large tonal calendar card with accent-filled day
+  pills and a single spring height animation; exact Mac-matching project icon
+  vectors (including Apple); a unified notes editor with Write/Preview modes
+  and formatting toolbar instead of stacked raw Markdown and preview;
   searchable tag pickers for tasks, projects, batch edits, perspective filters
-  and the Forecast tag; and field-toned rows, chips and pill buttons across
-  editors and sheets. Each family now has a tinted canvas with clean raised
-  cards and surfaces, plus full wallpaper dynamic-colour roles and larger
-  widget radii/type.
+  and the Forecast tag; human estimate formatting (`45m`, `1h 30m`, `5h`); and
+  field-toned rows, chips and pill buttons across editors and sheets. Each
+  family now has a tinted canvas with clean raised cards and surfaces, plus
+  full wallpaper dynamic-colour roles and larger widget radii/type.
 
 ## 0.14.5
 
