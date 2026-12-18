@@ -152,14 +152,17 @@ The core builder also reads `ANDROID_NDK_HOME`, `ANDROID_HOME` or
 - Full task editing (title, notes, dates, project, priority, flag, estimate,
   tags and repeat rules), a Forecast calendar, a home-screen widget and due
   reminders.
-- **Nearby schematic map:** a place-search bar and offline Compose map above
-  the distance-ranked list — pan/pinch zoom, ± and Recenter, distance rings and
-  radius boundary, phone/library origin dot, tappable tag pins with task counts,
-  All places, Full map/Show list and list selection sync. Nearby asks for
-  foreground location on open, shows the active source with **Use my
-  location** / **Update**, and can use a searched place instead. The map uses
-  no API key, billing or network; place search uses Android's geocoder like
-  tag geotagging.
+- **Nearby map:** a single place-search bar above a street map that defaults
+  to MapLibre + keyless OpenFreeMap tiles (© OpenStreetMap · OpenFreeMap; no
+  Google Maps SDK, API key or billing) with a **Radar** chip for the offline
+  Compose schematic map. Both share pan/pinch zoom, ± and Recenter, origin
+  dot, tappable tag pins with task counts, All places, Full map/Show list and
+  list selection sync; Radar also labels each pin with its #tag name and
+  thins distance-ring labels when zoomed in. Nearby asks for foreground
+  location on open, names the active source — phone, home tag, searched place
+  or library location — with **Home** / **Use my location** / **Update**
+  actions, and opens on the home tag when one is set under More → Tags. Place
+  search uses Android's geocoder like tag geotagging.
 - Full-screen reminders draw over another app: complete, dismiss or snooze from
   the card, optionally pausing media. Tasks due together merge into one card.
 - Per-item notifications cover Defer, Planned, Latest Start, Due, relative

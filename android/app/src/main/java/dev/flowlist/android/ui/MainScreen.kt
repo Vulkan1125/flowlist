@@ -1269,7 +1269,7 @@ fun MainScreen(
                     null
                 },
                 showMenuButton = tab != Tab.Settings,
-                showSearchButton = tab != Tab.Settings,
+                showSearchButton = tab != Tab.Settings && activeMore != MoreView.Nearby,
                 showSubtitle = tab != Tab.Settings,
                 plannedDates = preferences.forecastPlanned,
                 onPlannedDatesChange = if (forecastActive) {
@@ -1483,6 +1483,28 @@ fun MainScreen(
                             }
                         },
                         onOpenTag = { item -> tagTasks = item },
+                        onSetHomeTag = { item ->
+                            scope.launch {
+                                repository.setHomeTag(item?.id)
+                                if (item == null) {
+                                    toasts.show(
+                                        message = "Home tag cleared",
+                                        duration = SnackbarDuration.Short,
+                                    )
+                                } else if (item.location == null) {
+                                    toasts.show(
+                                        message = "Add a location to use #${item.name} as home",
+                                        duration = SnackbarDuration.Short,
+                                    )
+                                    tagEditor = TagEditorTarget(item, item.parent)
+                                } else {
+                                    toasts.show(
+                                        message = "Home set to #${item.name}",
+                                        duration = SnackbarDuration.Short,
+                                    )
+                                }
+                            }
+                        },
                         weekStartsMonday = preferences.weekStartsMonday,
                     )
                 }
@@ -4248,7 +4270,7 @@ private fun headerSubtitle(more: MoreView?, tab: Tab, db: Db?): String {
             MoreView.Priorities -> "Flagged and high-priority work"
             MoreView.Changed -> "Edited in the last few weeks"
             MoreView.Attachments -> "Files attached to tasks"
-            MoreView.Nearby -> "Tagged places near the library"
+            MoreView.Nearby -> "Places near home or your phone"
         }
     }
     return when (tab) {

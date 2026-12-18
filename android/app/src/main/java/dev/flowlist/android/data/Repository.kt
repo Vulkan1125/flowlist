@@ -1617,6 +1617,15 @@ class Repository(context: Context) {
     suspend fun updateLibrarySettings(updated: SettingsDto) {
         val current = _state.value.snapshot?.db?.settings ?: SettingsDto()
         val patch = buildJsonObject {
+            if (updated.currentLocationName != current.currentLocationName) {
+                put(
+                    "current_location_name",
+                    updated.currentLocationName?.let { JsonPrimitive(it) } ?: JsonNull,
+                )
+            }
+            if (updated.homeTag != current.homeTag) {
+                put("home_tag", updated.homeTag?.let { JsonPrimitive(it) } ?: JsonNull)
+            }
             if (updated.defaultReviewDays != current.defaultReviewDays) {
                 put("default_review_days", updated.defaultReviewDays)
             }
@@ -1689,6 +1698,17 @@ class Repository(context: Context) {
             }
         }
         if (patch.isEmpty()) return
+        updateSettings(updated, patch)
+    }
+
+    suspend fun setHomeTag(tagId: String?) {
+        val snapshot = _state.value.snapshot ?: return
+        val current = snapshot.db.settings
+        if (current.homeTag == tagId) return
+        val updated = current.copy(homeTag = tagId)
+        val patch = buildJsonObject {
+            put("home_tag", tagId?.let { JsonPrimitive(it) } ?: JsonNull)
+        }
         updateSettings(updated, patch)
     }
 

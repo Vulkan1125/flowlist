@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Undo
@@ -628,6 +629,7 @@ fun MoreDestination(
     onEditTag: (TagDto) -> Unit,
     onDeleteTag: (TagDto) -> Unit,
     onOpenTag: (TagDto) -> Unit,
+    onSetHomeTag: (TagDto?) -> Unit,
     weekStartsMonday: Boolean = true,
 ) {
     val colors = flow
@@ -832,6 +834,15 @@ fun MoreDestination(
                                     color = if (db.tagIsBlocked(item.id)) colors.faint else colors.ink,
                                     modifier = Modifier.weight(1f),
                                 )
+                                if (db.settings.homeTag == item.id) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Home,
+                                        contentDescription = "Home tag",
+                                        tint = colors.accent,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                }
                                 if (item.status != "available") {
                                     Text(
                                         tagStatusLabel(item.status),
@@ -871,6 +882,14 @@ fun MoreDestination(
                                     onDismissRequest = { menu = false },
                                     containerColor = colors.raised,
                                 ) {
+                                    val isHome = db.settings.homeTag == item.id
+                                    DropdownMenuItem(
+                                        text = { Text(if (isHome) "Clear home" else "Set as home") },
+                                        onClick = {
+                                            menu = false
+                                            onSetHomeTag(if (isHome) null else item)
+                                        },
+                                    )
                                     DropdownMenuItem(
                                         text = { Text("Edit tag") },
                                         onClick = {
@@ -1212,8 +1231,17 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
     var permissionAsked by remember { mutableStateOf(false) }
     var allPlaces by remember { mutableStateOf(false) }
     var fullMap by remember { mutableStateOf(false) }
+    var mapKind by remember { mutableStateOf(NearbyMapKind.Street) }
     var selectedTagId by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
+
+    val homeTagId = db.settings.homeTag
+    val homeTag = homeTagId?.let { db.tags[it] }
+    val homeLocation = homeTag?.location
+    val homeName = homeTag?.let { db.tagPath(it.id) ?: it.name }
+    // A located home tag anchors Nearby until the user picks phone location
+    // or searches for another place.
+    var preferPhone by remember { mutableStateOf(homeLocation == null) }
 
     val locationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -1245,7 +1273,8 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
             }
         }
     }
-    fun usePhoneLocation() {
+    fun choosePhoneLocation() {
+        preferPhone = true
         if (DeviceLocation.hasForeground(context)) {
             refreshPhoneLocation()
         } else {
@@ -1282,7 +1311,16 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
         .sortedBy { it.name.lowercase() }
         .map { (db.tagPath(it.id) ?: it.name) to it.location!! }
     val searchedName = searchedPlace?.second
-    val origin = searchedPlace?.first ?: deviceLocation ?: db.settings.currentLocation
+    val resolvingWithPhone = searchedPlace == null && preferPhone && deviceLocation != null
+    val resolvingWithHome = searchedPlace == null && !resolvingWithPhone && homeLocation != null
+    val searched = searchedPlace
+    val origin = when {
+        searched != null -> searched.first
+        resolvingWithPhone -> deviceLocation
+        resolvingWithHome -> homeLocation
+        deviceLocation != null -> deviceLocation
+        else -> db.settings.currentLocation
+    }
     val radius = db.settings.nearbyRadiusKm
     val located = if (origin == null) {
         emptyList()
@@ -1302,6 +1340,14 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
         if (places.none { it.tag.id == selectedTagId }) selectedTagId = null
     }
     val hasPermission = DeviceLocation.hasForeground(context)
+    val sourceLabel = when {
+        searchedName != null -> "Using searched place · $searchedName"
+        resolvingWithPhone -> "Using your phone's location"
+        resolvingWithHome -> "Using home · #$homeName"
+        origin != null -> db.settings.currentLocationName?.let { "Using library location · $it" }
+            ?: if (locationDenied) "Using library location · location denied" else "Using library location"
+        else -> ""
+    }
 
     fun selectPlace(tag: TagDto) {
         selectedTagId = tag.id
@@ -1334,15 +1380,15 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
                 ) {
                     SpotEmptyState(
                         title = if (hasPermission) "Finding your location…" else "Location needed",
-                        body = if (hasPermission) {
-                            "Your tagged places will appear once the phone finds you."
-                        } else {
-                            "Allow location access, search for a place above, or set the library location in Settings → Nearby."
+                        body = when {
+                            hasPermission -> "Your tagged places will appear once the phone finds you."
+                            homeTag != null -> "Add a location to #${homeTag.name} in Tags to use it as home, allow location access, or search for a place above."
+                            else -> "Allow location access, search for a place above, or geotag a tag and set it as home in Tags."
                         },
                         art = { NearbyIllustration() },
                     )
                     TextButton(
-                        onClick = { usePhoneLocation() },
+                        onClick = { choosePhoneLocation() },
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
                     ) {
                         Text(
@@ -1364,7 +1410,9 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
                     "Geotag a tag to place it on Nearby."
                 searchedName != null ->
                     "No tagged places within ${radius.toInt()} km of $searchedName."
-                deviceLocation != null ->
+                resolvingWithHome ->
+                    "No tagged places within ${radius.toInt()} km of home (#$homeName)."
+                resolvingWithPhone ->
                     "No tagged places within ${radius.toInt()} km of your phone."
                 else ->
                     "No tagged places within ${radius.toInt()} km of the library location."
@@ -1394,9 +1442,14 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
                             Text("Show all places", color = colors.accent)
                         }
                     }
-                    if (deviceLocation == null && !hasPermission) {
+                    if (!resolvingWithPhone) {
                         TextButton(
-                            onClick = { usePhoneLocation() },
+                            onClick = {
+                                searchedPlace = null
+                                selectedTagId = null
+                                allPlaces = false
+                                choosePhoneLocation()
+                            },
                             modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
                         ) {
                             Text("Use my location", color = colors.accent)
@@ -1405,38 +1458,77 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
                 }
             }
         } else if (fullMap) {
-            NearbySchematicMap(
-                origin = origin,
-                places = places,
-                radiusKm = radius,
-                allPlaces = allPlaces,
-                onAllPlacesChange = { allPlaces = it },
-                selectedTagId = selectedTagId,
-                onSelect = { selectPlace(it) },
-                onOpen = onOpenTag,
-                fullMap = true,
-                onFullMapChange = { fullMap = it },
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                rounded = false,
-            )
+            if (mapKind == NearbyMapKind.Street) {
+                NearbyStreetMap(
+                    origin = origin,
+                    places = places,
+                    allPlaces = allPlaces,
+                    onAllPlacesChange = { allPlaces = it },
+                    selectedTagId = selectedTagId,
+                    onSelect = { selectPlace(it) },
+                    onOpen = onOpenTag,
+                    fullMap = true,
+                    onFullMapChange = { fullMap = it },
+                    onMapKindChange = { mapKind = it },
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    rounded = false,
+                )
+            } else {
+                NearbySchematicMap(
+                    origin = origin,
+                    places = places,
+                    radiusKm = radius,
+                    allPlaces = allPlaces,
+                    onAllPlacesChange = { allPlaces = it },
+                    selectedTagId = selectedTagId,
+                    onSelect = { selectPlace(it) },
+                    onOpen = onOpenTag,
+                    fullMap = true,
+                    onFullMapChange = { fullMap = it },
+                    onMapKindChange = { mapKind = it },
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    rounded = false,
+                )
+            }
         } else {
-            NearbySchematicMap(
-                origin = origin,
-                places = places,
-                radiusKm = radius,
-                allPlaces = allPlaces,
-                onAllPlacesChange = { allPlaces = it },
-                selectedTagId = selectedTagId,
-                onSelect = { selectPlace(it) },
-                onOpen = onOpenTag,
-                fullMap = false,
-                onFullMapChange = { fullMap = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(232.dp)
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                rounded = true,
-            )
+            if (mapKind == NearbyMapKind.Street) {
+                NearbyStreetMap(
+                    origin = origin,
+                    places = places,
+                    allPlaces = allPlaces,
+                    onAllPlacesChange = { allPlaces = it },
+                    selectedTagId = selectedTagId,
+                    onSelect = { selectPlace(it) },
+                    onOpen = onOpenTag,
+                    fullMap = false,
+                    onFullMapChange = { fullMap = it },
+                    onMapKindChange = { mapKind = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(232.dp)
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    rounded = true,
+                )
+            } else {
+                NearbySchematicMap(
+                    origin = origin,
+                    places = places,
+                    radiusKm = radius,
+                    allPlaces = allPlaces,
+                    onAllPlacesChange = { allPlaces = it },
+                    selectedTagId = selectedTagId,
+                    onSelect = { selectPlace(it) },
+                    onOpen = onOpenTag,
+                    fullMap = false,
+                    onFullMapChange = { fullMap = it },
+                    onMapKindChange = { mapKind = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(232.dp)
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    rounded = true,
+                )
+            }
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f),
@@ -1457,12 +1549,7 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
                                 color = colors.faint,
                             )
                             Text(
-                                text = when {
-                                    searchedPlace != null -> "Using searched place"
-                                    deviceLocation != null -> "Using your phone's location"
-                                    locationDenied -> "Using library location · location denied"
-                                    else -> "Using the library location"
-                                },
+                                text = sourceLabel,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colors.faint,
                                 maxLines = 1,
@@ -1470,19 +1557,32 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
                                 modifier = Modifier.padding(top = 2.dp),
                             )
                         }
+                        if (homeLocation != null && !resolvingWithHome) {
+                            TextButton(
+                                onClick = {
+                                    searchedPlace = null
+                                    selectedTagId = null
+                                    preferPhone = false
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = "Home",
+                                    color = colors.accent,
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                        }
                         TextButton(
                             onClick = {
                                 searchedPlace = null
                                 selectedTagId = null
-                                usePhoneLocation()
+                                choosePhoneLocation()
                             },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         ) {
                             Text(
-                                text = if (searchedPlace == null && deviceLocation != null) {
-                                    "Update"
-                                } else {
-                                    "Use my location"
-                                },
+                                text = if (resolvingWithPhone) "Update" else "Use my location",
                                 color = colors.accent,
                                 style = MaterialTheme.typography.labelMedium,
                             )
@@ -1535,7 +1635,7 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
                                 color = colors.ink,
                             )
                             Text(
-                                text = "${formatNearbyDistance(place.distanceKm)} away · ${place.taskCount} task${if (place.taskCount == 1) "" else "s"}",
+                                text = "${if (tag.id == homeTagId) "Home · " else ""}${formatNearbyDistance(place.distanceKm)} away · ${place.taskCount} task${if (place.taskCount == 1) "" else "s"}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colors.faint,
                             )

@@ -84,6 +84,8 @@ data class SettingsDto(
     @SerialName("default_due_time") val defaultDueTime: String? = "17:00:00",
     @SerialName("default_defer_time") val defaultDeferTime: String? = null,
     @SerialName("current_location") val currentLocation: GeoDto? = null,
+    @SerialName("current_location_name") val currentLocationName: String? = null,
+    @SerialName("home_tag") val homeTag: String? = null,
     @SerialName("nearby_radius_km") val nearbyRadiusKm: Double = 25.0,
     @SerialName("due_soon_days") val dueSoonDays: Int = 2,
     @SerialName("auto_archive_closed_projects") val autoArchiveClosedProjects: Boolean = true,

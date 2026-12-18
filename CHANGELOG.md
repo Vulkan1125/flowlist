@@ -41,15 +41,19 @@
   arrival reminders. The privacy policy is published at
   <https://vulkan1125.github.io/flowlist/privacy/> and linked from Settings →
   About → Privacy.
-- **Offline Nearby schematic map.** Nearby now has a place-search bar and a
-  Compose map above the distance-ranked list: pan/pinch zoom, ± and Recenter
-  buttons, distance rings and dashed radius boundary, phone/library origin
-  marker, tappable located-tag pins with task counts, selection sync with the
-  list, All places, Full map/Show list with a selected-tag card, and Back
-  returning to the list. Nearby requests foreground location on open, shows the
-  active source with Use my location / Update actions, and can search Android's
-  place lookup or saved geotags to view Nearby around another place. The map
-  needs no Google Maps API key, billing or network request.
+- **Nearby street map, offline Radar and home tag.** Nearby now defaults to a
+  street map using MapLibre with keyless OpenFreeMap tiles (© OpenStreetMap ·
+  OpenFreeMap; no Google Maps SDK, API key or billing) with a **Radar** chip
+  that switches to the offline schematic map. Radar now labels each pin with
+  its #tag name and skips crowded ring labels when zoomed in. Nearby keeps one
+  place-search bar (the header search icon is hidden there), requests
+  foreground location on open, and names the active source — phone, home tag,
+  searched place or library location — with Home / Use my location / Update
+  actions. Any located tag can be set as home in More → Tags; Nearby opens on
+  the home tag by default and falls back to phone or library location. Both
+  map views share pan/pinch zoom, ± and Recenter, tappable pins, All places,
+  Full map/Show list with a selected-tag card, list selection sync and
+  Back-to-list.
 
 ## 0.14.6
 

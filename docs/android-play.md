@@ -205,9 +205,11 @@ this note in review correspondence:
 
 #### Foreground location (`ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`)
 
-Requested only after the user turns on **Settings → Notifications → Location
-reminders**. Used for Nearby distances and geotagged arrival reminders. The
-app remains fully usable if denied.
+Requested when the user opens **Nearby** (for phone-based Nearby distances) and
+when the user turns on **Settings → Notifications → Location reminders**. The
+app remains fully usable if denied; Nearby falls back to a home tag, searched
+place or the library location. The street map uses MapLibre with keyless
+OpenFreeMap tiles; no Google Maps SDK or API key is used.
 
 Note: Google Play's updated minimum-scope location policy takes effect
 **27 January 2027** for apps targeting Android 17 (API 37+): one-time location
@@ -277,8 +279,11 @@ safety collection is declared for it.
 
 ### 11. Networking / cleartext traffic
 
-- `INTERNET` and `ACCESS_NETWORK_STATE` support optional Mac sync, link favicon
-  loading and the manual GitHub update check.
+- `INTERNET` and `ACCESS_NETWORK_STATE` support optional Mac sync, Nearby
+  street-map tiles/styles/fonts from OpenFreeMap (`tiles.openfreemap.org`),
+  Android system geocoder place search, link favicon loading and the manual
+  GitHub update check. The offline Radar view and the rest of the app need no
+  network; Flowlist does not send library data to OpenFreeMap.
 - `android:usesCleartextTraffic="true"` is required because the optional Mac
   server on the local network speaks HTTP with a bearer token; remote access is
   expected over Tailscale. The user must explicitly enter the Mac address and

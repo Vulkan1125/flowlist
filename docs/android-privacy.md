@@ -36,9 +36,10 @@ only where you choose to send them.
   due summaries on your device. On Android 13 and later you can grant or deny
   the notification permission. Notification dismissals are sent to your paired
   Mac only when you enable Mac sync.
-- **Location (optional):** If you grant location permission, Flowlist uses
-  your device's location while the app is open to measure distances in Nearby
-  and save place coordinates to tags. In the sideloaded Android build, enabling
+- **Location (optional):** Nearby asks for foreground location when you open
+  it; if you grant location permission, Flowlist uses your device's location
+  while the app is open to measure distances in Nearby and save place
+  coordinates to tags. In the sideloaded Android build, enabling
   Settings → Notifications → Location reminders also registers arrival
   reminders (geofences) for geotagged tags, which can notify you when you
   arrive even when the app is closed. The Google Play build does not request
@@ -71,6 +72,16 @@ The app makes network requests only for:
 
 - **Optional Mac sync:** directly to the Mac address you configure, as
   described above.
+- **Map tiles:** when the Nearby street map is shown, the app requests the map
+  style, vector tiles and fonts from OpenFreeMap (`tiles.openfreemap.org`),
+  which also receives standard request information such as your IP address and
+  user agent and the map area you are viewing, under OpenFreeMap's own privacy
+  practices. Flowlist sends no account, task or personal library data with
+  these requests. The offline **Radar** view makes no network requests.
+- **Place search:** when you search for a place or address to geotag a tag or
+  centre Nearby, the query text is resolved by Android's system geocoder; the
+  phone's configured geocoding service processes that query under its own
+  privacy policy. Flowlist sends no task or library content with it.
 - **Link favicons:** when you attach a web link, the app may request the
   site's favicon directly from that site to display beside the link.
 - **Update check:** when you ask Flowlist to check for an Android update, it

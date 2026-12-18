@@ -64,9 +64,10 @@
     due summaries on your device. On Android 13 and later you can grant or deny
     the notification permission. Notification dismissals are sent to your paired
     Mac only when you enable Mac sync.</li>
-    <li><strong>Location (optional):</strong> If you grant location permission, Flowlist uses
-    your device's location while the app is open to measure distances in Nearby
-    and save place coordinates to tags. In the sideloaded Android build, enabling
+    <li><strong>Location (optional):</strong> Nearby asks for foreground location when you
+    open it. If you grant location permission, Flowlist uses your device's location
+    while the app is open to measure distances in Nearby and save place
+    coordinates to tags. In the sideloaded Android build, enabling
     Settings → Notifications → Location reminders also registers arrival reminders
     (geofences) for geotagged tags, which can notify you when you arrive even when
     the app is closed. The Google Play build does not request background location
@@ -97,6 +98,17 @@
   <ul>
     <li><strong>Optional Mac sync:</strong> directly to the Mac address you configure, as
     described above.</li>
+    <li><strong>Map tiles:</strong> when the Nearby street map is shown, the app requests
+    the map style, vector tiles and fonts from OpenFreeMap
+    (<code>tiles.openfreemap.org</code>), which also receives standard request
+    information such as your IP address and user agent and the map area you are
+    viewing, under OpenFreeMap's own privacy practices. Flowlist sends no
+    account, task or personal library data with these requests. The offline
+    <strong>Radar</strong> view makes no network requests.</li>
+    <li><strong>Place search:</strong> when you search for a place or address to geotag a
+    tag or centre Nearby, the query text is resolved by Android's system geocoder;
+    the phone's configured geocoding service processes that query under its own
+    privacy policy. Flowlist sends no task or library content with it.</li>
     <li><strong>Link favicons:</strong> when you attach a web link, the app may request the
     site's favicon directly from that site to display beside the link.</li>
     <li><strong>Update check:</strong> when you ask Flowlist to check for an Android update, it

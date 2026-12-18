@@ -89,6 +89,8 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.tan
 
+internal enum class NearbyMapKind { Street, Radar }
+
 /** One located tag shown on the schematic Nearby map. */
 data class NearbyMapPlace(
     val tag: TagDto,
@@ -239,6 +241,7 @@ internal fun NearbySchematicMap(
     onOpen: (TagDto) -> Unit,
     fullMap: Boolean,
     onFullMapChange: (Boolean) -> Unit,
+    onMapKindChange: (NearbyMapKind) -> Unit,
     modifier: Modifier = Modifier,
     rounded: Boolean = !fullMap,
 ) {
@@ -450,14 +453,55 @@ internal fun NearbySchematicMap(
             )
         }
 
-        // Compass north marker, centred between the corner chips.
-        Text(
-            text = "N",
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.faint,
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp),
-        )
+        // Names sit under their pins so the radar reads as places, not just icons.
+        val labelWidthPx = with(density) { 108.dp.toPx() }
+        val labelGapPx = with(density) { 24.dp.toPx() }
+        val labelEdgePx = with(density) { 4.dp.toPx() }
+        val labelHeightPx = with(density) { 20.dp.toPx() }
+        places
+            .sortedByDescending { it.distanceKm }
+            .forEach { place ->
+                val location = place.tag.location ?: return@forEach
+                val point = mapScreenPoint(
+                    location.lat,
+                    location.lon,
+                    fit,
+                    zoom,
+                    pan.x,
+                    pan.y,
+                    widthPx,
+                    heightPx,
+                )
+                val selected = place.tag.id == selectedTagId
+                val left = (point.x - labelWidthPx / 2f)
+                    .coerceIn(labelEdgePx, (widthPx - labelWidthPx - labelEdgePx).coerceAtLeast(labelEdgePx))
+                val top = (point.y + labelGapPx)
+                    .coerceAtMost((heightPx - labelHeightPx - labelEdgePx).coerceAtLeast(labelEdgePx))
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(left.roundToInt(), top.roundToInt()) }
+                        .width(with(density) { 108.dp }),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Text(
+                        text = "#${place.tag.name}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        fontWeight = FontWeight.Medium,
+                        color = if (selected) colors.onAccent else colors.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (selected) colors.accent else colors.sheet.copy(alpha = 0.94f))
+                            .border(
+                                1.dp,
+                                if (selected) colors.accent else colors.hairline,
+                                CircleShape,
+                            )
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+            }
 
         // Tag pins are real composable targets, so tapping them stays accessible.
         val pinSizePx = with(density) { 48.dp.toPx() }
@@ -508,6 +552,18 @@ internal fun NearbySchematicMap(
         }
         Box(
             modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 10.dp),
+        ) {
+            MapChip(
+                label = "Map",
+                selected = false,
+                contentDescription = "Switch to the street map",
+                onClick = { onMapKindChange(NearbyMapKind.Street) },
+            )
+        }
+        Box(
+            modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(10.dp),
         ) {
@@ -551,51 +607,14 @@ internal fun NearbySchematicMap(
 
 
         if (fullMap && selectedPlace != null) {
-            val count = selectedPlace.taskCount
-            Surface(
-                onClick = { onOpen(selectedPlace.tag) },
+            NearbySelectedPlaceCard(
+                place = selectedPlace,
+                onOpen = onOpen,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(start = 14.dp, end = 14.dp, bottom = 56.dp)
                     .fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                color = colors.sheet,
-                border = BorderStroke(1.dp, colors.hairline),
-                shadowElevation = 3.dp,
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Place,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(19.dp),
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "#${selectedPlace.tag.name}",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colors.ink,
-                            maxLines = 1,
-                        )
-                        Text(
-                            text = "${formatNearbyDistance(selectedPlace.distanceKm)} away · $count task${if (count == 1) "" else "s"}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.faint,
-                            maxLines = 1,
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.Outlined.Tag,
-                        contentDescription = "Open tag",
-                        tint = colors.faint,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
+            )
         }
     }
 }
@@ -672,7 +691,7 @@ private fun MapPin(
 }
 
 @Composable
-private fun MapChip(
+internal fun MapChip(
     label: String,
     selected: Boolean,
     contentDescription: String,
@@ -704,7 +723,7 @@ private fun MapChip(
 }
 
 @Composable
-private fun MapIconButton(
+internal fun MapIconButton(
     contentDescription: String,
     onClick: () -> Unit,
     text: String? = null,
@@ -740,6 +759,58 @@ private fun MapIconButton(
 }
 
 
+
+
+@Composable
+internal fun NearbySelectedPlaceCard(
+    place: NearbyMapPlace,
+    onOpen: (TagDto) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = flow
+    val count = place.taskCount
+    Surface(
+        onClick = { onOpen(place.tag) },
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        color = colors.sheet,
+        border = BorderStroke(1.dp, colors.hairline),
+        shadowElevation = 3.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Place,
+                contentDescription = null,
+                tint = colors.accent,
+                modifier = Modifier.size(19.dp),
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "#${place.tag.name}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.ink,
+                    maxLines = 1,
+                )
+                Text(
+                    text = "${formatNearbyDistance(place.distanceKm)} away · $count task${if (count == 1) "" else "s"}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.faint,
+                    maxLines = 1,
+                )
+            }
+            Icon(
+                imageVector = Icons.Outlined.Tag,
+                contentDescription = "Open tag",
+                tint = colors.faint,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
 
 @Composable
 internal fun NearbyPlaceSearchBar(

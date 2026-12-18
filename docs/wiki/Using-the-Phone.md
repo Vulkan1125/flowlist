@@ -313,25 +313,34 @@ Review, Completed, Archive, Trash, Tags, Priorities, Changed and Attachments
 open as full pages, not modal sheets. Back returns to the previous perspective.
 Inside Tags, Back first returns to the tag list, then leaves Tags.
 
-**Nearby** opens with a place-search bar and an offline schematic map above
-the distance-ranked tag list. It asks for foreground location on open and uses
-your phone's position when allowed, otherwise the library location; the header
-shows which source is active with **Use my location** / **Update** actions.
-The map itself uses no API key, billing or network. It shows distance rings
-(and the dashed nearby radius), an origin dot, and one pin per located tag
-with its task-count badge. Pinch or drag to pan and zoom, or use the −, + and
-Recenter buttons. Tapping a pin selects the tag and scrolls its row into view;
-**All places** drops the radius and fits every located tag, **Full map**
-expands the map with **Show list** to return, and Back in full map returns to
-the list first.
+**Nearby** opens with a single place-search bar above a street map and the
+distance-ranked tag list. The street map uses MapLibre with keyless OpenFreeMap
+tiles (© OpenStreetMap · OpenFreeMap, shown in the corner); it needs a network
+connection but no Google Maps SDK, API key or billing. Tap **Radar** on the
+map to switch to the offline schematic view: distance rings and the dashed
+nearby radius around an origin dot, and one pin per located tag with its
+#tag name and task-count badge. Tap **Map** to return to the street map. Both
+views share pinch/drag pan and zoom, the −, + and Recenter buttons, **All
+places** to drop the radius and fit every located tag, and **Full map** with
+**Show list** to return (Back in full map returns to the list first). Tapping
+a pin selects the tag and scrolls its row into view.
+
+Opening Nearby asks for foreground location and uses your phone's position when
+allowed. The list header names the active source: **Using your phone's
+location**, **Using home · #tag**, **Using searched place**, or **Using library
+location**, with **Home**, **Use my location** and **Update** actions as
+appropriate. To make a place the default, open More → **Tags**, tap a geotagged
+tag's ⋮ menu and choose **Set as home** — the tag gets a home badge (and
+**Clear home** removes it). Nearby then opens on that home tag until you choose
+your phone location or search for another place.
 
 Tap **Search for a place or address** to search with Android's place lookup or
 pick a saved geotagged tag. Choosing a result temporarily centres Nearby on
 that place (shown in the search bar and as **Using searched place**); clear it
-with the × or return to your phone location with **Use my location**. If
-location access is denied, Nearby says it is using the library location and
-offers **Allow location** and **Show all places** when nothing is within the
-radius.
+with the × or jump to home or your phone with **Home** / **Use my location**.
+If location access is denied, Nearby says it is using the home or library
+location and offers **Allow location** and **Show all places** when nothing is
+within the radius.
 
 In **Trash**, swipe right to restore a task and left to delete it permanently;
 the delete swipe still asks before purging. Settings → Tasks → **Trash swipes**
