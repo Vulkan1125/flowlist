@@ -25,6 +25,8 @@ class ThemeStore(context: Context) {
                 it.name == prefs.getString("accent_mode", null)
             } ?: AccentMode.Theme,
             customAccent = AccentPreset.fromKey(prefs.getString("accent", null)),
+            customAccentLight = prefs.getString("accent_light", null)?.removePrefix("#")?.toIntOrNull(16),
+            customAccentDark = prefs.getString("accent_dark", null)?.removePrefix("#")?.toIntOrNull(16),
             amoled = prefs.getBoolean("amoled", false),
         )
     }
@@ -36,6 +38,14 @@ class ThemeStore(context: Context) {
             .putString("mode", settings.mode.name)
             .putString("accent_mode", settings.accentMode.name)
             .putString("accent", settings.customAccent.key)
+            .putString(
+                "accent_light",
+                settings.customAccentLight?.let { "#%06X".format(it and 0xFFFFFF) },
+            )
+            .putString(
+                "accent_dark",
+                settings.customAccentDark?.let { "#%06X".format(it and 0xFFFFFF) },
+            )
             .putBoolean("amoled", settings.amoled)
             .commit()
     }

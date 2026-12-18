@@ -106,6 +106,9 @@ data class ThemeSettings(
     val mode: AppearanceMode = AppearanceMode.System,
     val accentMode: AccentMode = AccentMode.Theme,
     val customAccent: AccentPreset = AccentPreset.Red,
+    /// Freeform picked accents per appearance (ARGB). Null falls back to the preset.
+    val customAccentLight: Int? = null,
+    val customAccentDark: Int? = null,
     val amoled: Boolean = false,
 )
 
@@ -375,7 +378,12 @@ fun themeColors(settings: ThemeSettings, dark: Boolean): FlowColors {
     val palette = if (dark) pair.second else pair.first
     val accent = when (settings.accentMode) {
         AccentMode.Theme -> Color(palette.accent)
-        AccentMode.Custom, AccentMode.Wallpaper -> {
+        AccentMode.Custom -> {
+            val picked = if (dark) settings.customAccentDark else settings.customAccentLight
+            picked?.let(::Color)
+                ?: Color(if (dark) settings.customAccent.dark else settings.customAccent.light)
+        }
+        AccentMode.Wallpaper -> {
             Color(if (dark) settings.customAccent.dark else settings.customAccent.light)
         }
     }

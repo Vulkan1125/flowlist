@@ -711,11 +711,32 @@ private fun AppearanceSettings(
                                 CircleShape,
                             )
                             .clickable {
-                                onThemeChange(theme.copy(accentMode = AccentMode.Custom, customAccent = preset))
+                                onThemeChange(
+                                    theme.copy(
+                                        accentMode = AccentMode.Custom,
+                                        customAccent = preset,
+                                        customAccentLight = null,
+                                        customAccentDark = null,
+                                    ),
+                                )
                             },
                     )
                 }
             }
+            Spacer(modifier = Modifier.height(12.dp))
+            CustomAccentPicker(
+                accent = colors.accent,
+                onAccentChange = { argb ->
+                    val picked = argb or 0xFF000000.toInt()
+                    onThemeChange(
+                        theme.copy(
+                            accentMode = AccentMode.Custom,
+                            customAccentLight = if (colors.dark) theme.customAccentLight else picked,
+                            customAccentDark = if (colors.dark) picked else theme.customAccentDark,
+                        ),
+                    )
+                },
+            )
         }
     }
     Spacer(modifier = Modifier.height(14.dp))
