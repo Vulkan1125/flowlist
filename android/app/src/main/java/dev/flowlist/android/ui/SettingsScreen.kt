@@ -811,6 +811,7 @@ private fun AppearanceSettings(
                 fontWeight = FontWeight.SemiBold,
                 color = colors.faint,
             )
+            val shapePreviewTone = if (darkAppearance) IconTone.Ink else IconTone.Paper
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 IconShape.entries.chunked(3).forEach { rowShapes ->
                     Row(
@@ -831,7 +832,7 @@ private fun AppearanceSettings(
                                 },
                                 modifier = Modifier.weight(1f),
                             ) {
-                                IconTilePreview(shape = shape, tone = previewTone, size = 54.dp)
+                                IconTilePreview(shape = shape, tone = shapePreviewTone, size = 54.dp)
                             }
                         }
                         repeat(3 - rowShapes.size) { Spacer(modifier = Modifier.weight(1f)) }
