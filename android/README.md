@@ -164,8 +164,11 @@ The core builder also reads `ANDROID_NDK_HOME`, `ANDROID_HOME` or
   location on open, names the active source — phone, home tag, searched place
   or library location — with **Home** / **Use my location** / **Update**
   actions, and opens on the home tag when set under More → Tags (⋮ menu or
-  Edit tag). Drawer edge-swipes are off in Nearby so panning the map never
-  opens the sidebar. Place search uses Android's geocoder like tag
+  Edit tag). Selecting a place centres its pin in the map, and the last
+  Street/Radar choice is remembered across launches. Drawer edge-swipe
+  gestures pause only while a finger is inside the map box, so panning never
+  opens the sidebar while edge swipes elsewhere and tapping the scrim to
+  dismiss still work. Place search uses Android's geocoder like tag
   geotagging.
 - Full-screen reminders draw over another app: complete, dismiss or snooze from
   the card, optionally pausing media. Tasks due together merge into one card.

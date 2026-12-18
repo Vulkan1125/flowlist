@@ -327,9 +327,12 @@ pan and zoom, the −, + and Recenter buttons, **All places** to drop the radius
 and fit every located tag, and **Full map** with **Show list** to return (Back
 in full map returns to the list first). Tapping a pin or its name selects the
 tag, highlights the selected pin (a white pin with an accent rim in the street
-map, an accent pin in Radar) and scrolls its list row into view. Sidebar
-edge-swipes are off while Nearby is open, so panning the map never opens the
-drawer; use the hamburger to change perspective.
+map, an accent pin in Radar), centres that pin in the map and scrolls its list
+row into view. Nearby remembers whether you last used Street or Radar, even
+after restarting the app. Sidebar edge-swipes pause only while a finger is in
+the map box, so panning the map never opens the drawer; swipe from outside the
+map or use the hamburger to change perspective, and tap outside the drawer to
+dismiss it.
 
 Opening Nearby asks for foreground location and uses your phone's position when
 allowed. The list header names the active source: **Using your phone's

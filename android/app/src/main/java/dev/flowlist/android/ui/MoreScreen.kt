@@ -630,6 +630,9 @@ fun MoreDestination(
     onEditTag: (TagDto) -> Unit,
     onDeleteTag: (TagDto) -> Unit,
     onOpenTag: (TagDto) -> Unit,
+    nearbyMapKind: String = "street",
+    onNearbyMapKindChange: (String) -> Unit = {},
+    onMapTouchChange: (Boolean) -> Unit = {},
     onSetHomeTag: (TagDto?) -> Unit,
     weekStartsMonday: Boolean = true,
 ) {
@@ -780,7 +783,13 @@ fun MoreDestination(
                 }
                 }
             }
-            view == MoreView.Nearby -> NearbyList(db, onOpenTag)
+            view == MoreView.Nearby -> NearbyList(
+                db = db,
+                onOpenTag = onOpenTag,
+                nearbyMapKind = nearbyMapKind,
+                onNearbyMapKindChange = onNearbyMapKindChange,
+                onMapTouchChange = onMapTouchChange,
+            )
             view == MoreView.Tags -> if (db.tags.isEmpty()) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     Box(
@@ -1229,7 +1238,13 @@ private fun TaskList(
 }
 
 @Composable
-private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
+private fun NearbyList(
+    db: Db,
+    onOpenTag: (TagDto) -> Unit,
+    nearbyMapKind: String,
+    onNearbyMapKindChange: (String) -> Unit,
+    onMapTouchChange: (Boolean) -> Unit,
+) {
     val colors = flow
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1240,7 +1255,11 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
     var permissionAsked by remember { mutableStateOf(false) }
     var allPlaces by remember { mutableStateOf(false) }
     var fullMap by remember { mutableStateOf(false) }
-    var mapKind by remember { mutableStateOf(NearbyMapKind.Street) }
+    val mapKind = if (nearbyMapKind == "radar") NearbyMapKind.Radar else NearbyMapKind.Street
+    val changeMapKind: (NearbyMapKind) -> Unit = { kind ->
+        onNearbyMapKindChange(if (kind == NearbyMapKind.Radar) "radar" else "street")
+    }
+    var focusNonce by remember { mutableStateOf(0) }
     var selectedTagId by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
 
@@ -1360,6 +1379,7 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
 
     fun selectPlace(tag: TagDto) {
         selectedTagId = tag.id
+        focusNonce += 1
         if (!fullMap) {
             val index = places.indexOfFirst { it.tag.id == tag.id }
             if (index >= 0) {
@@ -1478,8 +1498,10 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
                     onOpen = onOpenTag,
                     fullMap = true,
                     onFullMapChange = { fullMap = it },
-                    onMapKindChange = { mapKind = it },
+                    onMapKindChange = changeMapKind,
                     homeTagId = homeTagId,
+                    focusNonce = focusNonce,
+                    onMapTouchChange = onMapTouchChange,
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     rounded = false,
                 )
@@ -1495,8 +1517,10 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
                     onOpen = onOpenTag,
                     fullMap = true,
                     onFullMapChange = { fullMap = it },
-                    onMapKindChange = { mapKind = it },
+                    onMapKindChange = changeMapKind,
                     homeTagId = homeTagId,
+                    focusNonce = focusNonce,
+                    onMapTouchChange = onMapTouchChange,
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     rounded = false,
                 )
@@ -1513,8 +1537,10 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
                     onOpen = onOpenTag,
                     fullMap = false,
                     onFullMapChange = { fullMap = it },
-                    onMapKindChange = { mapKind = it },
+                    onMapKindChange = changeMapKind,
                     homeTagId = homeTagId,
+                    focusNonce = focusNonce,
+                    onMapTouchChange = onMapTouchChange,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(232.dp)
@@ -1533,8 +1559,10 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
                     onOpen = onOpenTag,
                     fullMap = false,
                     onFullMapChange = { fullMap = it },
-                    onMapKindChange = { mapKind = it },
+                    onMapKindChange = changeMapKind,
                     homeTagId = homeTagId,
+                    focusNonce = focusNonce,
+                    onMapTouchChange = onMapTouchChange,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(232.dp)
@@ -1628,6 +1656,7 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
                             )
                             .clickable {
                                 selectedTagId = tag.id
+                                focusNonce += 1
                                 onOpenTag(tag)
                             }
                             .padding(horizontal = 14.dp, vertical = 12.dp),

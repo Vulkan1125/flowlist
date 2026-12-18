@@ -56,7 +56,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,6 +70,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -336,6 +339,32 @@ internal fun formatRingDistance(km: Double): String {
 }
 
 /**
+ * Reports touches inside the map box so the parent navigation drawer can turn
+ * off its edge-swipe gesture only while a finger is on the map.
+ */
+@Composable
+internal fun Modifier.observeMapTouch(onChange: (Boolean) -> Unit): Modifier {
+    val current = rememberUpdatedState(onChange)
+    return pointerInput(Unit) {
+        awaitPointerEventScope {
+            var pressed = false
+            try {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val next = event.changes.any { it.pressed }
+                    if (next != pressed) {
+                        pressed = next
+                        current.value(pressed)
+                    }
+                }
+            } finally {
+                if (pressed) current.value(false)
+            }
+        }
+    }
+}
+
+/**
  * Offline schematic Nearby map. No map provider, API key, network or billing
  * is used: tags are projected from their coordinates around the current origin,
  * with distance rings, task-count pins, pan/zoom and selection sync.
@@ -354,6 +383,8 @@ internal fun NearbySchematicMap(
     onFullMapChange: (Boolean) -> Unit,
     onMapKindChange: (NearbyMapKind) -> Unit,
     homeTagId: String? = null,
+    focusNonce: Int = 0,
+    onMapTouchChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
     rounded: Boolean = !fullMap,
 ) {
@@ -370,6 +401,7 @@ internal fun NearbySchematicMap(
 
     BoxWithConstraints(
         modifier = modifier
+            .observeMapTouch(onMapTouchChange)
             .clip(shape)
             .background(colors.field)
             .then(
@@ -394,6 +426,29 @@ internal fun NearbySchematicMap(
         LaunchedEffect(fit, widthPx, heightPx) {
             zoom = 1f
             pan = Offset.Zero
+        }
+        LaunchedEffect(selectedTagId, focusNonce, fit, widthPx, heightPx) {
+            val tagId = selectedTagId ?: return@LaunchedEffect
+            val place = places.firstOrNull { it.tag.id == tagId } ?: return@LaunchedEffect
+            val location = place.tag.location ?: return@LaunchedEffect
+            val base = mapScreenPoint(location.lat, location.lon, fit, zoom, 0f, 0f, widthPx, heightPx)
+            val target = Offset(widthPx / 2f - base.x, heightPx / 2f - base.y)
+            val start = pan
+            if ((target - start).getDistance() < 0.5f) {
+                pan = target
+                return@LaunchedEffect
+            }
+            val startNanos = withFrameNanos { it }
+            while (true) {
+                val now = withFrameNanos { it }
+                val t = ((now - startNanos) / 280_000_000f).coerceIn(0f, 1f)
+                val eased = 1f - (1f - t) * (1f - t) * (1f - t)
+                pan = Offset(
+                    start.x + (target.x - start.x) * eased,
+                    start.y + (target.y - start.y) * eased,
+                )
+                if (t >= 1f) break
+            }
         }
 
         val maxDistance = places.maxOfOrNull { it.distanceKm } ?: radiusKm

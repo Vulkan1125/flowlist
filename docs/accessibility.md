@@ -311,6 +311,10 @@ Until then, Flowlist compensates with:
 - Window title, window bounds and launch were verified through the macOS
   accessibility API. A full VoiceOver walk-through is not possible with GPUI
   0.2.2 because the internal controls are not in the tree.
+- Android Nearby pins and name pills expose labelled semantics (including the
+  selected state, home tag and distance/task summary) and are real tappable
+  targets; drawer gestures pause only inside the map box so the sidebar stays
+  reachable everywhere else and its scrim dismisses on tap.
 
 ## Full-screen reminders
 

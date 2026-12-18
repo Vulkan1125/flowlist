@@ -86,6 +86,8 @@ internal fun NearbyStreetMap(
     onFullMapChange: (Boolean) -> Unit,
     onMapKindChange: (NearbyMapKind) -> Unit,
     homeTagId: String? = null,
+    focusNonce: Int = 0,
+    onMapTouchChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
     rounded: Boolean = !fullMap,
 ) {
@@ -236,8 +238,23 @@ internal fun NearbyStreetMap(
         fitStreetCamera(map, origin, places)
     }
 
+    LaunchedEffect(selectedTagId, focusNonce, styleLoaded.value) {
+        val map = mapState.value ?: return@LaunchedEffect
+        if (!styleLoaded.value) return@LaunchedEffect
+        val tagId = selectedTagId ?: return@LaunchedEffect
+        val place = placesState.value.firstOrNull { it.tag.id == tagId } ?: return@LaunchedEffect
+        val location = place.tag.location ?: return@LaunchedEffect
+        runCatching {
+            map.animateCamera(
+                CameraUpdateFactory.newLatLng(LatLng(location.lat, location.lon)),
+                320,
+            )
+        }
+    }
+
     Box(
         modifier = modifier
+            .observeMapTouch(onMapTouchChange)
             .clip(shape)
             .background(colors.field)
             .then(
@@ -492,22 +509,18 @@ private fun fitStreetCamera(
             place.tag.location?.let { add(LatLng(it.lat, it.lon)) }
         }
     }
+    // Move immediately so a following selected-pin centering animation starts
+    // from the fitted zoom instead of cancelling a bounds animation mid-flight.
     runCatching {
         if (points.size <= 1 || points.all { it.latitude == points[0].latitude && it.longitude == points[0].longitude }) {
-            map.animateCamera(
-                CameraUpdateFactory.newLatLngZoom(LatLng(origin.lat, origin.lon), 14.0),
-                400,
-            )
+            map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(origin.lat, origin.lon), 14.0))
         } else {
             val bounds = LatLngBounds.Builder().includes(points).build()
-            map.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, 72), 450)
+            map.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, 72))
         }
     }.onFailure {
         runCatching {
-            map.animateCamera(
-                CameraUpdateFactory.newLatLngZoom(LatLng(origin.lat, origin.lon), 12.0),
-                400,
-            )
+            map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(origin.lat, origin.lon), 12.0))
         }
     }
 }

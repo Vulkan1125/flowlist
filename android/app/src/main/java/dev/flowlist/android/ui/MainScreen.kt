@@ -413,6 +413,7 @@ fun MainScreen(
     var dueNowIds by remember { mutableStateOf(initialDueNow) }
     var project by remember { mutableStateOf<ProjectDto?>(null) }
     var moreView by remember { mutableStateOf<MoreView?>(null) }
+    var mapTouching by remember { mutableStateOf(false) }
     var settingsSection by rememberSaveable { mutableStateOf<String?>(null) }
     var projectEditor by remember { mutableStateOf<ProjectEditorTarget?>(null) }
     var headingEditor by remember { mutableStateOf<HeadingEditTarget?>(null) }
@@ -459,6 +460,9 @@ fun MainScreen(
             savedPerspective = null
         }
         if (initialMore != null) onMoreConsumed()
+    }
+    LaunchedEffect(moreView) {
+        if (moreView != MoreView.Nearby) mapTouching = false
     }
     LaunchedEffect(initialTab) {
         when (initialTab) {
@@ -859,7 +863,7 @@ fun MainScreen(
     }
     ModalNavigationDrawer(
         drawerState = drawer,
-        gesturesEnabled = !wide && tab != Tab.Settings && moreView != MoreView.Nearby,
+        gesturesEnabled = !wide && tab != Tab.Settings && !(moreView == MoreView.Nearby && mapTouching),
         drawerContent = {
             ModalDrawerSheet(
                 modifier = Modifier.width(310.dp).fillMaxHeight(),
@@ -1483,6 +1487,11 @@ fun MainScreen(
                             }
                         },
                         onOpenTag = { item -> tagTasks = item },
+                        nearbyMapKind = preferences.nearbyMapKind,
+                        onNearbyMapKindChange = { kind ->
+                            onPreferencesChange(preferences.copy(nearbyMapKind = kind))
+                        },
+                        onMapTouchChange = { mapTouching = it },
                         onSetHomeTag = { item ->
                             scope.launch {
                                 repository.setHomeTag(item?.id)

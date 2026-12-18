@@ -514,9 +514,13 @@ working domain and GUI. This page tracks what is implemented and verified.
       selected card; tapping a Radar name does the same. Both views share
       pan/pinch zoom, ± and Recenter, origin marker, tappable pins with
       task-count badges, All places, Full map/Show list with a selected-tag
-      card, list selection sync and Back-to-list; drawer edge-swipes are off
-      in Nearby so panning the map never opens the sidebar. Nearby has one
-      place-search bar above the map (the header search icon is hidden there);
+      card, list selection sync and Back-to-list. Selecting any place centres
+      its pin in the map in both Street and Radar views, and Nearby remembers
+      the last Street/Radar choice across relaunches. Drawer edge-swipe
+      gestures pause only while a finger is in the map box, so panning the map
+      never opens the sidebar while an edge swipe elsewhere still opens it and
+      tapping the scrim dismisses it. Nearby has one place-search bar above
+      the map (the header search icon is hidden there);
       the sheet uses Android's place lookup plus saved geotagged tags for a
       temporary origin. Opening Nearby asks for foreground location; the
       header names the active source — phone, home tag, searched place or

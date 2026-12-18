@@ -61,9 +61,12 @@
   pills move above or beside blocking pins and render above pins so names stay
   visible; tapping a Radar name or a street pin/info-window name selects the
   tag and highlights its pin (the street pin becomes a white pin with accent
-  rim). Drawer edge-swipes are disabled while Nearby is open so panning the
-  map never opens the sidebar. Tags can also set or clear the home tag from
-  the Edit tag dialog.
+  rim). Tags can also set or clear the home tag from the Edit tag dialog.
+- **Nearby centering, saved map choice and map-only drawer guard.** Selecting
+  a place now centres its pin in both the street and Radar maps. Nearby
+  remembers the last Street/Radar choice across app restarts. Drawer
+  edge-swipes are suppressed only while a finger is in the map box, so edge
+  swipes elsewhere still open the sidebar and tapping the scrim dismisses it.
 
 ## 0.14.6
 

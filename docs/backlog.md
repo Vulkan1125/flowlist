@@ -886,12 +886,14 @@ Follow-up from the Android ↔ Mac gap audit. Priorities for the next pass:
       ±/Recenter, distance rings and radius boundary on Radar, origin marker,
       plain-name place pins with task-count badges, home-icon markers, name
       pills that move around blocking pins and stay above them, selected-pin
-      highlighting on both maps, All places, Full map/Show list with
-      selected-tag card, list scroll/selection sync and Back-to-list. Drawer
-      edge-swipes are disabled in Nearby so map panning never opens the
-      sidebar. Opening Nearby asks for foreground location; the header names
-      phone, home tag, searched place or library location with Home / Use my
-      location / Update actions. Tags can be set as home from More → Tags
+      highlighting on both maps, pin centring on selection, remembered
+      Street/Radar choice, All places, Full map/Show list with selected-tag
+      card, list scroll/selection sync and Back-to-list. Drawer edge-swipes
+      pause only while a finger is in the map box, so panning never opens the
+      sidebar while edge swipes elsewhere and scrim-tap dismissal still work.
+      Opening Nearby asks for foreground location; the header names phone, home
+      tag, searched place or library location with Home / Use my location /
+      Update actions. Tags can be set as home from More → Tags
       (menu or Edit tag) and Nearby opens on the home tag by default. Search
       uses Android's place lookup or saved geotags as a temporary origin. No
       Google Maps API key or billing.

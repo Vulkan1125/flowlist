@@ -24,6 +24,8 @@ data class AppPreferences(
     val forecastLatestStart: Boolean = false,
     val keepCompletedSubtasks: Boolean = false,
     val nearbyReminders: Boolean = true,
+    /// Last Nearby map mode: "street" or "radar". Device-local.
+    val nearbyMapKind: String = "street",
     /// Take over the screen when a task comes due, not just a banner.
     val fullScreenReminders: Boolean = false,
     /// Pause other media while a full-screen reminder is on screen.
@@ -183,6 +185,8 @@ class PreferencesStore(context: Context) {
             forecastLatestStart = prefs.getBoolean("forecast_latest_start", false),
             keepCompletedSubtasks = prefs.getBoolean("keep_completed_subtasks", false),
             nearbyReminders = prefs.getBoolean("nearby_reminders", true),
+            nearbyMapKind = prefs.getString("nearby_map_kind", "street")
+                ?.takeIf { it == "street" || it == "radar" } ?: "street",
             fullScreenReminders = prefs.getBoolean("full_screen_reminders", false),
             pauseMediaOnReminder = prefs.getBoolean("pause_media_on_reminder", true),
             useWallpaper = prefs.getBoolean("use_wallpaper", true),
@@ -246,6 +250,7 @@ class PreferencesStore(context: Context) {
             .putBoolean("forecast_latest_start", value.forecastLatestStart)
             .putBoolean("keep_completed_subtasks", value.keepCompletedSubtasks)
             .putBoolean("nearby_reminders", value.nearbyReminders)
+            .putString("nearby_map_kind", if (value.nearbyMapKind == "radar") "radar" else "street")
             .putBoolean("full_screen_reminders", value.fullScreenReminders)
             .putBoolean("pause_media_on_reminder", value.pauseMediaOnReminder)
             .putBoolean("use_wallpaper", value.useWallpaper)
