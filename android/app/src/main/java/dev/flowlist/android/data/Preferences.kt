@@ -20,6 +20,8 @@ data class AppPreferences(
     val forecastDueOnly: Boolean = false,
     /// Show planned dates in Forecast. Mac treats an absent choice as yes.
     val forecastPlanned: Boolean = true,
+    /// Show each task's due time minus its estimate in Forecast.
+    val forecastLatestStart: Boolean = false,
     val keepCompletedSubtasks: Boolean = false,
     val nearbyReminders: Boolean = true,
     /// Take over the screen when a task comes due, not just a banner.
@@ -174,6 +176,7 @@ class PreferencesStore(context: Context) {
             forecastView = prefs.getString("forecast_view", "month") ?: "month",
             forecastDueOnly = prefs.getBoolean("forecast_due_only", false),
             forecastPlanned = prefs.getBoolean("forecast_planned", true),
+            forecastLatestStart = prefs.getBoolean("forecast_latest_start", false),
             keepCompletedSubtasks = prefs.getBoolean("keep_completed_subtasks", false),
             nearbyReminders = prefs.getBoolean("nearby_reminders", true),
             fullScreenReminders = prefs.getBoolean("full_screen_reminders", false),
@@ -234,6 +237,7 @@ class PreferencesStore(context: Context) {
             .putString("forecast_view", value.forecastView)
             .putBoolean("forecast_due_only", value.forecastDueOnly)
             .putBoolean("forecast_planned", value.forecastPlanned)
+            .putBoolean("forecast_latest_start", value.forecastLatestStart)
             .putBoolean("keep_completed_subtasks", value.keepCompletedSubtasks)
             .putBoolean("nearby_reminders", value.nearbyReminders)
             .putBoolean("full_screen_reminders", value.fullScreenReminders)

@@ -140,6 +140,11 @@ pub fn sort_rows(db: &Db, rows: &mut [TaskRow], sort: SortBy) {
                 .map(|project| project.next_review);
             option_cmp(left, right)
         }),
+        SortBy::LatestStart => rows.sort_by(|a, b| {
+            let left = db.effective_latest_start(&a.id).map(|stamp| stamp.at);
+            let right = db.effective_latest_start(&b.id).map(|stamp| stamp.at);
+            option_cmp(left, right)
+        }),
     }
 }
 
@@ -201,7 +206,8 @@ pub fn sort_projects(db: &Db, projects: &mut [ProjectId], sort: SortBy) {
             let right = db.projects.get(b).map(|project| project.next_review);
             option_cmp(left, right)
         }),
-        SortBy::Priority
+        SortBy::LatestStart
+        | SortBy::Priority
         | SortBy::Flagged
         | SortBy::Estimate
         | SortBy::CompletedAt

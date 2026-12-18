@@ -317,7 +317,7 @@ pub fn view(db: &Db, which: BuiltinPerspective, at: DateTime<Utc>) -> Vec<Group>
             }
             groups
         }
-        BuiltinPerspective::Forecast => forecast_groups(db, at, true, false),
+        BuiltinPerspective::Forecast => forecast_groups(db, at, true, false, false),
         BuiltinPerspective::Flagged => run(
             db,
             &FilterNode::condition(Condition::Flagged { value: true }),
@@ -610,6 +610,7 @@ pub fn tasks_on_date(
     _at: DateTime<Utc>,
     include_planned: bool,
     due_only: bool,
+    include_latest_start: bool,
 ) -> Vec<TaskId> {
     let mut ids: Vec<TaskId> = manual_order(db)
         .into_iter()
@@ -628,6 +629,10 @@ pub fn tasks_on_date(
                         || (include_planned
                             && db
                                 .effective_planned(id)
+                                .is_some_and(|stamp| stamp.local_date() == date))
+                        || (include_latest_start
+                            && db
+                                .effective_latest_start(id)
                                 .is_some_and(|stamp| stamp.local_date() == date))))
         })
         .collect();
@@ -651,8 +656,9 @@ pub fn forecast_view(
     at: DateTime<Utc>,
     show_planned: bool,
     due_only: bool,
+    show_latest_start: bool,
 ) -> Vec<Group> {
-    forecast_groups(db, at, show_planned, due_only)
+    forecast_groups(db, at, show_planned, due_only, show_latest_start)
 }
 
 /// Everything before today: overdue due dates and, when planned dates are
@@ -701,6 +707,7 @@ pub fn forecast_future(
     after: chrono::NaiveDate,
     show_planned: bool,
     due_only: bool,
+    show_latest_start: bool,
 ) -> Vec<TaskId> {
     let mut ids: Vec<TaskId> = db
         .tasks
@@ -723,6 +730,10 @@ pub fn forecast_future(
                         || (show_planned
                             && db
                                 .effective_planned(&task.id)
+                                .is_some_and(|stamp| stamp.local_date() > after))
+                        || (show_latest_start
+                            && db
+                                .effective_latest_start(&task.id)
                                 .is_some_and(|stamp| stamp.local_date() > after))))
         })
         .map(|task| task.id.clone())
@@ -836,8 +847,9 @@ fn forecast_groups(
     at: DateTime<Utc>,
     show_planned: bool,
     due_only: bool,
+    show_latest_start: bool,
 ) -> Vec<Group> {
-    let data = forecast::forecast(db, at, due_only);
+    let data = forecast::forecast(db, at, due_only, show_latest_start);
     let today = crate::time::local_date(at);
     let tomorrow = today + Duration::days(1);
     let horizon = today + Duration::days(7);

@@ -2626,6 +2626,7 @@ fn parse_sort(value: &str) -> Result<SortBy> {
         "changed" | "changed-date" => Ok(SortBy::ChangedDate),
         "dropped" | "dropped-date" => Ok(SortBy::DroppedDate),
         "review" | "next-review" => Ok(SortBy::NextReview),
+        "latest_start" | "latest-start" => Ok(SortBy::LatestStart),
         other => bail!("unknown sort: {other}"),
     }
 }

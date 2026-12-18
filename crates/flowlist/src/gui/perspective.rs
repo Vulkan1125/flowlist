@@ -310,6 +310,7 @@ impl ViewChoice {
                 SortBy::ChangedDate => "changed",
                 SortBy::DroppedDate => "dropped",
                 SortBy::NextReview => "review",
+                SortBy::LatestStart => "latest-start",
             }
             .to_string(),
         }
@@ -2000,6 +2001,7 @@ fn sort_label(sort: SortBy) -> &'static str {
         SortBy::ChangedDate => "Changed",
         SortBy::DroppedDate => "Dropped",
         SortBy::NextReview => "Next Review",
+        SortBy::LatestStart => "Latest Start",
     }
 }
 

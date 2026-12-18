@@ -813,6 +813,26 @@ impl Db {
         earliest
     }
 
+    /// Derived latest-start moment: the due date/time minus the estimate.
+    /// Date-only due dates use the 9:00 default reminder clock so a long task
+    /// does not slip to the previous evening just from an all-day due date.
+    pub fn effective_latest_start(&self, task_id: &TaskId) -> Option<crate::time::Stamp> {
+        let due = self.effective_due(task_id)?;
+        let estimate = self.tasks.get(task_id)?.estimate_min?;
+        let anchor = if due.has_time {
+            due.at
+        } else {
+            crate::time::local_to_utc(
+                due.local_date(),
+                chrono::NaiveTime::from_hms_opt(9, 0, 0)?,
+            )
+        };
+        Some(crate::time::Stamp {
+            at: anchor - chrono::Duration::minutes(estimate as i64),
+            has_time: true,
+        })
+    }
+
     pub fn task_depth(&self, task_id: &TaskId) -> u32 {
         self.task_ancestors(task_id).len() as u32
     }

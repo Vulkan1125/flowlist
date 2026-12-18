@@ -583,6 +583,9 @@ pub struct Session {
     /// Whether Forecast lists items on their planned date. Absent means yes.
     #[serde(default)]
     pub forecast_planned: Option<bool>,
+    /// Whether Forecast lists items on their latest-start date. Absent means no.
+    #[serde(default)]
+    pub forecast_latest_start: Option<bool>,
     /// Whether the open Forecast calendar is the full month grid rather than
     /// the week strip. Absent means expanded.
     #[serde(default)]

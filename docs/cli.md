@@ -174,7 +174,7 @@ Choose a view or filter:
 | `-s/--search <TEXT>` | text filter |
 | `--due <WINDOW>` | `today`, `overdue`, `next7`, or a date |
 | `--planned <WINDOW>` | `today`, `overdue`, `next7`, or a date |
-| `--sort <ORDER>` | `manual`, `due`, `defer`, `planned`, `name`, `priority`, `flagged`, `estimate`, `created`, `completed`, `due_flagged`, `tag`, `added`, `changed`, `dropped`, `review` |
+| `--sort <ORDER>` | `manual`, `due`, `defer`, `planned`, `latest_start`, `name`, `priority`, `flagged`, `estimate`, `created`, `completed`, `due_flagged`, `tag`, `added`, `changed`, `dropped`, `review` |
 | `--group <GROUP>` | `none`, `project`, `folder`, `tag`, `tags_combined`, `due`, `defer`, `planned`, `completed`, `dropped`, `added`, `changed`, `review`, `flagged`, `estimate` |
 | `--limit <N>` | maximum rows |
 | `--include-completed` | include completed tasks |

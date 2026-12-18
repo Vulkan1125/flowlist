@@ -179,6 +179,7 @@ pub enum SortBy {
     ChangedDate,
     DroppedDate,
     NextReview,
+    LatestStart,
 }
 
 impl SortBy {
@@ -200,6 +201,7 @@ impl SortBy {
             SortBy::ChangedDate => "changed_date",
             SortBy::DroppedDate => "dropped_date",
             SortBy::NextReview => "next_review",
+            SortBy::LatestStart => "latest_start",
         }
     }
 
@@ -221,6 +223,7 @@ impl SortBy {
             SortBy::ChangedDate,
             SortBy::DroppedDate,
             SortBy::NextReview,
+            SortBy::LatestStart,
         ]
         .into_iter()
         .find(|sort| sort.slug() == value)

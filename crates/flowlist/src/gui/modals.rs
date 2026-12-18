@@ -4957,6 +4957,7 @@ impl FlowlistApp {
                 SortBy::ChangedDate,
                 SortBy::DroppedDate,
                 SortBy::NextReview,
+                SortBy::LatestStart,
             ]
             .into_iter()
             .map(ViewChoice::Sort)
@@ -6883,6 +6884,7 @@ impl FlowlistApp {
                     (SortBy::ChangedDate, "Changed"),
                     (SortBy::DroppedDate, "Dropped"),
                     (SortBy::NextReview, "Next Review"),
+                    (SortBy::LatestStart, "Latest Start"),
                 ]
                 .into_iter()
                 .map(|(sort, label)| (sort.slug().to_string(), label.to_string()))

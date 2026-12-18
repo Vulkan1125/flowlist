@@ -74,7 +74,12 @@ impl Forecast {
 /// projects are excluded. Each date type is independent: a task planned for
 /// today and due next week appears in both places, and a planned date that has
 /// slipped stays in Past rather than moving forward.
-pub fn forecast(db: &Db, at: DateTime<Utc>, due_only: bool) -> Forecast {
+pub fn forecast(
+    db: &Db,
+    at: DateTime<Utc>,
+    due_only: bool,
+    show_latest_start: bool,
+) -> Forecast {
     let today = local_date(at);
     let tomorrow = today + chrono::Duration::days(1);
     let horizon = today + chrono::Duration::days(7);
@@ -151,6 +156,35 @@ pub fn forecast(db: &Db, at: DateTime<Utc>, due_only: bool) -> Forecast {
                 result.later.push(task.id.clone());
             } else {
                 result.next_month.push(task.id.clone());
+            }
+        }
+
+        if !due_only
+            && show_latest_start
+            && let Some(latest) = db.effective_latest_start(&task.id)
+        {
+            let date = latest.local_date();
+            let due_date = db.effective_due(&task.id).map(|stamp| stamp.local_date());
+            if date >= today && Some(date) != due_date {
+                if date == today {
+                    result.today.push(task.id.clone());
+                } else if date == tomorrow {
+                    result.tomorrow.push(task.id.clone());
+                } else if date <= horizon {
+                    result
+                        .days
+                        .entry(date)
+                        .or_insert_with(|| ForecastDay {
+                            date,
+                            ..ForecastDay::default()
+                        })
+                        .due
+                        .push(task.id.clone());
+                } else if date <= month_horizon {
+                    result.later.push(task.id.clone());
+                } else {
+                    result.next_month.push(task.id.clone());
+                }
             }
         }
     }

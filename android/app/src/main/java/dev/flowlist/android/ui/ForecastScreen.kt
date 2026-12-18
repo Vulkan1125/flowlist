@@ -101,6 +101,7 @@ fun ForecastScreen(
     availableOnly: Boolean = false,
     dueOnly: Boolean = false,
     planned: Boolean = true,
+    latestStart: Boolean = false,
     onViewChange: (String) -> Unit,
     snapshot: Snapshot?,
     weekStartsMonday: Boolean,
@@ -130,8 +131,8 @@ fun ForecastScreen(
         val db = snapshot?.db ?: return@remember emptySet<String>()
         filterViewTasks(db, db.taskViews(), priority, availableOnly).map { it.id }.toSet()
     }
-    val taskDaysAll = remember(snapshot, dueOnly, planned) {
-        snapshot?.db?.forecastTaskDays(dueOnly, planned).orEmpty()
+    val taskDaysAll = remember(snapshot, dueOnly, planned, latestStart) {
+        snapshot?.db?.forecastTaskDays(dueOnly, planned, latestStart).orEmpty()
     }
     val taskDays = remember(taskDaysAll, visibleIds) {
         taskDaysAll.mapValues { (_, tasks) -> tasks.filter { it.id in visibleIds } }

@@ -925,6 +925,8 @@ pub struct FlowlistApp {
     forecast_calendar_open: bool,
     /// Whether Forecast lists items on their planned date.
     forecast_planned: bool,
+    /// Whether Forecast lists items on their latest-start date.
+    forecast_latest_start: bool,
     /// Whether the open calendar is the full month grid; otherwise it is the
     /// compact week strip.
     forecast_calendar_expanded: bool,
@@ -1720,6 +1722,7 @@ impl FlowlistApp {
             chrono::NaiveDate::from_ymd_opt(today.year(), today.month(), 1).unwrap_or(today);
         let forecast_calendar_open = session.forecast_calendar_open.unwrap_or(true);
         let forecast_planned = session.forecast_planned.unwrap_or(true);
+        let forecast_latest_start = session.forecast_latest_start.unwrap_or(false);
         let forecast_calendar_expanded = session.forecast_calendar_expanded.unwrap_or(true);
         let forecast_calendar_height = session.forecast_calendar_height;
 
@@ -1766,6 +1769,7 @@ impl FlowlistApp {
             forecast_future: false,
             forecast_calendar_open,
             forecast_planned,
+            forecast_latest_start,
             forecast_calendar_expanded,
             forecast_calendar_height,
             forecast_height_dirty: false,
@@ -2641,6 +2645,7 @@ impl FlowlistApp {
             traffic_lights: Some(self.traffic_lights_visible),
             forecast_calendar_open: Some(self.forecast_calendar_open),
             forecast_planned: Some(self.forecast_planned),
+            forecast_latest_start: Some(self.forecast_latest_start),
             forecast_calendar_expanded: Some(self.forecast_calendar_expanded),
             forecast_calendar_height: self.forecast_calendar_height,
             focus: None,
@@ -3132,8 +3137,15 @@ impl FlowlistApp {
             {
                 let after = self.forecast_week + chrono::Duration::days(6);
                 let show_planned = self.forecast_planned && !self.forecast_due_only;
-                let ids =
-                    query::forecast_future(db, at, after, show_planned, self.forecast_due_only);
+                let show_latest_start = self.forecast_latest_start && !self.forecast_due_only;
+                let ids = query::forecast_future(
+                    db,
+                    at,
+                    after,
+                    show_planned,
+                    self.forecast_due_only,
+                    show_latest_start,
+                );
                 let projects = query::forecast_future_projects(
                     db,
                     after,
@@ -3153,7 +3165,14 @@ impl FlowlistApp {
             {
                 let date = self.forecast_date.expect("guard checked");
                 let show_planned = self.forecast_planned && !self.forecast_due_only;
-                let ids = query::tasks_on_date(db, date, at, show_planned, self.forecast_due_only);
+                let ids = query::tasks_on_date(
+                    db,
+                    date,
+                    at,
+                    show_planned,
+                    self.forecast_due_only,
+                    self.forecast_latest_start && !self.forecast_due_only,
+                );
                 let projects =
                     query::projects_on_date(db, date, show_planned, self.forecast_due_only);
                 let title = query::forecast::day_label(date, local_date(at));
@@ -3172,6 +3191,7 @@ impl FlowlistApp {
                     at,
                     self.forecast_planned && !self.forecast_due_only,
                     self.forecast_due_only,
+                    self.forecast_latest_start && !self.forecast_due_only,
                 );
                 self.add_forecast_calendar_groups(&mut groups, at);
                 groups
@@ -12427,6 +12447,7 @@ fn sort_slug(sort: SortBy) -> &'static str {
         SortBy::ChangedDate => "changed",
         SortBy::DroppedDate => "dropped",
         SortBy::NextReview => "review",
+        SortBy::LatestStart => "latest_start",
     }
 }
 
@@ -12448,6 +12469,7 @@ fn sort_from_slug(value: &str) -> Option<SortBy> {
         "changed" => Some(SortBy::ChangedDate),
         "dropped" => Some(SortBy::DroppedDate),
         "review" => Some(SortBy::NextReview),
+        "latest_start" | "latest-start" => Some(SortBy::LatestStart),
         _ => None,
     }
 }
@@ -12471,6 +12493,7 @@ fn sort_label(sort: Option<SortBy>) -> &'static str {
         Some(SortBy::ChangedDate) => "Changed",
         Some(SortBy::DroppedDate) => "Dropped",
         Some(SortBy::NextReview) => "Next Review",
+        Some(SortBy::LatestStart) => "Latest Start",
     }
 }
 
@@ -12763,7 +12786,12 @@ impl FlowlistApp {
                         })
                         .count()
                 } else {
-                    let data = query::forecast::forecast(db, at, self.forecast_due_only);
+                    let data = query::forecast::forecast(
+                        db,
+                        at,
+                        self.forecast_due_only,
+                        self.forecast_latest_start && !self.forecast_due_only,
+                    );
                     data.all_ids()
                         .into_iter()
                         .filter(|id| self.focus_allows_task(id))
@@ -13361,6 +13389,7 @@ impl FlowlistApp {
         state["hide_past_anchor"] = serde_json::json!(anchor(self.hide_past_anchor.get()));
         state["forecast_calendar_open"] = serde_json::json!(self.forecast_calendar_open);
         state["forecast_planned"] = serde_json::json!(self.forecast_planned);
+        state["forecast_latest_start"] = serde_json::json!(self.forecast_latest_start);
         state["forecast_count"] =
             serde_json::json!(self.perspective_count(BuiltinPerspective::Forecast));
         state["forecast_calendar_expanded"] = serde_json::json!(self.forecast_calendar_expanded);

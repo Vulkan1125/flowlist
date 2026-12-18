@@ -79,6 +79,7 @@ import dev.flowlist.android.data.taskViews
 import dev.flowlist.android.data.wantsFullscreenReminder
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -1960,6 +1961,13 @@ fun sortTasks(tasks: List<TaskView>, sort: String): List<TaskView> {
     val comparator: Comparator<TaskView> = when (sort) {
         "due" -> compareBy<TaskView> { it.due?.local()?.toLocalDate() ?: LocalDate.MAX }
             .thenBy { it.title.lowercase() }
+        "latest_start" -> compareBy<TaskView> { task ->
+            val due = task.due ?: return@compareBy LocalDateTime.MAX
+            val estimate = task.estimateMin ?: return@compareBy LocalDateTime.MAX
+            val local = due.local() ?: return@compareBy LocalDateTime.MAX
+            val anchor = if (due.hasTime) local else local.toLocalDate().atTime(9, 0).atZone(local.zone)
+            anchor.minusMinutes(estimate.toLong()).toLocalDateTime()
+        }.thenBy { it.title.lowercase() }
         "name" -> compareBy { it.title.lowercase() }
         "priority" -> compareBy<TaskView> {
             when (it.priority) {
@@ -2025,6 +2033,7 @@ fun groupLabel(db: Db?, task: TaskView, group: String): String {
 
 fun sortOptionLabel(sort: String): String = when (sort) {
     "due" -> "Due"
+    "latest_start" -> "Latest Start"
     "defer" -> "Defer"
     "name" -> "Name"
     "priority" -> "Priority"
@@ -2036,7 +2045,7 @@ fun sortOptionLabel(sort: String): String = when (sort) {
 }
 
 val sortOptions: List<String> = listOf(
-    "manual", "due", "defer", "name", "priority", "flagged",
+    "manual", "due", "defer", "latest_start", "name", "priority", "flagged",
     "estimate", "created", "completed_at",
 )
 

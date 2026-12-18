@@ -1248,6 +1248,14 @@ fun MainScreen(
                 } else {
                     null
                 },
+                forecastLatestStart = preferences.forecastLatestStart,
+                onForecastLatestStartChange = if (forecastActive) {
+                    { enabled ->
+                        onPreferencesChange(preferences.copy(forecastLatestStart = enabled))
+                    }
+                } else {
+                    null
+                },
                 forecastDueOnly = preferences.forecastDueOnly,
                 onForecastDueOnlyChange = if (forecastActive) {
                     { enabled ->
@@ -1280,6 +1288,7 @@ fun MainScreen(
                     if (forecastActive) {
                         next = next.copy(
                             forecastPlanned = true,
+                            forecastLatestStart = false,
                             forecastDueOnly = false,
                             calendarEvents = false,
                         )
@@ -1488,6 +1497,7 @@ fun MainScreen(
                     availableOnly = viewAvailable,
                     dueOnly = preferences.forecastDueOnly,
                     planned = preferences.forecastPlanned,
+                    latestStart = preferences.forecastLatestStart,
                     onViewChange = { onPreferencesChange(preferences.copy(forecastView = it)) },
                     snapshot = snapshot,
                     weekStartsMonday = preferences.weekStartsMonday,
@@ -3534,6 +3544,8 @@ private fun ViewOptionsSheet(
     onPriority: ((String) -> Unit)?,
     plannedDates: Boolean,
     onPlannedDatesChange: ((Boolean) -> Unit)?,
+    forecastLatestStart: Boolean,
+    onForecastLatestStartChange: ((Boolean) -> Unit)?,
     forecastDueOnly: Boolean,
     onForecastDueOnlyChange: ((Boolean) -> Unit)?,
     calendarAvailable: Boolean,
@@ -3658,7 +3670,8 @@ private fun ViewOptionsSheet(
                     ),
                 )
             }
-            if (onPlannedDatesChange != null || onForecastDueOnlyChange != null ||
+            if (onPlannedDatesChange != null || onForecastLatestStartChange != null ||
+                onForecastDueOnlyChange != null ||
                 (onCalendarEventsChange != null && calendarAvailable)
             ) {
                 Spacer(modifier = Modifier.height(14.dp))
@@ -3680,6 +3693,19 @@ private fun ViewOptionsSheet(
                         checked = plannedDates,
                         enabled = !forecastDueOnly,
                         onCheckedChange = onPlannedDatesChange,
+                    )
+                }
+                if (onForecastLatestStartChange != null) {
+                    ViewToggleRow(
+                        title = "Latest start dates",
+                        body = if (forecastDueOnly) {
+                            "Not used while due dates only is on"
+                        } else {
+                            "Include each task's due time minus its estimate"
+                        },
+                        checked = forecastLatestStart,
+                        enabled = !forecastDueOnly,
+                        onCheckedChange = onForecastLatestStartChange,
                     )
                 }
                 if (onForecastDueOnlyChange != null) {
@@ -3839,6 +3865,8 @@ private fun Header(
     onPriority: ((String) -> Unit)? = null,
     plannedDates: Boolean = true,
     onPlannedDatesChange: ((Boolean) -> Unit)? = null,
+    forecastLatestStart: Boolean = false,
+    onForecastLatestStartChange: ((Boolean) -> Unit)? = null,
     forecastDueOnly: Boolean = false,
     onForecastDueOnlyChange: ((Boolean) -> Unit)? = null,
     calendarEvents: Boolean = false,
@@ -3859,7 +3887,8 @@ private fun Header(
         PhoneCalendarStore.hasPermission(context)
     val hasOptions = onSort != null || onGroup != null || onAvailable != null ||
         onPriority != null || onSelect != null ||
-        onPlannedDatesChange != null || onForecastDueOnlyChange != null ||
+        onPlannedDatesChange != null || onForecastLatestStartChange != null ||
+        onForecastDueOnlyChange != null ||
         onCalendarEventsChange != null
     val activeParts = buildList {
         if (onSort != null && sort != "manual") add("Sort · ${sortOptionLabel(sort)}")
@@ -3871,6 +3900,7 @@ private fun Header(
             add("Priority · " + priority.replaceFirstChar { it.uppercase() })
         }
         if (onPlannedDatesChange != null && !plannedDates) add("Planned off")
+        if (onForecastLatestStartChange != null && forecastLatestStart) add("Latest start")
         if (onForecastDueOnlyChange != null && forecastDueOnly) add("Due only")
         if (onCalendarEventsChange != null && calendarAvailable && calendarEvents) {
             add("Calendar on")
@@ -4078,6 +4108,8 @@ private fun Header(
             onPriority = onPriority,
             plannedDates = plannedDates,
             onPlannedDatesChange = onPlannedDatesChange,
+            forecastLatestStart = forecastLatestStart,
+            onForecastLatestStartChange = onForecastLatestStartChange,
             forecastDueOnly = forecastDueOnly,
             onForecastDueOnlyChange = onForecastDueOnlyChange,
             calendarAvailable = calendarAvailable,

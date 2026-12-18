@@ -834,6 +834,9 @@ impl FlowlistApp {
                 if self.forecast_planned {
                     dates.push(db.effective_planned(id).map(|stamp| stamp.local_date()));
                 }
+                if self.forecast_latest_start {
+                    dates.push(db.effective_latest_start(id).map(|stamp| stamp.local_date()));
+                }
             }
             for date in dates.into_iter().flatten() {
                 let ids = days.entry(date).or_default();
@@ -1382,6 +1385,7 @@ impl FlowlistApp {
             week + Duration::days(6),
             self.forecast_planned && !self.forecast_due_only,
             self.forecast_due_only,
+            self.forecast_latest_start && !self.forecast_due_only,
         )
         .into_iter()
         .filter(|id| self.focus_allows_task(id))
@@ -2201,6 +2205,39 @@ impl FlowlistApp {
                                         )
                                         },
                                     )
+                                    .when(
+                                        !self.forecast_due_only,
+                                        |this| {
+                                            this.child(
+                                                div()
+                                                    .flex_shrink_0()
+                                                    .child(
+                                                        div()
+                                                            .on_children_prepainted(self.theme_probe(
+                                                                "forecast-latest-start-toggle".to_string(),
+                                                            ))
+                                                            .id("forecast-latest-start-toggle")
+                                                            .flow_tip(
+                                                                self,
+                                                                cx,
+                                                                theme,
+                                                                "Show or hide items on their latest-start date",
+                                                            )
+                                                            .child(widgets::toggle_chip(
+                                                                theme,
+                                                                "Latest start",
+                                                                self.forecast_latest_start,
+                                                            ))
+                                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                                this.forecast_latest_start =
+                                                                    !this.forecast_latest_start;
+                                                                this.save_session();
+                                                                cx.notify();
+                                                            })),
+                                                    ),
+                                            )
+                                        },
+                                    )
                                 },
                             )
                             .when(!is_trash && !is_archive && !is_review, |this| {
@@ -2692,6 +2729,7 @@ impl FlowlistApp {
             Some(SortBy::ChangedDate),
             Some(SortBy::DroppedDate),
             Some(SortBy::NextReview),
+            Some(SortBy::LatestStart),
         ];
         let mut grid = div().flex().flex_col().gap(px(1.));
         for pair in options.chunks(2) {
