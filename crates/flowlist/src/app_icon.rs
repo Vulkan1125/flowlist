@@ -81,6 +81,21 @@ impl AppIcon {
         }
     }
 
+    /// Compact single-line label for the Dock icon picker.
+    pub fn short_label(self) -> &'static str {
+        match self {
+            AppIcon::OrigamiF => "Origami F",
+            AppIcon::Plane => "Plane",
+            AppIcon::Stack => "Stack",
+            AppIcon::Fan => "Fan",
+            AppIcon::Folio => "Folio",
+            AppIcon::Cascade => "Cascade",
+            AppIcon::Folded => "Folded",
+            AppIcon::Checklist => "Checklist",
+            AppIcon::Original => "Original",
+        }
+    }
+
     /// Stable index matching [AppIcon::ALL], used to cache images.
     pub fn index(self) -> usize {
         Self::ALL
@@ -258,8 +273,7 @@ pub fn palette_for_theme(theme_slug: &str, dark: bool) -> IconPalette {
                 IconPalette::Paper
             }
         }
-        "mist" => IconPalette::Sage,
-        "catppuccin" | "nord" | "tokyo-night" | "midnight" => IconPalette::Slate,
+        "mist" | "catppuccin" | "nord" | "tokyo-night" | "midnight" => IconPalette::Slate,
         "gruvbox" | "vesper" => IconPalette::Amber,
         "dracula" => IconPalette::Plum,
         "graphite" => IconPalette::Graphite,
@@ -620,6 +634,22 @@ mod tests {
         }
         assert_eq!(AppIcon::from_slug("folded_ink"), Some(AppIcon::Folded));
         assert_eq!(AppIcon::from_slug("folded_paper"), Some(AppIcon::Folded));
+    }
+
+    #[test]
+    fn theme_palettes_follow_light_dark_and_cool_families() {
+        assert_eq!(palette_for_theme("tomato", false), IconPalette::Paper);
+        assert_eq!(palette_for_theme("tomato", true), IconPalette::Ink);
+        assert_eq!(palette_for_theme("paper", false), IconPalette::Paper);
+        assert_eq!(palette_for_theme("plain", true), IconPalette::Ink);
+        assert_eq!(palette_for_theme("mist", false), IconPalette::Slate);
+        assert_eq!(palette_for_theme("nord", false), IconPalette::Slate);
+        assert_eq!(palette_for_theme("gruvbox", false), IconPalette::Amber);
+        assert_eq!(palette_for_theme("dracula", false), IconPalette::Plum);
+        assert_eq!(
+            resolve_palette(AppIconColor::Ink, "paper", false),
+            IconPalette::Ink
+        );
     }
 
     #[test]

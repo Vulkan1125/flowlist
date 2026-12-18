@@ -13,9 +13,8 @@ object IconThemes {
             when (family) {
                 Family.Tomato, Family.Plain, Family.Paper ->
                     return if (dark) IconTone.Ink else IconTone.Paper
-                Family.Mist -> return IconTone.Sage
-                Family.Catppuccin, Family.Nord, Family.TokyoNight, Family.Midnight ->
-                    return IconTone.Slate
+                Family.Mist, Family.Catppuccin, Family.Nord, Family.TokyoNight,
+                Family.Midnight -> return IconTone.Slate
                 Family.Gruvbox, Family.Vesper -> return IconTone.Amber
                 Family.Dracula -> return IconTone.Plum
                 Family.Graphite -> return IconTone.Graphite

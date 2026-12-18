@@ -9904,17 +9904,17 @@ impl FlowlistApp {
                                 }))
                                 .child(
                                     div()
-                                        .size(px(40.))
+                                        .size(px(44.))
                                         .rounded_md()
                                         .border_2()
                                         .border_color(if is_selected {
                                             theme.accent
                                         } else {
-                                            theme.border_soft
+                                            gpui::transparent_black()
                                         })
                                         .child(
                                             gpui::img(dock_icon_image(icon, effective_palette))
-                                                .size(px(40.)),
+                                                .size(px(44.)),
                                         ),
                                 )
                                 .child(
@@ -9925,7 +9925,7 @@ impl FlowlistApp {
                                         } else {
                                             theme.text_faint
                                         })
-                                        .child(icon.label()),
+                                        .child(icon.short_label()),
                                 )
                         })),
                 )
@@ -9957,17 +9957,17 @@ impl FlowlistApp {
                                 }))
                                 .child(
                                     div()
-                                        .size(px(32.))
+                                        .size(px(36.))
                                         .rounded_md()
                                         .border_2()
                                         .border_color(if is_selected {
                                             theme.accent
                                         } else {
-                                            theme.border_soft
+                                            gpui::transparent_black()
                                         })
                                         .child(
                                             gpui::img(dock_icon_image(swatch_shape, palette))
-                                                .size(px(32.)),
+                                                .size(px(36.)),
                                         ),
                                 )
                                 .child(
