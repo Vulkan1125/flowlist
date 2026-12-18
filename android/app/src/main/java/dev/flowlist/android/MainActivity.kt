@@ -286,5 +286,8 @@ private fun FlowlistApp(
                 runCatching { WidgetUpdater.refresh(context.applicationContext) }
             }
         }
+        if (state.local && state.snapshot?.vault?.let { it.exists && it.unlocked } == true) {
+            scope.launch { repository.lockVaultNow() }
+        }
     }
 }

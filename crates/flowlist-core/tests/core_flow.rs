@@ -4863,6 +4863,53 @@ fn cleanup_plan_respects_age_and_rule_switches() {
 }
 
 #[test]
+fn keeping_session_after_lock_keeps_vault_open_and_encrypts_all_items() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths.clone()).unwrap();
+    store.prepare_vault("correct horse battery").unwrap();
+    store.commit_prepared_vault().unwrap();
+    let first = add_project_in(&mut store, "First Secret", None);
+    let second = add_project_in(&mut store, "Second Secret", None);
+
+    store
+        .lock_item_with_names_keeping_session(
+            flowlist_core::ids::ContainerId::Project(first.clone()),
+            None,
+            false,
+        )
+        .unwrap();
+    assert!(store.is_unlocked());
+    let disk = std::fs::read_to_string(paths.data()).unwrap();
+    assert!(!disk.contains("First Secret"));
+    assert!(disk.contains("Second Secret"));
+
+    // Ordinary saves while the session stays open must keep both items encrypted.
+    add_project_in(&mut store, "Visible Project", None);
+    let disk = std::fs::read_to_string(paths.data()).unwrap();
+    assert!(!disk.contains("First Secret"));
+    assert!(disk.contains("Visible Project"));
+
+    store
+        .lock_item_with_names_keeping_session(
+            flowlist_core::ids::ContainerId::Project(second.clone()),
+            None,
+            false,
+        )
+        .unwrap();
+    assert!(store.is_unlocked());
+    assert!(!std::fs::read_to_string(paths.data()).unwrap().contains("Second Secret"));
+
+    // Backgrounding the app locks the session and hides both projects.
+    store.lock_now().unwrap();
+    assert!(!store.is_unlocked());
+    assert!(!store.db().projects.contains_key(&first));
+    assert!(!store.db().projects.contains_key(&second));
+    store.unlock("correct horse battery").unwrap();
+    assert!(store.db().projects.contains_key(&first));
+    assert!(store.db().projects.contains_key(&second));
+}
+
+#[test]
 fn vault_setup_from_settings_starts_unlocked_and_locks_immediately() {
     let (_dir, paths) = setup();
     let mut store = Store::open(paths.clone()).unwrap();

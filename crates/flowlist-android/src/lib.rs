@@ -484,7 +484,7 @@ fn handle(request: Request) -> Result<Value, String> {
             let container = container_id(&kind, &id)?;
             state
                 .store
-                .lock_item_with_names(container, passphrase.as_deref(), show_names)
+                .lock_item_with_names_keeping_session(container, passphrase.as_deref(), show_names)
                 .map_err(error_text)?;
             Ok(snapshot_json(&state.store))
         }),

@@ -575,6 +575,29 @@ impl Store {
         passphrase: Option<&str>,
         show_names: bool,
     ) -> Result<LockOutcome> {
+        self.lock_item_with_names_inner(container, passphrase, show_names, false)
+    }
+
+    /// Like `lock_item_with_names`, but keep the already-unlocked vault
+    /// session open. Android uses this while the app is in the foreground so
+    /// locking one item does not make the next lock ask for the passphrase
+    /// again; the session locks when the app goes to the background.
+    pub fn lock_item_with_names_keeping_session(
+        &mut self,
+        container: crate::ids::ContainerId,
+        passphrase: Option<&str>,
+        show_names: bool,
+    ) -> Result<LockOutcome> {
+        self.lock_item_with_names_inner(container, passphrase, show_names, true)
+    }
+
+    fn lock_item_with_names_inner(
+        &mut self,
+        container: crate::ids::ContainerId,
+        passphrase: Option<&str>,
+        show_names: bool,
+        keep_unlocked: bool,
+    ) -> Result<LockOutcome> {
         let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
         let (disk, warning) = self.load_latest_locked()?;
         let (key, recovery_key, runtime) = if disk.vault.is_some() {
@@ -592,7 +615,7 @@ impl Store {
             (key, recovery, runtime)
         };
         let mut outcome =
-            self.finish_lock(disk, warning, runtime, &key, container, show_names)?;
+            self.finish_lock(disk, warning, runtime, &key, container, show_names, keep_unlocked)?;
         outcome.recovery_key = recovery_key;
         Ok(outcome)
     }
@@ -713,7 +736,7 @@ impl Store {
         let mut runtime = disk.clone();
         runtime.vault = Some(vault);
         let outcome =
-            self.finish_lock(disk, warning, runtime, &key, target, show_names)?;
+            self.finish_lock(disk, warning, runtime, &key, target, show_names, false)?;
         self.pending_first_lock = None;
         Ok(outcome)
     }
@@ -726,6 +749,7 @@ impl Store {
         key: &VaultKey,
         container: crate::ids::ContainerId,
         show_names: bool,
+        keep_unlocked: bool,
     ) -> Result<LockOutcome> {
         vault_lock::mark_locked(&mut runtime.db, container)?;
         if let Some(vault) = runtime.vault.as_mut() {
@@ -774,10 +798,23 @@ impl Store {
         persist::save_data_clean(&self.paths, &sealed)?;
         persist::save_history_clean(&self.paths, &history)?;
         persist::scrub_plaintext_copies(&self.paths);
-        // Locking ends the unlocked session so the newly locked item (and any
-        // previously locked ones) immediately becomes an opaque placeholder.
-        self.vault_key = None;
-        self.data = sealed;
+        if keep_unlocked {
+            // Android keeps an explicitly unlocked vault open while the app
+            // stays in the foreground. The sealed copy is on disk; the runtime
+            // copy stays decrypted and keeps every locked root marked so later
+            // saves encrypt them all again.
+            runtime.vault = sealed.vault.clone();
+            runtime.revision = sealed.revision;
+            runtime.updated_at = sealed.updated_at;
+            runtime.db.locked = sealed.db.locked.clone();
+            self.vault_key = Some(key.clone());
+            self.data = runtime;
+        } else {
+            // Locking ends the unlocked session so the newly locked item (and
+            // any previously locked ones) immediately becomes an opaque placeholder.
+            self.vault_key = None;
+            self.data = sealed;
+        }
         self.history = history;
         self.last_mtime = mtime(&self.paths.data());
         self.warning = warning;
