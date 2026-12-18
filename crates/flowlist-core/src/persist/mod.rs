@@ -10,6 +10,7 @@ use std::io::Write;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::archive::{ARCHIVE_SCHEMA_VERSION, ArchiveFile};
 use crate::db::Db;
 use crate::error::{Error, Result};
 use crate::paths::DataPaths;
@@ -37,6 +38,10 @@ pub struct DataFile {
     /// reader can tell that the state is a recovery, not a normal save.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recovered_from: Option<String>,
+    /// The compacted archive bundled into exported documents. Live
+    /// libraries keep it in `archive.json` and leave this empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive: Option<ArchiveFile>,
 }
 
 fn current_schema() -> u32 {
@@ -52,6 +57,7 @@ impl DataFile {
             db,
             vault: None,
             recovered_from: None,
+            archive: None,
         }
     }
 }
@@ -71,6 +77,9 @@ pub struct HistoryEntry {
     /// plaintext for locked items, even while the session is unlocked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vault: Option<Vault>,
+    /// Compacted archive snapshot for undo/redo. Omitted while empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive: Option<ArchiveFile>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -93,12 +102,23 @@ impl HistoryFile {
                 revision,
                 state: db.clone(),
                 vault: None,
+                archive: None,
             }],
             cursor: 0,
         }
     }
 
     pub fn from_snapshot(label: &str, state: Db, vault: Option<Vault>, revision: u64) -> Self {
+        Self::from_snapshot_with_archive(label, state, vault, None, revision)
+    }
+
+    pub fn from_snapshot_with_archive(
+        label: &str,
+        state: Db,
+        vault: Option<Vault>,
+        archive: Option<ArchiveFile>,
+        revision: u64,
+    ) -> Self {
         Self {
             schema_version: SCHEMA_VERSION,
             entries: vec![HistoryEntry {
@@ -107,6 +127,7 @@ impl HistoryFile {
                 revision,
                 state,
                 vault,
+                archive,
             }],
             cursor: 0,
         }
@@ -235,7 +256,12 @@ pub fn save_data(paths: &DataPaths, file: &DataFile) -> Result<()> {
     atomic::write_json(&paths.data(), file)
 }
 
-pub fn load_history(paths: &DataPaths, current: &Db, revision: u64) -> HistoryFile {
+pub fn load_history(
+    paths: &DataPaths,
+    current: &Db,
+    archive: Option<&ArchiveFile>,
+    revision: u64,
+) -> HistoryFile {
     let history_path = paths.history();
     let mut candidates = vec![history_path.clone()];
     candidates.extend(atomic::backup_candidates(&history_path));
@@ -243,17 +269,29 @@ pub fn load_history(paths: &DataPaths, current: &Db, revision: u64) -> HistoryFi
         let Ok(bytes) = fs::read(&path) else {
             continue;
         };
-        let Ok(history) = serde_json::from_slice::<HistoryFile>(&bytes) else {
+        let Ok(mut history) = serde_json::from_slice::<HistoryFile>(&bytes) else {
             continue;
         };
         if !history.entries.is_empty()
             && history.cursor < history.entries.len()
             && history.current() == Some(current)
         {
+            if let Some(entry) = history.entries.get_mut(history.cursor)
+                && entry.archive.is_none()
+                && let Some(archive) = archive.filter(|archive| !archive.is_empty())
+            {
+                entry.archive = Some(archive.clone());
+            }
             return history;
         }
     }
-    HistoryFile::new(current, revision)
+    let mut history = HistoryFile::new(current, revision);
+    if let Some(entry) = history.entries.get_mut(history.cursor)
+        && let Some(archive) = archive.filter(|archive| !archive.is_empty())
+    {
+        entry.archive = Some(archive.clone());
+    }
+    history
 }
 
 pub fn save_history(paths: &DataPaths, history: &HistoryFile) -> Result<()> {
@@ -268,6 +306,9 @@ pub struct TransactionFile {
     pub schema_version: u32,
     pub data: DataFile,
     pub history: HistoryFile,
+    /// The compacted archive when this transaction changed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive: Option<ArchiveFile>,
 }
 
 pub fn save_transaction(paths: &DataPaths, transaction: &TransactionFile) -> Result<()> {
@@ -296,8 +337,48 @@ pub fn clear_transaction(paths: &DataPaths) -> Result<()> {
 pub fn apply_transaction(paths: &DataPaths, transaction: &TransactionFile) -> Result<()> {
     save_data(paths, &transaction.data)?;
     save_history(paths, &transaction.history)?;
+    if let Some(archive) = &transaction.archive {
+        save_archive(paths, archive)?;
+    }
     clear_transaction(paths)?;
     Ok(())
+}
+
+pub fn load_archive(paths: &DataPaths) -> Result<(ArchiveFile, Option<String>)> {
+    match atomic::read_with_backup::<ArchiveFile>(&paths.archive()) {
+        Ok((mut file, warning)) => {
+            file.schema_version = ARCHIVE_SCHEMA_VERSION;
+            Ok((file, warning))
+        }
+        Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+            Ok((ArchiveFile::new(), None))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+pub fn save_archive(paths: &DataPaths, archive: &ArchiveFile) -> Result<()> {
+    atomic::write_json(&paths.archive(), archive)
+}
+
+pub fn save_archive_clean(paths: &DataPaths, archive: &ArchiveFile) -> Result<()> {
+    atomic::write_json_clean(&paths.archive(), archive)
+}
+
+/// Remove old rolling copies of the compacted archive after a full library
+/// import or sync, so a later recovery cannot resurrect unrelated entries.
+pub fn remove_archive_backups(paths: &DataPaths) {
+    if let Ok(entries) = fs::read_dir(&paths.root) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            if name.starts_with("archive.json.bak") {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
 }
 
 /// Save the library without copying the previous file into `.bak` or the

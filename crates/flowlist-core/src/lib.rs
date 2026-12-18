@@ -6,6 +6,7 @@
 // Recursive filter trees plus serde's tagged-enum serializer need headroom.
 #![recursion_limit = "512"]
 
+pub mod archive;
 pub mod archive_rules;
 pub mod command;
 pub mod db;

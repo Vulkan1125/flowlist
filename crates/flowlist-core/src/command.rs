@@ -445,6 +445,23 @@ pub enum Command {
     PurgeExpiredTrash {
         before: DateTime<Utc>,
     },
+    /// Move archived projects and completed tasks into the compacted archive
+    /// database. Handled by the store because the archive lives beside the
+    /// active library in `archive.json`.
+    CompactArchive {
+        projects: Vec<ProjectId>,
+        tasks: Vec<TaskId>,
+    },
+    /// Bring compacted projects or tasks back into the active library.
+    RestoreArchive {
+        projects: Vec<ProjectId>,
+        tasks: Vec<TaskId>,
+    },
+    /// Permanently remove entries from the compacted archive.
+    DeleteArchive {
+        projects: Vec<ProjectId>,
+        tasks: Vec<TaskId>,
+    },
     AddChecklistItem {
         task: TaskId,
         title: String,
@@ -766,6 +783,9 @@ impl Command {
             }
             Command::ConvertTaskToProject { .. } => "Convert task to project".to_string(),
             Command::PurgeExpiredTrash { .. } => "Empty expired trash".to_string(),
+            Command::CompactArchive { .. } => "Move to the compacted archive".to_string(),
+            Command::RestoreArchive { .. } => "Restore from the compacted archive".to_string(),
+            Command::DeleteArchive { .. } => "Delete from the compacted archive".to_string(),
             Command::AddChecklistItem { .. } => "Add checklist step".to_string(),
             Command::UpdateChecklistItem { .. } => "Update checklist step".to_string(),
             Command::MoveChecklistItem { .. } => "Reorder checklist step".to_string(),
@@ -867,6 +887,16 @@ impl Command {
     }
 
     pub fn apply(self, db: &mut Db, at: DateTime<Utc>) -> Result<Outcome> {
+        if matches!(
+            self,
+            Command::CompactArchive { .. }
+                | Command::RestoreArchive { .. }
+                | Command::DeleteArchive { .. }
+        ) {
+            return Err(Error::invalid(
+                "Archive commands are applied by the store, not directly to a database",
+            ));
+        }
         let label = self.label_with(Some(&*db));
         let mut outcome = Outcome::new(label);
         match self {
@@ -2647,6 +2677,11 @@ impl Command {
                         ));
                     }
                 }
+            }
+            Command::CompactArchive { .. }
+            | Command::RestoreArchive { .. }
+            | Command::DeleteArchive { .. } => {
+                unreachable!("archive commands are applied by the store")
             }
         }
         Ok(outcome)

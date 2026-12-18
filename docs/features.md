@@ -74,14 +74,22 @@ working domain and GUI. This page tracks what is implemented and verified.
       and the panel resizes, collapses to a summary strip, and hides on a
       narrow window)
 - [x] Tags
-- [x] Completed (Clean up moves completed tasks older than 30 days to
-      Trash; Undo restores them)
+- [x] Completed (Clean up moves completed tasks older than 30 days into
+      the compacted archive; Undo restores them)
 - [x] Archive (archived projects in folder sections, with Reopen,
       a guarded Delete, and a Clean up action for projects older than
       30 days; Undo restores them)
-- [x] Archive cleanup rules (Settings → Trash: optional auto-clean of
-      archived projects and completed tasks after N days, run on launch and
-      daily or with Run now; off by default, undo restores)
+- [x] Compacted archive (`archive.json`): Clean up and the cleanup rules move
+      old archived projects and completed tasks out of the active library into
+      a separate database with folder, tag and project-path snapshots. The
+      Archive view lists compacted projects and tasks with Restore and Delete;
+      `flowlist archive` and the MCP archive tools list, search, compact,
+      restore and delete; compact/restore/delete are undoable and exports bundle
+      the archive for lossless restore.
+- [x] Archive cleanup rules (Settings → Trash: optional auto-move of
+      archived projects and completed tasks to the compacted archive after N
+      days, run on launch and daily or with Run now; off by default, undo
+      restores)
 - [x] Changed (recently edited and still open, configurable window)
 - [x] Attachments (open tasks with file paths)
 - [x] Nearby (location + radius)

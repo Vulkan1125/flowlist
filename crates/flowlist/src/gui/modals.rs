@@ -199,6 +199,12 @@ pub enum Modal {
         projects: Vec<ProjectId>,
         folders: Vec<FolderId>,
     },
+    /// Permanently remove compacted items from the archive database.
+    DeleteArchived {
+        projects: Vec<ProjectId>,
+        tasks: Vec<TaskId>,
+        summary: String,
+    },
     /// Deleting a tag takes it off every task; the sheet names it first.
     DeleteTag {
         id: TagId,
@@ -623,6 +629,14 @@ impl Modal {
         let mut name = TextBuffer::new(name);
         name.select_all();
         Modal::Rename { entity, name }
+    }
+
+    pub fn delete_archived(projects: Vec<ProjectId>, tasks: Vec<TaskId>, summary: String) -> Self {
+        Modal::DeleteArchived {
+            projects,
+            tasks,
+            summary,
+        }
     }
 
     pub fn delete_project(app: &FlowlistApp, id: ProjectId) -> Self {
@@ -1111,6 +1125,7 @@ impl Modal {
             Modal::CustomNotification { .. } => "Custom notification",
             Modal::RelativeNotification { .. } => "Relative notification",
             Modal::DeleteContainers { .. } => "Delete selected items",
+            Modal::DeleteArchived { .. } => "Delete from compacted archive?",
             Modal::DeleteTag { .. } => "Delete tag",
             Modal::DeleteTask { .. } => "Delete repeating task",
             Modal::HideSubtasks { .. } => "Convert to one-off steps?",
@@ -1170,6 +1185,9 @@ impl Modal {
             },
             Modal::CreateProject { .. } => "Create this project and file the task there?",
             Modal::DeleteProject { .. } => "Tasks move to Trash. Undo restores them.",
+            Modal::DeleteArchived { .. } => {
+                "Permanently removes compacted items. Undo restores them until history turns over."
+            }
             Modal::DeleteFolder { .. } => "Projects and tasks move to Trash. Undo restores them.",
             Modal::CustomNotification { .. } => "Absolute date and time.",
             Modal::RelativeNotification { .. } => "Relative to the item's dates.",
@@ -1265,6 +1283,7 @@ impl Modal {
             Modal::CreateProject { .. } | Modal::NewTag { .. } => "Create",
             Modal::DeleteProject { .. } | Modal::DeleteTag { .. } => "Delete",
             Modal::DeleteFolder { .. } | Modal::DeleteContainers { .. } => "Delete",
+            Modal::DeleteArchived { .. } => "Delete",
             Modal::CustomNotification { .. } | Modal::RelativeNotification { .. } => "Add",
             Modal::DeleteTask { .. } => "Delete",
             Modal::HideSubtasks { .. } => "Convert",
@@ -1314,6 +1333,7 @@ impl Modal {
             Modal::CustomNotification { .. } | Modal::RelativeNotification { .. } => 1,
             Modal::DeleteFolder { .. }
             | Modal::DeleteContainers { .. }
+            | Modal::DeleteArchived { .. }
             | Modal::DeleteTag { .. } => 0,
             Modal::DeleteTask { .. } => 0,
             Modal::HideSubtasks { .. } => 0,
@@ -1406,6 +1426,7 @@ impl Modal {
             Modal::DeleteProject { .. } => None,
             Modal::DeleteFolder { .. }
             | Modal::DeleteContainers { .. }
+            | Modal::DeleteArchived { .. }
             | Modal::DeleteTag { .. } => None,
             Modal::DeleteTask { .. } => None,
             Modal::HideSubtasks { .. } => None,
@@ -1547,6 +1568,7 @@ impl Modal {
             Modal::DeleteProject { .. } => None,
             Modal::DeleteFolder { .. }
             | Modal::DeleteContainers { .. }
+            | Modal::DeleteArchived { .. }
             | Modal::DeleteTag { .. } => None,
             Modal::DeleteTask { .. } => None,
             Modal::HideSubtasks { .. } => None,
@@ -1664,6 +1686,7 @@ impl Modal {
             Modal::DeleteProject { .. } => "",
             Modal::DeleteFolder { .. }
             | Modal::DeleteContainers { .. }
+            | Modal::DeleteArchived { .. }
             | Modal::DeleteTag { .. } => "",
             Modal::DeleteTask { .. } => "",
             Modal::HideSubtasks { .. } => "",
@@ -2778,6 +2801,30 @@ impl FlowlistApp {
                                 .font_weight(gpui::FontWeight::NORMAL)
                                 .text_color(theme.text_faint)
                                 .child(detail),
+                        ),
+                );
+            }
+            if let Modal::DeleteArchived { summary, .. } = modal {
+                body = body.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .p_2()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(theme.danger)
+                        .bg(theme.field)
+                        .text_sm()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(theme.text)
+                        .child(summary.clone())
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(gpui::FontWeight::NORMAL)
+                                .text_color(theme.text_faint)
+                                .child("Removes this entry from the compacted archive database. Undo brings it back."),
                         ),
                 );
             }
@@ -13324,14 +13371,14 @@ impl FlowlistApp {
             .child(self.cleanup_rule_row(
                 cx,
                 "projects",
-                "Move archived projects to Trash after",
+                "Move archived projects to archive after",
                 self.cleanup_projects_days,
                 true,
             ))
             .child(self.cleanup_rule_row(
                 cx,
                 "tasks",
-                "Move completed tasks to Trash after",
+                "Move completed tasks to archive after",
                 self.cleanup_tasks_days,
                 false,
             ));
@@ -13358,7 +13405,7 @@ impl FlowlistApp {
                         if plan.tasks.len() == 1 { "task" } else { "tasks" }
                     ));
                 }
-                format!("{} would move to Trash now.", parts.join(" and "))
+                format!("{} would move to the compacted archive now.", parts.join(" and "))
             };
             let mut status_row = div().flex().items_center().gap_2().child(
                 div()
@@ -13384,7 +13431,7 @@ impl FlowlistApp {
         }
         self.settings_card(
             "Automatic cleanup",
-            Some("Runs at launch and daily. Undo restores anything moved."),
+            Some("Runs at launch and daily. Moves old items into the compacted archive; Undo restores them."),
             body,
         )
     }

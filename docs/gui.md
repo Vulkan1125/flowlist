@@ -60,8 +60,8 @@ The sidebar's fixed perspectives are the backbone:
 | Flagged | flagged tasks |
 | Review | projects due for review |
 | Tags | tasks grouped by tag |
-| Completed | completed tasks |
-| Archive | archived projects, grouped by folder |
+| Completed | completed tasks; Clean up compacts old ones into the archive |
+| Archive | archived projects grouped by folder, plus the compacted archive |
 | Changed | recently edited tasks that are still open |
 | Attachments | open tasks with file paths |
 | Nearby | tasks whose tagged location is inside the radius |
@@ -274,6 +274,15 @@ The Archive lists archived projects grouped by folder. A row opens
 the project, Reopen brings it back without leaving the Archive, and Delete asks
 in the usual confirmation sheet. Undo restores the project and its folder
 group.
+
+Old archived projects and completed tasks can be compacted into a separate
+archive database (`archive.json`) from **Clean up** in Archive/Completed or the
+per-device automatic cleanup rules in Settings → Trash. Compaction removes them
+from the active library while keeping their folder, tag and project context.
+The Archive view adds **Compacted projects** and **Compacted tasks** sections
+with Restore and guarded Delete actions; the search box filters both active and
+compacted archive rows. Compact, restore and delete are undoable, and a JSON
+export or `--backup` bundles the compacted archive for lossless import.
 
 ## Modals and settings
 

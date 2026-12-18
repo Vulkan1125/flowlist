@@ -11,6 +11,7 @@ use gpui::{
     font, prelude::*, px,
 };
 
+use flowlist_core::archive::{ArchiveDb, ArchivedProject, ArchivedTask};
 use flowlist_core::command::{Command, ProjectPatch};
 use flowlist_core::db::Db;
 use flowlist_core::ids::{HeadingId, ProjectId, TagId, TaskId};
@@ -1976,10 +1977,13 @@ impl FlowlistApp {
         // The caller already ran the query for the list; reuse it instead of
         // running the whole view a second time just to count the rows.
         let count = if is_archive {
-            query::archived_projects(self.store.db())
+            let active = query::archived_projects(self.store.db())
                 .into_iter()
                 .filter(|project| self.focus_allows_project(project))
-                .count()
+                .count();
+            let needle = self.search.text().trim().to_lowercase();
+            let (compacted_projects, compacted_tasks) = self.store.archive().db.search(&needle);
+            active + compacted_projects.len() + compacted_tasks.len()
         } else if is_review {
             self.store
                 .db()
@@ -2096,7 +2100,7 @@ impl FlowlistApp {
                                             self,
                                             cx,
                                             theme,
-                                            "Move archived projects or completed tasks older than 30 days to Trash (undoable)",
+                                            "Move archived projects or completed tasks older than 30 days into the compacted archive (undoable)",
                                         )
                                         .child(widgets::button(theme, "Clean up", false))
                                         .on_click(cx.listener(|this, _, _, cx| {
@@ -4200,6 +4204,23 @@ impl FlowlistApp {
             .into_any_element()
     }
 
+fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool {
+    let Some(project) = db.projects.get(id) else {
+        return false;
+    };
+    if project.name.to_lowercase().contains(needle)
+        || project.notes.to_lowercase().contains(needle)
+        || db.project_path(id).to_lowercase().contains(needle)
+    {
+        return true;
+    }
+    db.tasks.values().any(|task| {
+        db.effective_project(&task.id).as_ref() == Some(id)
+            && (task.title.to_lowercase().contains(needle)
+                || task.notes.to_lowercase().contains(needle))
+    })
+}
+
     /// Record where an Archive row or its Reopen button painted, so a probe
     /// can open or revive a finished project without pixel guessing.
     fn archive_probe(
@@ -4240,39 +4261,16 @@ impl FlowlistApp {
             self.cleanup_projects_days,
             self.cleanup_tasks_days,
         );
-        let project_count = plan.projects.len();
-        let task_count = plan.tasks.len();
-        let mut moved = false;
-        if !plan.tasks.is_empty() {
-            self.execute(Command::DeleteTasks { ids: plan.tasks });
-            moved = true;
-        }
-        if !plan.projects.is_empty() {
-            self.execute(Command::DeleteContainers {
-                projects: plan.projects,
-                folders: Vec::new(),
-            });
-            moved = true;
-        }
-        if moved {
-            let mut parts = Vec::new();
-            if project_count > 0 {
-                parts.push(format!(
-                    "{project_count} archived {}",
-                    if project_count == 1 { "project" } else { "projects" }
-                ));
+        if plan.is_empty() {
+            if manual {
+                self.toast = Some("Nothing to clean up right now".to_string());
             }
-            if task_count > 0 {
-                parts.push(format!(
-                    "{task_count} completed {}",
-                    if task_count == 1 { "task" } else { "tasks" }
-                ));
-            }
-            self.toast = Some(format!("Cleanup rules moved {} to Trash", parts.join(" and ")));
-        } else if manual {
-            self.toast = Some("Nothing to clean up right now".to_string());
+            return false;
         }
-        moved
+        let projects = plan.projects;
+        let tasks = plan.tasks;
+        self.execute(Command::CompactArchive { projects, tasks });
+        true
     }
 
     fn cleanup_old_items(&mut self, cx: &mut Context<Self>) {
@@ -4284,18 +4282,19 @@ impl FlowlistApp {
                     query::archived_projects(db)
                         .into_iter()
                         .filter(|id| {
-                            db.projects
-                                .get(id)
-                                .is_some_and(|project| project.modified_at < cutoff)
+                            db.projects.get(id).is_some_and(|project| {
+                                project.modified_at < cutoff
+                                    && !flowlist_core::lock::project_is_locked(db, id)
+                            })
                         })
                         .collect()
                 };
                 if ids.is_empty() {
                     self.toast = Some("No archived projects older than 30 days".to_string());
                 } else {
-                    self.execute(Command::DeleteContainers {
+                    self.execute(Command::CompactArchive {
                         projects: ids,
-                        folders: Vec::new(),
+                        tasks: Vec::new(),
                     });
                 }
             }
@@ -4308,6 +4307,7 @@ impl FlowlistApp {
                             task.completed
                                 && !task.is_trashed()
                                 && task.completed_at.is_some_and(|at| at < cutoff)
+                                && !flowlist_core::lock::task_is_locked(db, &task.id)
                         })
                         .map(|task| task.id.clone())
                         .collect()
@@ -4315,7 +4315,10 @@ impl FlowlistApp {
                 if ids.is_empty() {
                     self.toast = Some("No completed tasks older than 30 days".to_string());
                 } else {
-                    self.execute(Command::DeleteTasks { ids });
+                    self.execute(Command::CompactArchive {
+                        projects: Vec::new(),
+                        tasks: ids,
+                    });
                 }
             }
             _ => {}
@@ -4325,16 +4328,26 @@ impl FlowlistApp {
 
     fn render_archive(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        if self.archive_sections().is_empty() {
-            return self
-                .render_empty(
-                    "No archived projects",
-                    "Archived projects appear here.",
-                )
-                .into_any_element();
+        let needle = self.search.text().trim().to_lowercase();
+        let mut active_sections = self.archive_sections();
+        if !needle.is_empty() {
+            for (_, _, projects) in &mut active_sections {
+                projects.retain(|id| Self::active_archive_project_matches(self.store.db(), id, &needle));
+            }
+            active_sections.retain(|(_, _, projects)| !projects.is_empty());
+        }
+        let (compacted_projects, compacted_tasks) = self.store.archive().db.search(&needle);
+        if active_sections.is_empty() && compacted_projects.is_empty() && compacted_tasks.is_empty() {
+            return if needle.is_empty() {
+                self.render_empty("No archived projects", "Archived projects appear here.")
+                    .into_any_element()
+            } else {
+                self.render_empty("No matches", "Nothing in the archive matches this search.")
+                    .into_any_element()
+            };
         }
         let mut list = div().flex().flex_col().w_full().py_1();
-        for (key, title, projects) in self.archive_sections() {
+        for (key, title, projects) in active_sections {
             let open = self.is_open(&super::group_state_key(&key), true);
             let toggle_key = key.clone();
             let header = div()
@@ -4375,7 +4388,287 @@ impl FlowlistApp {
                 }
             }
         }
+        if !compacted_projects.is_empty() {
+            list = list.child(self.compacted_section_header("Compacted projects", compacted_projects.len()));
+            for entry in &compacted_projects {
+                list = list.child(self.compacted_project_row(entry, cx));
+            }
+        }
+        if !compacted_tasks.is_empty() {
+            list = list.child(self.compacted_section_header("Compacted tasks", compacted_tasks.len()));
+            for entry in &compacted_tasks {
+                list = list.child(self.compacted_task_row(entry, cx));
+            }
+        }
         list.into_any_element()
+    }
+
+    fn compacted_section_header(&self, title: &'static str, count: usize) -> AnyElement {
+        let theme = self.theme;
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_4()
+            .pt_4()
+            .pb_1()
+            .border_b_1()
+            .border_color(theme.border_soft)
+            .child(
+                div()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(theme.text_dim)
+                    .child(title),
+            )
+            .child(widgets::count(theme, count))
+            .into_any_element()
+    }
+
+    fn compacted_project_row(
+        &self,
+        entry: &ArchivedProject,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = self.theme;
+        let (done, total) = ArchiveDb::project_progress(entry);
+        let status = entry.project.status;
+        let status_color = match status {
+            ProjectStatus::Done => theme.success,
+            _ => theme.text_faint,
+        };
+        let id = entry.project.id.clone();
+        let restore_id = id.clone();
+        let delete_id = id.clone();
+        let delete_title = entry.project.name.clone();
+        let row_key = format!("compacted-project:{}", entry.project.id);
+        div()
+            .on_children_prepainted(self.archive_probe(row_key))
+            .child(
+                div()
+                    .id(super::sid(format!("compacted-project:{}", entry.project.id)))
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .min_h(px(38.))
+                    .mx_2()
+                    .px_3()
+                    .py_1()
+                    .rounded_md()
+                    .child(widgets::icon_spec(&entry.project.icon, 15.0, theme.text_faint))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_sm()
+                                    .text_color(theme.text)
+                                    .child(entry.project.name.clone()),
+                            )
+                            .when(!entry.folder_path.is_empty(), |this| {
+                                this.child(
+                                    div()
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .text_xs()
+                                        .text_color(theme.text_faint)
+                                        .child(entry.folder_path.clone()),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_xs()
+                            .text_color(theme.text_faint)
+                            .child(format!("{done} of {total} done")),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(status_color)
+                            .child(status.label()),
+                    )
+                    .child(
+                        div()
+                            .id(super::sid(format!("archived-project-restore:{id}")))
+                            .flex_shrink_0()
+                            .px_2()
+                            .py_0p5()
+                            .rounded_md()
+                            .text_xs()
+                            .text_color(theme.accent)
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.selection))
+                            .flow_tip(
+                                self,
+                                cx,
+                                theme,
+                                "Restore this project to the active library (undoable)",
+                            )
+                            .child("Restore")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.execute(Command::RestoreArchive {
+                                    projects: vec![restore_id.clone()],
+                                    tasks: Vec::new(),
+                                });
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id(super::sid(format!("archived-project-delete:{id}")))
+                            .flex_shrink_0()
+                            .px_2()
+                            .py_0p5()
+                            .rounded_md()
+                            .text_xs()
+                            .text_color(theme.text_faint)
+                            .cursor_pointer()
+                            .hover(|style| style.text_color(theme.danger).bg(theme.hover))
+                            .flow_tip(self, cx, theme, "Delete from the compacted archive (undoable)")
+                            .child("Delete")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                let modal = super::modals::Modal::delete_archived(
+                                    vec![delete_id.clone()],
+                                    Vec::new(),
+                                    delete_title.clone(),
+                                );
+                                this.open_modal(modal, cx);
+                            })),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn compacted_task_row(&self, entry: &ArchivedTask, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let id = entry.task.id.clone();
+        let restore_id = id.clone();
+        let delete_id = id.clone();
+        let delete_title = entry.task.title.clone();
+        let project = entry
+            .project_path
+            .clone()
+            .unwrap_or_else(|| "Inbox".to_string());
+        let finished = entry
+            .task
+            .completed_at
+            .map(|at| local_date(at).format("%b %-d, %Y").to_string())
+            .unwrap_or_default();
+        let detail = if finished.is_empty() {
+            project
+        } else {
+            format!("{project} · completed {finished}")
+        };
+        let row_key = format!("compacted-task:{}", entry.task.id);
+        div()
+            .on_children_prepainted(self.archive_probe(row_key))
+            .child(
+                div()
+                    .id(super::sid(format!("compacted-task:{}", entry.task.id)))
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .min_h(px(38.))
+                    .mx_2()
+                    .px_3()
+                    .py_1()
+                    .rounded_md()
+                    .child(
+                        div()
+                            .size(px(16.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .border_1()
+                            .border_color(theme.border)
+                            .child(icons::icon(Icon::Check, 10.0, theme.success)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_sm()
+                                    .text_color(theme.text)
+                                    .child(entry.task.title.clone()),
+                            )
+                            .child(
+                                div()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_xs()
+                                    .text_color(theme.text_faint)
+                                    .child(detail),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id(super::sid(format!("archived-task-restore:{id}")))
+                            .flex_shrink_0()
+                            .px_2()
+                            .py_0p5()
+                            .rounded_md()
+                            .text_xs()
+                            .text_color(theme.accent)
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.selection))
+                            .flow_tip(
+                                self,
+                                cx,
+                                theme,
+                                "Restore this completed task to the active library (undoable)",
+                            )
+                            .child("Restore")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.execute(Command::RestoreArchive {
+                                    projects: Vec::new(),
+                                    tasks: vec![restore_id.clone()],
+                                });
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id(super::sid(format!("archived-task-delete:{id}")))
+                            .flex_shrink_0()
+                            .px_2()
+                            .py_0p5()
+                            .rounded_md()
+                            .text_xs()
+                            .text_color(theme.text_faint)
+                            .cursor_pointer()
+                            .hover(|style| style.text_color(theme.danger).bg(theme.hover))
+                            .flow_tip(self, cx, theme, "Delete from the compacted archive (undoable)")
+                            .child("Delete")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                let modal = super::modals::Modal::delete_archived(
+                                    Vec::new(),
+                                    vec![delete_id.clone()],
+                                    delete_title.clone(),
+                                );
+                                this.open_modal(modal, cx);
+                            })),
+                    ),
+            )
+            .into_any_element()
     }
 
     /// Finished projects grouped by their folder, in library order, with root

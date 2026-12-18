@@ -89,6 +89,19 @@ saved-view filter language instead of the shorthand fields.
 | `purge_tasks` | permanently delete tasks from Trash |
 | `empty_trash` | permanently delete every trashed task |
 
+### Compacted archive
+
+| Tool | Purpose |
+| --- | --- |
+| `list_archive` / `search_archive` | list compacted projects and tasks; pass `query` to filter |
+| `compact_archive` | move old archived projects and/or completed tasks into `archive.json` using `projects_days` and/or `tasks_days` |
+| `restore_archive` | return compacted projects or tasks to the active library |
+| `delete_archive` | permanently remove compacted items |
+
+Compaction, restore and delete are undoable commands. JSON exports and the
+`export_library` tool include the compacted archive so a replace import keeps
+it.
+
 Completing a repeating task increments the last number in its title and
 spawns the next occurrence with the same series id. Passing `series: true` to
 `delete_task` moves every occurrence in that chain to Trash in one undoable

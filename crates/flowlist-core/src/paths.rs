@@ -36,6 +36,10 @@ impl DataPaths {
         self.root.join("data.json.bak")
     }
 
+    pub fn archive(&self) -> PathBuf {
+        self.root.join("archive.json")
+    }
+
     pub fn history(&self) -> PathBuf {
         self.root.join("history.json")
     }

@@ -377,6 +377,25 @@ flowlist trash --empty            # empty the whole bin
 keeps trashed tasks forever. Both restoring and purging are undoable until the
 library is compacted.
 
+### Archive
+
+Old archived projects and completed tasks can be moved out of the active
+library into the compacted archive database (`archive.json`) and restored later.
+The GUI's Clean up actions and automatic cleanup rules use the same commands.
+
+```sh
+flowlist archive                                  # list compacted projects and tasks
+flowlist archive --search report                  # filter by title, notes, path or tag
+flowlist archive --projects-days 30 --tasks-days 30  # compact eligible items now
+flowlist archive --restore <ID>...                # move back into the active library
+flowlist archive --delete <ID>...                 # remove permanently (still undoable)
+```
+
+Compacted items keep their project tasks, folder path, tag snapshots and
+project-path metadata. Undo reverses a compact, restore or delete. JSON exports
+and `flowlist export --backup` bundle the archive so replacing an import
+restores it too; `flowlist doctor` continues to report active library counts.
+
 ### `mv`
 
 ```sh

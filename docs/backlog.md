@@ -226,9 +226,14 @@ integrations are tracked separately and are not part of this phase.
 - [x] **Review calendar** — a compact month grid beside the queue marks each
       project's next review; clicking a day filters the list and dragging a
       project onto a day reschedules its review.
-- [~] **Archive and resolved-item cleanup** — delete warnings and the
-      30-day Clean up actions for archived projects and completed tasks are
-      in place. The separate compacted archive database remains.
+- [x] **Archive and resolved-item cleanup** — delete warnings, the 30-day
+      Clean up actions and the separate compacted archive database are in
+      place. Old archived projects and completed tasks move into `archive.json`
+      (with folder, tag and project-path snapshots) instead of Trash; the
+      Archive view lists compacted projects and tasks with Restore/Delete, and
+      `flowlist archive` / MCP archive tools list, search, compact, restore and
+      delete. Compact/restore/delete are undoable; exports bundle the archive.
+      The 30-day cleanup rules now compact into that database.
 
 ### CLI polish (filed 2026-12-02, completed 2026-12-03)
 
@@ -1033,10 +1038,6 @@ product comparison, not a claim of feature parity.
 - **Quick Open** — one palette that finds perspectives, folders, projects,
   tags and plug-ins from anywhere. Flowlist search covers tasks and entities;
   a command palette would be the next step, not a second search UI.
-- **Clean up resolved items** — the reference app decides when completed rows
-  leave the list, and warns before deleting a container that hides completed
-  children.
-  Add a cleanup policy setting and a pre-delete warning for hidden subtrees.
 - **Review sidebar calendar** — the Review perspective pairs a calendar of
   upcoming review dates with the project list. Add a mini calendar to our
   review dashboard.

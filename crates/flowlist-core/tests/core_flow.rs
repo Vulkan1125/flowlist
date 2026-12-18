@@ -764,6 +764,7 @@ fn pending_transaction_is_completed_on_open() {
         schema_version: flowlist_core::persist::SCHEMA_VERSION,
         data: store.data().clone(),
         history: store.history().clone(),
+        archive: None,
     };
     transaction
         .data
@@ -778,6 +779,7 @@ fn pending_transaction_is_completed_on_open() {
         revision: transaction.data.revision,
         state: transaction.data.db.clone(),
         vault: None,
+        archive: None,
     });
     transaction.history.cursor = transaction.history.entries.len() - 1;
     flowlist_core::persist::save_transaction(&paths, &transaction).unwrap();
@@ -4824,6 +4826,190 @@ fn headings_reorder_and_file_tasks_in_one_step() {
     );
     store.undo().unwrap();
     assert_eq!(store.db().tasks.get(&task).unwrap().heading, None);
+}
+
+#[test]
+fn compact_archive_moves_restores_deletes_and_undoes() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths.clone()).unwrap();
+    let folder = add_folder_in(&mut store, "Work", None);
+    let project = add_project_in(&mut store, "Old Project", Some(&folder));
+    let tag = add_tag_in(&mut store, "Errands", None);
+    let mut project_task = NewTask::new("Project task");
+    project_task.project = Some(project.clone());
+    project_task.tag_paths = vec!["Errands".to_string()];
+    let project_task_id = store
+        .execute(Command::CreateTask(project_task))
+        .unwrap()
+        .created
+        .first()
+        .cloned()
+        .unwrap();
+    let child_id = TaskId::new();
+    let mut child = NewTask::new("Project child");
+    child.id = Some(child_id.clone());
+    child.parent = Some(store.db().resolve_task(&project_task_id).unwrap());
+    store
+        .execute(Command::CreateTask(child))
+        .unwrap();
+    store
+        .execute(Command::SetProjectStatus {
+            id: project.clone(),
+            status: ProjectStatus::Done,
+        })
+        .unwrap();
+
+    let inbox_task = add_task(&mut store, "Finished report");
+    store
+        .execute(Command::SetTaskTags {
+            ids: vec![inbox_task.clone()],
+            add: vec![tag.clone()],
+            remove: Vec::new(),
+        })
+        .unwrap();
+    store
+        .execute(Command::CompleteTasks {
+            ids: vec![inbox_task.clone()],
+            completed: true,
+        })
+        .unwrap();
+
+    let outcome = store
+        .execute(Command::CompactArchive {
+            projects: vec![project.clone()],
+            tasks: vec![inbox_task.clone()],
+        })
+        .unwrap();
+    assert!(
+        outcome
+            .message
+            .as_deref()
+            .unwrap_or_default()
+            .contains("compacted archive"),
+        "unexpected outcome: {outcome:?}"
+    );
+    assert!(!store.db().projects.contains_key(&project));
+    assert!(!store.db().tasks.contains_key(&inbox_task));
+    assert_eq!(store.archive().db.projects.len(), 1);
+    assert_eq!(store.archive().db.tasks.len(), 1);
+    let archived_project = &store.archive().db.projects[0];
+    assert_eq!(archived_project.folder_path, "Work");
+    assert!(archived_project.tasks.len() >= 2);
+    let (projects, tasks) = store.archive().db.search("report");
+    assert!(projects.is_empty());
+    assert_eq!(tasks.len(), 1);
+    let (projects, tasks) = store.archive().db.search("old project");
+    assert_eq!(projects.len(), 1);
+    assert!(tasks.is_empty());
+    assert!(paths.archive().exists());
+
+    // Undo brings both entries back and clears the archive file contents.
+    store.undo().unwrap();
+    assert!(store.db().projects.contains_key(&project));
+    assert!(store.db().tasks.contains_key(&inbox_task));
+    assert!(store.archive().is_empty());
+    store.redo().unwrap();
+    assert!(store.archive().db.projects.len() == 1);
+    assert!(store.archive().db.tasks.len() == 1);
+
+    // A fresh process sees the same compacted archive.
+    drop(store);
+    let mut store = Store::open(paths.clone()).unwrap();
+    assert_eq!(store.archive().db.projects.len(), 1);
+    assert_eq!(store.archive().db.tasks.len(), 1);
+
+    // Restore both back into the active library.
+    let restored = store
+        .execute(Command::RestoreArchive {
+            projects: vec![project.clone()],
+            tasks: vec![inbox_task.clone()],
+        })
+        .unwrap();
+    assert!(restored.message.unwrap_or_default().contains("Restored"));
+    assert!(store.archive().is_empty());
+    assert!(store.db().projects.contains_key(&project));
+    let restored_project = store.db().projects.get(&project).unwrap();
+    assert_eq!(restored_project.folder, Some(folder.clone()));
+    assert!(!restored_project.task_order.is_empty());
+    let restored_task = store.db().tasks.get(&inbox_task).unwrap();
+    assert!(restored_task.completed);
+    assert!(restored_task.completed_at.is_some());
+    store.db().validate().unwrap();
+
+    // Re-compact and delete permanently; undo restores the archive.
+    store
+        .execute(Command::CompactArchive {
+            projects: vec![project.clone()],
+            tasks: vec![inbox_task.clone()],
+        })
+        .unwrap();
+    store
+        .execute(Command::DeleteArchive {
+            projects: vec![project.clone()],
+            tasks: vec![inbox_task.clone()],
+        })
+        .unwrap();
+    assert!(store.archive().is_empty());
+    assert!(!store.db().projects.contains_key(&project));
+    store.undo().unwrap();
+    assert_eq!(store.archive().db.projects.len(), 1);
+    assert_eq!(store.archive().db.tasks.len(), 1);
+}
+
+#[test]
+fn exported_library_bundles_the_compacted_archive() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths.clone()).unwrap();
+    let task = add_task(&mut store, "Done long ago");
+    store
+        .execute(Command::CompleteTasks {
+            ids: vec![task.clone()],
+            completed: true,
+        })
+        .unwrap();
+    store
+        .execute(Command::CompactArchive {
+            projects: Vec::new(),
+            tasks: vec![task.clone()],
+        })
+        .unwrap();
+    assert!(store.archive().is_empty() == false);
+    let json = store.export_json().unwrap();
+    let file = flowlist_core::export::from_json_file(&json).unwrap();
+    assert!(file.archive.as_ref().is_some_and(|archive| archive.db.tasks.len() == 1));
+
+    let (_other_dir, other_paths) = setup();
+    let mut other = Store::open(other_paths.clone()).unwrap();
+    other.import_data_file(file).unwrap();
+    assert_eq!(other.archive().db.tasks.len(), 1);
+    assert_eq!(other.archive().db.search("Done long ago").1.len(), 1);
+    assert!(other.db().tasks.is_empty());
+    let reloaded = Store::open(other_paths).unwrap();
+    assert_eq!(reloaded.archive().db.tasks.len(), 1);
+}
+
+#[test]
+fn active_projects_and_non_completed_tasks_are_not_compacted() {
+    let (_dir, _paths) = setup();
+    let mut store = Store::open(_paths).unwrap();
+    let project = add_project_in(&mut store, "Active project", None);
+    let task = add_task(&mut store, "Open task");
+    assert!(
+        store
+            .execute(Command::CompactArchive {
+                projects: vec![project],
+                tasks: Vec::new(),
+            })
+            .is_err()
+    );
+    assert!(
+        store
+            .execute(Command::CompactArchive {
+                projects: Vec::new(),
+                tasks: vec![task],
+            })
+            .is_err()
+    );
 }
 
 #[test]

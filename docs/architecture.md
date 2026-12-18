@@ -93,6 +93,11 @@ perspectives.
 `persist/mod.rs`, `persist/atomic.rs` and `persist/lock.rs` implement:
 
 - `data.json` as `{schema_version, revision, updated_at, db}`;
+- `archive.json` as the separate compacted archive database: archived projects
+  with their task trees plus completed task entries, folder paths and tag
+  snapshots. Compaction/restore/delete commands go through the store so history
+  snapshots stay consistent; exports bundle the archive optionally, while live
+  saves keep it out of `data.json`;
 - atomic write → fsync → rename, with the previous file kept as `data.json.bak`;
 - `data.lock` via `fs2` for cross-process serialization;
 - schema migration on open (`persist/migrate.rs`);

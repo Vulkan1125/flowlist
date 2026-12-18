@@ -158,6 +158,19 @@ Checklist steps are not tasks and never appear as tasks in a list.
 | `purge_tasks` | Permanently delete selected tasks. |
 | `empty_trash` | Permanently delete everything in Trash. |
 
+### Compacted archive
+
+| Tool | Purpose |
+| --- | --- |
+| `list_archive` / `search_archive` | list compacted projects and tasks; pass `query` to filter |
+| `compact_archive` | move old archived projects and/or completed tasks into `archive.json` using `projects_days` and/or `tasks_days` |
+| `restore_archive` | return compacted projects or tasks to the active library |
+| `delete_archive` | permanently remove compacted items |
+
+Compaction, restore and delete are undoable commands. JSON exports and the
+`export_library` tool include the compacted archive so a replace import keeps
+it.
+
 `delete_task` is a soft delete. Trash follows **Settings → Trash**, and
 restoring is undoable too.
 

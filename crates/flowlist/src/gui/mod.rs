@@ -8873,6 +8873,13 @@ impl FlowlistApp {
                 }
                 self.save_session();
             }
+            modals::Modal::DeleteArchived { projects, tasks, .. } => {
+                self.execute(Command::DeleteArchive {
+                    projects: projects.clone(),
+                    tasks: tasks.clone(),
+                });
+                self.save_session();
+            }
             modals::Modal::DeleteFolder { id, .. } => {
                 self.execute(Command::DeleteFolder { id: id.clone() });
                 if self.view == View::Folder(id.clone()) {
@@ -13355,6 +13362,34 @@ impl FlowlistApp {
                 .collect::<Vec<_>>()
         );
         state["archive_rows"] = serde_json::json!(self.archive_boxes.borrow().clone());
+        state["compacted_projects"] = serde_json::json!(
+            self.store
+                .archive()
+                .db
+                .projects
+                .iter()
+                .map(|entry| serde_json::json!({
+                    "id": entry.project.id.to_string(),
+                    "name": entry.project.name,
+                    "folder_path": entry.folder_path,
+                    "tasks": entry.tasks.len(),
+                }))
+                .collect::<Vec<_>>()
+        );
+        state["compacted_tasks"] = serde_json::json!(
+            self.store
+                .archive()
+                .db
+                .tasks
+                .iter()
+                .map(|entry| serde_json::json!({
+                    "id": entry.task.id.to_string(),
+                    "title": entry.task.title,
+                    "project_path": entry.project_path,
+                    "descendants": entry.descendants.len(),
+                }))
+                .collect::<Vec<_>>()
+        );
         state["archive_groups"] = serde_json::json!(
             self.archive_sections()
                 .into_iter()

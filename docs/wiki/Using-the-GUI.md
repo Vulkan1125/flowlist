@@ -354,6 +354,13 @@ folders and can carry their own tags, dates, attachments and icon.
 - **Settings → Workflow → Archive** controls whether Done and Dropped projects
   move to Archive automatically. It is on by default; turn it off to keep them
   visible in the active library.
+- **Compacted archive:** **Clean up** in Archive/Completed and the automatic
+  cleanup rules in Settings → Trash move old archived projects and completed
+  tasks out of the active library into `archive.json`, keeping folder, tag and
+  project context. The Archive view lists **Compacted projects** and
+  **Compacted tasks** below the active sections with Restore and Delete;
+  searching filters both. Compact, restore and delete are undoable, and JSON
+  exports/backups include the compacted archive.
 - Project headings use just the project name in Projects and folder views.
   Only the chevron opens or closes the tasks. Clicking the heading itself shows
   the project in the inspector without leaving the view; Cmd-click opens the
@@ -402,9 +409,9 @@ The rail is the map of the library:
 | **Projects** | every project at a glance |
 | **Tags** | tasks grouped by context |
 | **Flagged** | everything marked `!` |
-| **Completed** | recently finished tasks |
+| **Completed** | recently finished tasks; Clean up compacts old ones into the archive |
 | **Changed** | recently edited tasks |
-| **Archive** | archived projects |
+| **Archive** | archived projects, plus compacted projects and tasks |
 | **Trash** | deleted tasks, restorable until the retention window ends |
 | **Attachments** | open tasks with files or links |
 | **Nearby** | tags with a location, ranked by distance |

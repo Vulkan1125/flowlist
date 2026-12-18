@@ -9,6 +9,7 @@ use chrono::{Datelike, Duration, Months, NaiveDate, Utc};
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use serde_json::json;
 
+use flowlist_core::archive::ArchiveDb;
 use flowlist_core::command::{
     Command as CoreCommand, ContainerPlacement, NewProject, ProjectPatch, SettingsPatch, TagPatch,
     TaskPatch, TaskPlacement,
@@ -123,6 +124,8 @@ per-command file (add the printed script to $PROFILE).")]
     Remove(RemoveArgs),
     /// Inspect Trash, restore tasks, delete them forever, or empty it.
     Trash(TrashArgs),
+    /// Inspect, compact, restore or search the compacted archive.
+    Archive(ArchiveArgs),
     /// Move tasks between the inbox, projects and parents.
     #[command(alias = "move")]
     Mv(MvArgs),
@@ -539,6 +542,25 @@ pub struct TrashArgs {
     /// Permanently delete every trashed task.
     #[arg(long)]
     pub empty: bool,
+}
+
+#[derive(Args, Debug, Clone, Default)]
+pub struct ArchiveArgs {
+    /// Restore these compacted project or task ids to the active library.
+    #[arg(long, value_name = "ID")]
+    pub restore: Vec<String>,
+    /// Permanently delete these compacted project or task ids.
+    #[arg(long, value_name = "ID")]
+    pub delete: Vec<String>,
+    /// Compact archived projects older than this many days.
+    #[arg(long)]
+    pub projects_days: Option<u32>,
+    /// Compact completed tasks older than this many days.
+    #[arg(long)]
+    pub tasks_days: Option<u32>,
+    /// Filter listed compacted items by text.
+    #[arg(long, short = 's')]
+    pub search: Option<String>,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -1295,6 +1317,7 @@ fn try_run() -> Result<()> {
         CliCommand::Edit(args) => cmd_edit(&cli, args, &paint),
         CliCommand::Remove(args) => cmd_remove(&cli, args, &paint),
         CliCommand::Trash(args) => cmd_trash(&cli, args, &paint),
+        CliCommand::Archive(args) => cmd_archive(&cli, args, &paint),
         CliCommand::Mv(args) => cmd_mv(&cli, args, &paint),
         CliCommand::Convert(args) => cmd_convert(&cli, args, &paint),
         CliCommand::Checklist(args) => cmd_checklist(&cli, args, &paint),
@@ -3462,6 +3485,184 @@ fn cmd_trash(cli: &Cli, args: TrashArgs, paint: &Paint) -> Result<()> {
     Ok(())
 }
 
+fn cmd_archive(cli: &Cli, args: ArchiveArgs, paint: &Paint) -> Result<()> {
+    let mut store = open_store(cli)?;
+    let mut messages: Vec<String> = Vec::new();
+    let mut acted = false;
+    if args.projects_days.is_some() || args.tasks_days.is_some() {
+        store.refresh()?;
+        let plan = flowlist_core::archive_rules::plan(
+            store.db(),
+            now(),
+            args.projects_days,
+            args.tasks_days,
+        );
+        if plan.is_empty() {
+            messages.push("Nothing to compact right now".to_string());
+        } else {
+            let outcome = store.execute(CoreCommand::CompactArchive {
+                projects: plan.projects,
+                tasks: plan.tasks,
+            })?;
+            messages.push(outcome.message.unwrap_or(outcome.label));
+            acted = true;
+        }
+    }
+    let resolve = |store: &Store, specs: &[String]| -> Result<(Vec<ProjectId>, Vec<TaskId>)> {
+        let mut projects: Vec<ProjectId> = Vec::new();
+        let mut tasks: Vec<TaskId> = Vec::new();
+        for spec in specs {
+            match store.archive().db.resolve_item(spec)? {
+                flowlist_core::archive::ArchiveItem::Project(id) => {
+                    if !projects.contains(&id) {
+                        projects.push(id);
+                    }
+                }
+                flowlist_core::archive::ArchiveItem::Task(id) => {
+                    if !tasks.contains(&id) {
+                        tasks.push(id);
+                    }
+                }
+            }
+        }
+        Ok((projects, tasks))
+    };
+    if !args.restore.is_empty() {
+        let (projects, tasks) = resolve(&store, &args.restore)?;
+        let outcome = store.execute(CoreCommand::RestoreArchive { projects, tasks })?;
+        messages.push(outcome.message.unwrap_or(outcome.label));
+        acted = true;
+    }
+    if !args.delete.is_empty() {
+        let (projects, tasks) = resolve(&store, &args.delete)?;
+        let outcome = store.execute(CoreCommand::DeleteArchive { projects, tasks })?;
+        messages.push(outcome.message.unwrap_or(outcome.label));
+        acted = true;
+    }
+    if acted {
+        if cli.json {
+            inform!(
+                "{}",
+                serde_json::to_string_pretty(&json!({"ok": true, "messages": messages}))?
+            );
+        } else {
+            for message in messages {
+                inform!("{}", paint.green(&message));
+            }
+        }
+        return Ok(());
+    }
+
+    store.refresh()?;
+    let archive = &store.archive().db;
+    let (projects, tasks) = archive.search(args.search.as_deref().unwrap_or(""));
+    if cli.json {
+        let project_values: Vec<serde_json::Value> = projects
+            .iter()
+            .map(|entry| {
+                let (done, total) = ArchiveDb::project_progress(entry);
+                json!({
+                    "id": entry.project.id.to_string(),
+                    "short_id": entry.project.id.short(),
+                    "name": entry.project.name,
+                    "folder_path": entry.folder_path,
+                    "status": entry.project.status.label(),
+                    "status_key": entry.project.status.slug(),
+                    "tags": entry.tag_names,
+                    "done": done,
+                    "total": total,
+                    "archived_at": entry.archived_at.to_rfc3339(),
+                    "finished_at": ArchiveDb::project_finished_at(entry).to_rfc3339(),
+                })
+            })
+            .collect();
+        let task_values: Vec<serde_json::Value> = tasks
+            .iter()
+            .map(|entry| {
+                json!({
+                    "id": entry.task.id.to_string(),
+                    "short_id": entry.task.id.short(),
+                    "title": entry.task.title,
+                    "project_path": entry.project_path,
+                    "tags": entry.tag_names,
+                    "completed_at": entry.task.completed_at.map(|at| at.to_rfc3339()),
+                    "archived_at": entry.archived_at.to_rfc3339(),
+                    "descendants": entry.descendants.len(),
+                })
+            })
+            .collect();
+        inform!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "projects": project_values,
+                "tasks": task_values,
+            }))?
+        );
+        return Ok(());
+    }
+    if projects.is_empty() && tasks.is_empty() {
+        if args.search.is_some() {
+            inform!("{}", paint.dim("No compacted items match."));
+        } else {
+            inform!("{}", paint.dim("The compacted archive is empty."));
+        }
+        return Ok(());
+    }
+    if !projects.is_empty() {
+        inform!("{}", paint.dim("Compacted projects"));
+        for entry in &projects {
+            let (done, total) = ArchiveDb::project_progress(entry);
+            let location = if entry.folder_path.is_empty() {
+                "Library".to_string()
+            } else {
+                entry.folder_path.clone()
+            };
+            inform!(
+                "  {}  {}  · {}  · {}/{} done  · {}",
+                paint.dim(entry.project.id.short()),
+                entry.project.name,
+                paint.dim(&location),
+                done,
+                total,
+                entry.project.status.label()
+            );
+        }
+    }
+    if !tasks.is_empty() {
+        if !projects.is_empty() {
+            inform!("");
+        }
+        inform!("{}", paint.dim("Compacted completed tasks"));
+        for entry in &tasks {
+            let project = entry
+                .project_path
+                .clone()
+                .unwrap_or_else(|| "Inbox".to_string());
+            let when = entry
+                .task
+                .completed_at
+                .map(|at| {
+                    flowlist_core::time::local_date(at)
+                        .format("%Y-%m-%d")
+                        .to_string()
+                })
+                .unwrap_or_default();
+            inform!(
+                "  {}  {}  · {}  · completed {}",
+                paint.dim(entry.task.id.short()),
+                entry.task.title,
+                paint.dim(&project),
+                when
+            );
+        }
+    }
+    inform!(
+        "{}",
+        paint.dim("restore with `flowlist archive --restore ID` · delete with `--delete ID`")
+    );
+    Ok(())
+}
+
 fn cmd_mv(cli: &Cli, args: MvArgs, paint: &Paint) -> Result<()> {
     let mut store = open_store(cli)?;
     let ids = resolve_tasks(store.db(), &args.ids)?;
@@ -5522,7 +5723,8 @@ fn cmd_export(cli: &Cli, args: ExportArgs) -> Result<()> {
         let dir = store.paths().ensure_backups()?;
         let stamp = now().format("%Y%m%d-%H%M%S");
         let destination = dir.join(format!("flowlist-backup-{stamp}.json"));
-        persist::atomic::atomic_write(&destination, &serde_json::to_vec_pretty(&store.sealed_data()?)?)?;
+        let backup = store.export_json()?;
+        persist::atomic::atomic_write(&destination, backup.as_bytes())?;
         println!("Backup written to {}", destination.display());
         if args.output.is_none() {
             return Ok(());
@@ -5605,9 +5807,10 @@ fn cmd_import(cli: &Cli, args: ImportArgs, paint: &Paint) -> Result<()> {
     };
     let outcome = if format == "json" {
         let file = export::from_json_file(&text)?;
-        if file.vault.is_some() {
+        let has_archive = file.archive.as_ref().is_some_and(|archive| !archive.is_empty());
+        if file.vault.is_some() || has_archive {
             if mode == flowlist_core::command::ImportMode::Merge {
-                bail!("Importing a locked library in merge mode is not supported; use replace.");
+                bail!("Importing a vaulted library or compacted archive in merge mode is not supported; use replace.");
             }
             store.import_data_file(file)?
         } else {
@@ -5660,6 +5863,7 @@ fn cmd_doctor(cli: &Cli, args: DoctorArgs, paint: &Paint) -> Result<()> {
                 revision: data.revision,
                 state: data.db.clone(),
                 vault: data.vault.clone(),
+                archive: (!store.archive().is_empty()).then(|| store.archive().clone()),
             });
             persist::save_history(store.paths(), &history)?;
         }

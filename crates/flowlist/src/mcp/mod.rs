@@ -203,6 +203,10 @@ impl Server {
             "restore_tasks" => self.tool_restore_tasks(args),
             "purge_tasks" => self.tool_purge_tasks(args),
             "empty_trash" => self.tool_empty_trash(args),
+            "list_archive" | "search_archive" => self.tool_list_archive(args),
+            "compact_archive" => self.tool_compact_archive(args),
+            "restore_archive" => self.tool_restore_archive(args),
+            "delete_archive" => self.tool_delete_archive(args),
             "move_task" => self.tool_move_task(args),
             "convert_task_to_project" => self.tool_convert_task(args),
             "set_task_tags" => self.tool_set_task_tags(args),
@@ -495,6 +499,130 @@ impl Server {
             .store
             .execute(CoreCommand::PurgeExpiredTrash { before: now() })?;
         Ok(json!({"message": outcome.message}))
+    }
+
+    fn tool_list_archive(&mut self, args: &Value) -> Result<Value> {
+        self.store.refresh()?;
+        let query = string_arg(args, "query")?
+            .or(string_arg(args, "search")?)
+            .unwrap_or_default();
+        let (projects, tasks) = self.store.archive().db.search(&query);
+        let project_values: Vec<Value> = projects
+            .iter()
+            .map(|entry| {
+                let (done, total) = flowlist_core::archive::ArchiveDb::project_progress(entry);
+                json!({
+                    "id": entry.project.id.to_string(),
+                    "short_id": entry.project.id.short(),
+                    "name": entry.project.name,
+                    "folder_path": entry.folder_path,
+                    "status": entry.project.status.label(),
+                    "status_key": entry.project.status.slug(),
+                    "tags": entry.tag_names,
+                    "done": done,
+                    "total": total,
+                    "archived_at": entry.archived_at.to_rfc3339(),
+                    "finished_at": flowlist_core::archive::ArchiveDb::project_finished_at(entry).to_rfc3339(),
+                })
+            })
+            .collect();
+        let task_values: Vec<Value> = tasks
+            .iter()
+            .map(|entry| {
+                json!({
+                    "id": entry.task.id.to_string(),
+                    "short_id": entry.task.id.short(),
+                    "title": entry.task.title,
+                    "project_path": entry.project_path,
+                    "tags": entry.tag_names,
+                    "completed_at": entry.task.completed_at.map(|at| at.to_rfc3339()),
+                    "archived_at": entry.archived_at.to_rfc3339(),
+                    "descendants": entry.descendants.len(),
+                })
+            })
+            .collect();
+        Ok(json!({"projects": project_values, "tasks": task_values}))
+    }
+
+    fn tool_compact_archive(&mut self, args: &Value) -> Result<Value> {
+        self.store.refresh()?;
+        let projects_days = optional_u32(args, "projects_days")?;
+        let tasks_days = optional_u32(args, "tasks_days")?;
+        if projects_days.is_none() && tasks_days.is_none() {
+            bail!("provide projects_days or tasks_days with at least one rule");
+        }
+        let plan = flowlist_core::archive_rules::plan(
+            self.store.db(),
+            now(),
+            projects_days,
+            tasks_days,
+        );
+        if plan.is_empty() {
+            return Ok(json!({"message": "Nothing to compact right now", "projects": 0, "tasks": 0}));
+        }
+        let project_count = plan.projects.len();
+        let task_count = plan.tasks.len();
+        let outcome = self.store.execute(CoreCommand::CompactArchive {
+            projects: plan.projects,
+            tasks: plan.tasks,
+        })?;
+        Ok(json!({
+            "message": outcome.message,
+            "projects": project_count,
+            "tasks": task_count,
+        }))
+    }
+
+    fn archive_ids(&self, args: &Value) -> Result<(Vec<ProjectId>, Vec<TaskId>)> {
+        let specs = id_list(args, "ids").or_else(|_| id_list(args, "id"))?;
+        if specs.is_empty() {
+            bail!("provide ids with at least one compacted item");
+        }
+        let mut projects: Vec<ProjectId> = Vec::new();
+        let mut tasks: Vec<TaskId> = Vec::new();
+        for spec in specs {
+            match self.store.archive().db.resolve_item(&spec)? {
+                flowlist_core::archive::ArchiveItem::Project(id) => {
+                    if !projects.contains(&id) {
+                        projects.push(id);
+                    }
+                }
+                flowlist_core::archive::ArchiveItem::Task(id) => {
+                    if !tasks.contains(&id) {
+                        tasks.push(id);
+                    }
+                }
+            }
+        }
+        Ok((projects, tasks))
+    }
+
+    fn tool_restore_archive(&mut self, args: &Value) -> Result<Value> {
+        self.store.refresh()?;
+        let (projects, tasks) = self.archive_ids(args)?;
+        let outcome = self.store.execute(CoreCommand::RestoreArchive {
+            projects: projects.clone(),
+            tasks: tasks.clone(),
+        })?;
+        Ok(json!({
+            "restored_projects": projects.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            "restored_tasks": tasks.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            "message": outcome.message,
+        }))
+    }
+
+    fn tool_delete_archive(&mut self, args: &Value) -> Result<Value> {
+        self.store.refresh()?;
+        let (projects, tasks) = self.archive_ids(args)?;
+        let outcome = self.store.execute(CoreCommand::DeleteArchive {
+            projects: projects.clone(),
+            tasks: tasks.clone(),
+        })?;
+        Ok(json!({
+            "deleted_projects": projects.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            "deleted_tasks": tasks.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            "message": outcome.message,
+        }))
     }
 
     fn resolve_id_list(&self, args: &Value) -> Result<Vec<TaskId>> {
@@ -1389,9 +1517,10 @@ impl Server {
         };
         let outcome = if resolved == "json" {
             let file = export::from_json_file(&data)?;
-            if file.vault.is_some() {
+            let has_archive = file.archive.as_ref().is_some_and(|archive| !archive.is_empty());
+            if file.vault.is_some() || has_archive {
                 if mode == ImportMode::Merge {
-                    bail!("Importing a locked library in merge mode is not supported; use replace.");
+                    bail!("Importing a vaulted library or compacted archive in merge mode is not supported; use replace.");
                 }
                 self.store.import_data_file(file)?
             } else {
@@ -1765,6 +1894,29 @@ fn tool_definitions() -> Vec<Value> {
             "empty_trash",
             "Permanently delete every task currently in Trash.",
             schema(json!({}), &[]),
+        ),
+        tool(
+            "list_archive",
+            "List and search compacted archived projects and completed tasks. Use compact_archive to move old resolved items in, restore_archive to bring them back, and delete_archive to remove them permanently.",
+            schema(json!({"query": s("Optional text to filter titles, notes, project paths and tags")}), &[]),
+        ),
+        tool(
+            "compact_archive",
+            "Move archived projects and/or completed tasks older than N days into the compacted archive (undoable).",
+            schema(json!({
+                "projects_days": n("Compact archived projects older than this many days"),
+                "tasks_days": n("Compact completed tasks older than this many days"),
+            }), &[]),
+        ),
+        tool(
+            "restore_archive",
+            "Restore compacted projects or completed tasks to the active library.",
+            schema(json!({"ids": arr("Compacted project or task ids or prefixes")}), &["ids"]),
+        ),
+        tool(
+            "delete_archive",
+            "Permanently delete compacted projects or completed tasks.",
+            schema(json!({"ids": arr("Compacted project or task ids or prefixes")}), &["ids"]),
         ),
         tool(
             "move_task",

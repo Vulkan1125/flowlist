@@ -38,9 +38,9 @@ pub fn plan(
             query::archived_projects(db)
                 .into_iter()
                 .filter(|id| {
-                    db.projects
-                        .get(id)
-                        .is_some_and(|project| project.modified_at < cutoff)
+                    db.projects.get(id).is_some_and(|project| {
+                        project.modified_at < cutoff && !crate::lock::project_is_locked(db, id)
+                    })
                 })
                 .collect()
         })
@@ -54,6 +54,7 @@ pub fn plan(
                     task.completed
                         && !task.is_trashed()
                         && task.completed_at.is_some_and(|at| at < cutoff)
+                        && !crate::lock::task_is_locked(db, &task.id)
                 })
                 .map(|task| task.id.clone())
                 .collect()

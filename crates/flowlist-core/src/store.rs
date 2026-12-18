@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Utc};
 
+use crate::archive::{ArchiveDb, ArchiveFile};
 use crate::command::{Command, Outcome};
 use crate::db::Db;
 use crate::error::{Error, Result};
@@ -49,6 +50,7 @@ fn rename_running_views(db: &mut Db) -> bool {
 pub struct Store {
     paths: DataPaths,
     data: DataFile,
+    archive: ArchiveFile,
     history: HistoryFile,
     last_mtime: Option<SystemTime>,
     warning: Option<String>,
@@ -132,6 +134,12 @@ impl Store {
                 None => message,
             });
         }
+        let (mut archive, archive_warning) = persist::load_archive(&paths)?;
+        if let Some(bundled) = data.archive.take() {
+            archive = bundled;
+            archive.schema_version = crate::archive::ARCHIVE_SCHEMA_VERSION;
+            persist::save_archive_clean(&paths, &archive)?;
+        }
 
         let recovered = warning.is_some();
         let lost = if recovered {
@@ -203,7 +211,10 @@ impl Store {
             );
         }
 
-        let history = persist::load_history(&paths, &data.db, data.revision);
+        if let Some(message) = archive_warning {
+            warning = joined_warning(warning, Some(format!("Compacted archive: {message}")));
+        }
+        let history = persist::load_history(&paths, &data.db, Some(&archive), data.revision);
         if recovered && history.entries.len() <= 1 {
             if let Some(message) = warning.as_mut() {
                 message.push_str(" Undo history starts fresh at the recovered state.");
@@ -217,6 +228,7 @@ impl Store {
         let mut store = Self {
             paths,
             data,
+            archive,
             history,
             last_mtime,
             warning,
@@ -258,12 +270,19 @@ impl Store {
         }
         let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
         let (mut data, warning) = self.load_latest_locked()?;
-        let mut history = persist::load_history(&self.paths, &data.db, data.revision);
+        let archive_snapshot = (!self.archive.is_empty()).then(|| self.archive.clone());
+        let mut history = persist::load_history(
+            &self.paths,
+            &data.db,
+            archive_snapshot.as_ref(),
+            data.revision,
+        );
         if history.current() != Some(&data.db) {
-            history = HistoryFile::from_snapshot(
+            history = HistoryFile::from_snapshot_with_archive(
                 "Initial state",
                 data.db.clone(),
                 data.vault.clone(),
+                archive_snapshot,
                 data.revision,
             );
         }
@@ -285,6 +304,7 @@ impl Store {
             schema_version: persist::SCHEMA_VERSION,
             data: data.clone(),
             history: history.clone(),
+            archive: None,
         };
         persist::save_transaction(&self.paths, &transaction)?;
         persist::save_data(&self.paths, &data)?;
@@ -411,6 +431,14 @@ impl Store {
         &self.data.db
     }
 
+    pub fn archive(&self) -> &ArchiveFile {
+        &self.archive
+    }
+
+    pub fn archive_db(&self) -> &ArchiveDb {
+        &self.archive.db
+    }
+
     pub fn is_unlocked(&self) -> bool {
         self.vault_key.is_some()
     }
@@ -438,7 +466,8 @@ impl Store {
     }
 
     pub fn export_json(&self) -> Result<String> {
-        let sealed = self.sealed_data()?;
+        let mut sealed = self.sealed_data()?;
+        sealed.archive = (!self.archive.is_empty()).then(|| self.archive.clone());
         Ok(serde_json::to_string_pretty(&sealed)?)
     }
 
@@ -490,7 +519,7 @@ impl Store {
         let key = vault.unlock_passphrase(passphrase)?;
         let payload = vault.decrypt_payload(&key)?;
         let runtime = Self::reveal_with_key(&disk, &key)?;
-        self.history = persist::load_history(&self.paths, &disk.db, disk.revision);
+        self.history = persist::load_history(&self.paths, &disk.db, (!self.archive.is_empty()).then_some(&self.archive), disk.revision);
         self.vault_key = Some(key);
         self.data = runtime;
         self.last_mtime = mtime(&self.paths.data());
@@ -512,7 +541,7 @@ impl Store {
         let key = vault.unlock_recovery(code)?;
         let payload = vault.decrypt_payload(&key)?;
         let runtime = Self::reveal_with_key(&disk, &key)?;
-        self.history = persist::load_history(&self.paths, &disk.db, disk.revision);
+        self.history = persist::load_history(&self.paths, &disk.db, (!self.archive.is_empty()).then_some(&self.archive), disk.revision);
         self.vault_key = Some(key);
         self.data = runtime;
         self.last_mtime = mtime(&self.paths.data());
@@ -533,7 +562,7 @@ impl Store {
             .ok_or_else(|| Error::invalid("No locked folders or projects are set up"))?;
         let payload = vault.decrypt_payload(key)?;
         let runtime = Self::reveal_with_key(&disk, key)?;
-        self.history = persist::load_history(&self.paths, &disk.db, disk.revision);
+        self.history = persist::load_history(&self.paths, &disk.db, (!self.archive.is_empty()).then_some(&self.archive), disk.revision);
         self.vault_key = Some(key.clone());
         self.data = runtime;
         self.last_mtime = mtime(&self.paths.data());
@@ -550,7 +579,7 @@ impl Store {
     pub fn lock_now(&mut self) -> Result<()> {
         let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
         let (disk, warning) = self.load_latest_locked()?;
-        let history = persist::load_history(&self.paths, &disk.db, disk.revision);
+        let history = persist::load_history(&self.paths, &disk.db, (!self.archive.is_empty()).then_some(&self.archive), disk.revision);
         self.vault_key = None;
         self.data = disk;
         self.history = history;
@@ -694,10 +723,11 @@ impl Store {
         runtime.updated_at = now();
         let sealed = Self::seal_with_key(&runtime, Some(&key))?;
         sealed.db.validate()?;
-        let history = HistoryFile::from_snapshot(
+        let history = HistoryFile::from_snapshot_with_archive(
             "Set up vault",
             sealed.db.clone(),
             sealed.vault.clone(),
+            (!self.archive.is_empty()).then(|| self.archive.clone()),
             sealed.revision,
         );
         persist::save_data_clean(&self.paths, &sealed)?;
@@ -789,10 +819,11 @@ impl Store {
             containers: vault_lock::locked_containers(&payload).len(),
             tasks: payload.tasks.len(),
         };
-        let history = HistoryFile::from_snapshot(
+        let history = HistoryFile::from_snapshot_with_archive(
             "Locked item",
             sealed.db.clone(),
             sealed.vault.clone(),
+            (!self.archive.is_empty()).then(|| self.archive.clone()),
             sealed.revision,
         );
         persist::save_data_clean(&self.paths, &sealed)?;
@@ -844,7 +875,7 @@ impl Store {
             if let Some(vault) = sealed.vault.as_mut() {
                 vault.public_names.clear();
             }
-            let mut history = persist::load_history(&self.paths, &disk.db, disk.revision);
+            let mut history = persist::load_history(&self.paths, &disk.db, (!self.archive.is_empty()).then_some(&self.archive), disk.revision);
             for entry in &mut history.entries {
                 if let Some(vault) = entry.vault.as_mut() {
                     vault.public_names.clear();
@@ -900,7 +931,7 @@ impl Store {
         sealed.updated_at = now();
         persist::save_data_clean(&self.paths, &sealed)?;
         // History snapshots do not need titles; keep them clean.
-        let mut history = persist::load_history(&self.paths, &disk.db, disk.revision);
+        let mut history = persist::load_history(&self.paths, &disk.db, (!self.archive.is_empty()).then_some(&self.archive), disk.revision);
         for entry in &mut history.entries {
             if let Some(vault) = entry.vault.as_mut() {
                 vault.public_names.clear();
@@ -937,10 +968,11 @@ impl Store {
         runtime.vault = None;
         runtime.revision = disk.revision.saturating_add(1);
         runtime.updated_at = now();
-        let history = HistoryFile::from_snapshot(
+        let history = HistoryFile::from_snapshot_with_archive(
             "Removed lock",
             runtime.db.clone(),
             None,
+            (!self.archive.is_empty()).then(|| self.archive.clone()),
             runtime.revision,
         );
         persist::save_data_clean(&self.paths, &runtime)?;
@@ -976,10 +1008,11 @@ impl Store {
         disk.db.touch();
         disk.revision = disk.revision.saturating_add(1);
         disk.updated_at = now();
-        let history = HistoryFile::from_snapshot(
+        let history = HistoryFile::from_snapshot_with_archive(
             "Reset lock",
             disk.db.clone(),
             None,
+            (!self.archive.is_empty()).then(|| self.archive.clone()),
             disk.revision,
         );
         persist::save_data_clean(&self.paths, &disk)?;
@@ -1007,12 +1040,13 @@ impl Store {
             .as_ref()
             .ok_or_else(|| Error::invalid("No locked folders or projects are set up"))?;
         let mut runtime = Self::reveal_with_key(&disk, &key)?;
-        let mut history = persist::load_history(&self.paths, &disk.db, disk.revision);
+        let mut history = persist::load_history(&self.paths, &disk.db, (!self.archive.is_empty()).then_some(&self.archive), disk.revision);
         if history.current() != Some(&disk.db) {
-            history = HistoryFile::from_snapshot(
+            history = HistoryFile::from_snapshot_with_archive(
                 "Initial state",
                 disk.db.clone(),
                 disk.vault.clone(),
+                (!self.archive.is_empty()).then(|| self.archive.clone()),
                 disk.revision,
             );
         }
@@ -1079,12 +1113,13 @@ impl Store {
             return Err(Error::invalid("No locked folders or projects are set up"));
         }
         let mut runtime = Self::reveal_with_key(&disk, &key)?;
-        let mut history = persist::load_history(&self.paths, &disk.db, disk.revision);
+        let mut history = persist::load_history(&self.paths, &disk.db, (!self.archive.is_empty()).then_some(&self.archive), disk.revision);
         if history.current() != Some(&disk.db) {
-            history = HistoryFile::from_snapshot(
+            history = HistoryFile::from_snapshot_with_archive(
                 "Initial state",
                 disk.db.clone(),
                 disk.vault.clone(),
+                (!self.archive.is_empty()).then(|| self.archive.clone()),
                 disk.revision,
             );
         }
@@ -1247,6 +1282,14 @@ impl Store {
         if warning.is_some() {
             data.recovered_from = warning.clone();
         }
+        let (mut archive, archive_warning) = match persist::load_archive(&self.paths) {
+            Ok((archive, warning)) => (archive, warning),
+            Err(_) => ((!self.archive.is_empty()).then(|| self.archive.clone()).unwrap_or_default(), None),
+        };
+        if let Some(bundled) = data.archive.take() {
+            archive = bundled;
+            archive.schema_version = crate::archive::ARCHIVE_SCHEMA_VERSION;
+        }
         let runtime = match self.reveal_runtime(&data) {
             Ok(runtime) => runtime,
             Err(_) => {
@@ -1254,29 +1297,67 @@ impl Store {
                 data.clone()
             }
         };
-        self.history = persist::load_history(&self.paths, &data.db, data.revision);
+        self.history = persist::load_history(
+            &self.paths,
+            &data.db,
+            (!archive.is_empty()).then_some(&archive),
+            data.revision,
+        );
+        self.archive = archive;
         self.data = runtime;
         self.last_mtime = current;
-        self.warning = warning;
+        self.warning = joined_warning(
+            warning,
+            archive_warning.map(|message| format!("Compacted archive: {message}")),
+        );
         Ok(true)
     }
 
     pub fn execute(&mut self, command: Command) -> Result<Outcome> {
-        if matches!(
-            &command,
-            Command::Import {
-                mode: crate::command::ImportMode::Replace,
-                ..
+        match command {
+            Command::CompactArchive { projects, tasks } => {
+                return self.mutate_inner(
+                    |db, archive, at| crate::archive::compact(db, archive, &projects, &tasks, at),
+                    false,
+                );
             }
-        ) && self.data.vault.is_some()
-        {
-            return self.mutate_inner(|db, at| command.apply(db, at), true);
+            Command::RestoreArchive { projects, tasks } => {
+                return self.mutate_inner(
+                    |db, archive, at| crate::archive::restore(db, archive, &projects, &tasks, at),
+                    false,
+                );
+            }
+            Command::DeleteArchive { projects, tasks } => {
+                return self.mutate_inner(
+                    |_db, archive, _at| crate::archive::delete(archive, &projects, &tasks),
+                    false,
+                );
+            }
+            command => {
+                let replace = matches!(
+                    &command,
+                    Command::Import {
+                        mode: crate::command::ImportMode::Replace,
+                        ..
+                    }
+                );
+                if replace {
+                    let clear_vault = self.data.vault.is_some();
+                    return self.mutate_inner(
+                        |db, archive, at| {
+                            *archive = ArchiveDb::default();
+                            command.apply(db, at)
+                        },
+                        clear_vault,
+                    );
+                }
+                self.mutate(|db, at| command.apply(db, at))
+            }
         }
-        self.mutate(|db, at| command.apply(db, at))
     }
 
     /// Replace the whole library with a parsed JSON file, including an
-    /// encrypted vault. Used by `import` for locked backups.
+    /// encrypted vault and any bundled compacted archive.
     pub fn import_data_file(&mut self, mut file: DataFile) -> Result<Outcome> {
         let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
         let (disk, warning) = self.load_latest_locked()?;
@@ -1292,20 +1373,27 @@ impl Store {
                 "not a Flowlist library: no importable items".to_string(),
             ));
         }
+        let mut archive = file.archive.take().unwrap_or_default();
+        archive.schema_version = crate::archive::ARCHIVE_SCHEMA_VERSION;
+        archive.updated_at = now();
         file.schema_version = SCHEMA_VERSION;
         file.revision = disk.revision.saturating_add(1);
         file.updated_at = now();
-        let history = HistoryFile::from_snapshot(
+        let history = HistoryFile::from_snapshot_with_archive(
             "Imported library",
             file.db.clone(),
             file.vault.clone(),
+            (!archive.is_empty()).then(|| archive.clone()),
             file.revision,
         );
         persist::save_data_clean(&self.paths, &file)?;
         persist::save_history_clean(&self.paths, &history)?;
+        persist::save_archive_clean(&self.paths, &archive)?;
+        persist::remove_archive_backups(&self.paths);
         persist::scrub_plaintext_copies(&self.paths);
         self.vault_key = None;
         self.data = file;
+        self.archive = archive;
         self.history = history;
         self.last_mtime = mtime(&self.paths.data());
         self.warning = warning;
@@ -1342,12 +1430,17 @@ impl Store {
             db: db.clone(),
             vault: None,
             recovered_from: None,
+            archive: None,
         };
+        let archive = ArchiveFile::new();
         let history = HistoryFile::from_snapshot("Synced with Mac", db, None, revision);
         persist::save_data_clean(&self.paths, &data)?;
         persist::save_history_clean(&self.paths, &history)?;
+        persist::save_archive_clean(&self.paths, &archive)?;
+        persist::remove_archive_backups(&self.paths);
         self.vault_key = None;
         self.data = data;
+        self.archive = archive;
         self.history = history;
         self.last_mtime = mtime(&self.paths.data());
         self.warning = warning;
@@ -1369,21 +1462,32 @@ impl Store {
     where
         F: FnOnce(&mut Db, DateTime<Utc>) -> Result<Outcome>,
     {
-        self.mutate_inner(apply, false)
+        self.mutate_inner(|db, _archive, at| apply(db, at), false)
     }
 
     fn mutate_inner<F>(&mut self, apply: F, clear_vault: bool) -> Result<Outcome>
     where
-        F: FnOnce(&mut Db, DateTime<Utc>) -> Result<Outcome>,
+        F: FnOnce(&mut Db, &mut ArchiveDb, DateTime<Utc>) -> Result<Outcome>,
     {
         let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
         let (disk, warning) = self.load_latest_locked()?;
-        let mut history = persist::load_history(&self.paths, &disk.db, disk.revision);
+        let mut archive = match persist::load_archive(&self.paths) {
+            Ok((archive, _)) => archive,
+            Err(_) => self.archive.clone(),
+        };
+        let archive_before = archive.clone();
+        let mut history = persist::load_history(
+            &self.paths,
+            &disk.db,
+            (!archive.is_empty()).then_some(&archive),
+            disk.revision,
+        );
         if history.current() != Some(&disk.db) {
-            history = HistoryFile::from_snapshot(
+            history = HistoryFile::from_snapshot_with_archive(
                 "Initial state",
                 disk.db.clone(),
                 disk.vault.clone(),
+                (!archive.is_empty()).then(|| archive.clone()),
                 disk.revision,
             );
         }
@@ -1397,7 +1501,7 @@ impl Store {
         } else {
             std::collections::BTreeSet::new()
         };
-        let mut outcome = apply(&mut runtime.db, at)?;
+        let outcome = apply(&mut runtime.db, &mut archive.db, at)?;
         if self.vault_key.is_some() {
             label_terms.extend(vault_lock::locked_label_terms(&runtime.db));
         }
@@ -1405,11 +1509,16 @@ impl Store {
         if clear_vault {
             runtime.db.locked.clear();
             runtime.vault = None;
+            archive = ArchiveFile::new();
         }
         runtime.db.touch();
         runtime.db.validate()?;
         runtime.revision = disk.revision.saturating_add(1);
         runtime.updated_at = now();
+        let archive_changed = archive != archive_before;
+        if archive_changed {
+            archive.updated_at = now();
+        }
         let sealed = Self::seal_with_key(
             &runtime,
             if clear_vault {
@@ -1427,16 +1536,21 @@ impl Store {
             runtime.revision,
             sealed.db.clone(),
             sealed.vault.clone(),
+            (!archive.is_empty()).then(|| archive.clone()),
         );
 
         let transaction = persist::TransactionFile {
             schema_version: persist::SCHEMA_VERSION,
             data: sealed.clone(),
             history: history.clone(),
+            archive: archive_changed.then(|| archive.clone()),
         };
         persist::save_transaction(&self.paths, &transaction)?;
         persist::save_data(&self.paths, &sealed)?;
         persist::save_history(&self.paths, &history)?;
+        if let Some(archive) = &transaction.archive {
+            persist::save_archive(&self.paths, archive)?;
+        }
         let _ = persist::clear_transaction(&self.paths);
         let journal_warning = persist::append_journal(
             &self.paths,
@@ -1451,6 +1565,7 @@ impl Store {
 
         runtime.vault = sealed.vault;
         self.data = runtime;
+        self.archive = archive;
         if clear_vault {
             self.vault_key = None;
         }
@@ -1463,12 +1578,22 @@ impl Store {
     fn time_travel(&mut self, direction: Travel) -> Result<Outcome> {
         let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
         let (disk, warning) = self.load_latest_locked()?;
-        let mut history = persist::load_history(&self.paths, &disk.db, disk.revision);
+        let (disk_archive, _) = match persist::load_archive(&self.paths) {
+            Ok((archive, warning)) => (archive, warning),
+            Err(_) => (self.archive.clone(), None),
+        };
+        let mut history = persist::load_history(
+            &self.paths,
+            &disk.db,
+            (!disk_archive.is_empty()).then_some(&disk_archive),
+            disk.revision,
+        );
         if history.current() != Some(&disk.db) {
-            history = HistoryFile::from_snapshot(
+            history = HistoryFile::from_snapshot_with_archive(
                 "Initial state",
                 disk.db.clone(),
                 disk.vault.clone(),
+                (!disk_archive.is_empty()).then(|| disk_archive.clone()),
                 disk.revision,
             );
         }
@@ -1504,16 +1629,23 @@ impl Store {
         }
         data.revision = disk.revision.saturating_add(1);
         data.updated_at = now();
+        let mut target_archive = entry.archive.unwrap_or_default();
+        target_archive.schema_version = crate::archive::ARCHIVE_SCHEMA_VERSION;
+        if target_archive != disk_archive {
+            target_archive.updated_at = now();
+        }
         let runtime = self.reveal_runtime(&data)?;
 
         let transaction = persist::TransactionFile {
             schema_version: persist::SCHEMA_VERSION,
             data: data.clone(),
             history: history.clone(),
+            archive: Some(target_archive.clone()),
         };
         persist::save_transaction(&self.paths, &transaction)?;
         persist::save_data(&self.paths, &data)?;
         persist::save_history(&self.paths, &history)?;
+        persist::save_archive(&self.paths, &target_archive)?;
         let _ = persist::clear_transaction(&self.paths);
         let journal_warning = persist::append_journal(
             &self.paths,
@@ -1533,6 +1665,7 @@ impl Store {
         .map(|error| format!("change journal could not be written: {error}"));
 
         self.data = runtime;
+        self.archive = target_archive;
         self.history = history;
         self.last_mtime = mtime(&self.paths.data());
         self.warning = joined_warning(warning, journal_warning);
@@ -1585,6 +1718,7 @@ fn push_history(
     revision: u64,
     state: Db,
     vault: Option<Vault>,
+    archive: Option<ArchiveFile>,
 ) {
     history.entries.truncate(history.cursor + 1);
     history.entries.push(HistoryEntry {
@@ -1593,6 +1727,7 @@ fn push_history(
         revision,
         state,
         vault,
+        archive,
     });
     history.cursor = history.entries.len() - 1;
     if history.entries.len() > HISTORY_LIMIT {

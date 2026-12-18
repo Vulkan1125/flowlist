@@ -15,6 +15,20 @@
   `planned_zone`, and reminders, repeats, Forecast, due windows and sorts honor
   each date's mode.
 
+### macOS, CLI and MCP
+
+- **Compacted archive database.** Clean up in Archive/Completed and the
+  automatic cleanup rules now move old archived projects and completed tasks
+  into a separate `archive.json` database instead of Trash, keeping their task
+  trees, folder paths and tag snapshots. The Archive view shows **Compacted
+  projects** and **Compacted tasks** with Restore and guarded Delete, and its
+  search filters both active and compacted rows. Added `flowlist archive`
+  (`--search`, `--projects-days`, `--tasks-days`, `--restore`, `--delete`) and
+  MCP `list_archive` / `compact_archive` / `restore_archive` / `delete_archive`
+  tools. Compact, restore and delete are undoable, JSON exports and backups
+  bundle the archive for lossless replace-import, and locked items are never
+  compacted into the plaintext archive.
+
 ### Android
 
 - **Vault setup and biometrics.** Settings → Privacy can set up the vault before
