@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Flowlist for Android — Privacy Policy</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      margin: 0;
+      font: 16px/1.62 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: #f6f4f1;
+      color: #25211d;
+    }
+    main { max-width: 760px; margin: 0 auto; padding: 48px 22px 72px; }
+    h1 { font-size: 30px; line-height: 1.2; margin: 0 0 6px; letter-spacing: -0.02em; }
+    h2 { font-size: 20px; margin: 34px 0 10px; letter-spacing: -0.01em; }
+    p, li { color: #3b352f; }
+    .effective { color: #776e64; font-size: 14px; margin: 0 0 26px; }
+    ul { padding-left: 22px; }
+    li { margin: 7px 0; }
+    a { color: #a3341f; }
+    code { font-size: 0.92em; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #171513; color: #f2ece5; }
+      p, li { color: #d9d0c6; }
+      .effective { color: #a79c90; }
+      a { color: #ff9b82; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Flowlist for Android — Privacy Policy</h1>
+  <p class="effective"><strong>Effective date:</strong> 18 December 2026</p>
+
+  <p>This Privacy Policy describes how the Flowlist Android app
+  (<code>dev.flowlist.android</code>), published by the Flowlist project ("Flowlist", "we",
+  "us"), handles information. Flowlist is a local-first task manager: your
+  tasks, projects, notes, tags, attachments, dates, notification rules and
+  preferences are stored on your device, and you do not need an account, a Mac
+  or an internet connection to use the app.</p>
+
+  <h2>Information you create</h2>
+  <p>Content you enter in Flowlist — tasks, projects, folders, tags, notes,
+  attachments, saved views, checklist items and related dates — is stored in
+  app-private storage on your device. We do not operate a cloud service and do
+  not receive this content.</p>
+
+  <p>If you choose to pair Flowlist with a Mac running Flowlist's local server,
+  your library is sent directly between your phone and your Mac at the address
+  you enter (on your local network, or over a private network such as Tailscale),
+  authenticated with a pairing code/token. That transfer is between your own
+  devices; we do not receive it. You can disconnect the Mac at any time in
+  Settings → Connection, and the phone keeps its library.</p>
+
+  <p>You can export your library as a JSON backup or import a backup from Settings
+  → Library → Backup. Files you export or attachments you share leave the app
+  only where you choose to send them.</p>
+
+  <h2>Permissions and optional features</h2>
+  <ul>
+    <li><strong>Notifications:</strong> Flowlist posts task reminders, full-screen reminders and
+    due summaries on your device. On Android 13 and later you can grant or deny
+    the notification permission. Notification dismissals are sent to your paired
+    Mac only when you enable Mac sync.</li>
+    <li><strong>Location (optional):</strong> If you grant location permission, Flowlist uses
+    your device's location while the app is open to measure distances in Nearby
+    and save place coordinates to tags. In the sideloaded Android build, enabling
+    Settings → Notifications → Location reminders also registers arrival reminders
+    (geofences) for geotagged tags, which can notify you when you arrive even when
+    the app is closed. The Google Play build does not request background location
+    and does not register geofences. Place coordinates you save to a tag are part
+    of your library and are also synced to your paired Mac if Mac sync is enabled.
+    Location is processed on your device for these features; we do not receive it,
+    and we do not use it for advertising or analytics. You can turn Location
+    reminders off or revoke location permission in Android settings at any time.</li>
+    <li><strong>Calendar (optional):</strong> If you enable Settings → Calendar, Flowlist reads
+    events from the calendars on your device (read-only) so it can show them in
+    Forecast. Calendar events are read on your device, are not added to your
+    Flowlist library and are not sent to your Mac or to us. You can turn this off
+    or revoke Calendar permission at any time.</li>
+    <li><strong>Full-screen reminders and display over other apps (optional):</strong> If you
+    enable Full-screen reminders, Flowlist may use Android's notification,
+    full-screen-intent, exact-alarm, and display-over-other-apps features to show
+    a reminder card for tasks you marked for full-screen reminders. These
+    features are controlled by you in Settings and Android's special app access
+    screens.</li>
+    <li><strong>Files and attachments:</strong> Flowlist only accesses files you pick with the
+    Android file picker or share to Flowlist.</li>
+  </ul>
+
+  <h2>Network requests</h2>
+  <p>Flowlist does not include advertising, analytics, crash-reporting or tracking
+  SDKs, and does not sell or share personal data.</p>
+  <p>The app makes network requests only for:</p>
+  <ul>
+    <li><strong>Optional Mac sync:</strong> directly to the Mac address you configure, as
+    described above.</li>
+    <li><strong>Link favicons:</strong> when you attach a web link, the app may request the
+    site's favicon directly from that site to display beside the link.</li>
+    <li><strong>Update check:</strong> when you ask Flowlist to check for an Android update, it
+    requests the public GitHub releases API for the Flowlist repository
+    (<code>api.github.com</code>). Like any web request, GitHub receives standard request
+    information such as your IP address and user agent under GitHub's own
+    privacy policy. We do not receive that request.</li>
+  </ul>
+
+  <h2>Data retention and deletion</h2>
+  <p>Your library stays on your device until you delete it. You can remove
+  individual items in the app, move tasks to Trash, delete saved attachments,
+  export a backup, or remove all app data with Android's <strong>Clear storage</strong> or by
+  uninstalling Flowlist. If you paired a Mac, disconnecting Mac sync stops
+  further transfers; data already on your Mac is managed by you there. Automatic
+  backups are disabled for the app (<code>allowBackup="false"</code>), so Android cloud
+  backup does not copy your library.</p>
+
+  <h2>Security</h2>
+  <p>Flowlist runs its shared Rust core locally and keeps app data in app-private
+  storage. Mac sync requires a pairing code and bearer token; local-network sync
+  uses HTTP on your own network, and we recommend Tailscale or another encrypted
+  private network for remote access. No method of transmission or storage is
+  perfectly secure, so protect your device and your exported backups.</p>
+
+  <h2>Children</h2>
+  <p>Flowlist is a general productivity app and is not directed to children under
+  13 (or the minimum age required in your country). We do not knowingly collect
+  personal information from children.</p>
+
+  <h2>Changes to this policy</h2>
+  <p>We may update this policy if Flowlist's features or legal requirements change.
+  The updated policy will show a new effective date, and material changes will be
+  reflected in the app or store listing before they take effect.</p>
+
+  <h2>Contact</h2>
+  <p>Questions about this policy or Flowlist's privacy practices can be sent through
+  <a href="https://github.com/Vulkan1125/flowlist/issues">https://github.com/Vulkan1125/flowlist/issues</a>.</p>
+</main>
+</body>
+</html>

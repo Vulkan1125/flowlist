@@ -1,6 +1,9 @@
 # Flowlist for Android — Privacy Policy
 
-**Effective date:** 16 December 2026
+**Effective date:** 18 December 2026
+
+Public URL: <https://vulkan1125.github.io/flowlist/privacy/> (generated from this
+document at `docs/privacy/index.html`).
 
 This Privacy Policy describes how the Flowlist Android app
 (`dev.flowlist.android`), published by the Flowlist project ("Flowlist", "we",
@@ -33,14 +36,18 @@ only where you choose to send them.
   due summaries on your device. On Android 13 and later you can grant or deny
   the notification permission. Notification dismissals are sent to your paired
   Mac only when you enable Mac sync.
-- **Location (optional):** If you enable Settings → Notifications → Location
-  reminders, Flowlist uses your device's location to measure distances in
-  Nearby and to register arrival reminders (geofences) for tags you give a
-  place. Place coordinates you save to a tag are part of your library and are
-  also synced to your paired Mac if Mac sync is enabled. Location is processed
-  on your device for these features; we do not receive it, and we do not use
-  it for advertising or analytics. You can turn Location reminders off or
-  revoke location permission in Android settings at any time.
+- **Location (optional):** If you grant location permission, Flowlist uses
+  your device's location while the app is open to measure distances in Nearby
+  and save place coordinates to tags. In the sideloaded Android build, enabling
+  Settings → Notifications → Location reminders also registers arrival
+  reminders (geofences) for geotagged tags, which can notify you when you
+  arrive even when the app is closed. The Google Play build does not request
+  background location and does not register geofences. Place coordinates you
+  save to a tag are part of your library and are also synced to your paired Mac
+  if Mac sync is enabled. Location is processed on your device for these
+  features; we do not receive it, and we do not use it for advertising or
+  analytics. You can turn Location reminders off or revoke location permission
+  in Android settings at any time.
 - **Calendar (optional):** If you enable Settings → Calendar, Flowlist reads
   events from the calendars on your device (read-only) so it can show them in
   Forecast. Calendar events are read on your device, are not added to your

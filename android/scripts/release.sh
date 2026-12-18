@@ -28,12 +28,12 @@ cd "$root"
 FLOWLIST_ANDROID_STORE=$store \
 FLOWLIST_ANDROID_PASSWORD=$pass \
 FLOWLIST_ANDROID_ALIAS=flowlist \
-  ./gradlew :app:assembleRelease :app:bundleRelease "$@"
+  ./gradlew :app:assembleSideloadRelease :app:bundlePlayRelease "$@"
 
 mkdir -p "$root/dist"
 version=$(sed -n 's/.*versionName = "\(.*\)"/\1/p' "$root/app/build.gradle.kts")
 apk=$root/dist/Flowlist-Android-$version.apk
 aab=$root/dist/Flowlist-Android-$version.aab
-cp "$root/app/build/outputs/apk/release/app-release.apk" "$apk"
-cp "$root/app/build/outputs/bundle/release/app-release.aab" "$aab"
+cp "$root/app/build/outputs/apk/sideload/release/app-sideload-release.apk" "$apk"
+cp "$root/app/build/outputs/bundle/playRelease/app-play-release.aab" "$aab"
 printf '\nAPK: %s\nAAB: %s\n' "$apk" "$aab"

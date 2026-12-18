@@ -13,7 +13,8 @@ Version in the tree: `0.14.6` (`versionCode 79`)
 | Requirement | Current state | Status |
 | --- | --- | --- |
 | Target Android 16, API 36 (new apps and updates since 31 Aug 2026) | `compileSdk = 36`, `targetSdk = 36`, AGP 8.10.1, Gradle 8.11.1, build-tools 36.0.0 | **Done** |
-| Android App Bundle for new apps / Play publishing | `android/scripts/release.sh` now builds both `assembleRelease` and `bundleRelease` and writes `android/dist/Flowlist-Android-<version>.apk` and `.aab` | **Done** |
+| Android App Bundle for new apps / Play publishing | `android/scripts/release.sh` builds the sideload release APK and the Play AAB (`assembleSideloadRelease` and `bundlePlayRelease`) and writes `android/dist/Flowlist-Android-<version>.apk` and `.aab` | **Done** |
+| Play background-location variant | Product flavors: `sideload` keeps `ACCESS_BACKGROUND_LOCATION` and geofence arrival reminders; `play` omits the permission and disables geofence registration while keeping foreground Nearby distances | **Done** |
 | 64-bit native libraries | Rust core ships `arm64-v8a` and `x86_64`; `abiFilters` keeps unused 32-bit dependency slices out | **Done** |
 | 16 KB page-size support (required for updates from 1 Feb 2027) | All `LOAD` segments in `libflowlist_core.so` and `libandroidx.graphics.path.so` are aligned to `0x4000` for both ABIs | **Done** |
 | Debuggable flag off in release | `apkanalyzer manifest debuggable` returns `false` on the signed release APK | **Done** |
@@ -44,8 +45,8 @@ android/scripts/release.sh --console=plain
 ## Play Console declarations and justification text
 
 Everything below is written to be pasted into Play Console. Items marked
-**Blocked** cannot be submitted truthfully until the product or legal decision
-is made.
+**Owner** require the Play Console account owner; code-side blockers are
+resolved in the repository.
 
 ### 1. App access
 
@@ -67,20 +68,19 @@ network. The optional **Or sync with a Mac** path requires a Mac running
   can also export and delete their data in the app. Account deletion form is
   not applicable.
 
-### 3. Privacy policy — **Blocked**
+### 3. Privacy policy — hosted, listing entry owner step
 
 All apps on closed/open/production tracks need a public, non-editable privacy
 policy URL with a valid certificate, linked on the store listing **and inside
-the app**. A draft policy for Flowlist is in
-[`android-privacy.md`](android-privacy.md).
+the app**. The policy source is [`android-privacy.md`](android-privacy.md) and
+its public page is:
 
-Blockers before submitting:
+<https://vulkan1125.github.io/flowlist/privacy/>
 
-1. Host it at a public HTTPS URL that is not a PDF or download.
-2. Add the URL to the Play store listing.
-3. Add an in-app link to the same URL (Settings → About is the natural row).
-
-The policy must name the same developer/entity as the Play listing.
+The Android app links to the same URL from **Settings → About → Privacy**.
+The remaining step is to paste that URL into the Play Console store listing,
+and ensure the policy's developer/entity wording matches the Play developer
+name.
 
 ### 4. Data safety
 
@@ -215,28 +215,29 @@ requests must use the Android location button and `ACCESS_FINE_LOCATION`
 requires a Play Console declaration. Flowlist targets API 36 today, so this is
 not yet triggered, but revisit it before raising `targetSdk` to 37.
 
-#### Background location (`ACCESS_BACKGROUND_LOCATION`) — **Blocked**
+#### Background location (`ACCESS_BACKGROUND_LOCATION`) — resolved for Play
 
 `ACCESS_BACKGROUND_LOCATION` is required by the Play Services Geofencing API
-for arrival reminders when Flowlist is closed. Google Play restricts background
-location to apps whose **core functionality** requires it and requires a
-sensitive-permissions declaration, demo video, prominent in-app disclosure and
-a privacy policy on the store listing and in the app. A task manager's optional
-arrival reminder is unlikely to pass the "core functionality / could not work
-without background location" review, and the current UI also lacks the required
-prominent disclosure dialog before the permission prompt.
+for arrival reminders when Flowlist is closed, which Google Play restricts to
+apps whose **core functionality** requires it. The Android app now has two
+distribution flavors:
 
-Do **not** submit the current manifest with background location until one of
-these is chosen:
+- **`play`** (AAB for Google Play): omits `ACCESS_BACKGROUND_LOCATION`, never
+  registers geofences, and hides the Arrival reminders settings card. Foreground
+  Nearby distances and place search still work with the foreground location
+  permission only.
+- **`sideload`** (release APK and debug builds): keeps
+  `ACCESS_BACKGROUND_LOCATION` and geofence-backed arrival reminders.
 
-1. **Recommended for Play:** add a Play distribution flavor (or remove the
-   feature for all builds) that omits `ACCESS_BACKGROUND_LOCATION` and
-   geofence registration, keeping foreground Nearby distance/search. Sideloaded
-   builds can keep arrival reminders.
-2. Attempt the declaration below at high rejection risk; add the prominent
-   disclosure first and host the privacy policy.
+Build or inspect the variants with:
 
-If option 2 is attempted, declaration text:
+```sh
+./gradlew :app:assemblePlayDebug :app:assembleSideloadDebug
+```
+
+The Play merged manifest has no `ACCESS_BACKGROUND_LOCATION`; the sideload
+manifest keeps it. If a Play declaration for arrival reminders is ever desired
+instead of the flavor split, the declaration text below remains a reference:
 
 - **Feature (one feature only):** Arrival reminders for geotagged task tags.
   The user saves a place on a tag (for example a shop or office) and attaches
@@ -289,11 +290,15 @@ safety collection is declared for it.
 
 | Blocker | Why it blocks | What is needed |
 | --- | --- | --- |
-| Background location declaration (`ACCESS_BACKGROUND_LOCATION` + Geofencing API) | Play restricts background location to apps whose core functionality needs it; task-manager arrival reminders are ancillary. Also missing the required prominent in-app disclosure before the permission prompt. | Product decision: recommended Play variant without background location/geofencing, or attempt declaration with disclosure dialog + video (high rejection risk). |
-| Privacy policy URL | Every app on closed/open/production tracks must link a public, non-editable HTTPS privacy policy on the listing and in the app. | Host `docs/android-privacy.md`, get its URL, add it to Play Console and an in-app Settings link. Align entity name with Play developer name. |
-| Play Console account & declarations | FGS `specialUse`, full-screen intent, content rating, data safety, app access, store listing and demo video must be completed by the account owner in Play Console. | Enroll Play App Signing with the upload key, fill the declarations using the text above, record the FGS video, upload the signed AAB to internal testing first. |
-| `specialUse` FGS approval | Reviewers may reject `specialUse` if they decide the reminder overlay is not a limited-scenario use case. | Submit with the text above; if rejected, disable the overlay service and rely on full-screen intent + high-priority notification. |
+| Play Console account & declarations | FGS `specialUse`, full-screen intent, content rating, data safety, app access, store listing and demo video must be completed by the account owner in Play Console. | Owner: enroll Play App Signing with the upload key, fill the declarations using the text above, record the FGS video, upload the Play AAB (`bundlePlayRelease`) to internal testing first. |
+| Privacy policy listing URL | Every app on closed/open/production tracks must link a public, non-editable HTTPS privacy policy on the listing and in the app. The hosted policy and in-app link are done. | Owner: paste <https://vulkan1125.github.io/flowlist/privacy/> into the Play store listing and align the developer/entity name with the Play developer account. |
+| `specialUse` FGS approval | Reviewers may reject `specialUse` if they decide the reminder overlay is not a limited-scenario use case. | Owner submits with the text above; if rejected, disable the overlay service and rely on full-screen intent + high-priority notification. |
 | Store listing assets / new-account testing | Icon 512×512, 1024×500 feature graphic, screenshots, descriptions, contact email and (for new personal accounts) 12 testers × 14 days. | Owner/assets work outside the repository. |
+
+Resolved in the repository: the Play flavor omits background location and
+geofences; the privacy policy is hosted at
+<https://vulkan1125.github.io/flowlist/privacy/> and linked in-app under
+Settings → About → Privacy.
 
 ## Sources checked
 

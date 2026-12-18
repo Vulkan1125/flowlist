@@ -15,6 +15,7 @@ import com.google.android.gms.location.Geofence
 import com.google.android.gms.location.GeofencingClient
 import com.google.android.gms.location.GeofencingRequest
 import com.google.android.gms.location.LocationServices
+import dev.flowlist.android.BuildConfig
 import dev.flowlist.android.MainActivity
 import dev.flowlist.android.R
 import dev.flowlist.android.data.Db
@@ -29,10 +30,15 @@ object NearbyReminders {
     private const val ENABLED = "nearby"
     private const val RADIUS_METERS = 250f
 
+    /** Geofences need background location, which the Play flavor omits. */
+    fun available(): Boolean = BuildConfig.ARRIVAL_REMINDERS
+
     fun enabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ENABLED, true)
+        available() &&
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ENABLED, true)
 
     fun setEnabled(context: Context, enabled: Boolean) {
+        if (!available()) return
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(ENABLED, enabled)
@@ -61,7 +67,7 @@ object NearbyReminders {
 
     /** Rebuilds the geofence set from the cached library. Safe to call often. */
     fun sync(context: Context, db: Db) {
-        if (!enabled(context)) return
+        if (!available() || !enabled(context)) return
         ensureChannel(context)
         if (!canPost(context)) return
         if (!DeviceLocation.hasForeground(context) || !DeviceLocation.hasBackground(context)) return
@@ -119,7 +125,7 @@ object NearbyReminders {
     }
 
     fun sendTest(context: Context) {
-        if (!canPost(context)) return
+        if (!available() || !canPost(context)) return
         ensureChannel(context)
         val snapshot = FileStore(context).loadSnapshot()
         val tag = snapshot?.db?.tags?.values?.firstOrNull { tag ->

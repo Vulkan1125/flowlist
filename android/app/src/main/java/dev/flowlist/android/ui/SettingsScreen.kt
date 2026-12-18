@@ -136,6 +136,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val PRIVACY_POLICY_URL = "https://vulkan1125.github.io/flowlist/privacy/"
+
 enum class SettingsSection(val label: String, val icon: ImageVector) {
     Appearance("Appearance", Icons.Outlined.Palette),
     Tasks("Tasks", Icons.Outlined.Tune),
@@ -450,8 +452,10 @@ private fun summary(
     }
     SettingsSection.Notifications -> buildString {
         append(if (DueNotifications.enabled(context)) "Due on" else "Due off")
-        append(" · ")
-        append(if (preferences.nearbyReminders) "geotags on" else "geotags off")
+        if (dev.flowlist.android.BuildConfig.ARRIVAL_REMINDERS) {
+            append(" · ")
+            append(if (preferences.nearbyReminders) "geotags on" else "geotags off")
+        }
         append(if (preferences.fullScreenReminders) " · full-screen on" else " · full-screen off")
     }
     SettingsSection.Calendar -> when {
@@ -1904,8 +1908,10 @@ private fun NotificationSettings(
             color = flow.faint,
         )
     }
-    Spacer(modifier = Modifier.height(14.dp))
-    GeotagSettings(preferences, onPreferencesChange)
+    if (dev.flowlist.android.BuildConfig.ARRIVAL_REMINDERS) {
+        Spacer(modifier = Modifier.height(14.dp))
+        GeotagSettings(preferences, onPreferencesChange)
+    }
 }
 
 @Composable
@@ -2581,6 +2587,9 @@ private fun AboutSettings(state: AppState) {
             TextButton(onClick = {
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Vulkan1125/flowlist/wiki")))
             }) { Text("Wiki", color = flow.accent) }
+            TextButton(onClick = {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_POLICY_URL)))
+            }) { Text("Privacy", color = flow.accent) }
         }
     }
 }

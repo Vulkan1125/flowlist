@@ -24,8 +24,8 @@ Requirements:
 
 ```sh
 export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
-./gradlew assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleSideloadDebug
+adb install -r app/build/outputs/apk/sideload/debug/app-sideload-debug.apk
 ```
 
 Gradle runs `scripts/build-core.sh` before building; it compiles
