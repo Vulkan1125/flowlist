@@ -1809,6 +1809,30 @@ class Repository(context: Context) {
         sync()
     }
 
+    /// Move a project's next review to a chosen date. One undoable command.
+    suspend fun rescheduleReview(project: ProjectDto, date: java.time.LocalDate) {
+        val snapshot = _state.value.snapshot ?: return
+        val db = snapshot.db
+        val updated = snapshot.copy(
+            db = db.copy(
+                projects = db.projects + (project.id to project.copy(nextReview = date.toString())),
+            ),
+        )
+        _state.update { it.copy(snapshot = updated) }
+        persist(updated)
+        enqueue(
+            PendingOp(
+                id = "op_${UUID.randomUUID()}",
+                command = updateProjectCommand(
+                    project.id,
+                    buildJsonObject { put("next_review", date.toString()) },
+                ),
+                label = "Reschedule review of “${project.name}”",
+            ),
+        )
+        sync()
+    }
+
     suspend fun purge(taskId: String) {
         val snapshot = _state.value.snapshot ?: return
         val db = snapshot.db

@@ -1404,6 +1404,9 @@ fun MainScreen(
                         onReview = { projectItem ->
                             scope.launch { repository.reviewProject(projectItem) }
                         },
+                        onRescheduleReview = { projectItem, date ->
+                            scope.launch { repository.rescheduleReview(projectItem, date) }
+                        },
                         onProject = { projectItem -> project = projectItem },
                         onUnarchive = { projectItem ->
                             scope.launch { repository.setProjectArchived(projectItem, false) }
@@ -1432,6 +1435,7 @@ fun MainScreen(
                             }
                         },
                         onOpenTag = { item -> tagTasks = item },
+                        weekStartsMonday = preferences.weekStartsMonday,
                     )
                 }
             } else when (tab) {

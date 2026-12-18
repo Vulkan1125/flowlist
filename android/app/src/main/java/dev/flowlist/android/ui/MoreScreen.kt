@@ -1,6 +1,7 @@
 package dev.flowlist.android.ui
 
 import android.Manifest
+import android.app.DatePickerDialog
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,8 +42,11 @@ import androidx.compose.material.icons.outlined.LocalCafe
 import androidx.compose.material.icons.outlined.NearMe
 import androidx.compose.material.icons.outlined.SignalCellularAlt
 import androidx.compose.material.icons.outlined.Tag
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Undo
@@ -77,6 +81,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
@@ -606,6 +615,7 @@ fun MoreDestination(
     onRestore: (String) -> Unit,
     onPurge: (String) -> Unit,
     onReview: (ProjectDto) -> Unit,
+    onRescheduleReview: (ProjectDto, LocalDate) -> Unit,
     onProject: (ProjectDto) -> Unit,
     onUnarchive: (ProjectDto) -> Unit,
     onReopen: (ProjectDto) -> Unit,
@@ -614,6 +624,7 @@ fun MoreDestination(
     onEditTag: (TagDto) -> Unit,
     onDeleteTag: (TagDto) -> Unit,
     onOpenTag: (TagDto) -> Unit,
+    weekStartsMonday: Boolean = true,
 ) {
     val colors = flow
     var tag by remember { mutableStateOf<TagDto?>(null) }
@@ -659,44 +670,13 @@ fun MoreDestination(
                 onToggle = onToggle,
                 onTask = onTask,
             )
-            view == MoreView.Review -> LazyColumn {
-                if (db.reviewProjects().isEmpty()) {
-                    item(key = "review-empty") {
-                        Box(
-                            modifier = Modifier.fillParentMaxSize(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            SpotEmptyState(
-                                title = "Nothing to review",
-                                body = "Projects due for review will appear here.",
-                                art = { ReviewIllustration() },
-                            )
-                        }
-                    }
-                }
-                items(db.reviewProjects(), key = { it.id }) { project ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                project.name,
-                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                                color = colors.ink,
-                            )
-                            Text(
-                                text = project.nextReview?.let { "Review due $it" } ?: "Review due",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.warning,
-                            )
-                        }
-                        TextButton(onClick = { onReview(project) }) {
-                            Text("Reviewed", color = colors.accent)
-                        }
-                    }
-                }
-            }
+            view == MoreView.Review -> ReviewPanel(
+                db = db,
+                weekStartsMonday = weekStartsMonday,
+                onReview = onReview,
+                onReschedule = onRescheduleReview,
+                onProject = onProject,
+            )
             view == MoreView.Flagged -> TaskList(
                 tasks = sortTasks(
                     filterViewTasks(db, db.flaggedTasks(), priority, availableOnly),
@@ -1380,4 +1360,337 @@ private fun distanceKm(origin: GeoDto, place: GeoDto): Double {
         kotlin.math.cos(Math.toRadians(place.lat)) *
         kotlin.math.sin(dLon / 2) * kotlin.math.sin(dLon / 2)
     return earth * 2 * kotlin.math.atan2(kotlin.math.sqrt(a), kotlin.math.sqrt(1 - a))
+}
+
+@Composable
+private fun ReviewPanel(
+    db: Db,
+    weekStartsMonday: Boolean,
+    onReview: (ProjectDto) -> Unit,
+    onReschedule: (ProjectDto, LocalDate) -> Unit,
+    onProject: (ProjectDto) -> Unit,
+) {
+    val colors = flow
+    val context = LocalContext.current
+    val today = remember { LocalDate.now() }
+    var month by remember { mutableStateOf(YearMonth.from(today)) }
+    var selected by remember { mutableStateOf<LocalDate?>(null) }
+
+    val open = remember(db) {
+        db.projects.values.filter {
+            !it.archived && (it.status == "active" || it.status == "on_hold")
+        }
+    }
+    val byDay = remember(db) {
+        open.mapNotNull { project ->
+            project.nextReview?.let { text ->
+                runCatching { LocalDate.parse(text) }.getOrNull()?.let { it to project }
+            }
+        }
+            .groupBy({ it.first }, { it.second })
+            .mapValues { (_, items) -> items.sortedBy { it.name.lowercase() } }
+    }
+    val due = remember(db) { db.reviewProjects() }
+    val selectedDay = selected
+    val listed = remember(due, selectedDay, byDay) {
+        if (selectedDay == null) due else byDay[selectedDay].orEmpty()
+    }
+
+    fun pickDate(project: ProjectDto) {
+        val initial = project.nextReview
+            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            ?: LocalDate.now()
+        DatePickerDialog(
+            context,
+            { _, year, monthIndex, day ->
+                val date = LocalDate.of(year, monthIndex + 1, day)
+                onReschedule(project, date)
+                selected = date
+                month = YearMonth.from(date)
+            },
+            initial.year,
+            initial.monthValue - 1,
+            initial.dayOfMonth,
+        ).show()
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 110.dp),
+    ) {
+        item(key = "review-calendar") {
+            ReviewMonthCard(
+                month = month,
+                weekStartsMonday = weekStartsMonday,
+                today = today,
+                selected = selectedDay,
+                counts = byDay.mapValues { it.value.size },
+                onMonth = {
+                    month = it
+                    selected = null
+                },
+                onToday = {
+                    month = YearMonth.from(today)
+                    selected = today
+                },
+                onSelect = { date ->
+                    selected = if (selected == date) null else date
+                },
+            )
+        }
+        if (selectedDay != null) {
+            item(key = "review-selected") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Reviews on ${selectedDay.format(DateTimeFormatter.ofPattern("MMM d"))}",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.ink,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { selected = null }) {
+                        Text("All due", color = colors.accent)
+                    }
+                }
+            }
+        }
+        if (listed.isEmpty()) {
+            if (selectedDay == null) {
+                item(key = "review-empty") {
+                    Box(
+                        modifier = Modifier.fillParentMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SpotEmptyState(
+                            title = "Nothing to review",
+                            body = "Projects due for review will appear here.",
+                            art = { ReviewIllustration() },
+                        )
+                    }
+                }
+            } else {
+                item(key = "review-day-empty") {
+                    Text(
+                        text = "No reviews on ${selectedDay.format(DateTimeFormatter.ofPattern("MMM d"))}.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.faint,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 18.dp),
+                    )
+                }
+            }
+        }
+        items(listed, key = { it.id }) { project ->
+            val next = project.nextReview?.let {
+                runCatching { LocalDate.parse(it) }.getOrNull()
+            }
+            val isDue = next != null && !next.isAfter(LocalDate.now())
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onProject(project) }
+                    .padding(start = 20.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        project.name,
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                        color = colors.ink,
+                    )
+                    Text(
+                        text = when {
+                            next == null -> "Review due"
+                            isDue -> "Review due ${next.format(DateTimeFormatter.ofPattern("MMM d"))}"
+                            else -> "Review ${next.format(DateTimeFormatter.ofPattern("MMM d"))}"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (isDue) colors.warning else colors.faint,
+                    )
+                }
+                IconButton(onClick = { pickDate(project) }) {
+                    Icon(
+                        imageVector = Icons.Outlined.CalendarMonth,
+                        contentDescription = "Reschedule review",
+                        tint = colors.faint,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+                TextButton(onClick = { onReview(project) }) {
+                    Text("Reviewed", color = colors.accent)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReviewMonthCard(
+    month: YearMonth,
+    weekStartsMonday: Boolean,
+    today: LocalDate,
+    selected: LocalDate?,
+    counts: Map<LocalDate, Int>,
+    onMonth: (YearMonth) -> Unit,
+    onToday: () -> Unit,
+    onSelect: (LocalDate) -> Unit,
+) {
+    val colors = flow
+    val locale = Locale.getDefault()
+    val monthCount = remember(month, counts) {
+        counts.keys.count { YearMonth.from(it) == month }
+    }
+    val startIndex = if (weekStartsMonday) 1 else 7
+    val firstOffset = (month.atDay(1).dayOfWeek.value - startIndex + 7) % 7
+    val total = firstOffset + month.lengthOfMonth()
+    val weeks = (total + 6) / 7
+    val weekdays = (0..6).map { column ->
+        val dayOfWeek = java.time.DayOfWeek.of(((startIndex - 1 + column) % 7) + 1)
+        dayOfWeek.getDisplayName(TextStyle.NARROW, locale)
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .clip(FlowCardShape)
+            .background(colors.card)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "Reviews",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.faint,
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "$monthCount this month",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.faint,
+            )
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale)),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.ink,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = { onMonth(month.minusMonths(1)) }, modifier = Modifier.size(34.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.ChevronLeft,
+                    contentDescription = "Previous month",
+                    tint = colors.faint,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            TextButton(
+                onClick = onToday,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                Text("Today", style = MaterialTheme.typography.labelMedium, color = colors.accent)
+            }
+            IconButton(onClick = { onMonth(month.plusMonths(1)) }, modifier = Modifier.size(34.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = "Next month",
+                    tint = colors.faint,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(modifier = Modifier.fillMaxWidth()) {
+            weekdays.forEach { letter ->
+                Text(
+                    text = letter,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.faint,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        repeat(weeks) { week ->
+            Row(modifier = Modifier.fillMaxWidth()) {
+                repeat(7) { column ->
+                    val index = week * 7 + column
+                    val day = index - firstOffset + 1
+                    if (day in 1..month.lengthOfMonth()) {
+                        val date = month.atDay(day)
+                        val isToday = date == today
+                        val isSelected = date == selected
+                        val count = counts[date] ?: 0
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .padding(2.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    when {
+                                        isSelected -> colors.accent
+                                        isToday -> colors.accent.copy(alpha = 0.12f)
+                                        else -> Color.Transparent
+                                    },
+                                )
+                                .clickable { onSelect(date) },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Text(
+                                text = "$day",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = if (isToday || isSelected) {
+                                        FontWeight.SemiBold
+                                    } else {
+                                        FontWeight.Normal
+                                    },
+                                ),
+                                color = when {
+                                    isSelected -> colors.onAccent
+                                    isToday -> colors.accent
+                                    else -> colors.ink
+                                },
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 2.dp)
+                                    .size(4.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            count <= 0 -> Color.Transparent
+                                            isSelected -> colors.onAccent
+                                            else -> colors.accent
+                                        },
+                                    ),
+                            )
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.weight(1f).height(42.dp).padding(2.dp))
+                    }
+                }
+            }
+        }
+        if (monthCount > 0) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Tap a day to see its reviews.",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.faint,
+            )
+        }
+    }
 }
