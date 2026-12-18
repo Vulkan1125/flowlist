@@ -6,15 +6,15 @@ import android.content.pm.PackageManager
 import dev.flowlist.android.R
 
 enum class IconShape(val key: String, val label: String) {
+    Original("original", "Original"),
     OrigamiF("origami_f", "Origami F"),
     Plane("plane", "Paper Plane"),
     Stack("stack", "Paper Stack"),
+    Fan("fan", "Paper Fan"),
     Folio("folio", "Paper Folio"),
     Cascade("cascade", "Cascade"),
     Folded("folded", "Folded Check"),
     Checklist("checklist", "Checklist"),
-    Fan("fan", "Paper Fan"),
-    Original("original", "Original"),
 }
 
 enum class IconTone(
@@ -46,12 +46,13 @@ enum class IconColor(val key: String, val label: String, val tone: IconTone?) {
 }
 
 data class IconSelection(
-    val shape: IconShape = IconShape.OrigamiF,
-    val color: IconColor = IconColor.Theme,
+    val shape: IconShape = IconShape.Original,
+    val color: IconColor = IconColor.Slate,
 )
 
 object AppIcons {
     private const val PREFS = "flowlist.icons"
+    private const val SCHEMA = 2
     private val DEFAULT = IconSelection()
 
     private fun prefs(context: Context) =
@@ -67,6 +68,7 @@ object AppIcons {
 
     fun currentSelection(context: Context): IconSelection {
         val store = prefs(context)
+        if (store.getInt("schema", 0) < SCHEMA) return DEFAULT
         val shapeKey = store.getString("shape", null)
         val colorKey = store.getString("color", null)
         if (shapeKey != null) {
@@ -113,7 +115,8 @@ object AppIcons {
         val colorChanged = store.getString("color", null) != selection.color.key
         val toneChanged = store.getString("tone", null) != tone.key
         val legacy = store.getString("icon", null) != null
-        if (!shapeChanged && !colorChanged && !toneChanged && !legacy) return false
+        val schemaOld = store.getInt("schema", 0) < SCHEMA
+        if (!shapeChanged && !colorChanged && !toneChanged && !legacy && !schemaOld) return false
         val manager = context.packageManager
         val target = aliasName(selection.shape, tone)
         for (shape in IconShape.entries) {
@@ -134,13 +137,21 @@ object AppIcons {
             .putString("shape", selection.shape.key)
             .putString("color", selection.color.key)
             .putString("tone", tone.key)
+            .putInt("schema", SCHEMA)
             .remove("icon")
             .apply()
         return true
     }
 
-    /** Re-applies a Follow-theme icon when the app theme or appearance changes. */
+    /**
+     * Migrates dev-era selections to the classic Original + Slate default once,
+     * and re-applies a Follow-theme icon when the app theme or appearance changes.
+     */
     fun syncTheme(context: Context, autoTone: IconTone): Boolean {
+        val store = prefs(context)
+        if (store.getInt("schema", 0) < SCHEMA) {
+            return apply(context, DEFAULT, autoTone)
+        }
         val selection = currentSelection(context)
         if (selection.color != IconColor.Theme) return false
         return apply(context, selection, autoTone)
@@ -150,10 +161,10 @@ object AppIcons {
         val selection = currentSelection(context)
         val toneKey = prefs(context).getString("tone", null)
             ?: selection.color.tone?.key
-            ?: IconTone.Paper.key
+            ?: IconTone.Slate.key
         val shapeKey = selection.shape.key
         return resourceId(context, "mipmap", "ic_launcher_${shapeKey}_${toneKey}")
-            ?: R.mipmap.ic_launcher_origami_f_paper
+            ?: R.mipmap.ic_launcher_original_slate
     }
 
     fun foregroundResId(context: Context, shape: IconShape, tone: IconTone): Int =
@@ -164,7 +175,7 @@ object AppIcons {
         ) ?: resourceId(
             context,
             "drawable",
-            "ic_launcher_foreground_origami_f_paper",
+            "ic_launcher_foreground_original_slate",
         ) ?: 0
 
     private fun resourceId(context: Context, type: String, name: String): Int? {

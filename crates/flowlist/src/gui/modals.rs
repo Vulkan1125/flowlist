@@ -9893,14 +9893,18 @@ impl FlowlistApp {
                     }))
                     .child(
                         div()
-                            .size(px(46.))
-                            .rounded_md()
+                            .size(px(40.))
+                            .rounded_lg()
+                            .overflow_hidden()
                             .border_2()
                             .border_color(if is_selected {
                                 theme.accent
                             } else {
                                 gpui::transparent_black()
                             })
+                            .flex()
+                            .items_center()
+                            .justify_center()
                             .child(
                                 gpui::img(dock_icon_image(icon, effective_palette)).size(px(46.)),
                             ),

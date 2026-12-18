@@ -13,19 +13,20 @@ use std::sync::{Arc, Mutex, OnceLock};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AppIcon {
     #[default]
+    Original,
     OrigamiF,
     Plane,
     Stack,
+    Fan,
     Folio,
     Cascade,
     Folded,
     Checklist,
-    Fan,
-    Original,
 }
 
 impl AppIcon {
     pub const ALL: [AppIcon; 9] = [
+        AppIcon::Original,
         AppIcon::OrigamiF,
         AppIcon::Plane,
         AppIcon::Stack,
@@ -34,7 +35,6 @@ impl AppIcon {
         AppIcon::Cascade,
         AppIcon::Folded,
         AppIcon::Checklist,
-        AppIcon::Original,
     ];
 
     pub fn slug(self) -> &'static str {
@@ -105,9 +105,8 @@ impl AppIcon {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AppIconColor {
-    #[default]
     Theme,
     Ink,
     Terracotta,
@@ -116,6 +115,12 @@ pub enum AppIconColor {
     Amber,
     Plum,
     Graphite,
+}
+
+impl Default for AppIconColor {
+    fn default() -> Self {
+        Self::Slate
+    }
 }
 
 impl AppIconColor {

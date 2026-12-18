@@ -1654,16 +1654,25 @@ impl FlowlistApp {
         });
         let use_wallpaper = session.use_wallpaper.unwrap_or(false);
         let wallpaper_opacity = session.wallpaper_opacity.unwrap_or(0.35).clamp(0.05, 0.95);
-        let app_icon = session
-            .app_icon
-            .as_deref()
-            .and_then(AppIcon::from_slug)
-            .unwrap_or_default();
-        let app_icon_color = session
-            .app_icon_color
-            .as_deref()
-            .and_then(AppIconColor::from_slug)
-            .unwrap_or_default();
+        let icon_schema = session.app_icon_schema.unwrap_or(0);
+        let (app_icon, app_icon_color) = if icon_schema >= 2 {
+            (
+                session
+                    .app_icon
+                    .as_deref()
+                    .and_then(AppIcon::from_slug)
+                    .unwrap_or_default(),
+                session
+                    .app_icon_color
+                    .as_deref()
+                    .and_then(AppIconColor::from_slug)
+                    .unwrap_or_default(),
+            )
+        } else {
+            // One-time migration from the earlier Origami F / colour-axis
+            // iterations to the classic blue checklist default.
+            (AppIcon::Original, AppIconColor::Slate)
+        };
         let priority_filters = session.priority_filters();
         let only_available = session.only_available.unwrap_or(false);
         let follow_system = session.follow_system.unwrap_or(false);
@@ -2650,6 +2659,7 @@ impl FlowlistApp {
             wallpaper_opacity: Some(self.wallpaper_opacity),
             app_icon: Some(self.app_icon.slug().to_string()),
             app_icon_color: Some(self.app_icon_color.slug().to_string()),
+            app_icon_schema: Some(2),
             priority_filter: if self.priority_filters.len() == 1 {
                 self.priority_filters
                     .iter()

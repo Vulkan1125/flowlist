@@ -4,23 +4,23 @@
 
 ### App icon
 
-- **Shape × colour icon picker with Follow theme and the original icon.** The
-  app icon is now two independent choices instead of a grid of combinations:
-  **9 shapes** (Origami F default, Paper Plane, Paper Stack, Paper Fan, Paper
-  Folio, Cascade, Folded Check, Checklist and **Original** — the classic
-  three-row checklist) and **8 colours** (Theme — default — plus Ink,
-  Terracotta, Slate, Sage, Amber, Plum and Graphite). The sheet formerly split
-  into Folded Check Ink/Paper is one **Folded Check** shape whose stroke
-  adapts to the palette; Slate uses the classic Flowlist blue so **Original +
-  Slate** restores the original blue checklist icon, while **Origami F + Ink**
-  preserves the previous dark icon. Follow theme maps the app's light/dark
-  appearance, theme family and accent to the nearest drawn palette: light
-  neutral themes use warm **Paper** with ink strokes, dark neutral themes use
-  **Ink**, and other families/accents map to the matching muted plate. Android
-  keeps 72 internal adaptive-icon aliases and switches them automatically when
-  the theme changes; macOS composites the same Dock icons at runtime and
-  offers the same shape and colour rows in Settings → Appearance; the bundle
-  `.icns`/`.png` and Windows `.ico` default to Origami F on Paper. Regenerate
+- **Shape × colour icon picker with the original icon as default.** The app
+  icon is now two independent choices instead of a grid of combinations:
+  **9 shapes** (**Original** — the classic three-row checklist — by default,
+  plus Origami F, Paper Plane, Paper Stack, Paper Fan, Paper Folio, Cascade,
+  Folded Check and Checklist) and **8 colours** (**Slate** — the classic
+  Flowlist blue — by default, plus Theme, Ink, Terracotta, Sage, Amber, Plum
+  and Graphite). **Original + Slate** restores the old blue checklist icon as
+  the default on macOS, Android, the bundle `.icns`/`.png` and the Windows
+  `.ico`; **Origami F + Ink** preserves the previous dark icon. The colour row
+  is plain gradient swatches (no glyphs), shapes are one clean row, and the
+  selection ring hugs the icon tile. Follow theme remains available: it maps
+  the app's light/dark appearance, theme family and accent to the nearest
+  drawn palette (light neutral themes use warm Paper with ink strokes, dark
+  neutral themes use Ink, Mist and cool families use Slate, others map to the
+  matching muted plate). Android keeps 72 internal adaptive-icon aliases;
+  macOS composites the same Dock icons at runtime and offers the same picker.
+  One-time migration resets dev-era selections to Original + Slate; regenerate
   parts with `scripts/make-icon.sh` and `scripts/make-windows-icon.sh`.
 
 ### Dates and time zones

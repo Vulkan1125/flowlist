@@ -576,6 +576,10 @@ pub struct Session {
     /// manual palette slug such as `ink` or `slate`.
     #[serde(default)]
     pub app_icon_color: Option<String>,
+    /// Schema version for the icon picker. Missing or below 2 migrates the
+    /// one-time development-era selections back to Original + Slate.
+    #[serde(default)]
+    pub app_icon_schema: Option<u32>,
     /// Show the macOS close, minimise and zoom buttons over the header.
     /// Absent means visible, including for sessions written before the
     /// setting existed.

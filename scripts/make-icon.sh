@@ -33,7 +33,7 @@ for palette in $palettes; do
 	done
 done
 
-swift "$root/scripts/make-icon.swift" "$tmp/icon_1024.png" origami_f paper master
+swift "$root/scripts/make-icon.swift" "$tmp/icon_1024.png" original slate master
 
 for spec in \
 	"16:icon_16x16.png" \

@@ -3039,12 +3039,11 @@ private fun IconPickerItem(
             modifier = Modifier
                 .clip(RoundedCornerShape(16.dp))
                 .border(
-                    if (selected) 2.5.dp else 1.dp,
+                    if (selected) 2.dp else 1.dp,
                     if (selected) colors.accent else colors.hairline,
                     RoundedCornerShape(16.dp),
                 )
-                .clickable(onClick = onClick)
-                .padding(3.dp),
+                .clickable(onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             preview()
