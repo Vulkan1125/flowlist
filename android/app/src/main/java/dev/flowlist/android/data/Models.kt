@@ -19,6 +19,27 @@ data class Snapshot(
     @SerialName("schema_version") val schemaVersion: Int = 1,
     val db: Db = Db(),
     val history: HistoryInfo? = null,
+    val vault: VaultInfoDto = VaultInfoDto(),
+)
+
+@Serializable
+data class VaultInfoDto(
+    val exists: Boolean = false,
+    val unlocked: Boolean = false,
+    val locked: List<LockedContainerDto> = emptyList(),
+)
+
+@Serializable
+data class LockedContainerDto(
+    val kind: String = "",
+    val id: String = "",
+    val name: String? = null,
+)
+
+data class VaultResult(
+    val ok: Boolean,
+    val recoveryKey: String? = null,
+    val error: String? = null,
 )
 
 @Serializable

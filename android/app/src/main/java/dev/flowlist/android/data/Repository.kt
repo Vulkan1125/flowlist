@@ -412,6 +412,12 @@ class Repository(context: Context) {
                     }
                     return
                 }
+                if (_state.value.snapshot?.vault?.exists == true) {
+                    // Vault metadata lives only in the local encrypted library;
+                    // never push decrypted contents or placeholders to the Mac.
+                    _state.update { it.copy(syncing = false, online = true) }
+                    return
+                }
                 if (session.macChoicePending) {
                     ensureSyncChoiceLocked()
                     return
@@ -461,6 +467,10 @@ class Repository(context: Context) {
     private suspend fun ensureSyncChoiceLocked() {
         val base = session.macBaseUrl ?: return
         val token = session.macToken ?: return
+        if (_state.value.snapshot?.vault?.exists == true) {
+            _state.update { it.copy(syncing = false, online = true) }
+            return
+        }
         try {
             val localDb = localApi.dbJson()
             val remote = api.snapshotPayload(base, token)
@@ -1739,6 +1749,71 @@ class Repository(context: Context) {
     suspend fun setTaskHeading(taskId: String, heading: String?) {
         send(setTaskHeadingCommand(taskId, heading), "Move task to heading")
     }
+
+    /// Start locking a folder or project for the first time. Returns the
+    /// one-time recovery key; the lock is only persisted by commitVaultLock.
+    suspend fun prepareVaultLock(
+        kind: String,
+        id: String,
+        passphrase: String,
+        showNames: Boolean = false,
+    ): VaultResult = mutex.withLock {
+        if (!session.local) return@withLock VaultResult(false, error = "This phone library is not active.")
+        try {
+            flushLocalLocked()
+            VaultResult(true, recoveryKey = localApi.prepareLock(kind, id, passphrase, showNames))
+        } catch (error: Exception) {
+            VaultResult(false, error = friendly(error))
+        }
+    }
+
+    suspend fun commitVaultLock(): String? = applyVaultChange { localApi.commitLock() }
+
+    suspend fun cancelVaultLock() {
+        mutex.withLock { runCatching { localApi.cancelLock() } }
+    }
+
+    suspend fun lockVaultItem(
+        kind: String,
+        id: String,
+        passphrase: String?,
+        showNames: Boolean = false,
+    ): String? = applyVaultChange { localApi.lockItem(kind, id, passphrase, showNames) }
+
+    suspend fun unlockVault(passphrase: String): String? =
+        applyVaultChange { localApi.unlock(passphrase) }
+
+    suspend fun unlockVaultRecovery(code: String): String? =
+        applyVaultChange { localApi.unlockRecovery(code) }
+
+    suspend fun lockVaultNow(): String? = applyVaultChange { localApi.lockNow() }
+
+    suspend fun removeVaultLock(): String? = applyVaultChange { localApi.removeLock() }
+
+    private suspend fun applyVaultChange(change: suspend () -> Snapshot): String? =
+        mutex.withLock {
+            if (!session.local) return@withLock "This phone library is not active."
+            try {
+                flushLocalLocked()
+                val snapshot = change()
+                persist(snapshot)
+                _state.update {
+                    it.copy(
+                        snapshot = snapshot,
+                        syncing = false,
+                        online = true,
+                        error = null,
+                        canUndo = snapshot.history?.canUndo == true,
+                        canRedo = snapshot.history?.canRedo == true,
+                        undoLabel = snapshot.history?.undoLabel,
+                        redoLabel = snapshot.history?.redoLabel,
+                    )
+                }
+                null
+            } catch (error: Exception) {
+                friendly(error)
+            }
+        }
 
     /// Move old archived projects and completed tasks to Trash according to
     /// the per-device cleanup rules. Returns how many items were moved.

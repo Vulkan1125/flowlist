@@ -12,7 +12,7 @@ use std::sync::{Mutex, OnceLock};
 use base64::Engine as _;
 use flowlist_core::command::{Command, ImportMode};
 use flowlist_core::db::Db;
-use flowlist_core::ids::TaskId;
+use flowlist_core::ids::{ContainerId, FolderId, ProjectId, TaskId};
 use flowlist_core::paths::DataPaths;
 use flowlist_core::persist::SCHEMA_VERSION;
 use flowlist_core::store::Store;
@@ -71,6 +71,31 @@ enum Request {
         #[serde(default)]
         task_days: Option<u32>,
     },
+    PrepareLock {
+        kind: String,
+        id: String,
+        passphrase: String,
+        #[serde(default)]
+        show_names: bool,
+    },
+    CommitLock,
+    CancelLock,
+    LockItem {
+        kind: String,
+        id: String,
+        #[serde(default)]
+        passphrase: Option<String>,
+        #[serde(default)]
+        show_names: bool,
+    },
+    Unlock {
+        passphrase: String,
+    },
+    UnlockRecovery {
+        recovery: String,
+    },
+    LockNow,
+    RemoveLock,
     Replace {
         db: Db,
     },
@@ -106,6 +131,38 @@ fn history_json(store: &Store) -> Value {
     })
 }
 
+fn vault_json(store: &Store) -> Value {
+    let locked: Vec<Value> = store
+        .data()
+        .db
+        .locked
+        .iter()
+        .map(|container| match container {
+            ContainerId::Folder(id) => json!({
+                "kind": "folder",
+                "id": id.to_string(),
+                "name": store
+                    .vault()
+                    .and_then(|vault| vault.public_names.get(id.as_str()))
+                    .cloned(),
+            }),
+            ContainerId::Project(id) => json!({
+                "kind": "project",
+                "id": id.to_string(),
+                "name": store
+                    .vault()
+                    .and_then(|vault| vault.public_names.get(id.as_str()))
+                    .cloned(),
+            }),
+        })
+        .collect();
+    json!({
+        "exists": store.has_vault(),
+        "unlocked": store.is_unlocked(),
+        "locked": locked,
+    })
+}
+
 fn snapshot_json(store: &Store) -> Value {
     json!({
         "revision": store.revision(),
@@ -113,7 +170,16 @@ fn snapshot_json(store: &Store) -> Value {
         "generated_at": now().to_rfc3339(),
         "history": history_json(store),
         "db": flowlist_core::lock::without_locked_placeholders(&store.data().db),
+        "vault": vault_json(store),
     })
+}
+
+fn container_id(kind: &str, id: &str) -> Result<ContainerId, String> {
+    match kind {
+        "folder" => Ok(ContainerId::Folder(FolderId::from_string(id))),
+        "project" => Ok(ContainerId::Project(ProjectId::from_string(id))),
+        other => Err(format!("unknown locked container kind: {other}")),
+    }
 }
 
 fn load_recent_ops(root: &Path) -> VecDeque<String> {
@@ -366,6 +432,56 @@ fn handle(request: Request) -> Result<Value, String> {
                 "projects": plan.projects,
                 "tasks": plan.tasks,
             }))
+        }),
+        Request::PrepareLock {
+            kind,
+            id,
+            passphrase,
+            show_names,
+        } => with_state(|state| {
+            let container = container_id(&kind, &id)?;
+            let outcome = state
+                .store
+                .prepare_first_lock(container, &passphrase, show_names)
+                .map_err(error_text)?;
+            Ok(json!({ "recovery_key": outcome.recovery_key }))
+        }),
+        Request::CommitLock => with_state(|state| {
+            state.store.commit_prepared_lock().map_err(error_text)?;
+            Ok(snapshot_json(&state.store))
+        }),
+        Request::CancelLock => with_state(|state| {
+            state.store.cancel_prepared_lock();
+            Ok(json!({ "ok": true }))
+        }),
+        Request::LockItem {
+            kind,
+            id,
+            passphrase,
+            show_names,
+        } => with_state(|state| {
+            let container = container_id(&kind, &id)?;
+            state
+                .store
+                .lock_item_with_names(container, passphrase.as_deref(), show_names)
+                .map_err(error_text)?;
+            Ok(snapshot_json(&state.store))
+        }),
+        Request::Unlock { passphrase } => with_state(|state| {
+            state.store.unlock(&passphrase).map_err(error_text)?;
+            Ok(snapshot_json(&state.store))
+        }),
+        Request::UnlockRecovery { recovery } => with_state(|state| {
+            state.store.unlock_recovery(&recovery).map_err(error_text)?;
+            Ok(snapshot_json(&state.store))
+        }),
+        Request::LockNow => with_state(|state| {
+            state.store.lock_now().map_err(error_text)?;
+            Ok(snapshot_json(&state.store))
+        }),
+        Request::RemoveLock => with_state(|state| {
+            state.store.remove_lock().map_err(error_text)?;
+            Ok(snapshot_json(&state.store))
         }),
         Request::Replace { db } => with_state(|state| {
             state.store.replace_synced(db).map_err(error_text)?;
@@ -663,6 +779,80 @@ mod tests {
         let disabled = call(json!({ "op": "cleanup_plan" }));
         assert_eq!(disabled["tasks"], json!([]));
         assert_eq!(disabled["projects"], json!([]));
+    }
+
+    #[test]
+    fn vault_locks_and_unlocks_a_project_with_recovery_key() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_string_lossy().to_string();
+        let _ = call(json!({ "op": "open", "path": root }));
+        let created = call(json!({
+            "op": "ops",
+            "ops": [{
+                "id": "op-project",
+                "command": {
+                    "create_project": {
+                        "name": "Secret project",
+                        "notes": "",
+                        "folder": null,
+                        "tags": [],
+                        "due": null,
+                        "defer": null,
+                        "planned": null,
+                        "review_interval_days": null,
+                        "next_review": null,
+                        "sequential": false,
+                        "kind": "parallel",
+                        "complete_with_last_action": true,
+                        "icon": "project",
+                        "attachments": [],
+                        "fullscreen_reminder": false,
+                        "alerts": [],
+                        "removed_notifications": [],
+                        "custom_notifications": [],
+                        "position": "end"
+                    }
+                }
+            }],
+            "snapshot": true
+        }));
+        assert_eq!(created["results"][0]["ok"], true, "{created}");
+        let project_id = created["db"]["projects"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .next()
+            .unwrap()
+            .clone();
+
+        let prepared = call(json!({
+            "op": "prepare_lock",
+            "kind": "project",
+            "id": project_id,
+            "passphrase": "correct horse battery"
+        }));
+        let recovery = prepared["recovery_key"].as_str().unwrap().to_string();
+        assert!(!recovery.is_empty());
+        let committed = call(json!({ "op": "commit_lock" }));
+        assert_eq!(committed["vault"]["exists"], true);
+        assert_eq!(committed["vault"]["unlocked"], false);
+        assert_eq!(committed["vault"]["locked"].as_array().unwrap().len(), 1);
+        assert!(!committed["db"]["projects"].as_object().unwrap().contains_key(&project_id));
+
+        let wrong = call(json!({ "op": "unlock", "passphrase": "nope" }));
+        assert!(wrong.get("error").is_some(), "{wrong}");
+        let unlocked = call(json!({ "op": "unlock", "passphrase": "correct horse battery" }));
+        assert_eq!(unlocked["vault"]["unlocked"], true);
+        assert!(unlocked["db"]["projects"].as_object().unwrap().contains_key(&project_id));
+
+        let locked_again = call(json!({ "op": "lock_now" }));
+        assert_eq!(locked_again["vault"]["unlocked"], false);
+        let recovered = call(json!({ "op": "unlock_recovery", "recovery": recovery }));
+        assert_eq!(recovered["vault"]["unlocked"], true);
+        let removed = call(json!({ "op": "remove_lock" }));
+        assert_eq!(removed["vault"]["exists"], false);
+        assert_eq!(removed["vault"]["locked"].as_array().unwrap().len(), 0);
     }
 
     #[test]

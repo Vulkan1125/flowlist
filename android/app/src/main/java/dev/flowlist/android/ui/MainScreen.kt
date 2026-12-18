@@ -82,6 +82,11 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.text.selection.SelectionContainer
+import dev.flowlist.android.data.VaultResult
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -409,6 +414,8 @@ fun MainScreen(
     var settingsSection by rememberSaveable { mutableStateOf<String?>(null) }
     var projectEditor by remember { mutableStateOf<ProjectEditorTarget?>(null) }
     var headingEditor by remember { mutableStateOf<HeadingEditTarget?>(null) }
+    var vaultLockTarget by remember { mutableStateOf<VaultLockTarget?>(null) }
+    var vaultRecoveryPrompt by remember { mutableStateOf<VaultRecoveryPrompt?>(null) }
     var folderEditor by remember { mutableStateOf<FolderEditorTarget?>(null) }
     var tagEditor by remember { mutableStateOf<TagEditorTarget?>(null) }
     var perspectiveEditor by remember { mutableStateOf<PerspectiveEditorTarget?>(null) }
@@ -535,6 +542,27 @@ fun MainScreen(
     }
     val toasts = remember { Toasts(scope) }
     val snackbarHost = toasts.host
+    fun lockItem(kind: String, id: String, name: String) {
+        val vault = state.snapshot?.vault
+        if (vault?.exists == true) {
+            if (!vault.unlocked) {
+                toasts.show(
+                    message = "Unlock the library before locking another item",
+                    duration = SnackbarDuration.Short,
+                )
+                return
+            }
+            scope.launch {
+                val error = repository.lockVaultItem(kind, id, null)
+                toasts.show(
+                    message = error ?: "Locked “$name”",
+                    duration = SnackbarDuration.Short,
+                )
+            }
+        } else {
+            vaultLockTarget = VaultLockTarget(kind, id, name)
+        }
+    }
     LaunchedEffect(shared) {
         val payload = shared ?: return@LaunchedEffect
         when (payload) {
@@ -1540,6 +1568,8 @@ fun MainScreen(
                         }
                     },
                     onEditFolder = { folderEditor = FolderEditorTarget(it, it.parent) },
+                    onLockProject = { item -> lockItem("project", item.id, item.name) },
+                    onLockFolder = { item -> lockItem("folder", item.id, item.name) },
                     onDeleteFolder = { item ->
                         confirm = ConfirmRequest(
                             title = "Delete folder?",
@@ -1591,6 +1621,10 @@ fun MainScreen(
                     onRunCleanup = { projectDays, taskDays ->
                         repository.runArchiveCleanup(projectDays, taskDays)
                     },
+                    onVaultUnlock = { passphrase -> repository.unlockVault(passphrase) },
+                    onVaultUnlockRecovery = { code -> repository.unlockVaultRecovery(code) },
+                    onVaultLockNow = { repository.lockVaultNow() },
+                    onVaultRemoveLock = { repository.removeVaultLock() },
                 )
             }
         }
@@ -2038,6 +2072,40 @@ fun MainScreen(
                     } else {
                         repository.renameHeading(edit.projectId, edit.heading.id, title)
                     }
+                }
+            },
+        )
+    }
+
+    vaultLockTarget?.let { target ->
+        VaultPassphraseDialog(
+            target = target,
+            onSubmit = { passphrase, showNames ->
+                repository.prepareVaultLock(target.kind, target.id, passphrase, showNames)
+            },
+            onDismiss = { vaultLockTarget = null },
+            onPrepared = { recoveryKey, showNames ->
+                vaultLockTarget = null
+                vaultRecoveryPrompt = VaultRecoveryPrompt(target, recoveryKey, showNames)
+            },
+        )
+    }
+    vaultRecoveryPrompt?.let { prompt ->
+        VaultRecoveryDialog(
+            target = prompt.target,
+            recoveryKey = prompt.recoveryKey,
+            onCancel = {
+                vaultRecoveryPrompt = null
+                scope.launch { repository.cancelVaultLock() }
+            },
+            onConfirm = {
+                vaultRecoveryPrompt = null
+                scope.launch {
+                    val error = repository.commitVaultLock()
+                    toasts.show(
+                        message = error ?: "Locked “${prompt.target.name}”",
+                        duration = SnackbarDuration.Short,
+                    )
                 }
             },
         )
@@ -4492,6 +4560,151 @@ private fun ForecastHeader(date: LocalDate) {
     )
 }
 
+private data class VaultLockTarget(
+    val kind: String,
+    val id: String,
+    val name: String,
+)
+
+private data class VaultRecoveryPrompt(
+    val target: VaultLockTarget,
+    val recoveryKey: String,
+    val showNames: Boolean,
+)
+
+@Composable
+private fun VaultPassphraseDialog(
+    target: VaultLockTarget,
+    onSubmit: suspend (String, Boolean) -> VaultResult,
+    onDismiss: () -> Unit,
+    onPrepared: (String, Boolean) -> Unit,
+) {
+    val colors = flow
+    val scope = rememberCoroutineScope()
+    var passphrase by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var showNames by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Lock ${target.kind}") },
+        text = {
+            Column {
+                Text(
+                    text = target.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.ink,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Choose a passphrase for the encrypted vault. You can add a one-time recovery key next.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.faint,
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = passphrase,
+                    onValueChange = { passphrase = it; error = null },
+                    label = { Text("Passphrase") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = confirm,
+                    onValueChange = { confirm = it; error = null },
+                    label = { Text("Confirm passphrase") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = showNames,
+                        onCheckedChange = { showNames = it },
+                        colors = CheckboxDefaults.colors(checkedColor = colors.accent),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Show locked item names", style = MaterialTheme.typography.bodySmall, color = colors.ink)
+                }
+                error?.let {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(it, style = MaterialTheme.typography.labelMedium, color = colors.danger)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !busy,
+                onClick = {
+                    error = when {
+                        passphrase.length < 8 -> "Use at least 8 characters."
+                        passphrase != confirm -> "The passphrases do not match."
+                        else -> null
+                    }
+                    if (error == null) {
+                        busy = true
+                        scope.launch {
+                            val result = onSubmit(passphrase, showNames)
+                            busy = false
+                            if (result.ok && result.recoveryKey != null) {
+                                onPrepared(result.recoveryKey, showNames)
+                            } else {
+                                error = result.error ?: "Could not lock that item."
+                            }
+                        }
+                    }
+                },
+            ) { Text("Continue", color = colors.accent) }
+        },
+        dismissButton = {
+            TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel", color = colors.faint) }
+        },
+        containerColor = colors.sheet,
+    )
+}
+
+@Composable
+private fun VaultRecoveryDialog(
+    target: VaultLockTarget,
+    recoveryKey: String,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val colors = flow
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("Save your recovery key") },
+        text = {
+            Column {
+                Text(
+                    text = "This one-time key unlocks “${target.name}” if you forget the passphrase. Store it somewhere safe; it will not be shown again.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.faint,
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                SelectionContainer {
+                    Text(
+                        text = recoveryKey,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.ink,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text("I saved it — lock", color = colors.accent) }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel) { Text("Cancel", color = colors.faint) }
+        },
+        containerColor = colors.sheet,
+    )
+}
+
 private data class ConfirmRequest(
     val title: String,
     val body: String,
@@ -4556,6 +4769,8 @@ private fun BrowseList(
     onArchiveProject: (ProjectDto) -> Unit,
     onDeleteProject: (ProjectDto) -> Unit,
     onEditFolder: (FolderDto) -> Unit,
+    onLockProject: (ProjectDto) -> Unit,
+    onLockFolder: (FolderDto) -> Unit,
     onDeleteFolder: (FolderDto) -> Unit,
 ) {
     val colors = flow
@@ -4738,6 +4953,13 @@ private fun BrowseList(
                                             },
                                         )
                                         DropdownMenuItem(
+                                            text = { Text("Lock folder") },
+                                            onClick = {
+                                                menu = false
+                                                onLockFolder(entry.folder)
+                                            },
+                                        )
+                                        DropdownMenuItem(
                                             text = { Text("Delete folder", color = colors.danger) },
                                             onClick = {
                                                 menu = false
@@ -4850,6 +5072,13 @@ private fun BrowseList(
                                             onClick = {
                                                 menu = false
                                                 onArchiveProject(entry.project)
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Lock project") },
+                                            onClick = {
+                                                menu = false
+                                                onLockProject(entry.project)
                                             },
                                         )
                                         DropdownMenuItem(

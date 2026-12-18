@@ -108,6 +108,68 @@ class LocalApi(val root: String) {
             }))
         }
 
+    suspend fun prepareLock(
+        kind: String,
+        id: String,
+        passphrase: String,
+        showNames: Boolean = false,
+    ): String = withContext(Dispatchers.IO) {
+        val value = json.parseToJsonElement(call(buildJsonObject {
+            put("op", "prepare_lock")
+            put("kind", kind)
+            put("id", id)
+            put("passphrase", passphrase)
+            put("show_names", showNames)
+        })).jsonObject
+        value["recovery_key"]?.jsonPrimitive?.contentOrNull
+            ?: throw ApiException("The recovery key could not be created.")
+    }
+
+    suspend fun commitLock(): Snapshot = withContext(Dispatchers.IO) {
+        json.decodeFromString(call(buildJsonObject { put("op", "commit_lock") }))
+    }
+
+    suspend fun cancelLock() = withContext(Dispatchers.IO) {
+        call(buildJsonObject { put("op", "cancel_lock") })
+    }
+
+    suspend fun lockItem(
+        kind: String,
+        id: String,
+        passphrase: String?,
+        showNames: Boolean = false,
+    ): Snapshot = withContext(Dispatchers.IO) {
+        json.decodeFromString(call(buildJsonObject {
+            put("op", "lock_item")
+            put("kind", kind)
+            put("id", id)
+            put("passphrase", passphrase?.let { JsonPrimitive(it) } ?: JsonNull)
+            put("show_names", showNames)
+        }))
+    }
+
+    suspend fun unlock(passphrase: String): Snapshot = withContext(Dispatchers.IO) {
+        json.decodeFromString(call(buildJsonObject {
+            put("op", "unlock")
+            put("passphrase", passphrase)
+        }))
+    }
+
+    suspend fun unlockRecovery(recovery: String): Snapshot = withContext(Dispatchers.IO) {
+        json.decodeFromString(call(buildJsonObject {
+            put("op", "unlock_recovery")
+            put("recovery", recovery)
+        }))
+    }
+
+    suspend fun lockNow(): Snapshot = withContext(Dispatchers.IO) {
+        json.decodeFromString(call(buildJsonObject { put("op", "lock_now") }))
+    }
+
+    suspend fun removeLock(): Snapshot = withContext(Dispatchers.IO) {
+        json.decodeFromString(call(buildJsonObject { put("op", "remove_lock") }))
+    }
+
     suspend fun history(undo: Boolean): HistoryResponse = withContext(Dispatchers.IO) {
         json.decodeFromString(call(buildJsonObject { put("op", if (undo) "undo" else "redo") }))
     }

@@ -60,6 +60,9 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Settings as SettingsIcon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.AlertDialog
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
@@ -103,6 +106,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import dev.flowlist.android.data.VaultInfoDto
 import dev.flowlist.android.data.AppPreferences
 import dev.flowlist.android.data.PhoneCalendar
 import dev.flowlist.android.data.PhoneCalendarStore
@@ -139,6 +143,7 @@ enum class SettingsSection(val label: String, val icon: ImageVector) {
     Notifications("Notifications", Icons.Rounded.Notifications),
     Calendar("Calendar", Icons.Rounded.CalendarMonth),
     Connection("Connection", Icons.Rounded.PhoneAndroid),
+    Privacy("Privacy", Icons.Outlined.Lock),
     About("About", Icons.Outlined.Info),
 }
 
@@ -163,6 +168,10 @@ fun SettingsScreen(
     onImportLibrary: suspend (String, String, Boolean) -> Boolean,
     onImportEmail: suspend (ByteArray) -> Boolean,
     onRunCleanup: suspend (Int?, Int?) -> Int,
+    onVaultUnlock: suspend (String) -> String?,
+    onVaultUnlockRecovery: suspend (String) -> String?,
+    onVaultLockNow: suspend () -> String?,
+    onVaultRemoveLock: suspend () -> String?,
 ) {
     val context = LocalContext.current
     val current = SettingsSection.entries.firstOrNull { it.name == section }
@@ -292,6 +301,13 @@ fun SettingsScreen(
                         onDisconnectMac = onDisconnectMac,
                         onConnect = onConnect,
                         onConnectAny = onConnectAny,
+                    )
+                    SettingsSection.Privacy -> VaultSettings(
+                        vault = state.snapshot?.vault ?: VaultInfoDto(),
+                        onUnlock = onVaultUnlock,
+                        onUnlockRecovery = onVaultUnlockRecovery,
+                        onLockNow = onVaultLockNow,
+                        onRemoveLock = onVaultRemoveLock,
                     )
                     SettingsSection.About -> AboutSettings(state)
                 }
@@ -440,6 +456,14 @@ private fun summary(
         state.online -> "Connected"
         else -> "Offline"
     }
+    SettingsSection.Privacy -> state.snapshot?.vault?.let { vault ->
+        when {
+            !vault.exists -> "No locked items"
+            !vault.unlocked -> "Locked · ${vault.locked.size} hidden"
+            vault.locked.isNotEmpty() -> "Unlocked · ${vault.locked.size} locked"
+            else -> "Unlocked"
+        }
+    } ?: "No locked items"
     SettingsSection.About -> "Version ${dev.flowlist.android.BuildConfig.VERSION_NAME}"
 }
 
@@ -2058,6 +2082,197 @@ private fun Context.displayName(uri: Uri): String {
         }
     }
     return uri.lastPathSegment.orEmpty()
+}
+
+@Composable
+private fun VaultSettings(
+    vault: VaultInfoDto,
+    onUnlock: suspend (String) -> String?,
+    onUnlockRecovery: suspend (String) -> String?,
+    onLockNow: suspend () -> String?,
+    onRemoveLock: suspend () -> String?,
+) {
+    val colors = flow
+    val scope = rememberCoroutineScope()
+    var secret by remember { mutableStateOf("") }
+    var useRecovery by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var confirmRemove by remember { mutableStateOf(false) }
+
+    if (!vault.exists) {
+        SettingsCard("Locked items") {
+            Text(
+                text = "No locked folders or projects. Lock a folder or project from its action menu in Library. The first lock asks for a passphrase and shows a one-time recovery key.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.faint,
+                lineHeight = 21.sp,
+            )
+        }
+    } else {
+        SettingsCard("Locked items") {
+            if (vault.locked.isEmpty()) {
+                Text("No items are locked right now.", style = MaterialTheme.typography.bodyMedium, color = colors.faint)
+            } else {
+                vault.locked.forEach { item ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Lock,
+                            contentDescription = null,
+                            tint = colors.faint,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = item.name?.takeIf { it.isNotBlank() }
+                                ?: if (item.kind == "folder") "Locked folder" else "Locked project",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.ink,
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = if (vault.unlocked) {
+                    "Hidden items are decrypted for this session."
+                } else {
+                    "Locked items are hidden and encrypted until you unlock the library."
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.faint,
+            )
+        }
+        Spacer(modifier = Modifier.height(14.dp))
+        if (!vault.unlocked) {
+            SettingsCard("Unlock") {
+                OutlinedTextField(
+                    value = secret,
+                    onValueChange = { secret = it; message = null },
+                    label = { Text(if (useRecovery) "Recovery key" else "Passphrase") },
+                    singleLine = true,
+                    visualTransformation = if (useRecovery) {
+                        androidx.compose.ui.text.input.VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = {
+                            if (secret.isBlank()) return@Button
+                            busy = true
+                            message = null
+                            scope.launch {
+                                val error = if (useRecovery) {
+                                    onUnlockRecovery(secret.trim())
+                                } else {
+                                    onUnlock(secret)
+                                }
+                                busy = false
+                                if (error == null) {
+                                    secret = ""
+                                    message = null
+                                } else {
+                                    message = error
+                                }
+                            }
+                        },
+                        enabled = !busy && secret.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.accent,
+                            contentColor = colors.onAccent,
+                        ),
+                    ) { Text("Unlock") }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    TextButton(
+                        onClick = {
+                            useRecovery = !useRecovery
+                            secret = ""
+                            message = null
+                        },
+                    ) {
+                        Text(
+                            if (useRecovery) "Use passphrase" else "Use recovery key",
+                            color = colors.accent,
+                        )
+                    }
+                }
+                message?.let {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(it, style = MaterialTheme.typography.labelMedium, color = colors.danger)
+                }
+            }
+        } else {
+            SettingsCard("Vault") {
+                Text(
+                    text = "Locking now forgets the key until you unlock again. Removing the lock permanently decrypts everything.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.faint,
+                    lineHeight = 18.sp,
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = {
+                            busy = true
+                            message = null
+                            scope.launch {
+                                val error = onLockNow()
+                                busy = false
+                                message = error
+                            }
+                        },
+                        enabled = !busy,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.accent,
+                            contentColor = colors.onAccent,
+                        ),
+                    ) { Text("Lock now") }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    TextButton(
+                        onClick = { confirmRemove = true },
+                        enabled = !busy,
+                    ) { Text("Remove lock", color = colors.danger) }
+                }
+                message?.let {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(it, style = MaterialTheme.typography.labelMedium, color = colors.danger)
+                }
+            }
+        }
+    }
+
+    if (confirmRemove) {
+        AlertDialog(
+            onDismissRequest = { confirmRemove = false },
+            title = { Text("Remove lock?") },
+            text = {
+                Text("All locked folders and projects are decrypted and become visible again. This is one undo step.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRemove = false
+                    busy = true
+                    message = null
+                    scope.launch {
+                        val error = onRemoveLock()
+                        busy = false
+                        message = error
+                    }
+                }) { Text("Remove lock", color = colors.danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRemove = false }) { Text("Cancel", color = colors.faint) }
+            },
+            containerColor = colors.sheet,
+        )
+    }
 }
 
 @Composable
