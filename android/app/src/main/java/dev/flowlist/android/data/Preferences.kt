@@ -83,6 +83,9 @@ data class AppPreferences(
     /// Per-device cleanup rules: move archived projects / old completed tasks to Trash.
     val cleanupProjectsDays: Int? = null,
     val cleanupTasksDays: Int? = null,
+    /// Note editor text size in sp, and coloured Markdown headings/lists/code.
+    val noteTextSize: Int = 15,
+    val noteColors: Boolean = true,
 ) {
     fun sortFor(view: String): String = viewSorts[view] ?: sortBy
 
@@ -203,6 +206,8 @@ class PreferencesStore(context: Context) {
             perspectiveTabs = perspectiveTabs,
             cleanupProjectsDays = prefs.getInt("cleanup_projects_days", 0).takeIf { it > 0 },
             cleanupTasksDays = prefs.getInt("cleanup_tasks_days", 0).takeIf { it > 0 },
+            noteTextSize = prefs.getInt("note_text_size", 15).coerceIn(12, 22),
+            noteColors = prefs.getBoolean("note_colors", true),
         )
     }
 
@@ -261,6 +266,8 @@ class PreferencesStore(context: Context) {
             )
             .putInt("cleanup_projects_days", value.cleanupProjectsDays ?: 0)
             .putInt("cleanup_tasks_days", value.cleanupTasksDays ?: 0)
+            .putInt("note_text_size", value.noteTextSize.coerceIn(12, 22))
+            .putBoolean("note_colors", value.noteColors)
             .apply()
     }
 }

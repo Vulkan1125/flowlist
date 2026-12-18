@@ -131,6 +131,9 @@ fun ProjectEditorSheet(
     settings: SettingsDto = SettingsDto(),
     weekStartsMonday: Boolean = true,
     defaultTimeMinutes: Int = 9 * 60,
+    noteTextSize: Int = 15,
+    noteColors: Boolean = true,
+    onNoteTextSizeChange: ((Int) -> Unit)? = null,
     onUploadAttachment: suspend (Uri) -> String?,
     defaultReviewDays: Int = 7,
     onDismiss: () -> Unit,
@@ -411,6 +414,9 @@ fun ProjectEditorSheet(
                 editing = noteEditing,
                 onEditingChange = { noteEditing = it },
                 placeholder = "Anything worth keeping…",
+                textSize = noteTextSize,
+                onTextSizeChange = onNoteTextSizeChange,
+                colored = noteColors,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 18.dp),

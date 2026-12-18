@@ -953,6 +953,25 @@ private fun TaskSettings(preferences: AppPreferences, onChange: (AppPreferences)
         }
     }
     Spacer(modifier = Modifier.height(14.dp))
+    SettingsCard("Notes") {
+        SmallLabel("Note text size")
+        ChoiceRow {
+            listOf(13, 15, 17, 19).forEach { size ->
+                Pill("${size}pt", preferences.noteTextSize == size) {
+                    onChange(preferences.copy(noteTextSize = size))
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        ToggleRow(
+            title = "Colored Markdown",
+            detail = "Color note headings, list markers and inline code",
+            checked = preferences.noteColors,
+        ) {
+            onChange(preferences.copy(noteColors = it))
+        }
+    }
+    Spacer(modifier = Modifier.height(14.dp))
     SettingsCard("Interaction") {
         ToggleRow("Haptics", "A tick on completion, drag and swipe actions", preferences.haptics) {
             onChange(preferences.copy(haptics = it))

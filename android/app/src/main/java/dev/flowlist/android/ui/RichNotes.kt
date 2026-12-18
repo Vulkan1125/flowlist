@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -348,7 +349,9 @@ private fun numberedLabel(number: Int, level: Int): String = when (level) {
 private fun renderInlines(
     inlines: List<RichInline>,
     colors: FlowColors,
-): AnnotatedString = remember(inlines, colors) {
+    colored: Boolean,
+    dark: Boolean,
+): AnnotatedString = remember(inlines, colors, colored, dark) {
     buildAnnotatedString {
         inlines.forEach { inline ->
             val style = inline.style
@@ -362,7 +365,11 @@ private fun renderInlines(
                     fontStyle = if (style.italic) FontStyle.Italic else null,
                     textDecoration = if (decorations.isEmpty()) null else TextDecoration.combine(decorations),
                     fontFamily = if (style.code) FontFamily.Monospace else null,
-                    color = if (style.code) colors.accent else Color.Unspecified,
+                    color = if (style.code && colored) {
+                        if (dark) Color(0xFFD2A8FF) else Color(0xFF8250DF)
+                    } else {
+                        Color.Unspecified
+                    },
                     background = if (style.code) colors.accent.copy(alpha = 0.10f) else Color.Unspecified,
                 ),
             ) {
@@ -381,8 +388,10 @@ fun RichNotes(
     color: Color = flow.ink,
     baseSize: TextUnit = 15.sp,
     baseLineHeight: TextUnit = 22.sp,
+    colored: Boolean = true,
 ) {
     val colors = flow
+    val dark = colors.background.luminance() < 0.5f
     val blocks = remember(notes) { parseRichNotes(notes) }
     val paragraphStyle = TextStyle(fontSize = baseSize, lineHeight = baseLineHeight, color = color)
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -391,7 +400,7 @@ fun RichNotes(
                 RichBlock.Blank -> Spacer(modifier = Modifier.height(4.dp))
                 RichBlock.Rule -> Hairline(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
                 is RichBlock.Paragraph -> Text(
-                    text = renderInlines(block.inlines, colors),
+                    text = renderInlines(block.inlines, colors, colored, dark),
                     style = paragraphStyle,
                 )
                 is RichBlock.Heading -> {
@@ -400,13 +409,22 @@ fun RichNotes(
                         2 -> (baseSize.value + 3f).sp to (baseLineHeight.value + 3f).sp
                         else -> (baseSize.value + 1f).sp to (baseLineHeight.value + 1f).sp
                     }
+                    val headingColor = if (colored) {
+                        when (block.level) {
+                            1 -> if (dark) Color(0xFF79B8FF) else Color(0xFF1F6FEB)
+                            2 -> if (dark) Color(0xFF7EE787) else Color(0xFF1A7F37)
+                            else -> if (dark) Color(0xFFE3B341) else Color(0xFF9A6700)
+                        }
+                    } else {
+                        color
+                    }
                     Text(
-                        text = renderInlines(block.inlines, colors),
+                        text = renderInlines(block.inlines, colors, colored, dark),
                         style = TextStyle(
                             fontSize = size,
                             lineHeight = lineHeight,
                             fontWeight = FontWeight.Bold,
-                            color = colors.ink,
+                            color = headingColor,
                         ),
                         modifier = Modifier.padding(top = 4.dp),
                     )
@@ -417,6 +435,8 @@ fun RichNotes(
                     inlines = block.inlines,
                     colors = colors,
                     style = paragraphStyle,
+                    colored = colored,
+                    dark = dark,
                 )
                 is RichBlock.Numbered -> RichListRow(
                     marker = numberedLabel(block.number, block.level),
@@ -424,6 +444,8 @@ fun RichNotes(
                     inlines = block.inlines,
                     colors = colors,
                     style = paragraphStyle,
+                    colored = colored,
+                    dark = dark,
                 )
                 is RichBlock.Quote -> Row(
                     modifier = Modifier
@@ -435,11 +457,17 @@ fun RichNotes(
                         modifier = Modifier
                             .width(2.dp)
                             .fillMaxHeight()
-                            .background(colors.accent.copy(alpha = 0.7f)),
+                            .background(
+                                if (colored) {
+                                    colors.accent.copy(alpha = 0.7f)
+                                } else {
+                                    colors.faint.copy(alpha = 0.5f)
+                                },
+                            ),
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = renderInlines(block.inlines, colors),
+                        text = renderInlines(block.inlines, colors, colored, dark),
                         style = paragraphStyle.copy(color = colors.faint),
                         modifier = Modifier.weight(1f),
                     )
@@ -457,6 +485,8 @@ private fun RichListRow(
     inlines: List<RichInline>,
     colors: FlowColors,
     style: TextStyle,
+    colored: Boolean,
+    dark: Boolean,
 ) {
     Row(
         modifier = Modifier
@@ -466,13 +496,19 @@ private fun RichListRow(
     ) {
         Text(
             text = marker,
-            style = style.copy(color = colors.faint),
+            style = style.copy(
+                color = if (colored) {
+                    if (dark) Color(0xFFD2A8FF) else Color(0xFF8250DF)
+                } else {
+                    colors.faint
+                },
+            ),
             textAlign = TextAlign.End,
             modifier = Modifier.width(24.dp),
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
-            text = renderInlines(inlines, colors),
+            text = renderInlines(inlines, colors, colored, dark),
             style = style,
             modifier = Modifier.weight(1f),
         )

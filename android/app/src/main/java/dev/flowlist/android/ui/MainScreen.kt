@@ -1343,6 +1343,7 @@ fun MainScreen(
                         }
                     },
                     onReview = { scope.launch { repository.reviewProject(activeProject) } },
+                    noteColors = preferences.noteColors,
                     onAddHeading = {
                         headingEditor = HeadingEditTarget(activeProject.id, null, "")
                     },
@@ -1719,6 +1720,13 @@ fun MainScreen(
                 pending = taskView.id in state.pending,
                 weekStartsMonday = preferences.weekStartsMonday,
                 defaultTimeMinutes = preferences.defaultTimeMinutes,
+                noteTextSize = preferences.noteTextSize,
+                noteColors = preferences.noteColors,
+                onNoteTextSizeChange = { size ->
+                    onPreferencesChange(
+                        preferences.copy(noteTextSize = size.coerceIn(12, 22)),
+                    )
+                },
                 onDismiss = { detail = null },
                 onSave = { edit ->
                     detail = null
@@ -1869,6 +1877,7 @@ fun MainScreen(
         }
         DueNowDialog(
             tasks = dueNowTasks,
+            noteColors = preferences.noteColors,
             onDismiss = { dueNowIds = emptyList() },
             onToggle = { task -> complete(task, !task.completed) },
         )
@@ -2026,6 +2035,13 @@ fun MainScreen(
             settings = snapshot?.db?.settings ?: dev.flowlist.android.data.SettingsDto(),
             weekStartsMonday = preferences.weekStartsMonday,
             defaultTimeMinutes = preferences.defaultTimeMinutes,
+            noteTextSize = preferences.noteTextSize,
+            noteColors = preferences.noteColors,
+            onNoteTextSizeChange = { size ->
+                onPreferencesChange(
+                    preferences.copy(noteTextSize = size.coerceIn(12, 22)),
+                )
+            },
             onUploadAttachment = { uri -> repository.uploadSharedFile(uri) },
             defaultReviewDays = snapshot?.db?.settings?.defaultReviewDays ?: 7,
             onDismiss = { projectEditor = null },
@@ -4860,6 +4876,7 @@ private fun ProjectPage(
     onStatus: () -> Unit,
     onKind: () -> Unit,
     onReview: () -> Unit,
+    noteColors: Boolean = true,
     onAddHeading: () -> Unit,
     onRenameHeading: (ProjectHeadingDto) -> Unit,
     onDeleteHeading: (ProjectHeadingDto) -> Unit,
@@ -5021,6 +5038,7 @@ private fun ProjectPage(
                     color = colors.ink,
                     baseSize = 13.sp,
                     baseLineHeight = 19.sp,
+                    colored = noteColors,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 8.dp),
@@ -5373,6 +5391,7 @@ private fun ProjectToggle(
 @Composable
 private fun DueNowDialog(
     tasks: List<TaskView>,
+    noteColors: Boolean = true,
     onDismiss: () -> Unit,
     onToggle: (TaskView) -> Unit,
 ) {
@@ -5444,6 +5463,7 @@ private fun DueNowDialog(
             if (selected != null) {
                 DueNowDetail(
                     task = selected,
+                    noteColors = noteColors,
                     modifier = Modifier.weight(1f),
                     onToggle = { onToggle(selected) },
                 )
@@ -5478,7 +5498,12 @@ private fun DueNowDialog(
 }
 
 @Composable
-private fun DueNowDetail(task: TaskView, modifier: Modifier = Modifier, onToggle: () -> Unit) {
+private fun DueNowDetail(
+    task: TaskView,
+    noteColors: Boolean = true,
+    modifier: Modifier = Modifier,
+    onToggle: () -> Unit,
+) {
     val colors = flow
     Column(
         modifier = modifier
@@ -5518,6 +5543,7 @@ private fun DueNowDetail(task: TaskView, modifier: Modifier = Modifier, onToggle
             RichNotes(
                 notes = task.notes,
                 color = colors.ink,
+                colored = noteColors,
                 modifier = Modifier.fillMaxWidth(),
             )
         }

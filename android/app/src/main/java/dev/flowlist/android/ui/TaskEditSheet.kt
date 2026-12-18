@@ -156,6 +156,9 @@ fun TaskEditSheet(
     pending: Boolean,
     weekStartsMonday: Boolean = true,
     defaultTimeMinutes: Int = 9 * 60,
+    noteTextSize: Int = 15,
+    noteColors: Boolean = true,
+    onNoteTextSizeChange: ((Int) -> Unit)? = null,
     onDismiss: () -> Unit,
     onSave: (TaskEdit) -> Unit,
     onCreateProject: (String) -> Unit,
@@ -463,6 +466,9 @@ fun TaskEditSheet(
                 onValueChange = { notes = it },
                 editing = noteEditing,
                 onEditingChange = { noteEditing = it },
+                textSize = noteTextSize,
+                onTextSizeChange = onNoteTextSizeChange,
+                colored = noteColors,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 10.dp),
