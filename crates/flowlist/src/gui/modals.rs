@@ -9857,122 +9857,116 @@ impl FlowlistApp {
                 ),
         );
 
+        let effective_palette = app_icon::resolve_palette(
+            self.app_icon_color,
+            selected.slug(),
+            appearance == Appearance::Dark,
+        );
         let auto_palette =
             app_icon::palette_for_theme(selected.slug(), appearance == Appearance::Dark);
-        let shape_preview_palette = if appearance == Appearance::Dark {
-            IconPalette::Ink
-        } else {
-            IconPalette::Paper
-        };
         let swatch_shape = self.app_icon;
         let color_caption = if self.app_icon_color == AppIconColor::Theme {
             format!("Following {} · {}", selected.label(), appearance.label())
         } else {
             format!("Manual · {}", self.app_icon_color.label())
         };
-        let mut shape_rows = div().flex().flex_col().gap_2();
-        for chunk in AppIcon::ALL.chunks(5) {
-            let mut row = div().flex().gap_2().items_start();
-            for &icon in chunk {
-                let is_selected = self.app_icon == icon;
-                row = row.child(
-                    div()
-                        .id(gpui::ElementId::Name(
-                            format!("dock-icon-{}", icon.slug()).into(),
-                        ))
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap_1()
-                        .w(px(74.))
-                        .cursor_pointer()
-                        .hover(|style| style.opacity(0.9))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.app_icon = icon;
-                            this.save_session();
-                            this.toast = Some(format!("{} Dock icon", icon.label()));
-                            cx.notify();
-                        }))
-                        .child(
-                            div()
-                                .size(px(46.))
-                                .rounded_md()
-                                .border_2()
-                                .border_color(if is_selected {
-                                    theme.accent
-                                } else {
-                                    gpui::transparent_black()
-                                })
-                                .child(
-                                    gpui::img(dock_icon_image(icon, shape_preview_palette))
-                                        .size(px(46.)),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(if is_selected {
-                                    theme.text
-                                } else {
-                                    theme.text_faint
-                                })
-                                .child(icon.short_label()),
-                        ),
-                );
-            }
-            shape_rows = shape_rows.child(row);
+        let mut shape_row = div().flex().gap_2().items_start();
+        for &icon in &AppIcon::ALL {
+            let is_selected = self.app_icon == icon;
+            shape_row = shape_row.child(
+                div()
+                    .id(gpui::ElementId::Name(
+                        format!("dock-icon-{}", icon.slug()).into(),
+                    ))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_1()
+                    .w(px(68.))
+                    .cursor_pointer()
+                    .hover(|style| style.opacity(0.9))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.app_icon = icon;
+                        this.save_session();
+                        this.toast = Some(format!("{} Dock icon", icon.label()));
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .size(px(46.))
+                            .rounded_md()
+                            .border_2()
+                            .border_color(if is_selected {
+                                theme.accent
+                            } else {
+                                gpui::transparent_black()
+                            })
+                            .child(
+                                gpui::img(dock_icon_image(icon, effective_palette)).size(px(46.)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(if is_selected {
+                                theme.text
+                            } else {
+                                theme.text_faint
+                            })
+                            .child(icon.short_label()),
+                    ),
+            );
         }
-        let mut color_rows = div().flex().flex_col().gap_2();
-        for chunk in AppIconColor::ALL.chunks(4) {
-            let mut row = div().flex().gap_2().items_start();
-            for &color in chunk {
-                let is_selected = self.app_icon_color == color;
-                let palette = color.tone().unwrap_or(auto_palette);
-                row = row.child(
-                    div()
-                        .id(gpui::ElementId::Name(
-                            format!("dock-icon-color-{}", color.slug()).into(),
-                        ))
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap_1()
-                        .w(px(74.))
-                        .cursor_pointer()
-                        .hover(|style| style.opacity(0.9))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.app_icon_color = color;
-                            this.save_session();
-                            this.toast = Some(format!("{} Dock icon colour", color.label()));
-                            cx.notify();
-                        }))
-                        .child(
-                            div()
-                                .size(px(40.))
-                                .rounded_md()
-                                .border_2()
-                                .border_color(if is_selected {
-                                    theme.accent
-                                } else {
-                                    gpui::transparent_black()
-                                })
-                                .child(
-                                    gpui::img(dock_icon_image(swatch_shape, palette)).size(px(40.)),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(if is_selected {
-                                    theme.text
-                                } else {
-                                    theme.text_faint
-                                })
-                                .child(color.label()),
-                        ),
-                );
-            }
-            color_rows = color_rows.child(row);
+        let mut color_row = div().flex().gap_2().items_start();
+        for &color in &AppIconColor::ALL {
+            let is_selected = self.app_icon_color == color;
+            let palette = color.tone().unwrap_or(auto_palette);
+            let (top, bottom) = palette.swatch();
+            color_row = color_row.child(
+                div()
+                    .id(gpui::ElementId::Name(
+                        format!("dock-icon-color-{}", color.slug()).into(),
+                    ))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_1()
+                    .w(px(68.))
+                    .cursor_pointer()
+                    .hover(|style| style.opacity(0.9))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.app_icon_color = color;
+                        this.save_session();
+                        this.toast = Some(format!("{} Dock icon colour", color.label()));
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .size(px(32.))
+                            .rounded_md()
+                            .border_2()
+                            .border_color(if is_selected {
+                                theme.accent
+                            } else {
+                                theme.border_soft
+                            })
+                            .bg(gpui::linear_gradient(
+                                180.,
+                                gpui::linear_color_stop(gpui::rgb(top), 0.),
+                                gpui::linear_color_stop(gpui::rgb(bottom), 1.),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(if is_selected {
+                                theme.text
+                            } else {
+                                theme.text_faint
+                            })
+                            .child(color.label()),
+                    ),
+            );
         }
         let icon_card = self.settings_card(
             "Dock icon",
@@ -9980,12 +9974,61 @@ impl FlowlistApp {
             div()
                 .flex()
                 .flex_col()
-                .gap_2()
-                .child(div().text_xs().text_color(theme.text_faint).child("SHAPE"))
-                .child(shape_rows)
-                .child(div().text_xs().text_color(theme.text_faint).child("COLOUR"))
-                .child(color_rows)
-                .child(div().text_xs().text_color(theme.text_faint).child(color_caption)),
+                .gap_3()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .child(
+                            div()
+                                .size(px(58.))
+                                .rounded_md()
+                                .child(
+                                    gpui::img(dock_icon_image(swatch_shape, effective_palette))
+                                        .size(px(58.)),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .text_color(theme.text)
+                                        .child(format!(
+                                            "{} · {}",
+                                            self.app_icon.label(),
+                                            self.app_icon_color.label()
+                                        )),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.text_faint)
+                                        .child(color_caption),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(div().text_xs().text_color(theme.text_faint).child("SHAPE"))
+                        .child(shape_row),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(div().text_xs().text_color(theme.text_faint).child("COLOUR"))
+                        .child(color_row),
+                ),
         );
 
         // Language applies immediately (unlike the theme preview) because

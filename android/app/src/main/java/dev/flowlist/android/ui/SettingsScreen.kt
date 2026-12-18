@@ -811,7 +811,6 @@ private fun AppearanceSettings(
                 fontWeight = FontWeight.SemiBold,
                 color = colors.faint,
             )
-            val shapePreviewTone = if (darkAppearance) IconTone.Ink else IconTone.Paper
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 IconShape.entries.chunked(3).forEach { rowShapes ->
                     Row(
@@ -832,7 +831,7 @@ private fun AppearanceSettings(
                                 },
                                 modifier = Modifier.weight(1f),
                             ) {
-                                IconTilePreview(shape = shape, tone = shapePreviewTone, size = 54.dp)
+                                IconTilePreview(shape = shape, tone = previewTone, size = 54.dp)
                             }
                         }
                         repeat(3 - rowShapes.size) { Spacer(modifier = Modifier.weight(1f)) }
@@ -867,7 +866,7 @@ private fun AppearanceSettings(
                                 },
                                 modifier = Modifier.weight(1f),
                             ) {
-                                IconTilePreview(shape = iconShape, tone = tone, size = 46.dp)
+                                ColorSwatchPreview(tone = tone, size = 46.dp)
                             }
                         }
                         repeat(4 - rowColors.size) { Spacer(modifier = Modifier.weight(1f)) }
@@ -3059,6 +3058,23 @@ private fun IconPickerItem(
             maxLines = 2,
         )
     }
+}
+
+@Composable
+private fun ColorSwatchPreview(
+    tone: IconTone,
+    size: androidx.compose.ui.unit.Dp,
+) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(15.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(tone.bgTop), Color(tone.bgBottom)),
+                ),
+            ),
+    )
 }
 
 @Composable
