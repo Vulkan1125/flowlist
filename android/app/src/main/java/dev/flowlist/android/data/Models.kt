@@ -297,6 +297,7 @@ data class TaskEdit(
     val title: String,
     val notes: String,
     val project: String?,
+    val heading: String? = null,
     val due: StampDto?,
     val defer: StampDto?,
     val planned: StampDto?,

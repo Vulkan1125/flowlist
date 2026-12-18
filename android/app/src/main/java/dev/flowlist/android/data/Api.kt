@@ -818,6 +818,61 @@ fun setTaskStepModeCommand(
     )
 }
 
+fun createHeadingCommand(projectId: String, title: String): JsonObject = buildJsonObject {
+    put(
+        "create_heading",
+        buildJsonObject {
+            put("project", projectId)
+            put("title", title)
+        },
+    )
+}
+
+fun renameHeadingCommand(projectId: String, headingId: String, title: String): JsonObject =
+    buildJsonObject {
+        put(
+            "rename_heading",
+            buildJsonObject {
+                put("project", projectId)
+                put("heading", headingId)
+                put("title", title)
+            },
+        )
+    }
+
+fun deleteHeadingCommand(projectId: String, headingId: String): JsonObject =
+    buildJsonObject {
+        put(
+            "delete_heading",
+            buildJsonObject {
+                put("project", projectId)
+                put("heading", headingId)
+            },
+        )
+    }
+
+fun moveHeadingCommand(projectId: String, headingId: String, before: String?): JsonObject =
+    buildJsonObject {
+        put(
+            "move_heading",
+            buildJsonObject {
+                put("project", projectId)
+                put("heading", headingId)
+                put("before", before?.let { JsonPrimitive(it) } ?: JsonNull)
+            },
+        )
+    }
+
+fun setTaskHeadingCommand(taskId: String, heading: String?): JsonObject = buildJsonObject {
+    put(
+        "set_task_heading",
+        buildJsonObject {
+            put("id", taskId)
+            put("heading", heading?.let { JsonPrimitive(it) } ?: JsonNull)
+        },
+    )
+}
+
 fun savePerspectiveCommand(
     id: String,
     name: String,

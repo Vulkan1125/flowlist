@@ -1188,6 +1188,7 @@ class Repository(context: Context) {
             title = edit.title,
             notes = edit.notes,
             project = edit.project,
+            heading = edit.heading,
             due = edit.due,
             defer = edit.defer,
             planned = edit.planned,
@@ -1255,6 +1256,15 @@ class Repository(context: Context) {
                 label = edit.title,
             ),
         )
+        if (edit.heading != task.heading || edit.project != task.project) {
+            enqueue(
+                PendingOp(
+                    id = "op_${UUID.randomUUID()}",
+                    command = setTaskHeadingCommand(task.id, edit.heading),
+                    label = "Move “${edit.title}” to a heading",
+                ),
+            )
+        }
         if (task.stepsOneOff != edit.stepsOneOff) {
             enqueue(
                 PendingOp(
@@ -1689,6 +1699,30 @@ class Repository(context: Context) {
             ),
         )
         sync()
+    }
+
+    suspend fun createHeading(projectId: String, title: String) {
+        val trimmed = title.trim()
+        if (trimmed.isEmpty()) return
+        send(createHeadingCommand(projectId, trimmed), "Add heading “$trimmed”")
+    }
+
+    suspend fun renameHeading(projectId: String, headingId: String, title: String) {
+        val trimmed = title.trim()
+        if (trimmed.isEmpty()) return
+        send(renameHeadingCommand(projectId, headingId, trimmed), "Rename heading “$trimmed”")
+    }
+
+    suspend fun deleteHeading(projectId: String, headingId: String) {
+        send(deleteHeadingCommand(projectId, headingId), "Delete heading")
+    }
+
+    suspend fun moveHeading(projectId: String, headingId: String, before: String?) {
+        send(moveHeadingCommand(projectId, headingId, before), "Reorder heading")
+    }
+
+    suspend fun setTaskHeading(taskId: String, heading: String?) {
+        send(setTaskHeadingCommand(taskId, heading), "Move task to heading")
     }
 
     suspend fun reviewProject(project: ProjectDto) {

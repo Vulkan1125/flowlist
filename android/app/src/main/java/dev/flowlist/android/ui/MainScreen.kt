@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -172,6 +173,7 @@ import dev.flowlist.android.data.priorityGroups
 import dev.flowlist.android.data.FolderDto
 import dev.flowlist.android.data.PerspectiveDto
 import dev.flowlist.android.data.ProjectDto
+import dev.flowlist.android.data.ProjectHeadingDto
 import dev.flowlist.android.data.Repository
 import dev.flowlist.android.data.SharedPayload
 import dev.flowlist.android.data.SyncChoice
@@ -406,6 +408,7 @@ fun MainScreen(
     var moreView by remember { mutableStateOf<MoreView?>(null) }
     var settingsSection by rememberSaveable { mutableStateOf<String?>(null) }
     var projectEditor by remember { mutableStateOf<ProjectEditorTarget?>(null) }
+    var headingEditor by remember { mutableStateOf<HeadingEditTarget?>(null) }
     var folderEditor by remember { mutableStateOf<FolderEditorTarget?>(null) }
     var tagEditor by remember { mutableStateOf<TagEditorTarget?>(null) }
     var perspectiveEditor by remember { mutableStateOf<PerspectiveEditorTarget?>(null) }
@@ -1340,6 +1343,32 @@ fun MainScreen(
                         }
                     },
                     onReview = { scope.launch { repository.reviewProject(activeProject) } },
+                    onAddHeading = {
+                        headingEditor = HeadingEditTarget(activeProject.id, null, "")
+                    },
+                    onRenameHeading = { heading ->
+                        headingEditor = HeadingEditTarget(
+                            activeProject.id,
+                            heading,
+                            heading.title,
+                        )
+                    },
+                    onDeleteHeading = { heading ->
+                        scope.launch {
+                            repository.deleteHeading(activeProject.id, heading.id)
+                            toasts.show(
+                                message = "Heading “${heading.title}” deleted",
+                                actionLabel = "Undo",
+                                duration = SnackbarDuration.Long,
+                                onAction = { scope.launch { repository.undo() } },
+                            )
+                        }
+                    },
+                    onMoveHeading = { heading, before ->
+                        scope.launch {
+                            repository.moveHeading(activeProject.id, heading.id, before)
+                        }
+                    },
                 )
             } else if (activeSaved != null) {
                 SavedPerspectiveView(
@@ -1947,6 +1976,31 @@ fun MainScreen(
                             duration = SnackbarDuration.Long,
                             onAction = { repository.undo() },
                         )
+                    }
+                }
+            },
+        )
+    }
+
+    headingEditor?.let { target ->
+        HeadingPromptDialog(
+            initial = target.title,
+            isEdit = target.heading != null,
+            onDismiss = { headingEditor = null },
+            onSave = { title ->
+                val edit = target
+                headingEditor = null
+                scope.launch {
+                    if (edit.heading == null) {
+                        repository.createHeading(edit.projectId, title)
+                        toasts.show(
+                            message = "Heading “${title.trim()}” added",
+                            actionLabel = "Undo",
+                            duration = SnackbarDuration.Long,
+                            onAction = { scope.launch { repository.undo() } },
+                        )
+                    } else {
+                        repository.renameHeading(edit.projectId, edit.heading.id, title)
                     }
                 }
             },
@@ -4380,6 +4434,48 @@ private data class ConfirmRequest(
     val action: () -> Unit,
 )
 
+private data class HeadingEditTarget(
+    val projectId: String,
+    val heading: ProjectHeadingDto?,
+    val title: String,
+)
+
+@Composable
+private fun HeadingPromptDialog(
+    initial: String,
+    isEdit: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    val colors = flow
+    var value by remember(initial) { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (isEdit) "Rename heading" else "New heading") },
+        text = {
+            OutlinedTextField(
+                value = value,
+                onValueChange = { value = it },
+                placeholder = { Text("Heading name", color = colors.faint) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(value) },
+                enabled = value.isNotBlank(),
+            ) {
+                Text(if (isEdit) "Save" else "Add", color = colors.accent)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = colors.faint) }
+        },
+        containerColor = colors.sheet,
+    )
+}
+
 private sealed interface BrowseEntry {
     data class Folder(val folder: FolderDto, val depth: Int) : BrowseEntry
     data class Project(val project: ProjectDto, val depth: Int) : BrowseEntry
@@ -4754,6 +4850,10 @@ private fun ProjectPage(
     onStatus: () -> Unit,
     onKind: () -> Unit,
     onReview: () -> Unit,
+    onAddHeading: () -> Unit,
+    onRenameHeading: (ProjectHeadingDto) -> Unit,
+    onDeleteHeading: (ProjectHeadingDto) -> Unit,
+    onMoveHeading: (ProjectHeadingDto, String?) -> Unit,
 ) {
     val colors = flow
     val total = remember(db, project.id) {
@@ -4937,6 +5037,7 @@ private fun ProjectPage(
         ) {
             ProjectToggle("Completed", showCompleted, onToggleCompleted)
             ProjectToggle("Available", availableOnly, onToggleAvailable)
+            ProjectChip("Add heading", onClick = onAddHeading)
         }
         val emptyText = when {
             roots.isEmpty() && completedRoots > 0 -> "All caught up."
@@ -4954,17 +5055,43 @@ private fun ProjectPage(
                     if (heading != null) {
                         val expanded = heading.id !in collapsedHeadings
                         item(key = "project-heading-${heading.id}") {
+                            val headingIndex = project.headings.indexOfFirst { it.id == heading.id }
                             ProjectHeadingRow(
                                 title = heading.title,
                                 expanded = expanded,
                                 count = section.tasks.size,
-                            ) {
-                                collapsedKey = if (heading.id in collapsedHeadings) {
-                                    (collapsedHeadings - heading.id).joinToString(",")
+                                onToggle = {
+                                    collapsedKey = if (heading.id in collapsedHeadings) {
+                                        (collapsedHeadings - heading.id).joinToString(",")
+                                    } else {
+                                        (collapsedHeadings + heading.id).joinToString(",")
+                                    }
+                                },
+                                onRename = { onRenameHeading(heading) },
+                                onDelete = { onDeleteHeading(heading) },
+                                onMoveUp = if (headingIndex > 0) {
+                                    {
+                                        onMoveHeading(
+                                            heading,
+                                            project.headings[headingIndex - 1].id,
+                                        )
+                                    }
                                 } else {
-                                    (collapsedHeadings + heading.id).joinToString(",")
-                                }
-                            }
+                                    null
+                                },
+                                onMoveDown = if (
+                                    headingIndex >= 0 && headingIndex < project.headings.lastIndex
+                                ) {
+                                    {
+                                        onMoveHeading(
+                                            heading,
+                                            project.headings.getOrNull(headingIndex + 2)?.id,
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                            )
                         }
                         if (expanded) {
                             items(section.tasks, key = { "project-task-${it.id}" }) { task ->
@@ -5067,8 +5194,13 @@ private fun ProjectHeadingRow(
     expanded: Boolean,
     count: Int,
     onToggle: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
+    onMoveUp: (() -> Unit)?,
+    onMoveDown: (() -> Unit)?,
 ) {
     val colors = flow
+    var menu by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -5078,7 +5210,7 @@ private fun ProjectHeadingRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onToggle)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
@@ -5111,6 +5243,53 @@ private fun ProjectHeadingRow(
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.faint,
                 )
+            }
+            Box {
+                IconButton(onClick = { menu = true }, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "Heading actions",
+                        tint = colors.faint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                DropdownMenu(
+                    expanded = menu,
+                    onDismissRequest = { menu = false },
+                    containerColor = colors.raised,
+                    shape = RoundedCornerShape(18.dp),
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Rename heading", color = colors.ink) },
+                        onClick = {
+                            menu = false
+                            onRename()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Move up", color = colors.ink) },
+                        enabled = onMoveUp != null,
+                        onClick = {
+                            menu = false
+                            onMoveUp?.invoke()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Move down", color = colors.ink) },
+                        enabled = onMoveDown != null,
+                        onClick = {
+                            menu = false
+                            onMoveDown?.invoke()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete heading", color = colors.danger) },
+                        onClick = {
+                            menu = false
+                            onDelete()
+                        },
+                    )
+                }
             }
         }
     }

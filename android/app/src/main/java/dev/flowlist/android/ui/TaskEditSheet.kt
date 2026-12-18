@@ -189,6 +189,15 @@ fun TaskEditSheet(
     var notes by remember(task.id) { mutableStateOf(task.notes) }
     var noteEditing by remember(task.id) { mutableStateOf(false) }
     var project by remember(task.id) { mutableStateOf(task.project) }
+    var heading by remember(task.id) { mutableStateOf(task.heading) }
+    val headingOptions = remember(project, projects) {
+        projects.firstOrNull { it.id == project }?.headings.orEmpty()
+    }
+    LaunchedEffect(project, headingOptions) {
+        if (heading != null && headingOptions.none { it.id == heading }) {
+            heading = null
+        }
+    }
     val singleActionProject = remember(project, projects) {
         projects.firstOrNull { it.id == project }?.kind == "single_actions"
     }
@@ -263,6 +272,7 @@ fun TaskEditSheet(
         val wanted = pendingProjectName ?: return@LaunchedEffect
         projects.firstOrNull { it.name.equals(wanted, ignoreCase = true) }?.let { created ->
             project = created.id
+            heading = null
             pendingProjectName = null
         }
     }
@@ -1116,6 +1126,7 @@ fun TaskEditSheet(
                         text = { Text("Inbox", color = colors.ink) },
                         onClick = {
                             project = null
+                            heading = null
                             projectMenu = false
                         },
                     )
@@ -1124,6 +1135,7 @@ fun TaskEditSheet(
                             text = { Text(item.name, color = colors.ink) },
                             onClick = {
                                 project = item.id
+                                heading = null
                                 projectMenu = false
                             },
                         )
@@ -1147,6 +1159,28 @@ fun TaskEditSheet(
                         },
                     )
                 }
+            }
+
+            if (headingOptions.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                FlowDropdownField(
+                    label = "Heading",
+                    value = headingOptions.firstOrNull { it.id == heading }?.title ?: "No heading",
+                    options = buildList {
+                        add(
+                            FlowDropdownOption(label = "No heading", selected = heading == null) {
+                                heading = null
+                            },
+                        )
+                        headingOptions.forEach { item ->
+                            add(
+                                FlowDropdownOption(label = item.title, selected = heading == item.id) {
+                                    heading = item.id
+                                },
+                            )
+                        }
+                    },
+                )
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -1773,6 +1807,7 @@ fun TaskEditSheet(
                             title = title.trim(),
                             notes = notes,
                             project = project,
+                            heading = heading?.takeIf { id -> headingOptions.any { it.id == id } },
                             due = due,
                             defer = defer,
                             planned = planned,
