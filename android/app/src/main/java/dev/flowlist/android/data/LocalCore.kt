@@ -108,6 +108,23 @@ class LocalApi(val root: String) {
             }))
         }
 
+    suspend fun prepareVault(passphrase: String): String = withContext(Dispatchers.IO) {
+        val value = json.parseToJsonElement(call(buildJsonObject {
+            put("op", "prepare_vault")
+            put("passphrase", passphrase)
+        })).jsonObject
+        value["recovery_key"]?.jsonPrimitive?.contentOrNull
+            ?: throw ApiException("The recovery key could not be created.")
+    }
+
+    suspend fun commitVault(): Snapshot = withContext(Dispatchers.IO) {
+        json.decodeFromString(call(buildJsonObject { put("op", "commit_vault") }))
+    }
+
+    suspend fun cancelVault() = withContext(Dispatchers.IO) {
+        call(buildJsonObject { put("op", "cancel_vault") })
+    }
+
     suspend fun prepareLock(
         kind: String,
         id: String,

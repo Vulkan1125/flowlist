@@ -415,6 +415,7 @@ fun MainScreen(
     var projectEditor by remember { mutableStateOf<ProjectEditorTarget?>(null) }
     var headingEditor by remember { mutableStateOf<HeadingEditTarget?>(null) }
     var vaultLockTarget by remember { mutableStateOf<VaultLockTarget?>(null) }
+    var vaultSetupOpen by remember { mutableStateOf(false) }
     var vaultRecoveryPrompt by remember { mutableStateOf<VaultRecoveryPrompt?>(null) }
     var folderEditor by remember { mutableStateOf<FolderEditorTarget?>(null) }
     var tagEditor by remember { mutableStateOf<TagEditorTarget?>(null) }
@@ -1625,6 +1626,7 @@ fun MainScreen(
                     onVaultUnlockRecovery = { code -> repository.unlockVaultRecovery(code) },
                     onVaultLockNow = { repository.lockVaultNow() },
                     onVaultRemoveLock = { repository.removeVaultLock() },
+                    onVaultSetup = { vaultSetupOpen = true },
                 )
             }
         }
@@ -2079,7 +2081,10 @@ fun MainScreen(
 
     vaultLockTarget?.let { target ->
         VaultPassphraseDialog(
-            target = target,
+            title = "Lock ${target.kind}",
+            name = target.name,
+            intro = "Choose a passphrase for the encrypted vault. You can add a one-time recovery key next.",
+            showNamesOption = true,
             onSubmit = { passphrase, showNames ->
                 repository.prepareVaultLock(target.kind, target.id, passphrase, showNames)
             },
@@ -2090,20 +2095,45 @@ fun MainScreen(
             },
         )
     }
+    if (vaultSetupOpen) {
+        VaultPassphraseDialog(
+            title = "Set up vault",
+            name = null,
+            intro = "Choose a passphrase. Locking folders or projects is then one tap, and a one-time recovery key comes next.",
+            showNamesOption = false,
+            onSubmit = { passphrase, _ -> repository.prepareVaultSetup(passphrase) },
+            onDismiss = { vaultSetupOpen = false },
+            onPrepared = { recoveryKey, _ ->
+                vaultSetupOpen = false
+                vaultRecoveryPrompt = VaultRecoveryPrompt(null, recoveryKey, false)
+            },
+        )
+    }
     vaultRecoveryPrompt?.let { prompt ->
+        val target = prompt.target
         VaultRecoveryDialog(
-            target = prompt.target,
+            target = target,
             recoveryKey = prompt.recoveryKey,
             onCancel = {
                 vaultRecoveryPrompt = null
-                scope.launch { repository.cancelVaultLock() }
+                scope.launch {
+                    if (target == null) repository.cancelVaultSetup() else repository.cancelVaultLock()
+                }
             },
             onConfirm = {
                 vaultRecoveryPrompt = null
                 scope.launch {
-                    val error = repository.commitVaultLock()
+                    val error = if (target == null) {
+                        repository.commitVaultSetup()
+                    } else {
+                        repository.commitVaultLock()
+                    }
                     toasts.show(
-                        message = error ?: "Locked “${prompt.target.name}”",
+                        message = error ?: if (target == null) {
+                            "Vault set up"
+                        } else {
+                            "Locked “${target.name}”"
+                        },
                         duration = SnackbarDuration.Short,
                     )
                 }
@@ -4567,14 +4597,17 @@ private data class VaultLockTarget(
 )
 
 private data class VaultRecoveryPrompt(
-    val target: VaultLockTarget,
+    val target: VaultLockTarget?,
     val recoveryKey: String,
     val showNames: Boolean,
 )
 
 @Composable
 private fun VaultPassphraseDialog(
-    target: VaultLockTarget,
+    title: String,
+    name: String?,
+    intro: String,
+    showNamesOption: Boolean,
     onSubmit: suspend (String, Boolean) -> VaultResult,
     onDismiss: () -> Unit,
     onPrepared: (String, Boolean) -> Unit,
@@ -4588,17 +4621,19 @@ private fun VaultPassphraseDialog(
     var busy by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("Lock ${target.kind}") },
+        title = { Text(title) },
         text = {
             Column {
+                if (name != null) {
+                    Text(
+                        text = name,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.ink,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
                 Text(
-                    text = target.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.ink,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Choose a passphrase for the encrypted vault. You can add a one-time recovery key next.",
+                    text = intro,
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.faint,
                 )
@@ -4620,15 +4655,17 @@ private fun VaultPassphraseDialog(
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(
-                        checked = showNames,
-                        onCheckedChange = { showNames = it },
-                        colors = CheckboxDefaults.colors(checkedColor = colors.accent),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Show locked item names", style = MaterialTheme.typography.bodySmall, color = colors.ink)
+                if (showNamesOption) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = showNames,
+                            onCheckedChange = { showNames = it },
+                            colors = CheckboxDefaults.colors(checkedColor = colors.accent),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Show locked item names", style = MaterialTheme.typography.bodySmall, color = colors.ink)
+                    }
                 }
                 error?.let {
                     Spacer(modifier = Modifier.height(6.dp))
@@ -4669,7 +4706,7 @@ private fun VaultPassphraseDialog(
 
 @Composable
 private fun VaultRecoveryDialog(
-    target: VaultLockTarget,
+    target: VaultLockTarget?,
     recoveryKey: String,
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
@@ -4681,7 +4718,11 @@ private fun VaultRecoveryDialog(
         text = {
             Column {
                 Text(
-                    text = "This one-time key unlocks “${target.name}” if you forget the passphrase. Store it somewhere safe; it will not be shown again.",
+                    text = if (target == null) {
+                        "This one-time key unlocks your vault if you forget the passphrase. Store it somewhere safe; it will not be shown again."
+                    } else {
+                        "This one-time key unlocks “${target.name}” if you forget the passphrase. Store it somewhere safe; it will not be shown again."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.faint,
                 )
@@ -4696,7 +4737,12 @@ private fun VaultRecoveryDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onConfirm) { Text("I saved it — lock", color = colors.accent) }
+            TextButton(onClick = onConfirm) {
+                Text(
+                    if (target == null) "I saved it — finish" else "I saved it — lock",
+                    color = colors.accent,
+                )
+            }
         },
         dismissButton = {
             TextButton(onClick = onCancel) { Text("Cancel", color = colors.faint) }

@@ -4863,6 +4863,44 @@ fn cleanup_plan_respects_age_and_rule_switches() {
 }
 
 #[test]
+fn vault_setup_from_settings_starts_unlocked_and_locks_immediately() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths.clone()).unwrap();
+    let before = std::fs::read_to_string(paths.data()).unwrap();
+
+    let prepared = store.prepare_vault("correct horse battery").unwrap();
+    assert!(!prepared.recovery_key.is_empty());
+    assert!(!store.has_vault());
+    assert_eq!(std::fs::read_to_string(paths.data()).unwrap(), before);
+    store.cancel_prepared_vault();
+    assert!(store.commit_prepared_vault().is_err());
+    assert_eq!(std::fs::read_to_string(paths.data()).unwrap(), before);
+
+    let prepared = store.prepare_vault("correct horse battery").unwrap();
+    store.commit_prepared_vault().unwrap();
+    assert!(store.has_vault());
+    assert!(store.is_unlocked());
+    assert!(store.db().locked.is_empty());
+    assert!(!std::fs::read_to_string(paths.data()).unwrap().contains("correct horse"));
+
+    let project = add_project_in(&mut store, "Secret Project", None);
+    store
+        .lock_item(
+            flowlist_core::ids::ContainerId::Project(project.clone()),
+            None,
+        )
+        .unwrap();
+    assert!(!store.is_unlocked());
+    assert!(!store.db().projects.contains_key(&project));
+    assert!(!std::fs::read_to_string(paths.data())
+        .unwrap()
+        .contains("Secret Project"));
+
+    store.unlock_recovery(&prepared.recovery_key).unwrap();
+    assert!(store.db().projects.contains_key(&project));
+}
+
+#[test]
 fn locked_folder_encrypts_content_and_survives_unlock_edit_and_undo() {
     let (_dir, paths) = setup();
     let mut store = Store::open(paths.clone()).unwrap();

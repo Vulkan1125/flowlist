@@ -58,6 +58,8 @@ pub struct Store {
     /// Key material for a first lock waiting on recovery-key confirmation.
     /// Nothing is written until `commit_prepared_lock`.
     pending_first_lock: Option<PendingFirstLock>,
+    /// Vault setup from Settings, waiting on recovery-key confirmation.
+    pending_vault_setup: Option<PendingVaultSetup>,
     /// Fresh recovery code waiting on confirmation before old recovery keys
     /// are invalidated.
     pending_recovery_code: Option<String>,
@@ -66,6 +68,11 @@ pub struct Store {
 struct PendingFirstLock {
     target: crate::ids::ContainerId,
     show_names: bool,
+    vault: Vault,
+    key: VaultKey,
+}
+
+struct PendingVaultSetup {
     vault: Vault,
     key: VaultKey,
 }
@@ -215,6 +222,7 @@ impl Store {
             warning,
             vault_key: None,
             pending_first_lock: None,
+            pending_vault_setup: None,
             pending_recovery_code: None,
         };
         // The shipped view is called Running tasks now. Rename it before the
@@ -621,6 +629,67 @@ impl Store {
         Ok(PreparedLockOutcome { recovery_key })
     }
 
+    /// Build a vault from Settings before any folder or project is locked.
+    /// Nothing is written until `commit_prepared_vault`; the session starts
+    /// unlocked so the first Lock action needs no passphrase prompt.
+    pub fn prepare_vault(&mut self, passphrase: &str) -> Result<PreparedLockOutcome> {
+        crate::vault::check_passphrase(passphrase)?;
+        let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+        let (disk, _warning) = self.load_latest_locked()?;
+        if disk.vault.is_some() {
+            return Err(Error::invalid("A vault is already set up"));
+        }
+        let (vault, key, recovery) = Vault::setup(passphrase, true)?;
+        let recovery_key =
+            recovery.ok_or_else(|| Error::invalid("Could not create a recovery key"))?;
+        self.pending_vault_setup = Some(PendingVaultSetup { vault, key });
+        Ok(PreparedLockOutcome { recovery_key })
+    }
+
+    pub fn cancel_prepared_vault(&mut self) {
+        self.pending_vault_setup = None;
+    }
+
+    pub fn commit_prepared_vault(&mut self) -> Result<()> {
+        let Some(pending) = self.pending_vault_setup.as_ref() else {
+            return Err(Error::invalid("No vault setup is waiting to finish"));
+        };
+        let vault = pending.vault.clone();
+        let key = pending.key.clone();
+        let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+        let (disk, warning) = self.load_latest_locked()?;
+        if disk.vault.is_some() {
+            return Err(Error::invalid(
+                "The library was locked elsewhere. Close this sheet and try again.",
+            ));
+        }
+        let mut runtime = disk.clone();
+        runtime.vault = Some(vault);
+        runtime.db.touch();
+        runtime.db.validate()?;
+        runtime.revision = disk.revision.saturating_add(1);
+        runtime.updated_at = now();
+        let sealed = Self::seal_with_key(&runtime, Some(&key))?;
+        sealed.db.validate()?;
+        let history = HistoryFile::from_snapshot(
+            "Set up vault",
+            sealed.db.clone(),
+            sealed.vault.clone(),
+            sealed.revision,
+        );
+        persist::save_data_clean(&self.paths, &sealed)?;
+        persist::save_history_clean(&self.paths, &history)?;
+        persist::scrub_plaintext_copies(&self.paths);
+        self.vault_key = Some(key);
+        self.data = runtime;
+        self.history = history;
+        self.last_mtime = mtime(&self.paths.data());
+        self.warning = warning;
+        self.pending_vault_setup = None;
+        Ok(())
+    }
+
+    /// Discard a prepared vault setup if the recovery sheet is cancelled.
     pub fn cancel_prepared_lock(&mut self) {
         self.pending_first_lock = None;
     }

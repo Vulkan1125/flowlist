@@ -111,6 +111,7 @@ pub(super) enum PlaceTarget {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecoveryKeyOrigin {
     FirstLock,
+    VaultSetup,
     Regenerated,
 }
 
@@ -410,6 +411,12 @@ pub enum Modal {
         confirm: TextBuffer,
         first_lock: bool,
         needs_unlock: bool,
+    },
+    /// Create the vault from Settings before any folder or project is
+    /// locked. The session starts unlocked so the first Lock is immediate.
+    VaultSetup {
+        passphrase: TextBuffer,
+        confirm: TextBuffer,
     },
     /// Unlock the vault with a passphrase or the one-time recovery key.
     /// `target` is the locked row that opened the sheet; after unlocking,
@@ -901,6 +908,13 @@ impl Modal {
         }
     }
 
+    pub fn vault_setup() -> Self {
+        Modal::VaultSetup {
+            passphrase: TextBuffer::empty(),
+            confirm: TextBuffer::empty(),
+        }
+    }
+
     pub fn unlock(target: Option<ContainerId>) -> Self {
         Modal::Unlock {
             input: TextBuffer::empty(),
@@ -1123,6 +1137,7 @@ impl Modal {
                 ContainerId::Folder(_) => "Lock folder",
                 ContainerId::Project(_) => "Lock project",
             },
+            Modal::VaultSetup { .. } => "Set up vault",
             Modal::Unlock { .. } => "Unlock",
             Modal::RecoveryKey { .. } => "Recovery key",
             Modal::ChangePassphrase { .. } => "Change passphrase",
@@ -1214,6 +1229,9 @@ impl Modal {
                     "Locked items are removed from views, search and reminders."
                 }
             }
+            Modal::VaultSetup { .. } => {
+                "Choose a passphrase for the vault. Locking folders or projects is then one tap."
+            }
             Modal::Unlock { recovery, .. } => {
                 if *recovery {
                     "Enter the one-time recovery key to unlock."
@@ -1267,6 +1285,7 @@ impl Modal {
             Modal::AttachLink { .. } => "Attach",
             Modal::EmailImport { .. } => "Add task",
             Modal::LockSetup { .. } => "Lock",
+            Modal::VaultSetup { .. } => "Continue",
             Modal::Unlock { .. } => "Unlock",
             Modal::RecoveryKey { .. } => "Done",
             Modal::ChangePassphrase { .. } => "Change",
@@ -1325,6 +1344,7 @@ impl Modal {
                     0
                 }
             }
+            Modal::VaultSetup { .. } => 2,
             Modal::Unlock { .. } => 1,
             Modal::RecoveryKey { .. }
             | Modal::ResetLock
@@ -1450,7 +1470,8 @@ impl Modal {
                 passphrase,
                 confirm,
                 ..
-            } => match index {
+            }
+            | Modal::VaultSetup { passphrase, confirm } => match index {
                 0 => Some(passphrase),
                 1 => Some(confirm),
                 _ => None,
@@ -1590,7 +1611,8 @@ impl Modal {
                 passphrase,
                 confirm,
                 ..
-            } => match index {
+            }
+            | Modal::VaultSetup { passphrase, confirm } => match index {
                 0 => Some(passphrase),
                 1 => Some(confirm),
                 _ => None,
@@ -1711,6 +1733,11 @@ impl Modal {
                 1 if *first_lock => "Confirm passphrase",
                 _ => "",
             },
+            Modal::VaultSetup { .. } => match index {
+                0 => "Passphrase",
+                1 => "Confirm passphrase",
+                _ => "",
+            },
             Modal::Unlock { recovery, .. } => {
                 if index == 0 {
                     if *recovery { "Recovery key" } else { "Passphrase" }
@@ -1733,7 +1760,7 @@ impl Modal {
 
     pub fn secret_field(&self, index: usize) -> bool {
         match self {
-            Modal::LockSetup { .. } => index <= 1,
+            Modal::LockSetup { .. } | Modal::VaultSetup { .. } => index <= 1,
             Modal::Unlock { .. } => index == 0,
             Modal::ChangePassphrase { .. } => index <= 1,
             _ => false,
@@ -1757,7 +1784,7 @@ impl Modal {
             Modal::PriorityScope { .. } => 520.0,
             Modal::Perspective { .. } => 680.0,
             Modal::IconPicker { .. } => 540.0,
-            Modal::LockSetup { .. } => 520.0,
+            Modal::LockSetup { .. } | Modal::VaultSetup { .. } => 520.0,
             Modal::Unlock { .. } | Modal::ChangePassphrase { .. } => 500.0,
             Modal::RecoveryKey { .. } => 560.0,
             Modal::ResetLock | Modal::RemoveLock => 520.0,
@@ -1985,6 +2012,7 @@ impl FlowlistApp {
         let is_vault_modal = matches!(
             modal,
             Modal::LockSetup { .. }
+                | Modal::VaultSetup { .. }
                 | Modal::Unlock { .. }
                 | Modal::RecoveryKey { .. }
                 | Modal::ChangePassphrase { .. }
@@ -1992,7 +2020,9 @@ impl FlowlistApp {
                 | Modal::RemoveLock
         );
         let modal_icon = match modal {
-            Modal::LockSetup { .. } => Some((Icon::Lock, theme.accent)),
+            Modal::LockSetup { .. } | Modal::VaultSetup { .. } => {
+                Some((Icon::Lock, theme.accent))
+            }
             Modal::Unlock { .. } => Some((Icon::LockOpen, theme.accent)),
             Modal::RecoveryKey { .. } => None,
             Modal::ChangePassphrase { .. } => Some((Icon::Key, theme.accent)),
@@ -4105,6 +4135,11 @@ impl FlowlistApp {
                 } => match index {
                     0 if *first_lock || *needs_unlock => "Min. 8 characters",
                     1 if *first_lock => "Repeat passphrase",
+                    _ => "",
+                },
+                Modal::VaultSetup { .. } => match index {
+                    0 => "Min. 8 characters",
+                    1 => "Repeat passphrase",
                     _ => "",
                 },
                 Modal::Unlock { recovery, .. } => {
@@ -13559,7 +13594,17 @@ impl FlowlistApp {
                 div()
                     .text_xs()
                     .text_color(theme.text_faint)
-                    .child("Right-click a folder or project → Lock… to create a vault."),
+                    .child("Set up a passphrase here, or right-click a folder or project → Lock…."),
+            );
+            vault_body = vault_body.child(
+                div()
+                    .on_children_prepainted(self.theme_probe("privacy-setup-vault".to_string()))
+                    .id("privacy-setup-vault")
+                    .cursor_pointer()
+                    .child(widgets::button(theme, "Set up vault…", true))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.open_modal(Modal::vault_setup(), cx);
+                    })),
             );
         } else {
             let status_color = if unlocked { theme.accent } else { theme.text_dim };

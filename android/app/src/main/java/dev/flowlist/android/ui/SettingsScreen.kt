@@ -172,6 +172,7 @@ fun SettingsScreen(
     onVaultUnlockRecovery: suspend (String) -> String?,
     onVaultLockNow: suspend () -> String?,
     onVaultRemoveLock: suspend () -> String?,
+    onVaultSetup: () -> Unit,
 ) {
     val context = LocalContext.current
     val current = SettingsSection.entries.firstOrNull { it.name == section }
@@ -308,6 +309,7 @@ fun SettingsScreen(
                         onUnlockRecovery = onVaultUnlockRecovery,
                         onLockNow = onVaultLockNow,
                         onRemoveLock = onVaultRemoveLock,
+                        onSetup = onVaultSetup,
                     )
                     SettingsSection.About -> AboutSettings(state)
                 }
@@ -2091,6 +2093,7 @@ private fun VaultSettings(
     onUnlockRecovery: suspend (String) -> String?,
     onLockNow: suspend () -> String?,
     onRemoveLock: suspend () -> String?,
+    onSetup: () -> Unit,
 ) {
     val colors = flow
     val scope = rememberCoroutineScope()
@@ -2101,13 +2104,21 @@ private fun VaultSettings(
     var confirmRemove by remember { mutableStateOf(false) }
 
     if (!vault.exists) {
-        SettingsCard("Locked items") {
+        SettingsCard("Vault") {
             Text(
-                text = "No locked folders or projects. Lock a folder or project from its action menu in Library. The first lock asks for a passphrase and shows a one-time recovery key.",
+                text = "Set up a passphrase once, then lock any folder or project from its action menu in Library without being asked again. You get a one-time recovery key.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.faint,
                 lineHeight = 21.sp,
             )
+            Spacer(modifier = Modifier.height(12.dp))
+            Button(
+                onClick = onSetup,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.accent,
+                    contentColor = colors.onAccent,
+                ),
+            ) { Text("Set up vault") }
         }
     } else {
         SettingsCard("Locked items") {

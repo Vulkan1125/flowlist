@@ -71,6 +71,11 @@ enum Request {
         #[serde(default)]
         task_days: Option<u32>,
     },
+    PrepareVault {
+        passphrase: String,
+    },
+    CommitVault,
+    CancelVault,
     PrepareLock {
         kind: String,
         id: String,
@@ -433,6 +438,18 @@ fn handle(request: Request) -> Result<Value, String> {
                 "tasks": plan.tasks,
             }))
         }),
+        Request::PrepareVault { passphrase } => with_state(|state| {
+            let outcome = state.store.prepare_vault(&passphrase).map_err(error_text)?;
+            Ok(json!({ "recovery_key": outcome.recovery_key }))
+        }),
+        Request::CommitVault => with_state(|state| {
+            state.store.commit_prepared_vault().map_err(error_text)?;
+            Ok(snapshot_json(&state.store))
+        }),
+        Request::CancelVault => with_state(|state| {
+            state.store.cancel_prepared_vault();
+            Ok(json!({ "ok": true }))
+        }),
         Request::PrepareLock {
             kind,
             id,
@@ -779,6 +796,36 @@ mod tests {
         let disabled = call(json!({ "op": "cleanup_plan" }));
         assert_eq!(disabled["tasks"], json!([]));
         assert_eq!(disabled["projects"], json!([]));
+    }
+
+    #[test]
+    fn vault_can_be_set_up_before_locking_an_item() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_string_lossy().to_string();
+        let _ = call(json!({ "op": "open", "path": root }));
+        let prepared = call(json!({
+            "op": "prepare_vault",
+            "passphrase": "correct horse battery"
+        }));
+        assert!(!prepared["recovery_key"].as_str().unwrap().is_empty());
+        let _ = call(json!({ "op": "cancel_vault" }));
+        let cancelled = call(json!({ "op": "commit_vault" }));
+        assert!(cancelled.get("error").is_some(), "{cancelled}");
+
+        let prepared = call(json!({
+            "op": "prepare_vault",
+            "passphrase": "correct horse battery"
+        }));
+        let recovery = prepared["recovery_key"].as_str().unwrap().to_string();
+        let committed = call(json!({ "op": "commit_vault" }));
+        assert_eq!(committed["vault"]["exists"], true);
+        assert_eq!(committed["vault"]["unlocked"], true);
+        assert_eq!(committed["vault"]["locked"], json!([]));
+        let locked = call(json!({ "op": "lock_now" }));
+        assert_eq!(locked["vault"]["unlocked"], false);
+        let unlocked = call(json!({ "op": "unlock_recovery", "recovery": recovery }));
+        assert_eq!(unlocked["vault"]["unlocked"], true);
     }
 
     #[test]

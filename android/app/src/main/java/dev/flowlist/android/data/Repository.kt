@@ -1750,6 +1750,24 @@ class Repository(context: Context) {
         send(setTaskHeadingCommand(taskId, heading), "Move task to heading")
     }
 
+    /// Create a vault from Settings before any item is locked. The session
+    /// starts unlocked so the first Lock action is immediate.
+    suspend fun prepareVaultSetup(passphrase: String): VaultResult = mutex.withLock {
+        if (!session.local) return@withLock VaultResult(false, error = "This phone library is not active.")
+        try {
+            flushLocalLocked()
+            VaultResult(true, recoveryKey = localApi.prepareVault(passphrase))
+        } catch (error: Exception) {
+            VaultResult(false, error = friendly(error))
+        }
+    }
+
+    suspend fun commitVaultSetup(): String? = applyVaultChange { localApi.commitVault() }
+
+    suspend fun cancelVaultSetup() {
+        mutex.withLock { runCatching { localApi.cancelVault() } }
+    }
+
     /// Start locking a folder or project for the first time. Returns the
     /// one-time recovery key; the lock is only persisted by commitVaultLock.
     suspend fun prepareVaultLock(

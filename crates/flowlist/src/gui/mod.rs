@@ -7961,6 +7961,7 @@ impl FlowlistApp {
         if let Some(origin) = recovery_origin {
             match origin {
                 modals::RecoveryKeyOrigin::FirstLock => self.store.cancel_prepared_lock(),
+                modals::RecoveryKeyOrigin::VaultSetup => self.store.cancel_prepared_vault(),
                 modals::RecoveryKeyOrigin::Regenerated => {
                     self.store.cancel_prepared_recovery()
                 }
@@ -9361,6 +9362,48 @@ impl FlowlistApp {
                     },
                 });
             }
+            modals::Modal::VaultSetup {
+                passphrase,
+                confirm,
+            } => {
+                let pass = passphrase.text().to_string();
+                if pass.is_empty() {
+                    let message = "Enter a passphrase.".to_string();
+                    self.modal_field_error = Some((0, message.clone()));
+                    return Err(message);
+                }
+                if pass.chars().count() < 8 {
+                    let message = "Passphrase must be at least 8 characters.".to_string();
+                    self.modal_field_error = Some((0, message.clone()));
+                    return Err(message);
+                }
+                if pass != confirm.text() {
+                    let message = "Passphrases don’t match.".to_string();
+                    self.modal_field_error = Some((1, message.clone()));
+                    return Err(message);
+                }
+                if let Err(error) = flowlist_core::vault::check_passphrase(&pass) {
+                    let message = plain_error(error);
+                    self.modal_field_error = Some((0, message.clone()));
+                    return Err(message);
+                }
+                match self.store.prepare_vault(&pass) {
+                    Ok(prepared) => {
+                        self.pending_modal = Some(modals::Modal::RecoveryKey {
+                            code: prepared.recovery_key,
+                            acknowledged: false,
+                            copied: false,
+                            origin: modals::RecoveryKeyOrigin::VaultSetup,
+                        });
+                        return Ok(());
+                    }
+                    Err(error) => {
+                        let message = plain_error(error);
+                        self.modal_error = Some(message.clone());
+                        return Err(message);
+                    }
+                }
+            }
             modals::Modal::LockSetup {
                 target,
                 passphrase,
@@ -9526,6 +9569,18 @@ impl FlowlistApp {
                         self.notified_revision = None;
                         self.calendar_last_refresh = None;
                         self.toast = Some("Locked. Unlock to see it again.".to_string());
+                    }
+                    modals::RecoveryKeyOrigin::VaultSetup => {
+                        self.store.commit_prepared_vault().map_err(plain_error)?;
+                        self.vault_active_at = Some(std::time::Instant::now());
+                        self.remember_vault_key();
+                        self.after_vault_changed(cx);
+                        self.notified_revision = None;
+                        self.calendar_last_refresh = None;
+                        self.toast = Some(
+                            "Vault set up. Lock any folder or project from its menu."
+                                .to_string(),
+                        );
                     }
                     modals::RecoveryKeyOrigin::Regenerated => {
                         self.store
