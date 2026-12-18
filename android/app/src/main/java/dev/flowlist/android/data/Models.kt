@@ -153,6 +153,12 @@ data class BatchEdit(
 )
 
 @Serializable
+data class CleanupPlanDto(
+    val projects: List<String> = emptyList(),
+    val tasks: List<String> = emptyList(),
+)
+
+@Serializable
 data class ChecklistDto(
     val id: String = "",
     val title: String = "",

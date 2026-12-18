@@ -1740,6 +1740,53 @@ class Repository(context: Context) {
         send(setTaskHeadingCommand(taskId, heading), "Move task to heading")
     }
 
+    /// Move old archived projects and completed tasks to Trash according to
+    /// the per-device cleanup rules. Returns how many items were moved.
+    suspend fun runArchiveCleanup(projectDays: Int?, taskDays: Int?): Int {
+        if (projectDays == null && taskDays == null) return 0
+        val plan = try {
+            localApi.cleanupPlan(projectDays, taskDays)
+        } catch (error: Exception) {
+            _state.update { it.copy(error = friendly(error)) }
+            return 0
+        }
+        var moved = 0
+        if (plan.tasks.isNotEmpty()) {
+            enqueue(
+                PendingOp(
+                    id = "op_${UUID.randomUUID()}",
+                    command = deleteCommand(plan.tasks),
+                    label = "Clean up completed tasks",
+                ),
+            )
+            moved += plan.tasks.size
+        }
+        if (plan.projects.isNotEmpty()) {
+            enqueue(
+                PendingOp(
+                    id = "op_${UUID.randomUUID()}",
+                    command = deleteContainersCommand(plan.projects),
+                    label = "Clean up archived projects",
+                ),
+            )
+            moved += plan.projects.size
+        }
+        if (moved > 0) sync()
+        return moved
+    }
+
+    /// Run the cleanup rules at most once per calendar day. Called at launch
+    /// and while the app stays open across midnight.
+    suspend fun runScheduledCleanup(projectDays: Int?, taskDays: Int?): Int {
+        if (projectDays == null && taskDays == null) return 0
+        val prefs = appContext.getSharedPreferences("flowlist.prefs", Context.MODE_PRIVATE)
+        val today = java.time.LocalDate.now().toString()
+        if (prefs.getString("cleanup_last_day", null) == today) return 0
+        val moved = runArchiveCleanup(projectDays, taskDays)
+        prefs.edit().putString("cleanup_last_day", today).apply()
+        return moved
+    }
+
     suspend fun reviewProject(project: ProjectDto) {
         val snapshot = _state.value.snapshot ?: return
         val today = java.time.LocalDate.now()

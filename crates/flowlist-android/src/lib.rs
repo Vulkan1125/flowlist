@@ -65,6 +65,12 @@ enum Request {
         merge: bool,
     },
     Db,
+    CleanupPlan {
+        #[serde(default)]
+        project_days: Option<u32>,
+        #[serde(default)]
+        task_days: Option<u32>,
+    },
     Replace {
         db: Db,
     },
@@ -346,6 +352,21 @@ fn handle(request: Request) -> Result<Value, String> {
                 "db": state.store.data().db,
             }))
         }),
+        Request::CleanupPlan {
+            project_days,
+            task_days,
+        } => with_state(|state| {
+            let plan = flowlist_core::archive_rules::plan(
+                &state.store.data().db,
+                now(),
+                project_days,
+                task_days,
+            );
+            Ok(json!({
+                "projects": plan.projects,
+                "tasks": plan.tasks,
+            }))
+        }),
         Request::Replace { db } => with_state(|state| {
             state.store.replace_synced(db).map_err(error_text)?;
             Ok(snapshot_json(&state.store))
@@ -611,6 +632,37 @@ mod tests {
         let path = attachments[0].as_str().unwrap();
         assert!(Path::new(path).exists(), "attachment missing at {path}");
         assert_eq!(std::fs::read_to_string(path).unwrap(), "Attached brief");
+    }
+
+    #[test]
+    fn cleanup_plan_uses_the_shared_archive_rules() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("phone").to_string_lossy().to_string();
+        let _ = call(json!({ "op": "open", "path": root }));
+        let _ = call(json!({
+            "op": "ops",
+            "ops": [{ "id": "op-1", "text": "Finished thing", "task_id": task_id() }],
+            "snapshot": true
+        }));
+        let done = call(json!({
+            "op": "ops",
+            "ops": [{
+                "id": "op-2",
+                "command": { "complete_tasks": { "ids": [task_id()], "completed": true } }
+            }],
+            "snapshot": true
+        }));
+        assert_eq!(done["results"][0]["ok"], true);
+        let plan = call(json!({
+            "op": "cleanup_plan",
+            "project_days": null,
+            "task_days": 0
+        }));
+        assert_eq!(plan["tasks"], json!([task_id()]));
+        let disabled = call(json!({ "op": "cleanup_plan" }));
+        assert_eq!(disabled["tasks"], json!([]));
+        assert_eq!(disabled["projects"], json!([]));
     }
 
     #[test]

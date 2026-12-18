@@ -1566,6 +1566,9 @@ fun MainScreen(
                         repository.importLibrary(text, format, merge)
                     },
                     onImportEmail = { bytes -> repository.importEmail(bytes) },
+                    onRunCleanup = { projectDays, taskDays ->
+                        repository.runArchiveCleanup(projectDays, taskDays)
+                    },
                 )
             }
         }

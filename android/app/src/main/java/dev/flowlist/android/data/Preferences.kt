@@ -80,6 +80,9 @@ data class AppPreferences(
     val focusTargets: List<String> = emptyList(),
     /// Last editor tab used per view (`simple` or `comprehensive`).
     val perspectiveTabs: Map<String, String> = emptyMap(),
+    /// Per-device cleanup rules: move archived projects / old completed tasks to Trash.
+    val cleanupProjectsDays: Int? = null,
+    val cleanupTasksDays: Int? = null,
 ) {
     fun sortFor(view: String): String = viewSorts[view] ?: sortBy
 
@@ -198,6 +201,8 @@ class PreferencesStore(context: Context) {
                 .split('|')
                 .filter { it.isNotBlank() },
             perspectiveTabs = perspectiveTabs,
+            cleanupProjectsDays = prefs.getInt("cleanup_projects_days", 0).takeIf { it > 0 },
+            cleanupTasksDays = prefs.getInt("cleanup_tasks_days", 0).takeIf { it > 0 },
         )
     }
 
@@ -254,6 +259,8 @@ class PreferencesStore(context: Context) {
                 "perspective_tabs",
                 value.perspectiveTabs.entries.joinToString("|") { "${it.key}=${it.value}" },
             )
+            .putInt("cleanup_projects_days", value.cleanupProjectsDays ?: 0)
+            .putInt("cleanup_tasks_days", value.cleanupTasksDays ?: 0)
             .apply()
     }
 }

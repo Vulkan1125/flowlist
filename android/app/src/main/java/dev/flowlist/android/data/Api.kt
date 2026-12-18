@@ -343,6 +343,19 @@ fun batchUpdateTasksCommand(
     )
 }
 
+fun deleteContainersCommand(
+    projects: List<String>,
+    folders: List<String> = emptyList(),
+): JsonObject = buildJsonObject {
+    put(
+        "delete_containers",
+        buildJsonObject {
+            put("projects", buildJsonArray { projects.forEach { add(JsonPrimitive(it)) } })
+            put("folders", buildJsonArray { folders.forEach { add(JsonPrimitive(it)) } })
+        },
+    )
+}
+
 fun deleteCommand(ids: List<String>): JsonObject = buildJsonObject {
     put(
         "delete_tasks",

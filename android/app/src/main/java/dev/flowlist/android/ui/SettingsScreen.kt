@@ -162,6 +162,7 @@ fun SettingsScreen(
     onExportLibrary: suspend (String) -> String?,
     onImportLibrary: suspend (String, String, Boolean) -> Boolean,
     onImportEmail: suspend (ByteArray) -> Boolean,
+    onRunCleanup: suspend (Int?, Int?) -> Int,
 ) {
     val context = LocalContext.current
     val current = SettingsSection.entries.firstOrNull { it.name == section }
@@ -256,6 +257,15 @@ fun SettingsScreen(
                             onExportLibrary = onExportLibrary,
                             onImportLibrary = onImportLibrary,
                             onImportEmail = onImportEmail,
+                            cleanupProjectsDays = preferences.cleanupProjectsDays,
+                            cleanupTasksDays = preferences.cleanupTasksDays,
+                            onCleanupProjectsDaysChange = {
+                                onPreferencesChange(preferences.copy(cleanupProjectsDays = it))
+                            },
+                            onCleanupTasksDaysChange = {
+                                onPreferencesChange(preferences.copy(cleanupTasksDays = it))
+                            },
+                            onRunCleanup = onRunCleanup,
                         )
                     }
                     SettingsSection.Drawer -> DrawerSettings(
@@ -1232,8 +1242,15 @@ private fun LibrarySettings(
     onExportLibrary: suspend (String) -> String?,
     onImportLibrary: suspend (String, String, Boolean) -> Boolean,
     onImportEmail: suspend (ByteArray) -> Boolean,
+    cleanupProjectsDays: Int?,
+    cleanupTasksDays: Int?,
+    onCleanupProjectsDaysChange: (Int?) -> Unit,
+    onCleanupTasksDaysChange: (Int?) -> Unit,
+    onRunCleanup: suspend (Int?, Int?) -> Int,
 ) {
     var confirmRemove by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var cleanupMessage by remember { mutableStateOf<String?>(null) }
     SettingsCard("Review") {
         SmallLabel("Default review interval")
         ChoiceRow {
@@ -1319,6 +1336,54 @@ private fun LibrarySettings(
             style = MaterialTheme.typography.labelSmall,
             color = flow.faint,
         )
+    }
+    Spacer(modifier = Modifier.height(14.dp))
+    SettingsCard("Automatic cleanup") {
+        Text(
+            text = "Runs at launch and daily. Undo restores anything moved to Trash.",
+            style = MaterialTheme.typography.labelSmall,
+            color = flow.faint,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        CleanupRuleSetting(
+            title = "Archived projects",
+            detail = "Move archived projects to Trash after",
+            days = cleanupProjectsDays,
+            onChange = onCleanupProjectsDaysChange,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        CleanupRuleSetting(
+            title = "Completed tasks",
+            detail = "Move completed tasks to Trash after",
+            days = cleanupTasksDays,
+            onChange = onCleanupTasksDaysChange,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Button(
+            onClick = {
+                scope.launch {
+                    val moved = onRunCleanup(cleanupProjectsDays, cleanupTasksDays)
+                    cleanupMessage = if (moved == 0) {
+                        "Nothing to clean up right now."
+                    } else {
+                        "Moved $moved ${if (moved == 1) "item" else "items"} to Trash."
+                    }
+                }
+            },
+            enabled = cleanupProjectsDays != null || cleanupTasksDays != null,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = flow.field,
+                contentColor = flow.ink,
+                disabledContainerColor = flow.field,
+                disabledContentColor = flow.faint,
+            ),
+        ) {
+            Text("Run now")
+        }
+        cleanupMessage?.let {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(it, style = MaterialTheme.typography.labelSmall, color = flow.faint)
+        }
     }
     Spacer(modifier = Modifier.height(14.dp))
     SettingsCard("Offline files") {
@@ -1723,6 +1788,30 @@ private fun NotificationSettings(
     }
     Spacer(modifier = Modifier.height(14.dp))
     GeotagSettings(preferences, onPreferencesChange)
+}
+
+@Composable
+private fun CleanupRuleSetting(
+    title: String,
+    detail: String,
+    days: Int?,
+    onChange: (Int?) -> Unit,
+) {
+    ToggleRow(
+        title = title,
+        detail = detail,
+        checked = days != null,
+    ) { enabled ->
+        onChange(if (enabled) 30 else null)
+    }
+    if (days != null) {
+        Spacer(modifier = Modifier.height(4.dp))
+        ChoiceRow {
+            listOf(7, 30, 90, 180).forEach { option ->
+                Pill("${option}d", days == option) { onChange(option) }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

@@ -2,7 +2,9 @@ package dev.flowlist.android.data
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -96,6 +98,15 @@ class LocalApi(val root: String) {
         }
         json.decodeFromString(call(request))
     }
+
+    suspend fun cleanupPlan(projectDays: Int?, taskDays: Int?): CleanupPlanDto =
+        withContext(Dispatchers.IO) {
+            json.decodeFromString(call(buildJsonObject {
+                put("op", "cleanup_plan")
+                put("project_days", projectDays?.let { JsonPrimitive(it) } ?: JsonNull)
+                put("task_days", taskDays?.let { JsonPrimitive(it) } ?: JsonNull)
+            }))
+        }
 
     suspend fun history(undo: Boolean): HistoryResponse = withContext(Dispatchers.IO) {
         json.decodeFromString(call(buildJsonObject { put("op", if (undo) "undo" else "redo") }))
