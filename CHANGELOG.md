@@ -38,6 +38,9 @@
 
 ### macOS, CLI and MCP
 
+- **Inspector project overflow.** Long project paths in the task inspector's
+  Project row now truncate with an ellipsis inside the field instead of
+  spilling out of bounds; the adjacent **open** action stays visible.
 - **Compacted archive database.** Clean up in Archive/Completed and the
   automatic cleanup rules now move old archived projects and completed tasks
   into a separate `archive.json` database instead of Trash, keeping their task

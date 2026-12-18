@@ -5434,6 +5434,9 @@ impl FlowlistApp {
                 .flex()
                 .items_center()
                 .justify_between()
+                .gap_2()
+                .min_w_0()
+                .overflow_hidden()
                 .rounded_lg()
                 .border_1()
                 .border_color(theme.border)
@@ -5442,6 +5445,9 @@ impl FlowlistApp {
                 .hover(|style| style.bg(theme.hover))
                 .child(
                     div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
                         .text_color(if project.is_some() {
                             theme.text
                         } else {
@@ -5453,6 +5459,7 @@ impl FlowlistApp {
                     this.child(
                         div()
                             .id("inspector-open-project")
+                            .flex_shrink_0()
                             .text_xs()
                             .text_color(theme.accent)
                             .child("open")
