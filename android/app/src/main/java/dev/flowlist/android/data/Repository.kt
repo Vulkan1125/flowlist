@@ -181,23 +181,38 @@ class Repository(context: Context) {
     private val _state = MutableStateFlow(initialState())
     val state: StateFlow<AppState> = _state.asStateFlow()
 
-    /// Export the phone library as full Flowlist JSON.
-    suspend fun exportLibrary(): String? {
+    /// Export the phone library as Flowlist JSON or TaskPaper.
+    suspend fun exportLibrary(format: String = "json"): String? {
         return try {
-            localApi.exportLibrary()
+            localApi.exportLibrary(format)
         } catch (error: Exception) {
             _state.update { it.copy(error = friendly(error)) }
             null
         }
     }
 
-    /// Replace the phone library from exported Flowlist JSON. When a Mac is
-    /// paired the imported library is pushed to the Mac on the next sync.
-    suspend fun importLibrary(text: String): Boolean {
+    /// Import Flowlist JSON or TaskPaper, replacing or merging with the phone
+    /// library. When a Mac is paired the imported library is pushed on the
+    /// next sync.
+    suspend fun importLibrary(
+        text: String,
+        format: String = "auto",
+        merge: Boolean = false,
+    ): Boolean = applyImported {
+        localApi.importLibrary(text, format, merge)
+    }
+
+    /// Add an .eml message as one task with its attachments. The message is
+    /// parsed and its attachments copied by the shared Rust core.
+    suspend fun importEmail(bytes: ByteArray): Boolean = applyImported {
+        localApi.importEmail(bytes)
+    }
+
+    private suspend fun applyImported(import: suspend () -> Snapshot): Boolean {
         val imported = mutex.withLock {
             _state.update { it.copy(syncing = true, error = null) }
             try {
-                val snapshot = localApi.importLibrary(text)
+                val snapshot = import()
                 persist(snapshot)
                 if (session.macPaired) {
                     session.macFullPush = true

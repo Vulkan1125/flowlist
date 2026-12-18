@@ -118,16 +118,33 @@ class LocalApi(val root: String) {
         file.readBytes()
     }
 
-    suspend fun exportLibrary(): String = withContext(Dispatchers.IO) {
-        val value = json.parseToJsonElement(call(buildJsonObject { put("op", "export") })).jsonObject
+    suspend fun exportLibrary(format: String = "json"): String = withContext(Dispatchers.IO) {
+        val value = json.parseToJsonElement(call(buildJsonObject {
+            put("op", "export")
+            put("format", format)
+        })).jsonObject
         value["data"]?.jsonPrimitive?.contentOrNull
             ?: throw ApiException("The library could not be exported.")
     }
 
-    suspend fun importLibrary(text: String): Snapshot = withContext(Dispatchers.IO) {
+    suspend fun importLibrary(
+        text: String,
+        format: String = "auto",
+        merge: Boolean = false,
+    ): Snapshot = withContext(Dispatchers.IO) {
         json.decodeFromString(call(buildJsonObject {
             put("op", "import")
             put("text", text)
+            put("format", format)
+            put("merge", merge)
+        }))
+    }
+
+    suspend fun importEmail(bytes: ByteArray): Snapshot = withContext(Dispatchers.IO) {
+        json.decodeFromString(call(buildJsonObject {
+            put("op", "import")
+            put("format", "eml")
+            put("bytes_base64", java.util.Base64.getEncoder().encodeToString(bytes))
         }))
     }
 

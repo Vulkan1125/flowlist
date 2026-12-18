@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -158,8 +159,9 @@ fun SettingsScreen(
     onConnectAny: (List<String>, String) -> Unit,
     onSaveAllPreference: (Boolean) -> Unit,
     onRemoveAllSaved: () -> Unit,
-    onExportLibrary: suspend () -> String?,
-    onImportLibrary: suspend (String) -> Boolean,
+    onExportLibrary: suspend (String) -> String?,
+    onImportLibrary: suspend (String, String, Boolean) -> Boolean,
+    onImportEmail: suspend (ByteArray) -> Boolean,
 ) {
     val context = LocalContext.current
     val current = SettingsSection.entries.firstOrNull { it.name == section }
@@ -253,6 +255,7 @@ fun SettingsScreen(
                             local = state.local,
                             onExportLibrary = onExportLibrary,
                             onImportLibrary = onImportLibrary,
+                            onImportEmail = onImportEmail,
                         )
                     }
                     SettingsSection.Drawer -> DrawerSettings(
@@ -1226,8 +1229,9 @@ private fun LibrarySettings(
     hideEmptyViews: Boolean,
     onHideEmptyViews: (Boolean) -> Unit,
     local: Boolean,
-    onExportLibrary: suspend () -> String?,
-    onImportLibrary: suspend (String) -> Boolean,
+    onExportLibrary: suspend (String) -> String?,
+    onImportLibrary: suspend (String, String, Boolean) -> Boolean,
+    onImportEmail: suspend (ByteArray) -> Boolean,
 ) {
     var confirmRemove by remember { mutableStateOf(false) }
     SettingsCard("Review") {
@@ -1353,7 +1357,7 @@ private fun LibrarySettings(
 
     if (local) {
         Spacer(modifier = Modifier.height(14.dp))
-        BackupSettings(onExportLibrary, onImportLibrary)
+        BackupSettings(onExportLibrary, onImportLibrary, onImportEmail)
     }
 
     if (confirmRemove) {
@@ -1721,69 +1725,101 @@ private fun NotificationSettings(
     GeotagSettings(preferences, onPreferencesChange)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BackupSettings(
-    onExportLibrary: suspend () -> String?,
-    onImportLibrary: suspend (String) -> Boolean,
+    onExportLibrary: suspend (String) -> String?,
+    onImportLibrary: suspend (String, String, Boolean) -> Boolean,
+    onImportEmail: suspend (ByteArray) -> Boolean,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<String?>(null) }
-    var confirmImport by remember { mutableStateOf(false) }
+    var importDialog by remember { mutableStateOf(false) }
+    var pendingMerge by remember { mutableStateOf(true) }
 
-    val exporter = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json"),
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                val text = onExportLibrary()
-                if (text == null) {
-                    message = "Could not export the library."
-                    return@launch
-                }
-                val saved = withContext(Dispatchers.IO) {
-                    runCatching {
-                        context.contentResolver.openOutputStream(uri)?.use {
-                            it.write(text.toByteArray())
-                        } ?: error("Could not open the file")
-                    }.isSuccess
-                }
-                message = if (saved) "Library exported as Flowlist JSON." else "Could not write that file."
+    fun export(uri: Uri?, format: String, label: String) {
+        if (uri == null) return
+        scope.launch {
+            val text = onExportLibrary(format)
+            if (text == null) {
+                message = "Could not export the library."
+                return@launch
             }
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use {
+                        it.write(text.toByteArray())
+                    } ?: error("Could not open the file")
+                }.isSuccess
+            }
+            message = if (saved) "Library exported as $label." else "Could not write that file."
         }
     }
 
+    val jsonExporter = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri -> export(uri, "json", "Flowlist JSON") }
+    val taskPaperExporter = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain"),
+    ) { uri -> export(uri, "taskpaper", "TaskPaper") }
+
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
+            val merge = pendingMerge
             scope.launch {
-                val text = withContext(Dispatchers.IO) {
-                    runCatching {
-                        context.contentResolver.openInputStream(uri)
-                            ?.bufferedReader()
-                            ?.use { it.readText() }
-                    }.getOrNull()
+                val name = context.displayName(uri)
+                val mime = context.contentResolver.getType(uri).orEmpty()
+                val email = name.endsWith(".eml", ignoreCase = true) || mime == "message/rfc822"
+                if (email) {
+                    val bytes = withContext(Dispatchers.IO) {
+                        runCatching {
+                            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        }.getOrNull()
+                    }
+                    if (bytes == null) {
+                        message = "Could not read that file."
+                        return@launch
+                    }
+                    val ok = onImportEmail(bytes)
+                    message = if (ok) "Email added as a task." else "That email could not be imported."
+                } else {
+                    val text = withContext(Dispatchers.IO) {
+                        runCatching {
+                            context.contentResolver.openInputStream(uri)?.bufferedReader()?.use {
+                                it.readText()
+                            }
+                        }.getOrNull()
+                    }
+                    if (text == null) {
+                        message = "Could not read that file."
+                        return@launch
+                    }
+                    val ok = onImportLibrary(text, "auto", merge)
+                    message = when {
+                        !ok -> "That file could not be imported."
+                        merge -> "Library merged."
+                        else -> "Library replaced."
+                    }
                 }
-                if (text == null) {
-                    message = "Could not read that file."
-                    return@launch
-                }
-                val ok = onImportLibrary(text)
-                message = if (ok) "Library imported." else "That file could not be imported."
             }
         }
     }
 
     SettingsCard("Backup") {
         Text(
-            text = "Export this phone's library as Flowlist JSON, or replace it from a backup or a Mac export. Imports replace everything on this phone.",
+            text = "Export this phone's library as Flowlist JSON or TaskPaper. Import a backup or Mac export (merge or replace), TaskPaper, or a .eml message as a new task.",
             style = MaterialTheme.typography.bodySmall,
             color = flow.faint,
             lineHeight = 18.sp,
         )
         Spacer(modifier = Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Button(
-                onClick = { exporter.launch("flowlist-backup.json") },
+                onClick = { jsonExporter.launch("flowlist-backup.json") },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = flow.accent,
                     contentColor = flow.onAccent,
@@ -1792,13 +1828,22 @@ private fun BackupSettings(
                 Text("Export JSON")
             }
             Button(
-                onClick = { confirmImport = true },
+                onClick = { taskPaperExporter.launch("flowlist-backup.taskpaper") },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = flow.field,
                     contentColor = flow.ink,
                 ),
             ) {
-                Text("Import JSON")
+                Text("Export TaskPaper")
+            }
+            Button(
+                onClick = { importDialog = true },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = flow.field,
+                    contentColor = flow.ink,
+                ),
+            ) {
+                Text("Import")
             }
         }
         message?.let {
@@ -1807,27 +1852,44 @@ private fun BackupSettings(
         }
     }
 
-    if (confirmImport) {
+    if (importDialog) {
         AlertDialog(
-            onDismissRequest = { confirmImport = false },
-            title = { Text("Replace this phone's library?") },
+            onDismissRequest = { importDialog = false },
+            title = { Text("Import into this phone?") },
             text = {
                 Text(
-                    "Importing a backup replaces all tasks, projects, tags and settings on this phone. You will choose the JSON file next.",
+                    "Merge keeps your current tasks and adds the file's items. Replace clears this phone's library first. Email (.eml) files always add one task.",
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
-                    confirmImport = false
+                    importDialog = false
+                    pendingMerge = true
                     importer.launch(arrayOf("*/*"))
-                }) { Text("Choose file", color = flow.accent) }
+                }) { Text("Merge", color = flow.accent) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmImport = false }) { Text("Cancel") }
+                Row {
+                    TextButton(onClick = {
+                        importDialog = false
+                        pendingMerge = false
+                        importer.launch(arrayOf("*/*"))
+                    }) { Text("Replace", color = flow.danger) }
+                    TextButton(onClick = { importDialog = false }) { Text("Cancel", color = flow.faint) }
+                }
             },
             containerColor = flow.background,
         )
     }
+}
+
+private fun Context.displayName(uri: Uri): String {
+    runCatching {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) return it.getString(0).orEmpty()
+        }
+    }
+    return uri.lastPathSegment.orEmpty()
 }
 
 @Composable

@@ -9,6 +9,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
+use base64::Engine as _;
 use flowlist_core::command::{Command, ImportMode};
 use flowlist_core::db::Db;
 use flowlist_core::ids::TaskId;
@@ -49,9 +50,17 @@ enum Request {
     },
     Undo,
     Redo,
-    Export,
+    Export {
+        #[serde(default)]
+        format: Option<String>,
+    },
     Import {
-        text: String,
+        #[serde(default)]
+        text: Option<String>,
+        #[serde(default)]
+        bytes_base64: Option<String>,
+        #[serde(default)]
+        format: Option<String>,
         #[serde(default)]
         merge: bool,
     },
@@ -252,30 +261,83 @@ fn handle(request: Request) -> Result<Value, String> {
             })),
             Err(error) => Ok(json!({ "ok": false, "error": error_text(error) })),
         }),
-        Request::Export => with_state(|state| {
-            let data = state.store.export_json().map_err(error_text)?;
-            Ok(json!({ "ok": true, "data": data }))
-        }),
-        Request::Import { text, merge } => with_state(|state| {
-            let file = flowlist_core::export::from_json_file(&text).map_err(error_text)?;
-            if file.vault.is_some() {
-                if merge {
-                    return Err(
-                        "Importing a locked library in merge mode is not supported; replace instead."
-                            .to_string(),
-                    );
+        Request::Export { format } => with_state(|state| {
+            let format = format.unwrap_or_else(|| "json".to_string()).to_lowercase();
+            let data = match format.as_str() {
+                "json" => state.store.export_json().map_err(error_text)?,
+                "taskpaper" | "tp" => {
+                    let sealed = state.store.sealed_data().map_err(error_text)?;
+                    flowlist_core::taskpaper::export(&sealed.db)
                 }
-                state.store.import_data_file(file).map_err(error_text)?;
-            } else {
-                let mode = if merge {
-                    ImportMode::Merge
-                } else {
-                    ImportMode::Replace
+                other => return Err(format!("unknown export format: {other}")),
+            };
+            Ok(json!({ "ok": true, "format": format, "data": data }))
+        }),
+        Request::Import {
+            text,
+            bytes_base64,
+            format,
+            merge,
+        } => with_state(|state| {
+            let normalised = format.unwrap_or_else(|| "auto".to_string()).to_lowercase();
+            if normalised == "eml" {
+                let bytes = match bytes_base64 {
+                    Some(encoded) => base64::engine::general_purpose::STANDARD
+                        .decode(encoded.trim())
+                        .map_err(|error| format!("invalid email data: {error}"))?,
+                    None => text.unwrap_or_default().into_bytes(),
                 };
+                let parsed = flowlist_core::email::parse(&bytes).map_err(error_text)?;
+                let id = TaskId::new();
+                let dir = state.root.join("attachments");
+                let task =
+                    flowlist_core::email::task_from_email(parsed, &id, &dir).map_err(error_text)?;
                 state
                     .store
-                    .execute(Command::Import { db: file.db, mode })
+                    .execute(Command::CreateTask(task))
                     .map_err(error_text)?;
+                return Ok(snapshot_json(&state.store));
+            }
+            let text = text.ok_or_else(|| "import text is missing".to_string())?;
+            let resolved = match normalised.as_str() {
+                "auto" => {
+                    if text.trim_start().starts_with('{') {
+                        "json"
+                    } else {
+                        "taskpaper"
+                    }
+                }
+                other => other,
+            };
+            let mode = if merge {
+                ImportMode::Merge
+            } else {
+                ImportMode::Replace
+            };
+            if resolved == "json" {
+                let file = flowlist_core::export::from_json_file(&text).map_err(error_text)?;
+                if file.vault.is_some() {
+                    if merge {
+                        return Err(
+                            "Importing a locked library in merge mode is not supported; replace instead."
+                                .to_string(),
+                        );
+                    }
+                    state.store.import_data_file(file).map_err(error_text)?;
+                } else {
+                    state
+                        .store
+                        .execute(Command::Import { db: file.db, mode })
+                        .map_err(error_text)?;
+                }
+            } else if resolved == "taskpaper" || resolved == "tp" {
+                let db = flowlist_core::taskpaper::import(&text).map_err(error_text)?;
+                state
+                    .store
+                    .execute(Command::Import { db, mode })
+                    .map_err(error_text)?;
+            } else {
+                return Err(format!("unknown import format: {resolved}"));
             }
             Ok(snapshot_json(&state.store))
         }),
@@ -471,6 +533,84 @@ mod tests {
         }));
         let merged = call(json!({ "op": "import", "text": data, "merge": true }));
         assert_eq!(merged["db"]["tasks"].as_object().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn taskpaper_export_and_import_round_trip() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let source_dir = tempfile::tempdir().unwrap();
+        let source_root = source_dir.path().join("source").to_string_lossy().to_string();
+        let _ = call(json!({ "op": "open", "path": source_root }));
+        let created = call(json!({
+            "op": "ops",
+            "ops": [{ "id": "op-1", "text": "Draft launch brief due:tomorrow", "task_id": task_id() }],
+            "snapshot": true
+        }));
+        assert_eq!(created["results"][0]["ok"], true);
+        let exported = call(json!({ "op": "export", "format": "taskpaper" }));
+        assert_eq!(exported["format"], "taskpaper");
+        let data = exported["data"].as_str().expect("TaskPaper export");
+        assert!(data.contains("# Flowlist TaskPaper"), "{data}");
+        assert!(data.contains("Draft launch brief"), "{data}");
+
+        let target_dir = tempfile::tempdir().unwrap();
+        let target_root = target_dir.path().join("target").to_string_lossy().to_string();
+        let _ = call(json!({ "op": "open", "path": target_root }));
+        let imported = call(json!({
+            "op": "import",
+            "text": data,
+            "format": "taskpaper"
+        }));
+        assert!(imported.get("error").is_none(), "{imported}");
+        let tasks = imported["db"]["tasks"].as_object().unwrap();
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(
+            tasks.values().next().unwrap()["title"],
+            "Draft launch brief"
+        );
+    }
+
+    #[test]
+    fn eml_import_adds_one_task_and_saves_its_attachment() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_string_lossy().to_string();
+        let _ = call(json!({ "op": "open", "path": root.clone() }));
+        let raw = concat!(
+            "From: Sam <sam@example.com>\r\n",
+            "To: me@example.com\r\n",
+            "Subject: Review the proposal\r\n",
+            "MIME-Version: 1.0\r\n",
+            "Content-Type: multipart/mixed; boundary=\"b\"\r\n",
+            "\r\n",
+            "--b\r\n",
+            "Content-Type: text/plain; charset=utf-8\r\n",
+            "\r\n",
+            "Please review the attached brief.\r\n",
+            "--b\r\n",
+            "Content-Type: text/plain; name=\"brief.txt\"\r\n",
+            "Content-Disposition: attachment; filename=\"brief.txt\"\r\n",
+            "\r\n",
+            "Attached brief\r\n",
+            "--b--\r\n"
+        );
+        let encoded = base64::engine::general_purpose::STANDARD.encode(raw);
+        let imported = call(json!({
+            "op": "import",
+            "format": "eml",
+            "bytes_base64": encoded
+        }));
+        assert!(imported.get("error").is_none(), "{imported}");
+        let tasks = imported["db"]["tasks"].as_object().unwrap();
+        assert_eq!(tasks.len(), 1);
+        let task = tasks.values().next().unwrap();
+        assert_eq!(task["title"], "Review the proposal");
+        assert_eq!(task["notes"], "Please review the attached brief.");
+        let attachments = task["attachments"].as_array().unwrap();
+        assert_eq!(attachments.len(), 1);
+        let path = attachments[0].as_str().unwrap();
+        assert!(Path::new(path).exists(), "attachment missing at {path}");
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "Attached brief");
     }
 
     #[test]

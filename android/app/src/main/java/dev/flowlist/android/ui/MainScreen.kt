@@ -1561,8 +1561,11 @@ fun MainScreen(
                             )
                         }
                     },
-                    onExportLibrary = { repository.exportLibrary() },
-                    onImportLibrary = { text -> repository.importLibrary(text) },
+                    onExportLibrary = { format -> repository.exportLibrary(format) },
+                    onImportLibrary = { text, format, merge ->
+                        repository.importLibrary(text, format, merge)
+                    },
+                    onImportEmail = { bytes -> repository.importEmail(bytes) },
                 )
             }
         }
