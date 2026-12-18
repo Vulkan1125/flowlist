@@ -21,6 +21,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.time.ZoneId
 
 class ApiException(message: String, val code: Int? = null) : IOException(message)
 
@@ -519,6 +520,10 @@ fun setTagsCommand(id: String, added: List<String>, removed: List<String>): Json
 fun stampJson(stamp: StampDto): JsonObject = buildJsonObject {
     put("at", stamp.at)
     put("has_time", stamp.hasTime)
+    put(
+        "zone",
+        if (stamp.isFloating) "floating" else stamp.zone.ifEmpty { ZoneId.systemDefault().id },
+    )
 }
 
 fun alertsJson(alerts: List<TaskAlertDto>): JsonArray = buildJsonArray {

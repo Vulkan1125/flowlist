@@ -286,7 +286,10 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] Full notification model: per-type defaults for Defer, Planned, Latest
       Start and Due; per-item remove/restore; relative alerts; absolute custom
       notifications; project and action-group schedules; CLI/MCP access.
-      Per-date floating/fixed time zones are still a date-model gap.
+      Each date carries a floating or fixed IANA-zone stamp; the Mac and Android
+      date pickers switch between Floating and Fixed, quick entry/CLI/MCP accept
+      an explicit zone suffix, and notifications, repeats, Forecast and sorting
+      honor the mode. Legacy dates migrate to fixed instants in the current zone.
 - [x] Collapsible Properties sections: Title, Action, Notes & Attachments,
       Dates, Repeat, Tags and Notifications, plus the project sections.
 - [x] Repeat controls with one editable interval box, a

@@ -8,21 +8,39 @@ use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, Utc};
 
 use crate::error::{Error, Result};
 use super::duration::parse_duration;
-use crate::time::{IntervalUnit, Stamp, add_interval, local_date, next_weekday, parse_weekday};
+use crate::time::{
+    IntervalUnit, Stamp, add_interval, local_date, local_naive, next_weekday, parse_weekday,
+    parse_zone,
+};
 
 pub fn parse_stamp(input: &str, reference: DateTime<Utc>) -> Result<Stamp> {
-    let cleaned = input
+    let raw = input
         .trim()
         .trim_matches(|c| c == '"' || c == '\'')
         .replace(',', " ");
+    if raw.trim().is_empty() {
+        return Err(Error::Date("empty date".into()));
+    }
+    // A trailing IANA zone name (for example `2026-12-20 09:00 America/New_York`)
+    // makes the stamp fixed to that zone. Without one, parsed dates float.
+    let mut fixed_zone = None;
+    let mut words = Vec::new();
+    for word in raw.split_whitespace() {
+        if let Some(zone) = parse_zone(word) {
+            fixed_zone = Some(zone);
+        } else {
+            words.push(word);
+        }
+    }
+    let cleaned = words.join(" ");
     if cleaned.is_empty() {
         return Err(Error::Date("empty date".into()));
     }
     let lower = cleaned.to_lowercase();
     if lower == "now" {
-        return Ok(Stamp {
-            at: reference,
-            has_time: true,
+        return Ok(match fixed_zone {
+            Some(zone) => Stamp::fixed_at(reference, true, zone),
+            None => Stamp::from_local(local_naive(reference)),
         });
     }
     // Compact relative offsets such as `1h30m`, `2d` and `3w` are how the
@@ -30,9 +48,10 @@ pub fn parse_stamp(input: &str, reference: DateTime<Utc>) -> Result<Stamp> {
     if lower.chars().any(|c| c.is_ascii_alphabetic())
         && let Ok(minutes) = parse_duration(&lower)
     {
-        return Ok(Stamp {
-            at: reference + Duration::minutes(minutes as i64),
-            has_time: true,
+        let at = reference + Duration::minutes(minutes as i64);
+        return Ok(match fixed_zone {
+            Some(zone) => Stamp::fixed_at(at, true, zone),
+            None => Stamp::from_local(local_naive(at)),
         });
     }
 
@@ -64,16 +83,15 @@ pub fn parse_stamp(input: &str, reference: DateTime<Utc>) -> Result<Stamp> {
             .ok_or_else(|| Error::Date(format!("could not understand date “{input}”")))?
     };
 
-    if let Some(time) = time {
-        Ok(Stamp::on(date, time))
-    } else if tonight {
-        Ok(Stamp::on(
-            date,
-            NaiveTime::from_hms_opt(20, 0, 0).unwrap_or(NaiveTime::MIN),
-        ))
-    } else {
-        Ok(Stamp::date_only(date))
-    }
+    let time = time.or_else(|| {
+        tonight.then(|| NaiveTime::from_hms_opt(20, 0, 0).unwrap_or(NaiveTime::MIN))
+    });
+    Ok(match (fixed_zone, time) {
+        (Some(zone), Some(time)) => Stamp::fixed_on(zone, date, time),
+        (Some(zone), None) => Stamp::fixed_date_only(zone, date),
+        (None, Some(time)) => Stamp::on(date, time),
+        (None, None) => Stamp::date_only(date),
+    })
 }
 
 pub fn parse_date(input: &str, reference: DateTime<Utc>) -> Result<NaiveDate> {
@@ -83,7 +101,7 @@ pub fn parse_date(input: &str, reference: DateTime<Utc>) -> Result<NaiveDate> {
 /// Apply a default time-of-day to a date-only stamp.
 pub fn with_default_time(stamp: Stamp, default: Option<NaiveTime>) -> Stamp {
     match (stamp.has_time, default) {
-        (false, Some(time)) => Stamp::on(stamp.local_date(), time),
+        (false, Some(time)) => stamp.with_time(time),
         _ => stamp,
     }
 }
@@ -341,6 +359,24 @@ mod tests {
         assert_eq!(
             parse_stamp("in 3 days", reference).unwrap().local_date(),
             NaiveDate::from_ymd_opt(2026, 11, 15).unwrap()
+        );
+    }
+
+    #[test]
+    fn zone_suffix_creates_fixed_stamp() {
+        let reference = reference();
+        let stamp = parse_stamp("2026-12-20 09:00 Asia/Kolkata", reference).unwrap();
+        assert_eq!(stamp.zone.as_str(), "Asia/Kolkata");
+        assert_eq!(stamp.instant().to_rfc3339(), "2026-12-20T03:30:00+00:00");
+        let floating = parse_stamp("2026-12-20 09:00", reference).unwrap();
+        assert!(floating.is_floating());
+        assert_eq!(
+            floating.local_date(),
+            NaiveDate::from_ymd_opt(2026, 12, 20).unwrap()
+        );
+        assert_eq!(
+            floating.local_time(),
+            NaiveTime::from_hms_opt(9, 0, 0).unwrap()
         );
     }
 

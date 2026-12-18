@@ -78,12 +78,16 @@ fun DueDateSheet(
     var time by remember {
         mutableStateOf(initial?.local()?.toLocalTime() ?: defaultTime)
     }
+    var fixed by remember { mutableStateOf(initial?.let { !it.isFloating } ?: false) }
     var customTime by remember { mutableStateOf(false) }
 
     fun stamp(): StampDto {
-        val zone = ZoneId.systemDefault()
-        val moment = ZonedDateTime.of(selected, if (hasTime) time else LocalTime.MIDNIGHT, zone)
-        return StampDto(moment.toInstant().toString(), hasTime)
+        val clock = if (hasTime) time else LocalTime.MIDNIGHT
+        return if (fixed) {
+            StampDto.fixed(selected, clock, hasTime)
+        } else {
+            StampDto.floating(selected, clock, hasTime)
+        }
     }
 
     ModalBottomSheet(
@@ -287,6 +291,37 @@ fun DueDateSheet(
                     customTime = true
                 }
             }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            Hairline()
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "TIME ZONE",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.7.sp,
+                color = colors.faint,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Pill("Floating", !fixed, colors.accent) { fixed = false }
+                Pill("Fixed · ${ZoneId.systemDefault().id}", fixed, colors.accent) { fixed = true }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = if (fixed) {
+                    "Keeps the exact moment; clock time follows your device zone."
+                } else {
+                    "Keeps this clock time wherever you travel."
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.faint,
+            )
 
             Spacer(modifier = Modifier.height(22.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

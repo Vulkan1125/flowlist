@@ -14,7 +14,7 @@ use flowlist_core::model::{
     RepeatMode, RepeatPattern, RepeatRule, RepeatSchedule,
 };
 use flowlist_core::parse::{parse_duration, parse_stamp};
-use flowlist_core::time::{IntervalUnit, Stamp, format_duration, human_date, local_date, now};
+use flowlist_core::time::{IntervalUnit, Stamp, StampZone, current_zone_name, format_duration, human_date, local_date, now};
 
 use super::content::month_grid;
 use super::drag::{
@@ -1363,7 +1363,7 @@ impl FlowlistApp {
                 && task.fullscreen_reminder
                 && let Some(stamp) = self.store.db().reminder_stamp(id)
             {
-                times.insert(stamp.at.timestamp());
+                times.insert(stamp.instant().timestamp());
             }
             times.insert(timestamp);
         } else {
@@ -1510,7 +1510,7 @@ impl FlowlistApp {
                         && task.fullscreen_reminder
                         && let Some(stamp) = db.reminder_stamp(id)
                     {
-                        times.insert(stamp.at.timestamp());
+                        times.insert(stamp.instant().timestamp());
                     }
                     times
                 })
@@ -4086,6 +4086,65 @@ impl FlowlistApp {
                         ),
                 );
 
+        let zone = self.date_picker_zone;
+        let floating = zone.is_floating();
+        let zone_mode =
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(div().text_xs().text_color(theme.text_faint).child("Time zone"))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .id("date-picker-zone-floating")
+                                        .flow_tip(
+                                            self,
+                                            cx,
+                                            theme,
+                                            "Keep this clock time wherever you travel",
+                                        )
+                                        .child(widgets::toggle_chip(theme, "Floating", floating))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.set_date_picker_zone(StampZone::Floating, cx)
+                                        })),
+                                )
+                                .child(
+                                    div()
+                                        .id("date-picker-zone-fixed")
+                                        .flow_tip(
+                                            self,
+                                            cx,
+                                            theme,
+                                            "Keep the exact moment; the time shifts with your device zone",
+                                        )
+                                        .child(widgets::toggle_chip(theme, "Fixed", !floating))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.set_date_picker_zone(StampZone::fixed_local(), cx)
+                                        })),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.text_faint)
+                        .child(if floating {
+                            "Same clock time in every time zone".to_string()
+                        } else {
+                            format!("Exact moment · fixed to {}", current_zone_name())
+                        }),
+                );
+
         let footer = div()
             .flex()
             .items_center()
@@ -4117,6 +4176,7 @@ impl FlowlistApp {
             );
 
         let rule_date = matches!(field, DateField::RuleDate { .. });
+        let show_zone = !rule_date && !matches!(field, DateField::RepeatEnd);
 
         div()
             .flex()
@@ -4127,6 +4187,9 @@ impl FlowlistApp {
             .child(grid)
             .child(widgets::divider(theme))
             .when(!rule_date, |this| this.child(mode))
+            .when(show_zone, |this| {
+                this.child(widgets::divider(theme)).child(zone_mode)
+            })
             .child(footer)
             .into_any_element()
     }

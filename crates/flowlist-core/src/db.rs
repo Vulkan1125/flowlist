@@ -5,7 +5,7 @@
 //! drag/drop, indentation and reparenting a matter of splicing arrays, and it
 //! gives the JSON file a stable, diff-friendly shape.
 
-use chrono::NaiveDate;
+use chrono::{NaiveDate, TimeZone};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -509,15 +509,14 @@ impl Db {
             task.fullscreen_notifications
                 .iter()
                 .filter_map(|seconds| {
-                    chrono::DateTime::<chrono::Utc>::from_timestamp(*seconds, 0).map(|at| Stamp {
-                        at,
-                        has_time: true,
+                    chrono::DateTime::<chrono::Utc>::from_timestamp(*seconds, 0).map(|at| {
+                        Stamp::fixed_at(at, true, crate::time::current_zone())
                     })
                 })
                 .collect()
         };
-        stamps.sort_by_key(|stamp| stamp.at);
-        stamps.dedup_by_key(|stamp| stamp.at);
+        stamps.sort_by_key(|stamp| stamp.instant());
+        stamps.dedup_by_key(|stamp| stamp.instant());
         stamps
     }
 
@@ -605,7 +604,7 @@ impl Db {
             };
             if let Some(defer) = parent.defer {
                 latest = match latest {
-                    Some(current) if current.at >= defer.at => Some(current),
+                    Some(current) if current.instant() >= defer.instant() => Some(current),
                     _ => Some(defer),
                 };
             }
@@ -617,7 +616,7 @@ impl Db {
         {
             if let Some(defer) = project.defer {
                 latest = match latest {
-                    Some(current) if current.at >= defer.at => Some(current),
+                    Some(current) if current.instant() >= defer.instant() => Some(current),
                     _ => Some(defer),
                 };
             }
@@ -641,7 +640,7 @@ impl Db {
             };
             if let Some(due) = parent.due {
                 earliest = match earliest {
-                    Some(current) if current.at <= due.at => Some(current),
+                    Some(current) if current.instant() <= due.instant() => Some(current),
                     _ => Some(due),
                 };
             }
@@ -653,7 +652,7 @@ impl Db {
         {
             if let Some(due) = project.due {
                 earliest = match earliest {
-                    Some(current) if current.at <= due.at => Some(current),
+                    Some(current) if current.instant() <= due.instant() => Some(current),
                     _ => Some(due),
                 };
             }
@@ -755,7 +754,7 @@ impl Db {
             };
             if let Some(defer) = parent.defer {
                 latest = match latest {
-                    Some(current) if current.at >= defer.at => Some(current),
+                    Some(current) if current.instant() >= defer.instant() => Some(current),
                     _ => Some(defer),
                 };
             }
@@ -767,7 +766,7 @@ impl Db {
         {
             if let Some(defer) = project.defer {
                 latest = match latest {
-                    Some(current) if current.at >= defer.at => Some(current),
+                    Some(current) if current.instant() >= defer.instant() => Some(current),
                     _ => Some(defer),
                 };
             }
@@ -793,7 +792,7 @@ impl Db {
             };
             if let Some(due) = parent.due {
                 earliest = match earliest {
-                    Some(current) if current.at <= due.at => Some(current),
+                    Some(current) if current.instant() <= due.instant() => Some(current),
                     _ => Some(due),
                 };
             }
@@ -805,7 +804,7 @@ impl Db {
         {
             if let Some(due) = project.due {
                 earliest = match earliest {
-                    Some(current) if current.at <= due.at => Some(current),
+                    Some(current) if current.instant() <= due.instant() => Some(current),
                     _ => Some(due),
                 };
             }
@@ -819,18 +818,31 @@ impl Db {
     pub fn effective_latest_start(&self, task_id: &TaskId) -> Option<crate::time::Stamp> {
         let due = self.effective_due(task_id)?;
         let estimate = self.tasks.get(task_id)?.estimate_min?;
-        let anchor = if due.has_time {
-            due.at
-        } else {
-            crate::time::local_to_utc(
-                due.local_date(),
-                chrono::NaiveTime::from_hms_opt(9, 0, 0)?,
-            )
-        };
-        Some(crate::time::Stamp {
-            at: anchor - chrono::Duration::minutes(estimate as i64),
-            has_time: true,
-        })
+        if due.has_time {
+            return Some(match due.zone {
+                crate::time::StampZone::Floating => crate::time::Stamp {
+                    at: chrono::Utc.from_utc_datetime(
+                        &(due.at.naive_utc() - chrono::Duration::minutes(estimate as i64)),
+                    ),
+                    has_time: true,
+                    zone: crate::time::StampZone::Floating,
+                },
+                crate::time::StampZone::Fixed(zone) => crate::time::Stamp::fixed_at(
+                    due.at - chrono::Duration::minutes(estimate as i64),
+                    true,
+                    zone,
+                ),
+            });
+        }
+        let anchor = crate::time::local_to_utc(
+            due.local_date(),
+            chrono::NaiveTime::from_hms_opt(9, 0, 0)?,
+        );
+        Some(crate::time::Stamp::fixed_at(
+            anchor - chrono::Duration::minutes(estimate as i64),
+            true,
+            crate::time::current_zone(),
+        ))
     }
 
     pub fn task_depth(&self, task_id: &TaskId) -> u32 {
@@ -1594,7 +1606,7 @@ impl Db {
             let task = &self.tasks[id];
             (
                 task.completed,
-                task.due.map(|s| s.at),
+                task.due.map(|s| s.instant()),
                 task.title.to_lowercase(),
             )
         });
@@ -2116,7 +2128,7 @@ impl Db {
                     task.reminder_at
                 };
                 if let Some(stamp) = stamp {
-                    task.fullscreen_notifications.insert(stamp.at.timestamp());
+                    task.fullscreen_notifications.insert(stamp.instant().timestamp());
                     repaired.push(format!(
                         "migrated the full-screen reminder on task {}",
                         task.id

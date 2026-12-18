@@ -363,7 +363,7 @@ impl FlowlistApp {
                     (
                         "defer",
                         db.effective_defer(&row.id)
-                            .filter(|stamp| stamp.at > now()),
+                            .filter(|stamp| stamp.instant() > now()),
                     ),
                     ("planned", db.effective_planned(&row.id)),
                 ] {
@@ -852,7 +852,7 @@ impl FlowlistApp {
                     db.effective_due(id)
                         .or_else(|| db.effective_planned(id))
                         .or_else(|| db.effective_defer(id))
-                        .map(|stamp| stamp.at),
+                        .map(|stamp| stamp.instant()),
                     task.title.to_lowercase(),
                 )
             });
@@ -896,7 +896,7 @@ impl FlowlistApp {
                         .due
                         .or(project.planned)
                         .or(project.defer)
-                        .map(|stamp| stamp.at),
+                        .map(|stamp| stamp.instant()),
                     project.name.to_lowercase(),
                 )
             });
@@ -5205,7 +5205,7 @@ impl FlowlistApp {
         let defer_meta = show_dates
             .then_some(defer)
             .flatten()
-            .filter(|stamp| stamp.at > now());
+            .filter(|stamp| stamp.instant() > now());
         let show_repeat = self.fluid_field_visible("repeat");
         let repeat_meta = show_repeat
             .then(|| repeat_label(db, &id))
@@ -5755,7 +5755,7 @@ impl FlowlistApp {
                                     );
                                 },
                             ));
-                        if let Some(stamp) = defer.filter(|stamp| stamp.at > now()) {
+                        if let Some(stamp) = defer.filter(|stamp| stamp.instant() > now()) {
                             let label = human_date(&stamp, now());
                             content = content
                                 .child(date_icon(Icon::DeferDate, theme.text_faint))

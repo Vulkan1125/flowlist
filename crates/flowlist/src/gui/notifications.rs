@@ -767,12 +767,12 @@ pub(super) fn custom_reminder_at(
     settings: &Settings,
 ) -> chrono::DateTime<chrono::Utc> {
     if stamp.has_time {
-        stamp.at
+        stamp.instant()
     } else {
         let time = settings
             .default_custom_notification_time
             .unwrap_or_else(|| NaiveTime::from_hms_opt(9, 0, 0).unwrap_or(NaiveTime::MIN));
-        local_to_utc(stamp.local_date(), time)
+        stamp.with_time(time).instant()
     }
 }
 
@@ -797,10 +797,10 @@ fn timing_label(offset: i32) -> String {
 
 pub(super) fn reminder_at(due: flowlist_core::time::Stamp) -> chrono::DateTime<chrono::Utc> {
     if due.has_time {
-        due.at
+        due.instant()
     } else {
         let time = NaiveTime::from_hms_opt(DATE_ONLY_HOUR, 0, 0).unwrap_or(NaiveTime::MIN);
-        local_to_utc(due.local_date(), time)
+        due.with_time(time).instant()
     }
 }
 

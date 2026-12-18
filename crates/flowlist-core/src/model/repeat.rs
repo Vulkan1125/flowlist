@@ -572,27 +572,20 @@ fn add_interval(date: NaiveDate, every: u32, unit: IntervalUnit) -> NaiveDate {
 
 fn shift_by_days(stamp: Stamp, days: i64) -> Stamp {
     let date = stamp.local_date() + Duration::days(days);
-    if stamp.has_time {
-        Stamp::on(date, stamp.local_time())
-    } else {
-        Stamp::date_only(date)
-    }
+    stamp.replacing_local(date, stamp.local_time())
 }
 
 fn stamp_on(sample: Stamp, date: NaiveDate) -> Stamp {
-    if sample.has_time {
-        Stamp::on(date, sample.local_time())
-    } else {
-        Stamp::date_only(date)
-    }
+    sample.replacing_local(date, sample.local_time())
 }
 
 fn with_time_from(stamp: Stamp, sample: Stamp) -> Stamp {
-    if sample.has_time {
-        Stamp::on(stamp.local_date(), sample.local_time())
-    } else {
-        Stamp::date_only(stamp.local_date())
-    }
+    Stamp::from_parts(
+        sample.zone,
+        sample.has_time,
+        stamp.local_date(),
+        sample.local_time(),
+    )
 }
 
 /// The title for a task's next occurrence. The last number in the title is
@@ -770,7 +763,7 @@ mod tests {
         let due = Stamp::on(date, NaiveTime::from_hms_opt(9, 40, 0).unwrap());
         let mut rule = RepeatRule::new(RepeatMode::DueAgain, 1, IntervalUnit::Hours);
         rule.schedule = RepeatSchedule::AfterCompletion;
-        let next = rule.next_occurrence(Some(due), None, due.at).unwrap();
+        let next = rule.next_occurrence(Some(due), None, due.instant()).unwrap();
         let next = next.due.unwrap();
         assert_eq!(next.local_date(), date);
         assert_eq!(

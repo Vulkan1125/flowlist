@@ -12,18 +12,18 @@ pub fn sort_rows(db: &Db, rows: &mut [TaskRow], sort: SortBy) {
     match sort {
         SortBy::Manual => {}
         SortBy::Due => rows.sort_by(|a, b| {
-            let left = db.effective_due(&a.id).map(|s| s.at);
-            let right = db.effective_due(&b.id).map(|s| s.at);
+            let left = db.effective_due(&a.id).map(|s| s.instant());
+            let right = db.effective_due(&b.id).map(|s| s.instant());
             option_cmp(left, right)
         }),
         SortBy::Defer => rows.sort_by(|a, b| {
-            let left = db.effective_defer(&a.id).map(|s| s.at);
-            let right = db.effective_defer(&b.id).map(|s| s.at);
+            let left = db.effective_defer(&a.id).map(|s| s.instant());
+            let right = db.effective_defer(&b.id).map(|s| s.instant());
             option_cmp(left, right)
         }),
         SortBy::Planned => rows.sort_by(|a, b| {
-            let left = db.effective_planned(&a.id).map(|s| s.at);
-            let right = db.effective_planned(&b.id).map(|s| s.at);
+            let left = db.effective_planned(&a.id).map(|s| s.instant());
+            let right = db.effective_planned(&b.id).map(|s| s.instant());
             option_cmp(left, right)
         }),
         SortBy::Name => rows.sort_by_cached_key(|row| {
@@ -90,8 +90,8 @@ pub fn sort_rows(db: &Db, rows: &mut [TaskRow], sort: SortBy) {
                 .cmp(&rank(&b.id))
                 .then_with(|| {
                     option_cmp(
-                        db.effective_due(&a.id).map(|stamp| stamp.at),
-                        db.effective_due(&b.id).map(|stamp| stamp.at),
+                        db.effective_due(&a.id).map(|stamp| stamp.instant()),
+                        db.effective_due(&b.id).map(|stamp| stamp.instant()),
                     )
                 })
         }),
@@ -141,8 +141,8 @@ pub fn sort_rows(db: &Db, rows: &mut [TaskRow], sort: SortBy) {
             option_cmp(left, right)
         }),
         SortBy::LatestStart => rows.sort_by(|a, b| {
-            let left = db.effective_latest_start(&a.id).map(|stamp| stamp.at);
-            let right = db.effective_latest_start(&b.id).map(|stamp| stamp.at);
+            let left = db.effective_latest_start(&a.id).map(|stamp| stamp.instant());
+            let right = db.effective_latest_start(&b.id).map(|stamp| stamp.instant());
             option_cmp(left, right)
         }),
     }
@@ -159,13 +159,13 @@ pub fn sort_projects(db: &Db, projects: &mut [ProjectId], sort: SortBy) {
                 .unwrap_or_default()
         }),
         SortBy::Due => projects.sort_by(|a, b| {
-            let left = db.projects.get(a).and_then(|project| project.due).map(|s| s.at);
-            let right = db.projects.get(b).and_then(|project| project.due).map(|s| s.at);
+            let left = db.projects.get(a).and_then(|project| project.due).map(|s| s.instant());
+            let right = db.projects.get(b).and_then(|project| project.due).map(|s| s.instant());
             option_cmp(left, right)
         }),
         SortBy::Defer => projects.sort_by(|a, b| {
-            let left = db.projects.get(a).and_then(|project| project.defer).map(|s| s.at);
-            let right = db.projects.get(b).and_then(|project| project.defer).map(|s| s.at);
+            let left = db.projects.get(a).and_then(|project| project.defer).map(|s| s.instant());
+            let right = db.projects.get(b).and_then(|project| project.defer).map(|s| s.instant());
             option_cmp(left, right)
         }),
         SortBy::Planned => projects.sort_by(|a, b| {
@@ -173,12 +173,12 @@ pub fn sort_projects(db: &Db, projects: &mut [ProjectId], sort: SortBy) {
                 .projects
                 .get(a)
                 .and_then(|project| project.planned)
-                .map(|s| s.at);
+                .map(|s| s.instant());
             let right = db
                 .projects
                 .get(b)
                 .and_then(|project| project.planned)
-                .map(|s| s.at);
+                .map(|s| s.instant());
             option_cmp(left, right)
         }),
         SortBy::Created => projects.sort_by(|a, b| {

@@ -255,7 +255,7 @@ pub fn forecast(
                     .due
                     .or(project.planned)
                     .or(project.defer)
-                    .map(|stamp| stamp.at),
+                    .map(|stamp| stamp.instant()),
                 project.name.to_lowercase(),
             )
         })
@@ -266,32 +266,32 @@ pub fn forecast(
         day.planned.sort_by_key(|id| project_key(db, id));
     }
 
-    let by_due = |db: &Db, id: &TaskId| db.effective_due(id).map(|stamp| stamp.at);
-    let by_planned = |db: &Db, id: &TaskId| db.effective_planned(id).map(|stamp| stamp.at);
+    let by_due = |db: &Db, id: &TaskId| db.effective_due(id).map(|stamp| stamp.instant());
+    let by_planned = |db: &Db, id: &TaskId| db.effective_planned(id).map(|stamp| stamp.instant());
     result.overdue.sort_by_key(|id| by_due(db, id));
     result.today.sort_by_key(|id| by_due(db, id));
     result.tomorrow.sort_by_key(|id| by_due(db, id));
     result.later.sort_by_key(|id| {
         db.effective_due(id)
             .or_else(|| db.effective_planned(id))
-            .map(|stamp| stamp.at)
+            .map(|stamp| stamp.instant())
     });
     result.later.dedup();
     result.next_month.sort_by_key(|id| {
         db.effective_due(id)
             .or_else(|| db.effective_planned(id))
-            .map(|stamp| stamp.at)
+            .map(|stamp| stamp.instant())
     });
     result.next_month.dedup();
     for day in result.days.values_mut() {
         day.due.sort_by_key(|id| by_due(db, id));
         day.deferred
-            .sort_by_key(|id| db.effective_defer(id).map(|stamp| stamp.at));
+            .sort_by_key(|id| db.effective_defer(id).map(|stamp| stamp.instant()));
         day.planned.sort_by_key(|id| by_planned(db, id));
     }
     result
         .deferred_today
-        .sort_by_key(|id| db.effective_defer(id).map(|stamp| stamp.at));
+        .sort_by_key(|id| db.effective_defer(id).map(|stamp| stamp.instant()));
     result
         .planned_today
         .sort_by_key(|id| by_planned(db, id));

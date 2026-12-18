@@ -236,8 +236,15 @@ notification to show it full screen instead of as a banner”. One notification
 at a time can drive the reminder.
 Latest Start is due minus estimate. Date-only alerts use 9:00 local; custom
 date-only notifications use their own default time. Relative alerts carry to
-repeating-task occurrences; absolute custom notifications do not. Flowlist
-currently schedules in the system local time zone.
+repeating-task occurrences; absolute custom notifications do not.
+
+Each date carries its own time-zone mode. **Floating** (the default) keeps the
+same wall-clock date and time wherever you travel; **Fixed** stores the exact
+moment so the displayed time follows your device zone. The date picker's
+**Time zone** row switches between them, and typed dates can append an IANA zone
+(for example `2026-12-20 09:00 America/New_York`) to fix explicitly. Dates saved
+before time zones existed migrate to fixed instants in the current zone.
+Notifications, repeats, Forecast and sorting honor the mode.
 
 
 ## Batch editing

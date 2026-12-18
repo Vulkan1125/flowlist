@@ -307,7 +307,7 @@ impl Server {
                     .custom_notifications
                     .push(parse_stamp(text, reference)?);
             }
-            new_task.custom_notifications.sort_by_key(|stamp| stamp.at);
+            new_task.custom_notifications.sort_by_key(|stamp| stamp.instant());
         }
         if let Some(repeat) = repeat_patch(args, reference)? {
             new_task.repeat = repeat;
@@ -389,7 +389,7 @@ impl Server {
                     .ok_or_else(|| anyhow!("custom_notifications values must be strings"))?;
                 custom.push(parse_stamp(text, reference)?);
             }
-            custom.sort_by_key(|stamp| stamp.at);
+            custom.sort_by_key(|stamp| stamp.instant());
             patch.custom_notifications = Some(custom);
         }
         if let Some(repeat) = repeat_patch(args, reference)? {
@@ -993,7 +993,7 @@ impl Server {
                     .ok_or_else(|| anyhow!("custom_notifications values must be strings"))?;
                 custom.push(parse_stamp(text, reference)?);
             }
-            custom.sort_by_key(|stamp| stamp.at);
+            custom.sort_by_key(|stamp| stamp.instant());
             patch.custom_notifications = Some(custom);
         }
         self.store.execute(CoreCommand::UpdateProject {
@@ -1648,9 +1648,9 @@ fn tool_definitions() -> Vec<Value> {
                     "project": s("Project or Folder/Project path; created when missing"),
                     "tags": arr("Tag paths such as [\"Errands\", \"Errands/Phone\"]"),
                     "parent": s("Parent task id"),
-                    "due": s("Natural-language due date, e.g. tomorrow, next friday 5pm, 2026-12-01"),
-                    "defer": s("Natural-language defer date"),
-                    "planned": s("Natural-language planned date (never changes availability)"),
+                    "due": s("Natural-language due date, e.g. tomorrow, next friday 5pm, 2026-12-01; append an IANA zone such as America/New_York to fix the moment (dates float by default)"),
+                    "defer": s("Natural-language defer date; append an IANA zone to fix the moment"),
+                    "planned": s("Natural-language planned date (never changes availability); append an IANA zone to fix the moment"),
                     "estimate_min": n("Estimated minutes"),
                     "flagged": b("Flag the task"),
                     "priority": s("low | medium | high, or null to clear"),

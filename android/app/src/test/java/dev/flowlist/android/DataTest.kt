@@ -73,6 +73,7 @@ import kotlinx.serialization.json.put
 import dev.flowlist.android.data.convertTaskToProjectCommand
 import dev.flowlist.android.data.savePerspectiveCommand
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -962,6 +963,29 @@ class DataTest {
         assertEquals("project", projectIcon("unknown").name)
     }
 
+
+    @Test
+    fun floating_and_fixed_stamps_keep_their_clock_and_moment() {
+        val date = java.time.LocalDate.of(2026, 12, 20)
+        val time = java.time.LocalTime.of(9, 0)
+        val floating = StampDto.floating(date, time, true)
+        assertEquals("floating", floating.zone)
+        assertTrue(floating.isFloating)
+        assertEquals("2026-12-20T09:00:00Z", floating.at)
+        assertEquals(date, floating.local()!!.toLocalDate())
+        assertEquals(time, floating.local()!!.toLocalTime())
+        assertEquals(floating.local()!!.toInstant().toEpochMilli(), floating.instantMillis())
+
+        val fixed = StampDto.fixed(date, time, true)
+        assertFalse(fixed.isFloating)
+        assertEquals(fixed.local()!!.toInstant(), floating.local()!!.toInstant())
+        assertEquals(java.time.ZoneId.systemDefault().id, fixed.zone)
+
+        // Date-only floating stamps store the calendar day, not an offset instant.
+        val allDay = StampDto.floating(date, java.time.LocalTime.NOON, false)
+        assertEquals("2026-12-20T00:00:00Z", allDay.at)
+        assertEquals(date, allDay.local()!!.toLocalDate())
+    }
 
     @Test
     fun estimates_format_as_hours_and_minutes() {

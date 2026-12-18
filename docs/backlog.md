@@ -141,7 +141,8 @@ integrations are tracked separately and are not part of this phase.
 - [x] **Full notification model** — per-type Defer/Planned/Latest Start/Due
       defaults, per-item remove/restore, relative alerts, absolute custom
       notifications, project/action-group schedules and CLI/MCP access. Per-date
-      floating/fixed time zones remain a date-model gap.
+      every date also carries a floating or fixed IANA-zone mode across core,
+      Mac, Android, CLI and MCP.
 - [x] **Batch editing** — select several tasks and edit tags, project,
       defer/planned/due, priority, flag and estimate in the inspector as one
       undo step. Strict dates make the batch atomic.
@@ -549,13 +550,20 @@ Follow-up from the Android ↔ Mac gap audit. Priorities for the next pass:
 - [ ] **Latest Start as Forecast filter / sort key** — shared with Mac: the
       Latest Start notification exists, but the derived date is not a Forecast
       filter or sort key yet.
-- [ ] **Per-date time zones** — shared data-model gap: dates are stored as
-      instants in the system zone rather than floating or fixed-zone stamps.
-- [ ] **Play Store listing blockers** — hosted HTTPS privacy policy URL plus
-      in-app link, Play variant without background location/geofences or
-      declaration decision, Play Console owner actions/declarations/demo
-      videos, and `specialUse` foreground-service review risk (see
-      `docs/android-play.md`).
+- [x] **Per-date time zones** — every stamp now carries either a floating
+      wall-clock time or a fixed IANA-zone instant. Legacy dates migrate to
+      fixed instants in the current zone; Mac and Android date pickers switch
+      between **Floating** and **Fixed**, quick entry/CLI/MCP accept an IANA zone
+      suffix (for example `2026-12-20 09:00 America/New_York`), and reminders,
+      repeats, Forecast and sorts honor each date's mode.
+- [~] **Play Store listing blockers** — repository blockers are done: the
+      `play` flavor omits `ACCESS_BACKGROUND_LOCATION` and geofences while
+      `sideload` keeps arrival reminders, and the privacy policy is hosted at
+      <https://vulkan1125.github.io/flowlist/privacy/> with an in-app
+      Settings → About → Privacy link. Remaining owner steps are in the Play
+      Console (listing URL, declarations, demo videos, store assets, signing
+      enrollment, AAB upload and `specialUse` review); see
+      `docs/android-play.md`.
 
 ## Interaction polish
 
@@ -1048,10 +1056,6 @@ product comparison, not a claim of feature parity.
 - **System capture surfaces** — Quick Entry, Mail Drop, clippings and
   share-sheet capture. Background capture is already in the backlog; treat
   Mail Drop as a separate import path.
-- **Per-date time zones** — dates can float with the wall clock or be
-  fixed to a time zone. Flowlist stores one instant and schedules in the system
-  time zone. This needs a date-model and sync change across macOS and Android,
-  not only a notification change.
 
 ### Explicitly skipped for now
 

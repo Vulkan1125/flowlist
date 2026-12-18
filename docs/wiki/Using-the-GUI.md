@@ -308,9 +308,13 @@ The inspector lists default, relative and custom notifications and lets you
 remove them or add more. Projects, not only tasks, use the same schedule. CLI/MCP
 can set the same fields, including on `add` and `project edit`.
 
-Flowlist uses the system local time zone. Attaching a floating or fixed time
-zone to each date would change the date model, sync and Android storage, so it
-remains a separate upgrade rather than a notification-only change.
+Each date carries its own time-zone mode. **Floating** (the default) keeps the
+same wall-clock date and time wherever you travel; **Fixed** stores the exact
+moment so the displayed time follows your device zone. The date picker's
+**Time zone** row switches between them, and typed dates can append an IANA zone
+(for example `2026-12-20 09:00 America/New_York`) to fix explicitly. Dates saved
+before time zones existed migrate to fixed instants in the current zone.
+Notifications, repeats, Forecast and sorting honor the mode.
 
 ## Projects and reviews
 

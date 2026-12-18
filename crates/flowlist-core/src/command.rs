@@ -2885,13 +2885,13 @@ pub fn date_conflicts_for_project_patch(
             };
             if let Some(due) = parent_task.due {
                 container_due = match container_due {
-                    Some(current) if current.at <= due.at => Some(current),
+                    Some(current) if current.instant() <= due.instant() => Some(current),
                     _ => Some(due),
                 };
             }
             if let Some(defer) = parent_task.defer {
                 container_defer = match container_defer {
-                    Some(current) if current.at >= defer.at => Some(current),
+                    Some(current) if current.instant() >= defer.instant() => Some(current),
                     _ => Some(defer),
                 };
             }

@@ -380,7 +380,7 @@ impl Task {
 
     /// Whether this task is deferred until later.
     pub fn is_deferred(&self, at: DateTime<Utc>) -> bool {
-        self.defer.is_some_and(|stamp| stamp.at > at)
+        self.defer.is_some_and(|stamp| stamp.instant() > at)
     }
 
     /// `(completed, total)` checklist items, for progress badges.

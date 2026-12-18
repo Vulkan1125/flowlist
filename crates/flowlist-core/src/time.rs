@@ -1,15 +1,20 @@
 //! Time primitives.
 //!
-//! Times are stored as UTC instants plus a `has_time` flag. Date-only values
-//! are anchored at local midnight and displayed as dates; timestamped values
-//! keep their local wall-clock time. All bucketing and human wording happens
-//! in the user's local timezone.
+//! Each date carries its own time-zone mode. A **floating** stamp stores a
+//! wall-clock date/time (encoded as UTC fields in `at`) so it keeps the same
+//! clock time wherever the device travels. A **fixed** stamp stores a real UTC
+//! instant in `at` plus the IANA zone it belongs to, so its moment in time is
+//! stable while display, sorting and reminders convert it to the device zone.
+//! Legacy stamps without a zone are migrated on deserialization to fixed
+//! stamps in the current device zone, preserving their old instant behaviour.
 
 use chrono::{
     DateTime, Datelike, Duration, Local, LocalResult, Months, NaiveDate, NaiveDateTime, NaiveTime,
     TimeZone, Utc, Weekday,
 };
-use serde::{Deserialize, Serialize};
+use chrono_tz::Tz;
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 pub fn now() -> DateTime<Utc> {
     Utc::now()
@@ -50,54 +55,340 @@ pub fn local_to_utc(date: NaiveDate, time: NaiveTime) -> DateTime<Utc> {
     }
 }
 
+/// Convert a wall-clock date and time in a specific IANA zone to a UTC
+/// instant with the same DST gap/overlap rules as `local_to_utc`.
+pub fn zoned_to_utc(zone: Tz, date: NaiveDate, time: NaiveTime) -> DateTime<Utc> {
+    let naive = date.and_time(time);
+    match zone.from_local_datetime(&naive) {
+        LocalResult::Single(dt) => dt.with_timezone(&Utc),
+        LocalResult::Ambiguous(first, _second) => first.with_timezone(&Utc),
+        LocalResult::None => {
+            let shifted = naive + Duration::hours(1);
+            match zone.from_local_datetime(&shifted) {
+                LocalResult::Single(dt) => dt.with_timezone(&Utc),
+                LocalResult::Ambiguous(first, _) => first.with_timezone(&Utc),
+                LocalResult::None => Utc.from_utc_datetime(&naive),
+            }
+        }
+    }
+}
+
 pub fn start_of_day(date: NaiveDate) -> DateTime<Utc> {
     local_to_utc(date, NaiveTime::MIN)
 }
 
-/// A user-facing date: either date-only or a date with a local time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// The device's current IANA time zone, falling back to UTC if the platform
+/// does not report a usable zone name.
+pub fn current_zone() -> Tz {
+    iana_time_zone::get_timezone()
+        .ok()
+        .and_then(|name| name.parse::<Tz>().ok())
+        .unwrap_or(Tz::UTC)
+}
+
+pub fn current_zone_name() -> String {
+    current_zone().name().to_string()
+}
+
+/// Parse an IANA zone name (for example `America/New_York`).
+pub fn parse_zone(name: &str) -> Option<Tz> {
+    name.trim().parse::<Tz>().ok()
+}
+
+/// Every selectable IANA zone name, sorted alphabetically.
+pub fn zone_names() -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = chrono_tz::TZ_VARIANTS
+        .iter()
+        .map(|zone| zone.name())
+        .collect();
+    names.sort_unstable();
+    names
+}
+
+/// A stamp's time-zone mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StampZone {
+    /// Wall-clock time: the same date and time everywhere.
+    Floating,
+    /// Absolute instant associated with an IANA zone.
+    Fixed(Tz),
+}
+
+impl Default for StampZone {
+    fn default() -> Self {
+        Self::Floating
+    }
+}
+
+impl StampZone {
+    pub fn fixed_local() -> Self {
+        Self::Fixed(current_zone())
+    }
+
+    pub fn parse(name: &str) -> Result<Self, String> {
+        let trimmed = name.trim();
+        if trimmed.eq_ignore_ascii_case("floating") {
+            return Ok(Self::Floating);
+        }
+        trimmed
+            .parse::<Tz>()
+            .map(Self::Fixed)
+            .map_err(|_| format!("Unknown time zone “{trimmed}”"))
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Floating => "floating",
+            Self::Fixed(zone) => zone.name(),
+        }
+    }
+
+    pub fn is_floating(&self) -> bool {
+        matches!(self, Self::Floating)
+    }
+
+    pub fn fixed_zone(&self) -> Option<Tz> {
+        match self {
+            Self::Floating => None,
+            Self::Fixed(zone) => Some(*zone),
+        }
+    }
+
+    /// Short human label: "Floating" or the IANA zone name.
+    pub fn label(&self) -> String {
+        match self {
+            Self::Floating => "Floating".to_string(),
+            Self::Fixed(zone) => zone.name().to_string(),
+        }
+    }
+}
+
+impl Serialize for StampZone {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for StampZone {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = String::deserialize(deserializer)?;
+        Self::parse(&value).map_err(D::Error::custom)
+    }
+}
+
+/// A user-facing date: date-only or a date with a time, carrying its own
+/// floating/fixed time-zone mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stamp {
+    /// For fixed stamps: the real UTC instant. For floating stamps: the
+    /// wall-clock date/time encoded as UTC fields (see `local_naive`).
     pub at: DateTime<Utc>,
-    #[serde(default)]
     pub has_time: bool,
+    pub zone: StampZone,
+}
+
+impl Serialize for Stamp {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut state = serializer.serialize_struct("Stamp", 3)?;
+        state.serialize_field("at", &self.at)?;
+        state.serialize_field("has_time", &self.has_time)?;
+        state.serialize_field("zone", &self.zone.as_str())?;
+        state.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for Stamp {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Helper {
+            at: DateTime<Utc>,
+            #[serde(default)]
+            has_time: bool,
+            #[serde(default)]
+            zone: Option<String>,
+        }
+        let helper = Helper::deserialize(deserializer)?;
+        let zone = match helper.zone {
+            Some(name) => StampZone::parse(&name).map_err(D::Error::custom)?,
+            // Pre-zone data stored a system-zone instant; keep that moment
+            // fixed in the current device zone.
+            None => StampZone::fixed_local(),
+        };
+        Ok(Self {
+            at: helper.at,
+            has_time: helper.has_time,
+            zone,
+        })
+    }
 }
 
 impl Stamp {
-    pub fn date_only(date: NaiveDate) -> Self {
+    fn floating_wall(date: NaiveDate, time: NaiveTime, has_time: bool) -> Self {
+        let time = if has_time { time } else { NaiveTime::MIN };
         Self {
-            at: start_of_day(date),
-            has_time: false,
+            at: Utc.from_utc_datetime(&date.and_time(time)),
+            has_time,
+            zone: StampZone::Floating,
         }
+    }
+
+    /// Build a stamp from displayed date/time parts while keeping a chosen
+    /// zone mode and `has_time` flag. Floating stays wall-clock; fixed resolves
+    /// the wall clock in the device zone and keeps the zone tag.
+    pub fn from_parts(zone: StampZone, has_time: bool, date: NaiveDate, time: NaiveTime) -> Self {
+        Self::instant_at_local(zone, date.and_time(time), has_time)
+    }
+
+    fn instant_at_local(zone: StampZone, naive: NaiveDateTime, has_time: bool) -> Self {
+        let naive = if has_time {
+            naive
+        } else {
+            naive.date().and_time(NaiveTime::MIN)
+        };
+        match zone {
+            StampZone::Floating => Self {
+                at: Utc.from_utc_datetime(&naive),
+                has_time,
+                zone,
+            },
+            StampZone::Fixed(tz) => Self {
+                at: local_to_utc(naive.date(), naive.time()),
+                has_time,
+                zone: StampZone::Fixed(tz),
+            },
+        }
+    }
+
+    pub fn date_only(date: NaiveDate) -> Self {
+        Self::floating_wall(date, NaiveTime::MIN, false)
     }
 
     pub fn on(date: NaiveDate, time: NaiveTime) -> Self {
-        Self {
-            at: local_to_utc(date, time),
-            has_time: true,
-        }
+        Self::floating_wall(date, time, true)
     }
 
     pub fn from_local(naive: NaiveDateTime) -> Self {
+        Self::floating_wall(naive.date(), naive.time(), true)
+    }
+
+    /// Fixed-zone stamp resolved from a wall-clock date/time in `zone`.
+    pub fn fixed(zone: Tz, date: NaiveDate, time: NaiveTime, has_time: bool) -> Self {
+        let instant = if has_time {
+            zoned_to_utc(zone, date, time)
+        } else {
+            zoned_to_utc(zone, date, NaiveTime::MIN)
+        };
         Self {
-            at: local_to_utc(naive.date(), naive.time()),
-            has_time: true,
+            at: instant,
+            has_time,
+            zone: StampZone::Fixed(zone),
+        }
+    }
+
+    pub fn fixed_date_only(zone: Tz, date: NaiveDate) -> Self {
+        Self::fixed(zone, date, NaiveTime::MIN, false)
+    }
+
+    pub fn fixed_on(zone: Tz, date: NaiveDate, time: NaiveTime) -> Self {
+        Self::fixed(zone, date, time, true)
+    }
+
+    pub fn fixed_from_local(zone: Tz, naive: NaiveDateTime) -> Self {
+        Self::fixed_on(zone, naive.date(), naive.time())
+    }
+
+    /// Build a fixed stamp from an existing UTC instant.
+    pub fn fixed_at(at: DateTime<Utc>, has_time: bool, zone: Tz) -> Self {
+        Self {
+            at,
+            has_time,
+            zone: StampZone::Fixed(zone),
+        }
+    }
+
+    pub fn is_floating(&self) -> bool {
+        self.zone.is_floating()
+    }
+
+    /// The actual UTC moment this stamp refers to. Floating wall clocks are
+    /// resolved in the device's current zone.
+    pub fn instant(&self) -> DateTime<Utc> {
+        match self.zone {
+            StampZone::Floating => {
+                let wall = self.at.naive_utc();
+                local_to_utc(wall.date(), wall.time())
+            }
+            StampZone::Fixed(_) => self.at,
         }
     }
 
     pub fn local_date(&self) -> NaiveDate {
-        local_date(self.at)
+        match self.zone {
+            StampZone::Floating => self.at.naive_utc().date(),
+            StampZone::Fixed(_) => local_date(self.at),
+        }
     }
 
     pub fn local_time(&self) -> NaiveTime {
-        local_time(self.at)
+        match self.zone {
+            StampZone::Floating => self.at.naive_utc().time(),
+            StampZone::Fixed(_) => local_time(self.at),
+        }
     }
 
     pub fn local_naive(&self) -> NaiveDateTime {
-        local_naive(self.at)
+        match self.zone {
+            StampZone::Floating => self.at.naive_utc(),
+            StampZone::Fixed(_) => local_naive(self.at),
+        }
     }
 
     pub fn to_local(&self) -> DateTime<Local> {
-        self.at.with_timezone(&Local)
+        self.instant().with_timezone(&Local)
+    }
+
+    /// Replace the displayed wall clock while preserving the zone mode.
+    pub fn replacing_local(&self, date: NaiveDate, time: NaiveTime) -> Self {
+        Self::instant_at_local(self.zone, date.and_time(time), self.has_time)
+    }
+
+    /// Attach a default time to a date-only stamp, preserving its zone mode.
+    pub fn with_time(self, time: NaiveTime) -> Self {
+        if self.has_time {
+            self
+        } else {
+            Self::instant_at_local(self.zone, self.local_date().and_time(time), true)
+        }
+    }
+
+    /// Change this stamp's time-zone mode while keeping its displayed wall
+    /// clock. A fixed zone interprets that wall clock in the chosen zone.
+    pub fn with_zone(self, zone: StampZone) -> Self {
+        let date = self.local_date();
+        let time = if self.has_time {
+            self.local_time()
+        } else {
+            NaiveTime::MIN
+        };
+        match zone {
+            StampZone::Floating => Self::floating_wall(date, time, self.has_time),
+            StampZone::Fixed(tz) => {
+                if self.has_time {
+                    Self::fixed_on(tz, date, time)
+                } else {
+                    Self::fixed_date_only(tz, date)
+                }
+            }
+        }
+    }
+
+    /// Zone abbreviation at this stamp's instant, for fixed stamps (e.g. IST).
+    pub fn zone_abbreviation(&self) -> Option<String> {
+        match self.zone {
+            StampZone::Floating => None,
+            StampZone::Fixed(zone) => Some(self.at.with_timezone(&zone).format("%Z").to_string()),
+        }
     }
 
     /// A compact phrase used by the CLI, inspector and list rows.
@@ -250,7 +541,8 @@ pub fn add_interval(date: NaiveDate, every: u32, unit: IntervalUnit) -> NaiveDat
     }
 }
 
-/// Apply a date interval while preserving wall-clock time-of-day.
+/// Apply a date interval while preserving wall-clock time-of-day and the
+/// stamp's floating/fixed zone mode.
 pub fn add_interval_to_stamp(stamp: Stamp, every: u32, unit: IntervalUnit) -> Stamp {
     let every = every.max(1);
     match unit {
@@ -265,15 +557,25 @@ pub fn add_interval_to_stamp(stamp: Stamp, every: u32, unit: IntervalUnit) -> St
             } else {
                 i64::from(every)
             };
-            Stamp::from_local(stamp.local_naive() + Duration::minutes(minutes))
+            match stamp.zone {
+                StampZone::Floating => Stamp {
+                    at: Utc.from_utc_datetime(&(stamp.at.naive_utc() + Duration::minutes(minutes))),
+                    has_time: true,
+                    zone: StampZone::Floating,
+                },
+                StampZone::Fixed(tz) => {
+                    Stamp::fixed_at(stamp.at + Duration::minutes(minutes), true, tz)
+                }
+            }
         }
         _ => {
             let date = add_interval(stamp.local_date(), every, unit);
-            if stamp.has_time {
-                Stamp::on(date, stamp.local_time())
+            let time = if stamp.has_time {
+                stamp.local_time()
             } else {
-                Stamp::date_only(date)
-            }
+                NaiveTime::MIN
+            };
+            stamp.replacing_local(date, time)
         }
     }
 }
@@ -310,7 +612,10 @@ mod tests {
             next.local_date(),
             NaiveDate::from_ymd_opt(2026, 11, 29).unwrap()
         );
-        assert_eq!(next.local_time(), NaiveTime::from_hms_opt(1, 30, 0).unwrap());
+        assert_eq!(
+            next.local_time(),
+            NaiveTime::from_hms_opt(1, 30, 0).unwrap()
+        );
 
         let all_day = Stamp::date_only(date);
         assert!(!add_interval_to_stamp(all_day, 2, IntervalUnit::Hours).has_time);
@@ -339,6 +644,66 @@ mod tests {
         assert_eq!(stamp.local_time(), time);
         assert!(stamp.has_time);
         assert_eq!(stamp.to_input_string(), "2026-11-12 17:30");
+    }
+
+    #[test]
+    fn floating_stamps_keep_their_wall_clock_in_json() {
+        let date = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+        let time = NaiveTime::from_hms_opt(9, 30, 0).unwrap();
+        let stamp = Stamp::on(date, time);
+        assert_eq!(stamp.local_date(), date);
+        assert_eq!(stamp.local_time(), time);
+        assert_eq!(stamp.instant(), local_to_utc(date, time));
+        let json = serde_json::to_value(stamp).unwrap();
+        assert_eq!(json["zone"], "floating");
+        assert_eq!(json["at"], "2026-12-20T09:30:00Z");
+        let back: Stamp = serde_json::from_value(json).unwrap();
+        assert_eq!(back, stamp);
+    }
+
+    #[test]
+    fn fixed_zone_stamps_resolve_dst_and_roundtrip() {
+        let new_york = parse_zone("America/New_York").unwrap();
+        let winter = Stamp::fixed_on(
+            new_york,
+            NaiveDate::from_ymd_opt(2027, 1, 15).unwrap(),
+            NaiveTime::from_hms_opt(9, 0, 0).unwrap(),
+        );
+        let summer = Stamp::fixed_on(
+            new_york,
+            NaiveDate::from_ymd_opt(2027, 7, 15).unwrap(),
+            NaiveTime::from_hms_opt(9, 0, 0).unwrap(),
+        );
+        assert_eq!(winter.instant().to_rfc3339(), "2027-01-15T14:00:00+00:00");
+        assert_eq!(summer.instant().to_rfc3339(), "2027-07-15T13:00:00+00:00");
+        let json = serde_json::to_value(winter).unwrap();
+        assert_eq!(json["zone"], "America/New_York");
+        let back: Stamp = serde_json::from_value(json).unwrap();
+        assert_eq!(back, winter);
+        assert_eq!(back.instant(), winter.instant());
+        // Fixed stamps display in the device zone, so converting the
+        // wall clock 09:00 to Asia/Kolkata changes the underlying moment.
+        let kolkata = parse_zone("Asia/Kolkata").unwrap();
+        let rezoned = Stamp::on(
+            NaiveDate::from_ymd_opt(2026, 12, 20).unwrap(),
+            NaiveTime::from_hms_opt(9, 0, 0).unwrap(),
+        )
+        .with_zone(StampZone::Fixed(kolkata));
+        assert_eq!(rezoned.instant().to_rfc3339(), "2026-12-20T03:30:00+00:00");
+    }
+
+    #[test]
+    fn legacy_stamps_without_a_zone_migrate_to_fixed_instants() {
+        let at = local_to_utc(
+            NaiveDate::from_ymd_opt(2026, 12, 20).unwrap(),
+            NaiveTime::from_hms_opt(9, 30, 0).unwrap(),
+        );
+        let json = serde_json::json!({ "at": at, "has_time": true });
+        let stamp: Stamp = serde_json::from_value(json).unwrap();
+        assert!(!stamp.is_floating());
+        assert_eq!(stamp.instant(), at);
+        assert_eq!(stamp.local_date(), local_date(at));
+        assert_eq!(stamp.local_time(), local_time(at));
     }
 
     #[test]

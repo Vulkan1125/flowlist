@@ -8,7 +8,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -192,10 +194,53 @@ data class ChecklistDto(
 data class StampDto(
     val at: String,
     @SerialName("has_time") val hasTime: Boolean = false,
+    /// "floating" keeps wall-clock time; an IANA zone id stores a fixed
+    /// moment. Empty means legacy data whose `at` is already an instant.
+    val zone: String = "",
 ) {
+    val isFloating: Boolean get() = zone == "floating"
+
+    /// Display time in the device zone plus the real UTC instant as the zone
+    /// offset. Floating stamps store wall-clock fields encoded as UTC, so
+    /// attach those fields to the system zone; fixed stamps are instants.
     fun local(): ZonedDateTime? = runCatching {
-        Instant.parse(at).atZone(ZoneId.systemDefault())
+        val instant = Instant.parse(at)
+        if (isFloating) {
+            instant.atOffset(ZoneOffset.UTC).toLocalDateTime().atZone(ZoneId.systemDefault())
+        } else {
+            instant.atZone(ZoneId.systemDefault())
+        }
     }.getOrNull()
+
+    fun instantMillis(): Long? = local()?.toInstant()?.toEpochMilli()
+
+    /// A short label for the date picker: Floating or the fixed IANA zone.
+    fun zoneLabel(): String = if (isFloating) "Floating" else zone.ifEmpty { ZoneId.systemDefault().id }
+
+    companion object {
+        fun floating(date: LocalDate, time: LocalTime, hasTime: Boolean): StampDto {
+            val clock = if (hasTime) time else LocalTime.MIDNIGHT
+            return StampDto(
+                at = date.atTime(clock).toInstant(ZoneOffset.UTC).toString(),
+                hasTime = hasTime,
+                zone = "floating",
+            )
+        }
+
+        fun fixed(
+            date: LocalDate,
+            time: LocalTime,
+            hasTime: Boolean,
+            zone: ZoneId = ZoneId.systemDefault(),
+        ): StampDto {
+            val clock = if (hasTime) time else LocalTime.MIDNIGHT
+            return StampDto(
+                at = date.atTime(clock).atZone(zone).toInstant().toString(),
+                hasTime = hasTime,
+                zone = zone.id,
+            )
+        }
+    }
 }
 
 @Serializable
@@ -652,7 +697,7 @@ fun Db.today(): List<TaskView> {
         }
         .sortedWith(
             compareBy(
-                { it.due?.at ?: it.planned?.at ?: "" },
+                { it.due?.instantMillis() ?: it.planned?.instantMillis() ?: Long.MAX_VALUE },
                 { it.title.lowercase() },
             ),
         )
@@ -674,7 +719,7 @@ fun Db.widgetTasks(mode: String, showCompleted: Boolean): List<TaskView> {
                 val due = task.due?.local()?.toLocalDate()
                 due != null && due.isAfter(today) && !due.isAfter(today.plusDays(14))
             }
-            .sortedWith(compareBy({ it.due?.at ?: "" }, { it.title.lowercase() }))
+            .sortedWith(compareBy({ it.due?.instantMillis() ?: Long.MAX_VALUE }, { it.title.lowercase() }))
             .map { it.toView(this) }
             .toList()
         else -> today()
@@ -1109,8 +1154,7 @@ fun Db.effectiveProject(task: TaskDto): ProjectDto? {
     return projectId?.let { projects[it] }
 }
 
-private fun stampMillis(stamp: StampDto): Long? =
-    runCatching { Instant.parse(stamp.at).toEpochMilli() }.getOrNull()
+private fun stampMillis(stamp: StampDto): Long? = stamp.instantMillis()
 
 /// Effective dates mirror the core: due is the earliest imposed by the task,
 /// its parents and project; defer is the latest; planned is the first found.

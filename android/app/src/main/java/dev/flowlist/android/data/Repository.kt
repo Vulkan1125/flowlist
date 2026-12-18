@@ -1355,18 +1355,18 @@ class Repository(context: Context) {
     suspend fun rescheduleDue(taskId: String, date: java.time.LocalDate) {
         val snapshot = _state.value.snapshot ?: return
         val task = snapshot.db.tasks[taskId] ?: return
-        val hadTime = task.due?.hasTime == true
+        val original = task.due
+        val hadTime = original?.hasTime == true
         val time = if (hadTime) {
-            task.due?.local()?.toLocalTime() ?: java.time.LocalTime.MIDNIGHT
+            original?.local()?.toLocalTime() ?: java.time.LocalTime.MIDNIGHT
         } else {
             java.time.LocalTime.MIDNIGHT
         }
-        val stamp = StampDto(
-            java.time.ZonedDateTime.of(date, time, java.time.ZoneId.systemDefault())
-                .toInstant()
-                .toString(),
-            hadTime,
-        )
+        val stamp = if (original == null || original.isFloating) {
+            StampDto.floating(date, time, hadTime)
+        } else {
+            StampDto.fixed(date, time, hadTime)
+        }
         val updatedTask = task.copy(due = stamp)
         val updated = snapshot.copy(
             db = snapshot.db.copy(tasks = snapshot.db.tasks + (taskId to updatedTask)),

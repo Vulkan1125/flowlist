@@ -526,14 +526,14 @@ pub fn today(db: &Db, include_past: bool, at: DateTime<Utc>) -> Vec<Group> {
         }
     }
 
-    overdue.sort_by_key(|id| db.effective_due(id).map(|stamp| stamp.at));
+    overdue.sort_by_key(|id| db.effective_due(id).map(|stamp| stamp.instant()));
     past_planned.retain(|id| {
         !overdue.contains(id)
             && !due_today.contains(id)
             && !deferred.contains(id)
             && !planned_today.contains(id)
     });
-    past_planned.sort_by_key(|id| db.effective_planned(id).map(|stamp| stamp.at));
+    past_planned.sort_by_key(|id| db.effective_planned(id).map(|stamp| stamp.instant()));
     planned_today
         .retain(|id| !overdue.contains(id) && !due_today.contains(id) && !deferred.contains(id));
     due_today.extend(planned_today);
@@ -541,11 +541,11 @@ pub fn today(db: &Db, include_past: bool, at: DateTime<Utc>) -> Vec<Group> {
         (
             db.effective_due(id)
                 .or_else(|| db.effective_planned(id))
-                .map(|stamp| stamp.at),
+                .map(|stamp| stamp.instant()),
             db.tasks[id].title.to_lowercase(),
         )
     });
-    deferred.sort_by_key(|id| db.effective_defer(id).map(|stamp| stamp.at));
+    deferred.sort_by_key(|id| db.effective_defer(id).map(|stamp| stamp.instant()));
     due_today.extend(deferred);
 
     let mut groups = Vec::new();
@@ -642,7 +642,7 @@ pub fn tasks_on_date(
             db.effective_due(id)
                 .or_else(|| db.effective_planned(id))
                 .or_else(|| db.effective_defer(id))
-                .map(|stamp| stamp.at),
+                .map(|stamp| stamp.instant()),
             task.title.to_lowercase(),
         )
     });
@@ -694,7 +694,7 @@ pub fn forecast_past(
         db.tasks[id]
             .due
             .or_else(|| db.effective_planned(id))
-            .map(|stamp| stamp.at)
+            .map(|stamp| stamp.instant())
     });
     ids
 }
@@ -742,7 +742,7 @@ pub fn forecast_future(
         db.effective_due(id)
             .or_else(|| db.effective_planned(id))
             .or_else(|| db.effective_defer(id))
-            .map(|stamp| stamp.at)
+            .map(|stamp| stamp.instant())
     });
     let _ = at;
     ids
@@ -835,7 +835,7 @@ fn sort_project_ids(db: &Db, ids: &mut [ProjectId]) {
                     .due
                     .or(project.planned)
                     .or(project.defer)
-                    .map(|stamp| stamp.at),
+                    .map(|stamp| stamp.instant()),
                 project.name.to_lowercase(),
             )
         })
@@ -930,7 +930,7 @@ fn forecast_groups(
                     .due
                     .or(project.planned)
                     .or(project.defer)
-                    .map(|stamp| stamp.at),
+                    .map(|stamp| stamp.instant()),
                 project.name.to_lowercase(),
             )
         })

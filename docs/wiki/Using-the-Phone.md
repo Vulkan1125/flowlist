@@ -45,7 +45,7 @@ Settings has four ways to change the look:
 
 Tap a task to open the editor. Change the title and notes, then set:
 
-- due, defer and planned dates with Android's date and time pickers (or clear any),
+- due, defer and planned dates with Android's date and time pickers (or clear any). The date sheet's **Time zone** row switches each date between **Floating** (same clock time wherever you travel) and **Fixed** (keeps the exact moment; clock time follows the device zone).
 - repeat rules: hourly and minute intervals, daily through yearly, a weekday strip for day-based rules, a **Repeat on** dropdown with **Same date**, full choices such as **1st Monday** through **5th Monday**, or **Last weekend day**, fixed or after-completion, due-again or defer-another, and an end that never stops, stops on a date, or stops after N times. Sub-day rules need a time on the due or defer date; a date-only task stops with a message naming that date, such as **Add a time to the due date first**. The editor shows how many occurrences are already done and, for fixed schedules, the projected last date,
 - project, priority (H, M or L), the flag and an estimate. The selected pill and the task circle share the priority colour: red for H, yellow for M and blue for L,
 - any existing tag,

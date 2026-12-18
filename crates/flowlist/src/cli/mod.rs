@@ -227,11 +227,12 @@ pub struct AddArgs {
     /// Attach a tag; repeat for several tags.
     #[arg(long = "tag", short = 't')]
     pub tags: Vec<String>,
+    /// Date phrase; append an IANA zone (e.g. `2026-12-20 09:00 America/New_York`) to fix the moment. Dates float by default.
     #[arg(long)]
     pub due: Option<String>,
     #[arg(long)]
     pub defer: Option<String>,
-    /// A planning date; it never changes availability.
+    /// A planning date; it never changes availability. Dates float by default.
     #[arg(long)]
     pub planned: Option<String>,
     #[arg(long)]
@@ -457,12 +458,12 @@ pub struct EditArgs {
     pub title: Option<String>,
     #[arg(long)]
     pub notes: Option<String>,
-    /// A date phrase, or `none` to clear.
+    /// A date phrase, or `none` to clear. Append an IANA zone to fix the moment; dates float by default.
     #[arg(long)]
     pub due: Option<String>,
     #[arg(long)]
     pub defer: Option<String>,
-    /// A planning date, or `none` to clear.
+    /// A planning date, or `none` to clear. Dates float by default.
     #[arg(long)]
     pub planned: Option<String>,
     /// `30m`, `1h30m`, or `none`.
@@ -1771,12 +1772,12 @@ fn cmd_add(cli: &Cli, args: AddArgs, paint: &Paint) -> Result<()> {
         if !task
             .custom_notifications
             .iter()
-            .any(|existing| existing.at == stamp.at)
+            .any(|existing| existing.instant() == stamp.instant())
         {
             task.custom_notifications.push(stamp);
         }
     }
-    task.custom_notifications.sort_by_key(|stamp| stamp.at);
+    task.custom_notifications.sort_by_key(|stamp| stamp.instant());
     if args.fullscreen {
         task.fullscreen_reminder = true;
     }
@@ -3275,11 +3276,11 @@ fn cmd_edit(cli: &Cli, args: EditArgs, paint: &Paint) -> Result<()> {
         };
         for value in &args.custom_notifications {
             let stamp = parse_stamp(value, reference)?;
-            if !custom.iter().any(|existing| existing.at == stamp.at) {
+            if !custom.iter().any(|existing| existing.instant() == stamp.instant()) {
                 custom.push(stamp);
             }
         }
-        custom.sort_by_key(|stamp| stamp.at);
+        custom.sort_by_key(|stamp| stamp.instant());
         patch.custom_notifications = Some(custom);
     }
     if args.clear_attachments {
@@ -4598,11 +4599,11 @@ fn cmd_project(cli: &Cli, args: ProjectArgs, paint: &Paint) -> Result<()> {
                 };
                 for value in &args.custom_notifications {
                     let stamp = parse_stamp(value, reference)?;
-                    if !custom.iter().any(|existing| existing.at == stamp.at) {
+                    if !custom.iter().any(|existing| existing.instant() == stamp.instant()) {
                         custom.push(stamp);
                     }
                 }
-                custom.sort_by_key(|stamp| stamp.at);
+                custom.sort_by_key(|stamp| stamp.instant());
                 patch.custom_notifications = Some(custom);
             }
             store.execute(CoreCommand::UpdateProject {

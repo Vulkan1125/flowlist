@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased
+
+### Dates and time zones
+
+- **Per-date time zones.** Every due, defer, planned, reminder and custom
+  notification stamp now carries either a **Floating** wall-clock time
+  (the default, staying at the same clock time wherever you travel) or a
+  **Fixed** IANA-zone instant (keeping the exact moment while the displayed time
+  follows the device zone). Legacy dates migrate to fixed instants in the
+  current zone. The Mac date picker and Android date sheet switch between
+  Floating and Fixed, CLI/MCP/quick-entry accept an IANA zone suffix such as
+  `2026-12-20 09:00 America/New_York`, JSON exposes `due_zone`/`defer_zone`/
+  `planned_zone`, and reminders, repeats, Forecast, due windows and sorts honor
+  each date's mode.
+
+### Android
+
+- **Vault setup and biometrics.** Settings → Privacy can set up the vault before
+  locking any item, fingerprint/face can unlock it through Android Keystore, the
+  unlocked session stays open while the app is in the foreground and locks when
+  backgrounded, and locked folders/projects stay as placeholder rows unless
+  **Hide locked folders and projects** is turned on.
+- **Play distribution flavor and privacy policy.** `play` omits
+  `ACCESS_BACKGROUND_LOCATION` and geofence registration while `sideload` keeps
+  arrival reminders. The privacy policy is published at
+  <https://vulkan1125.github.io/flowlist/privacy/> and linked from Settings →
+  About → Privacy.
+
 ## 0.14.6
 
 A Flowlist release adding the `flowlist show` task inspector and a large Android parity and polish update.

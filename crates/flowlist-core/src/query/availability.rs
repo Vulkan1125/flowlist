@@ -119,14 +119,14 @@ fn availability_inner(db: &Db, task: &Task, at: DateTime<Utc>) -> Availability {
             ProjectStatus::Dropped => return Availability::ProjectDropped(project_id.clone()),
         }
         if let Some(defer) = project.defer {
-            if defer.at > at {
+            if defer.instant() > at {
                 return Availability::ProjectDeferred(project_id.clone(), defer);
             }
         }
     }
 
     if let Some(defer) = task.defer {
-        if defer.at > at {
+        if defer.instant() > at {
             return Availability::Deferred(defer);
         }
     }
@@ -217,7 +217,7 @@ pub fn due_today(db: &Db, at: DateTime<Utc>) -> Vec<TaskId> {
         })
         .map(|task| task.id.clone())
         .collect();
-    out.sort_by_key(|id| db.effective_due(id).map(|stamp| stamp.at));
+    out.sort_by_key(|id| db.effective_due(id).map(|stamp| stamp.instant()));
     out
 }
 
@@ -234,6 +234,6 @@ pub fn overdue(db: &Db, at: DateTime<Utc>) -> Vec<TaskId> {
         })
         .map(|task| task.id.clone())
         .collect();
-    out.sort_by_key(|id| db.effective_due(id).map(|stamp| stamp.at));
+    out.sort_by_key(|id| db.effective_due(id).map(|stamp| stamp.instant()));
     out
 }

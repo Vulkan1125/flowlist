@@ -68,7 +68,7 @@ fn project_condition_matches(
             TaskStatus::Completed => project.status == ProjectStatus::Done,
             TaskStatus::Available => project_is_available(db, project, at),
             TaskStatus::Blocked => false,
-            TaskStatus::Deferred => project.defer.is_some_and(|stamp| stamp.at > at),
+            TaskStatus::Deferred => project.defer.is_some_and(|stamp| stamp.instant() > at),
         },
         Condition::Due { window } => window_matches(project.due, *window, at),
         Condition::Deferred { window } => window_matches(project.defer, *window, at),
@@ -167,7 +167,7 @@ fn project_is_available(db: &Db, project: &Project, at: DateTime<Utc>) -> bool {
     if project.status != ProjectStatus::Active {
         return false;
     }
-    if project.defer.is_some_and(|stamp| stamp.at > at) {
+    if project.defer.is_some_and(|stamp| stamp.instant() > at) {
         return false;
     }
     if project.kind == ProjectKind::SingleActions {
@@ -209,7 +209,7 @@ fn project_status_rule_matches(
         }
         ProjectStatusFilter::ActiveWithFutureDefer => {
             project.status == ProjectStatus::Active
-                && project.defer.is_some_and(|stamp| stamp.at > at)
+                && project.defer.is_some_and(|stamp| stamp.instant() > at)
         }
     }
 }
@@ -242,9 +242,9 @@ fn project_tag_status_matches(
 
 fn project_date_for(project: &Project, field: DateField) -> Option<DateTime<Utc>> {
     match field {
-        DateField::Due => project.due.map(|stamp| stamp.at),
-        DateField::Planned => project.planned.map(|stamp| stamp.at),
-        DateField::Defer => project.defer.map(|stamp| stamp.at),
+        DateField::Due => project.due.map(|stamp| stamp.instant()),
+        DateField::Planned => project.planned.map(|stamp| stamp.instant()),
+        DateField::Defer => project.defer.map(|stamp| stamp.instant()),
         DateField::Completed => project.completed_at.or_else(|| {
             (project.status == ProjectStatus::Done).then_some(project.modified_at)
         }),
@@ -547,7 +547,7 @@ fn project_status_matches(
         }
         ProjectStatusFilter::ActiveWithFutureDefer => {
             project.status == ProjectStatus::Active
-                && project.defer.is_some_and(|stamp| stamp.at > at)
+                && project.defer.is_some_and(|stamp| stamp.instant() > at)
         }
     }
 }
@@ -599,9 +599,9 @@ fn date_for(
     _at: DateTime<Utc>,
 ) -> Option<DateTime<Utc>> {
     match field {
-        DateField::Due => db.effective_due(&task.id).map(|stamp| stamp.at),
-        DateField::Planned => db.effective_planned(&task.id).map(|stamp| stamp.at),
-        DateField::Defer => db.effective_defer(&task.id).map(|stamp| stamp.at),
+        DateField::Due => db.effective_due(&task.id).map(|stamp| stamp.instant()),
+        DateField::Planned => db.effective_planned(&task.id).map(|stamp| stamp.instant()),
+        DateField::Defer => db.effective_defer(&task.id).map(|stamp| stamp.instant()),
         DateField::Completed => task.completed_at,
         DateField::Dropped => task.trashed_at.or_else(|| {
             db.effective_project(&task.id)
@@ -718,7 +718,7 @@ fn status_matches(db: &Db, task: &Task, status: TaskStatus, at: DateTime<Utc>) -
             }
             if let Some(project_id) = &task.project {
                 if let Some(project) = db.projects.get(project_id) {
-                    return project.defer.is_some_and(|stamp| stamp.at > at);
+                    return project.defer.is_some_and(|stamp| stamp.instant() > at);
                 }
             }
             matches!(
@@ -1275,10 +1275,11 @@ mod tests {
     fn hour_ranges_use_timestamps_not_calendar_days() {
         let at = Utc::now();
         let mut task = Task::new("two hours ago");
-        task.due = Some(Stamp {
-            at: at - Duration::hours(2),
-            has_time: true,
-        });
+        task.due = Some(Stamp::fixed_at(
+            at - Duration::hours(2),
+            true,
+            crate::time::current_zone(),
+        ));
         let mut db = Db::new();
         let id = db.add_task_to_inbox(task);
         let task = db.tasks[&id].clone();

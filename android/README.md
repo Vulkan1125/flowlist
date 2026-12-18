@@ -34,9 +34,18 @@ libraries into `app/src/main/jniLibs/`.
 
 `scripts/release.sh` signs both a sideloadable APK and an Android App Bundle
 (AAB) for Google Play with the key in `~/.config/flowlist/`. The Play readiness
-audit, declarations and remaining blockers live in
-[`docs/android-play.md`](../docs/android-play.md); the privacy policy draft is
-[`docs/android-privacy.md`](../docs/android-privacy.md).
+audit, declarations and remaining owner steps live in
+[`docs/android-play.md`](../docs/android-play.md); the privacy policy source is
+[`docs/android-privacy.md`](../docs/android-privacy.md), published at
+<https://vulkan1125.github.io/flowlist/privacy/>.
+
+Two distribution flavors keep Play submissions free of background location:
+
+- `sideload` (debug and the release APK) keeps `ACCESS_BACKGROUND_LOCATION` and
+  geofence arrival reminders.
+- `play` (the AAB uploaded to Google Play) omits background location and
+  geofences; foreground Nearby distances still work. The app's About sheet
+  links to the hosted privacy policy.
 
 The SDK location lives in `local.properties` (gitignored):
 

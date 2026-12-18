@@ -177,8 +177,8 @@ private sealed interface DetailPart {
     data class Glyph(val icon: ImageVector, val description: String) : DetailPart
 }
 
-private fun isUpcoming(at: String?): Boolean =
-    at?.let { runCatching { Instant.parse(it) }.getOrNull() }?.isAfter(Instant.now()) == true
+private fun isUpcoming(stamp: dev.flowlist.android.data.StampDto?): Boolean =
+    stamp?.instantMillis()?.let { it > System.currentTimeMillis() } == true
 
 @Composable
 fun TaskRow(
@@ -359,7 +359,7 @@ fun TaskRow(
                     task.due?.let { add(DetailPart.Label(it.label(), dueColor)) }
                     task.planned?.let { add(DetailPart.Label("Plan ${it.label()}", colors.faint)) }
                     val defer = task.defer
-                    if (defer != null && isUpcoming(defer.at)) {
+                    if (defer != null && isUpcoming(defer)) {
                         add(DetailPart.Glyph(Icons.Outlined.Schedule, "Deferred"))
                         add(DetailPart.Label(defer.label(), colors.faint))
                     }

@@ -72,7 +72,7 @@ use flowlist_core::parse::{parse_duration, parse_quick, parse_stamp};
 use flowlist_core::paths::DataPaths;
 use flowlist_core::query::{self, Group, TaskRow};
 use flowlist_core::store::Store;
-use flowlist_core::time::{Stamp, format_duration, local_date, now};
+use flowlist_core::time::{Stamp, StampZone, format_duration, local_date, now};
 use flowlist_core::{export, taskpaper};
 
 use crate::app_icon::{self, AppIcon};
@@ -674,7 +674,7 @@ where
 /// Size of the inspector's date popover. The constants are shared with the
 /// root overlay so its hitboxes match the painted card.
 pub(super) const DATE_PICKER_WIDTH: f32 = 288.0;
-pub(super) const DATE_PICKER_HEIGHT: f32 = 440.0;
+pub(super) const DATE_PICKER_HEIGHT: f32 = 486.0;
 
 /// The first day of a date's month; the calendar paints whole months.
 fn first_of_month(date: chrono::NaiveDate) -> chrono::NaiveDate {
@@ -683,10 +683,30 @@ fn first_of_month(date: chrono::NaiveDate) -> chrono::NaiveDate {
 
 /// The stamp the picker will apply: a chosen day plus either the staged time
 /// or nothing, which keeps the date all-day.
-fn picker_stamp(date: chrono::NaiveDate, time: Option<chrono::NaiveTime>) -> Stamp {
+/// Keep an existing fixed stamp fixed when its field text is edited without
+/// an explicit zone suffix; an explicit zone in the text still wins.
+fn keep_fixed_zone(stamp: Stamp, existing: Option<Stamp>) -> Stamp {
+    if stamp.is_floating()
+        && let Some(old) = existing.filter(|old| !old.is_floating())
+    {
+        return Stamp::from_parts(
+            old.zone,
+            stamp.has_time,
+            stamp.local_date(),
+            stamp.local_time(),
+        );
+    }
+    stamp
+}
+
+fn picker_stamp(
+    date: chrono::NaiveDate,
+    time: Option<chrono::NaiveTime>,
+    zone: StampZone,
+) -> Stamp {
     match time {
-        Some(time) => Stamp::on(date, time),
-        None => Stamp::date_only(date),
+        Some(time) => Stamp::from_parts(zone, true, date, time),
+        None => Stamp::from_parts(zone, false, date, chrono::NaiveTime::MIN),
     }
 }
 
@@ -1132,6 +1152,9 @@ pub struct FlowlistApp {
     date_picker_month: chrono::NaiveDate,
     date_picker_cursor: chrono::NaiveDate,
     date_picker_time: Option<chrono::NaiveTime>,
+    /// Whether the date being picked floats with the wall clock or stays a
+    /// fixed moment in the device time zone.
+    date_picker_zone: StampZone,
     /// Which half of the two-step popover is showing, and which time box is
     /// being edited.
     date_picker_step: DatePickerStep,
@@ -1866,6 +1889,7 @@ impl FlowlistApp {
             date_picker_month: forecast_month,
             date_picker_cursor: today,
             date_picker_time: None,
+            date_picker_zone: StampZone::Floating,
             date_picker_step: DatePickerStep::Calendar,
             date_picker_unit: ClockUnit::Hour,
             clock_hour: text::TextBuffer::empty(),
@@ -5476,6 +5500,7 @@ impl FlowlistApp {
         self.date_picker = Some(field);
         self.date_picker_cursor = cursor;
         self.date_picker_month = first_of_month(cursor);
+        self.date_picker_zone = stored.map(|stamp| stamp.zone).unwrap_or(StampZone::Floating);
         self.date_picker_step = DatePickerStep::Calendar;
         self.date_picker_unit = ClockUnit::Hour;
         self.date_picker_boxes.borrow_mut().clear();
@@ -5548,6 +5573,7 @@ impl FlowlistApp {
         self.date_picker = Some(DateField::Due);
         self.date_picker_cursor = date;
         self.date_picker_month = first_of_month(date);
+        self.date_picker_zone = parsed.map(|stamp| stamp.zone).unwrap_or(StampZone::Floating);
         self.date_picker_step = DatePickerStep::Calendar;
         self.date_picker_unit = ClockUnit::Hour;
         self.date_picker_time = parsed
@@ -5613,6 +5639,17 @@ impl FlowlistApp {
     fn set_date_picker_cursor(&mut self, date: chrono::NaiveDate) {
         self.date_picker_cursor = date;
         self.date_picker_month = first_of_month(date);
+    }
+
+    /// Toggle this date between floating wall-clock time and a fixed moment in
+    /// the device's current time zone.
+    fn set_date_picker_zone(&mut self, zone: StampZone, cx: &mut Context<Self>) {
+        self.date_picker_zone = if zone.is_floating() {
+            StampZone::Floating
+        } else {
+            StampZone::fixed_local()
+        };
+        cx.notify();
     }
 
     /// Pick a day from the calendar. Date-only fields are written at once;
@@ -5934,7 +5971,7 @@ impl FlowlistApp {
         // A picker opened from the email sheet writes into its Due field
         // instead of patching a task.
         if matches!(self.modal, Some(modals::Modal::EmailImport { .. })) {
-            let stamp = picker_stamp(date, self.date_picker_time);
+            let stamp = picker_stamp(date, self.date_picker_time, self.date_picker_zone);
             if let Some(modals::Modal::EmailImport { due, .. }) = &mut self.modal {
                 due.set(stamp.to_input_string());
             }
@@ -5986,7 +6023,7 @@ impl FlowlistApp {
             cx.notify();
             return;
         }
-        let stamp = picker_stamp(date, self.date_picker_time);
+        let stamp = picker_stamp(date, self.date_picker_time, self.date_picker_zone);
         if let Some(message) = self.date_order_error(field, date) {
             self.date_picker = None;
             self.date_picker_time = None;
@@ -6047,7 +6084,7 @@ impl FlowlistApp {
                 Some("The due date can't be before the defer date")
             }
             DateField::Reminder => {
-                let stamp = picker_stamp(date, self.date_picker_time);
+                let stamp = picker_stamp(date, self.date_picker_time, self.date_picker_zone);
                 (notifications::reminder_at(stamp) <= now())
                     .then_some("A reminder must be in the future")
             }
@@ -6315,11 +6352,16 @@ impl FlowlistApp {
                 }
             }
             EditField::Defer | EditField::Planned | EditField::Due => {
+                let existing = self.store.db().tasks.get(&id).and_then(|task| match field {
+                    EditField::Defer => task.defer,
+                    EditField::Planned => task.planned,
+                    _ => task.due,
+                });
                 let stamp = if value.is_empty() {
                     None
                 } else {
                     match parse_stamp(&value, now()) {
-                        Ok(stamp) => Some(stamp),
+                        Ok(stamp) => Some(keep_fixed_zone(stamp, existing)),
                         Err(error) => {
                             self.field_error = Some(error.to_string());
                             cx.notify();
@@ -6334,11 +6376,17 @@ impl FlowlistApp {
                 }
             }
             EditField::Reminder => {
+                let existing = self
+                    .store
+                    .db()
+                    .tasks
+                    .get(&id)
+                    .and_then(|task| task.reminder_at);
                 let stamp = if value.is_empty() {
                     None
                 } else {
                     match parse_stamp(&value, now()) {
-                        Ok(stamp) => Some(stamp),
+                        Ok(stamp) => Some(keep_fixed_zone(stamp, existing)),
                         Err(error) => {
                             self.field_error = Some(error.to_string());
                             cx.notify();
@@ -7595,7 +7643,7 @@ impl FlowlistApp {
                         .get(&id)
                         .and_then(|task| task.due)
                         .filter(|stamp| stamp.has_time)
-                        .map(|stamp| Stamp::on(date, stamp.local_time()))
+                        .map(|stamp| stamp.replacing_local(date, stamp.local_time()))
                         .unwrap_or_else(|| Stamp::date_only(date));
                     (id, due)
                 })
@@ -8580,8 +8628,10 @@ impl FlowlistApp {
                             .max(1),
                     )
                 };
+                let existing_project = editing.as_ref().and_then(|id| self.store.db().projects.get(id));
                 let parse_date = |buffer: &text::TextBuffer,
-                                  label: &str|
+                                  label: &str,
+                                  existing: Option<flowlist_core::time::Stamp>|
                  -> std::result::Result<
                     Option<flowlist_core::time::Stamp>,
                     String,
@@ -8591,13 +8641,14 @@ impl FlowlistApp {
                         Ok(None)
                     } else {
                         flowlist_core::parse::parse_stamp(text, now())
-                            .map(Some)
+                            .map(|stamp| Some(keep_fixed_zone(stamp, existing)))
                             .map_err(|error| format!("{label} date: {error}"))
                     }
                 };
-                let defer = parse_date(defer, "Defer")?;
-                let planned = parse_date(planned, "Planned")?;
-                let due = parse_date(due, "Due")?;
+                let defer = parse_date(defer, "Defer", existing_project.and_then(|p| p.defer))?;
+                let planned =
+                    parse_date(planned, "Planned", existing_project.and_then(|p| p.planned))?;
+                let due = parse_date(due, "Due", existing_project.and_then(|p| p.due))?;
                 if let Some(id) = editing {
                     let patch = ProjectPatch {
                         name: Some(name),
@@ -8689,7 +8740,7 @@ impl FlowlistApp {
                             chrono::NaiveTime::from_hms_opt(9, 0, 0)
                                 .unwrap_or(chrono::NaiveTime::MIN)
                         });
-                    stamp = Stamp::on(stamp.local_date(), time);
+                    stamp = stamp.with_time(time);
                 }
                 match target {
                     NotificationTarget::Task(id) => {
@@ -8700,10 +8751,10 @@ impl FlowlistApp {
                             .get(id)
                             .map(|task| task.custom_notifications.clone())
                             .unwrap_or_default();
-                        if !custom.iter().any(|existing| existing.at == stamp.at) {
+                        if !custom.iter().any(|existing| existing.instant() == stamp.instant()) {
                             custom.push(stamp);
                         }
-                        custom.sort_by_key(|stamp| stamp.at);
+                        custom.sort_by_key(|stamp| stamp.instant());
                         self.execute(Command::UpdateTask {
                             id: id.clone(),
                             patch: TaskPatch {
@@ -8720,10 +8771,10 @@ impl FlowlistApp {
                             .get(id)
                             .map(|project| project.custom_notifications.clone())
                             .unwrap_or_default();
-                        if !custom.iter().any(|existing| existing.at == stamp.at) {
+                        if !custom.iter().any(|existing| existing.instant() == stamp.instant()) {
                             custom.push(stamp);
                         }
-                        custom.sort_by_key(|stamp| stamp.at);
+                        custom.sort_by_key(|stamp| stamp.instant());
                         self.execute(Command::UpdateProject {
                             id: id.clone(),
                             patch: ProjectPatch {
@@ -15525,6 +15576,7 @@ mod tests {
     };
     use chrono::{NaiveDate, NaiveTime};
     use flowlist_core::model::{BuiltinPerspective, Priority};
+    use flowlist_core::time::StampZone;
     use gpui::{Bounds, point, px, size};
 
     fn corpus() -> Vec<String> {
@@ -15706,13 +15758,13 @@ mod tests {
     fn a_picked_day_carries_the_staged_time() {
         let date = NaiveDate::from_ymd_opt(2026, 12, 24).unwrap();
         let time = NaiveTime::from_hms_opt(17, 30, 0).unwrap();
-        let timed = picker_stamp(date, Some(time));
+        let timed = picker_stamp(date, Some(time), StampZone::Floating);
         assert!(timed.has_time);
         assert_eq!(timed.local_date(), date);
         assert_eq!(timed.local_time(), time);
 
         // No staged time keeps the day all-day.
-        let all_day = picker_stamp(date, None);
+        let all_day = picker_stamp(date, None, StampZone::Floating);
         assert!(!all_day.has_time);
         assert_eq!(all_day.local_date(), date);
     }
