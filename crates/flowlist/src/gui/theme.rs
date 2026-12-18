@@ -1125,6 +1125,18 @@ mod tests {
         }
     }
 
+    #[test]
+    fn mist_dark_accent_is_seafoam_and_midnight_stays_blue() {
+        let mist = Theme::new(ThemeKind::Mist, Appearance::Dark);
+        assert_eq!(hsla_hex(mist.accent), "#7DD3C7");
+        // A saved Plain accent must never leak into Mist's own identity.
+        let with_plain_accent = Theme::with_accent(ThemeKind::Mist, Appearance::Dark, Some(0x2545C6));
+        assert_eq!(hsla_hex(with_plain_accent.accent), "#7DD3C7");
+        assert_eq!(hsla_hex(with_plain_accent.selection), "#7DD3C7");
+        let midnight = Theme::new(ThemeKind::Midnight, Appearance::Dark);
+        assert_eq!(hsla_hex(midnight.accent), "#ADC3FF");
+    }
+
     /// The gradient is a wash, not a second surface: each stop must keep the
     /// tint's opacity so `glass_fill` never stealthily makes chrome more
     /// transparent than the contrast audit approved.
