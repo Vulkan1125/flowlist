@@ -169,20 +169,22 @@ scripts/make-icon.sh
 ![Flowlist icon system: eight shapes and eight palettes as independent choices](images/icon-designs.png)
 
 The icons are drawn with Core Graphics by `scripts/make-icon.swift` as
-**8 shapes × 8 palettes**: shapes `origami_f` (default), `plane`, `stack`,
-`fan` (Paper Fan), `folio`, `cascade`, `folded` and `checklist`; palettes
-`paper`, `ink`, `terracotta`, `slate`, `sage`, `amber`, `plum` and `graphite`.
-The script writes the 64 transparent 512 px macOS parts under
-`assets/icons/parts/` (plus 8 background plates), the 64 Android adaptive
+**9 shapes × 8 palettes**: shapes `origami_f` (default), `plane`, `stack`,
+`fan` (Paper Fan), `folio`, `cascade`, `folded`, `checklist` and `original`
+(the classic checklist); palettes `paper`, `ink`, `terracotta`, `slate`
+(classic Flowlist blue), `sage`, `amber`, `plum` and `graphite`.
+The script writes the 72 transparent 512 px macOS parts under
+`assets/icons/parts/` (plus 8 background plates), the 72 Android adaptive
 foregrounds
 (`android/app/src/main/res/drawable-xxxhdpi/ic_launcher_foreground_<shape>_<palette>.png`),
 and the default Origami F + Paper master into an `.iconset` with `sips`,
 packed with `iconutil` for the bundle `.icns`/`.png`. Users choose Shape and
 Colour separately; `Theme` maps the app's family/appearance/accent to the
 nearest palette. macOS composites the chosen Dock icon at runtime, while
-Android uses the 64 generated adaptive-icon aliases behind the two selectors.
-This needs macOS with the Swift toolchain; the checked-in `.icns` keeps Linux
-and CI builds working without it.
+Android uses the 72 generated adaptive-icon aliases behind the two selectors.
+`Original + Slate` restores the classic blue checklist icon and `Origami F +
+Ink` keeps the previous dark icon. This needs macOS with the Swift toolchain;
+the checked-in `.icns` keeps Linux and CI builds working without it.
 
 ## Build without GPUI
 

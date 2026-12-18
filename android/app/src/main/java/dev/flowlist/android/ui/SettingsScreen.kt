@@ -812,7 +812,7 @@ private fun AppearanceSettings(
                 color = colors.faint,
             )
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                IconShape.entries.chunked(4).forEach { rowShapes ->
+                IconShape.entries.chunked(3).forEach { rowShapes ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -834,7 +834,7 @@ private fun AppearanceSettings(
                                 IconTilePreview(shape = shape, tone = previewTone, size = 54.dp)
                             }
                         }
-                        repeat(4 - rowShapes.size) { Spacer(modifier = Modifier.weight(1f)) }
+                        repeat(3 - rowShapes.size) { Spacer(modifier = Modifier.weight(1f)) }
                     }
                 }
             }

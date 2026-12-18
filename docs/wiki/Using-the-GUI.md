@@ -577,7 +577,7 @@ snapping its top to the cursor. The section rail stays put while the chosen sect
 eight sections on the left (`⌘1`…`⌘8` jump between them):
 
 - **Appearance** — theme family, light/dark, Plain's accent presets and custom
-  colour picker, screen eyedropper, independent Dock icon shape (eight, Origami F default) and colour (Follow theme default plus Ink, Terracotta, Slate, Sage, Amber, Plum, Graphite; previous dark icon = Origami F + Ink), the default row
+  colour picker, screen eyedropper, independent Dock icon shape (nine, Origami F default) and colour (Follow theme default plus Ink, Terracotta, Slate, Sage, Amber, Plum, Graphite; Original + Slate = classic blue checklist, Origami F + Ink = previous dark icon), the default row
   layout (Fluid or Columns), button titles, a background with a slider for its
   opacity and the original image name under its thumbnail, and the window
   controls. The default layout is where a view that

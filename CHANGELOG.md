@@ -4,23 +4,24 @@
 
 ### App icon
 
-- **Shape × colour icon picker with Follow theme.** The app icon is now two
-  independent choices instead of a grid of combinations: **8 shapes**
-  (Origami F default, Paper Plane, Paper Stack, Paper Fan, Paper Folio,
-  Cascade, Folded Check and Checklist) and **8 colours** (Theme — default —
-  plus Ink, Terracotta, Slate, Sage, Amber, Plum and Graphite). The sheet
-  formerly split into Folded Check Ink/Paper is one **Folded Check** shape
-  whose stroke adapts to the palette, and the new eighth shape is **Paper
-  Fan**. Follow theme maps the app's light/dark appearance, theme family and
-  accent to the nearest drawn palette: light neutral themes use the warm
-  **Paper** tile with ink strokes, dark neutral themes use **Ink**, and other
-  families/accents map to the matching muted plate. The previous dark Origami
-  F icon is preserved exactly as **Origami F + Ink**. Android keeps 64
-  internal adaptive-icon aliases and switches them automatically when the
-  theme changes; macOS composites the Dock icon at runtime from embedded shape
-  and palette parts; the bundle `.icns`/`.png` and Windows `.ico` default to
-  Origami F on Paper. Regenerate parts with `scripts/make-icon.sh` and
-  `scripts/make-windows-icon.sh`.
+- **Shape × colour icon picker with Follow theme and the original icon.** The
+  app icon is now two independent choices instead of a grid of combinations:
+  **9 shapes** (Origami F default, Paper Plane, Paper Stack, Paper Fan, Paper
+  Folio, Cascade, Folded Check, Checklist and **Original** — the classic
+  three-row checklist) and **8 colours** (Theme — default — plus Ink,
+  Terracotta, Slate, Sage, Amber, Plum and Graphite). The sheet formerly split
+  into Folded Check Ink/Paper is one **Folded Check** shape whose stroke
+  adapts to the palette; Slate uses the classic Flowlist blue so **Original +
+  Slate** restores the original blue checklist icon, while **Origami F + Ink**
+  preserves the previous dark icon. Follow theme maps the app's light/dark
+  appearance, theme family and accent to the nearest drawn palette: light
+  neutral themes use warm **Paper** with ink strokes, dark neutral themes use
+  **Ink**, and other families/accents map to the matching muted plate. Android
+  keeps 72 internal adaptive-icon aliases and switches them automatically when
+  the theme changes; macOS composites the same Dock icons at runtime and
+  offers the same shape and colour rows in Settings → Appearance; the bundle
+  `.icns`/`.png` and Windows `.ico` default to Origami F on Paper. Regenerate
+  parts with `scripts/make-icon.sh` and `scripts/make-windows-icon.sh`.
 
 ### Dates and time zones
 

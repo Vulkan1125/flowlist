@@ -634,13 +634,15 @@ working domain and GUI. This page tracks what is implemented and verified.
 
 - [x] `scripts/package.sh` builds `dist/Flowlist.app` with an icon,
       validated `Info.plist` and an ad-hoc signature
-- [x] `scripts/make-icon.sh` draws the 8 × 8 icon system (shapes Origami F,
+- [x] `scripts/make-icon.sh` draws the 9 × 8 icon system (shapes Origami F,
       Paper Plane, Paper Stack, Paper Fan, Paper Folio, Cascade, Folded Check,
-      Checklist; palettes Paper, Ink, Terracotta, Slate, Sage, Amber, Plum,
-      Graphite), the default Origami F + Paper `.icns`, macOS Dock parts and
-      Android adaptive foregrounds; users pick shape and colour separately,
-      with Follow theme as the default colour; `scripts/make-windows-icon.sh`
-      packs the Windows `.ico`
+      Checklist, Original; palettes Paper, Ink, Terracotta, Slate [classic
+      blue], Sage, Amber, Plum, Graphite), the default Origami F + Paper
+      `.icns`, macOS Dock parts and Android adaptive foregrounds; users pick
+      shape and colour separately, with Follow theme as the default colour;
+      Original + Slate restores the classic blue checklist icon and Origami F
+      + Ink keeps the previous dark icon; `scripts/make-windows-icon.sh` packs
+      the Windows `.ico`
 - [x] `scripts/perf-check.sh` generates large libraries and times the CLI
       query paths
 - [x] Cross-process tests spawn the real binary and verify reload in both

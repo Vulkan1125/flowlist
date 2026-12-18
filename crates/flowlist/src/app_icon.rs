@@ -21,18 +21,20 @@ pub enum AppIcon {
     Folded,
     Checklist,
     Fan,
+    Original,
 }
 
 impl AppIcon {
-    pub const ALL: [AppIcon; 8] = [
+    pub const ALL: [AppIcon; 9] = [
         AppIcon::OrigamiF,
         AppIcon::Plane,
         AppIcon::Stack,
+        AppIcon::Fan,
         AppIcon::Folio,
         AppIcon::Cascade,
         AppIcon::Folded,
         AppIcon::Checklist,
-        AppIcon::Fan,
+        AppIcon::Original,
     ];
 
     pub fn slug(self) -> &'static str {
@@ -45,6 +47,7 @@ impl AppIcon {
             AppIcon::Folded => "folded",
             AppIcon::Checklist => "checklist",
             AppIcon::Fan => "fan",
+            AppIcon::Original => "original",
         }
     }
 
@@ -59,6 +62,7 @@ impl AppIcon {
             "folded" => Some(AppIcon::Folded),
             "checklist" => Some(AppIcon::Checklist),
             "fan" => Some(AppIcon::Fan),
+            "original" | "classic" => Some(AppIcon::Original),
             _ => None,
         }
     }
@@ -73,6 +77,7 @@ impl AppIcon {
             AppIcon::Folded => "Folded Check",
             AppIcon::Checklist => "Checklist",
             AppIcon::Fan => "Paper Fan",
+            AppIcon::Original => "Original",
         }
     }
 
@@ -233,7 +238,7 @@ impl IconPalette {
             IconPalette::Paper => (0xEFE3D2, 0xDCCBB3),
             IconPalette::Ink => (0x2A241F, 0x181513),
             IconPalette::Terracotta => (0xC05A45, 0x9D4637),
-            IconPalette::Slate => (0x4A7DAE, 0x345E88),
+            IconPalette::Slate => (0x3D82CC, 0x21599E),
             IconPalette::Sage => (0x50856A, 0x3B6650),
             IconPalette::Amber => (0xC57A35, 0x9F5F24),
             IconPalette::Plum => (0x735D9E, 0x57437F),
@@ -484,6 +489,30 @@ pub fn foreground_bytes(shape: AppIcon, palette: IconPalette) -> &'static [u8] {
         }
         (AppIcon::Fan, IconPalette::Graphite) => {
             include_bytes!("../../../assets/icons/parts/foreground_fan_graphite.png")
+        }
+        (AppIcon::Original, IconPalette::Paper) => {
+            include_bytes!("../../../assets/icons/parts/foreground_original_paper.png")
+        }
+        (AppIcon::Original, IconPalette::Ink) => {
+            include_bytes!("../../../assets/icons/parts/foreground_original_ink.png")
+        }
+        (AppIcon::Original, IconPalette::Terracotta) => {
+            include_bytes!("../../../assets/icons/parts/foreground_original_terracotta.png")
+        }
+        (AppIcon::Original, IconPalette::Slate) => {
+            include_bytes!("../../../assets/icons/parts/foreground_original_slate.png")
+        }
+        (AppIcon::Original, IconPalette::Sage) => {
+            include_bytes!("../../../assets/icons/parts/foreground_original_sage.png")
+        }
+        (AppIcon::Original, IconPalette::Amber) => {
+            include_bytes!("../../../assets/icons/parts/foreground_original_amber.png")
+        }
+        (AppIcon::Original, IconPalette::Plum) => {
+            include_bytes!("../../../assets/icons/parts/foreground_original_plum.png")
+        }
+        (AppIcon::Original, IconPalette::Graphite) => {
+            include_bytes!("../../../assets/icons/parts/foreground_original_graphite.png")
         }
     }
 }

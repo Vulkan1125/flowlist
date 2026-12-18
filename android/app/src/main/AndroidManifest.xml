@@ -373,6 +373,110 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
+            android:name=".Icon_fan_paper"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_fan_paper"
+            android:roundIcon="@mipmap/ic_launcher_fan_paper_round"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Icon_fan_ink"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_fan_ink"
+            android:roundIcon="@mipmap/ic_launcher_fan_ink_round"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Icon_fan_terracotta"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_fan_terracotta"
+            android:roundIcon="@mipmap/ic_launcher_fan_terracotta_round"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Icon_fan_slate"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_fan_slate"
+            android:roundIcon="@mipmap/ic_launcher_fan_slate_round"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Icon_fan_sage"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_fan_sage"
+            android:roundIcon="@mipmap/ic_launcher_fan_sage_round"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Icon_fan_amber"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_fan_amber"
+            android:roundIcon="@mipmap/ic_launcher_fan_amber_round"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Icon_fan_plum"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_fan_plum"
+            android:roundIcon="@mipmap/ic_launcher_fan_plum_round"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Icon_fan_graphite"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_fan_graphite"
+            android:roundIcon="@mipmap/ic_launcher_fan_graphite_round"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
             android:name=".Icon_folio_paper"
             android:targetActivity=".MainActivity"
             android:enabled="false"
@@ -789,12 +893,12 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".Icon_fan_paper"
+            android:name=".Icon_original_paper"
             android:targetActivity=".MainActivity"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_fan_paper"
-            android:roundIcon="@mipmap/ic_launcher_fan_paper_round"
+            android:icon="@mipmap/ic_launcher_original_paper"
+            android:roundIcon="@mipmap/ic_launcher_original_paper_round"
             android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -802,12 +906,12 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".Icon_fan_ink"
+            android:name=".Icon_original_ink"
             android:targetActivity=".MainActivity"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_fan_ink"
-            android:roundIcon="@mipmap/ic_launcher_fan_ink_round"
+            android:icon="@mipmap/ic_launcher_original_ink"
+            android:roundIcon="@mipmap/ic_launcher_original_ink_round"
             android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -815,12 +919,12 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".Icon_fan_terracotta"
+            android:name=".Icon_original_terracotta"
             android:targetActivity=".MainActivity"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_fan_terracotta"
-            android:roundIcon="@mipmap/ic_launcher_fan_terracotta_round"
+            android:icon="@mipmap/ic_launcher_original_terracotta"
+            android:roundIcon="@mipmap/ic_launcher_original_terracotta_round"
             android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -828,12 +932,12 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".Icon_fan_slate"
+            android:name=".Icon_original_slate"
             android:targetActivity=".MainActivity"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_fan_slate"
-            android:roundIcon="@mipmap/ic_launcher_fan_slate_round"
+            android:icon="@mipmap/ic_launcher_original_slate"
+            android:roundIcon="@mipmap/ic_launcher_original_slate_round"
             android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -841,12 +945,12 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".Icon_fan_sage"
+            android:name=".Icon_original_sage"
             android:targetActivity=".MainActivity"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_fan_sage"
-            android:roundIcon="@mipmap/ic_launcher_fan_sage_round"
+            android:icon="@mipmap/ic_launcher_original_sage"
+            android:roundIcon="@mipmap/ic_launcher_original_sage_round"
             android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -854,12 +958,12 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".Icon_fan_amber"
+            android:name=".Icon_original_amber"
             android:targetActivity=".MainActivity"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_fan_amber"
-            android:roundIcon="@mipmap/ic_launcher_fan_amber_round"
+            android:icon="@mipmap/ic_launcher_original_amber"
+            android:roundIcon="@mipmap/ic_launcher_original_amber_round"
             android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -867,12 +971,12 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".Icon_fan_plum"
+            android:name=".Icon_original_plum"
             android:targetActivity=".MainActivity"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_fan_plum"
-            android:roundIcon="@mipmap/ic_launcher_fan_plum_round"
+            android:icon="@mipmap/ic_launcher_original_plum"
+            android:roundIcon="@mipmap/ic_launcher_original_plum_round"
             android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -880,12 +984,12 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".Icon_fan_graphite"
+            android:name=".Icon_original_graphite"
             android:targetActivity=".MainActivity"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_fan_graphite"
-            android:roundIcon="@mipmap/ic_launcher_fan_graphite_round"
+            android:icon="@mipmap/ic_launcher_original_graphite"
+            android:roundIcon="@mipmap/ic_launcher_original_graphite_round"
             android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -17,7 +17,7 @@ trap 'rm -rf "$tmp"' EXIT
 rm -rf "$parts"
 mkdir -p "$parts" "$res/drawable-xxxhdpi" "$setdir"
 
-shapes="origami_f plane stack folio cascade folded checklist fan"
+shapes="origami_f plane stack fan folio cascade folded checklist original"
 palettes="paper ink terracotta slate sage amber plum graphite"
 
 for palette in $palettes; do

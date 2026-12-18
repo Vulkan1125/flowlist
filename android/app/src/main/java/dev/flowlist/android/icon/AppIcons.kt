@@ -14,6 +14,7 @@ enum class IconShape(val key: String, val label: String) {
     Folded("folded", "Folded Check"),
     Checklist("checklist", "Checklist"),
     Fan("fan", "Paper Fan"),
+    Original("original", "Original"),
 }
 
 enum class IconTone(
@@ -26,7 +27,7 @@ enum class IconTone(
     Paper("paper", "Paper", 0xFFEFE3D2, 0xFFDCCBB3, true),
     Ink("ink", "Ink", 0xFF2A241F, 0xFF181513, false),
     Terracotta("terracotta", "Terracotta", 0xFFC05A45, 0xFF9D4637, false),
-    Slate("slate", "Slate", 0xFF4A7DAE, 0xFF345E88, false),
+    Slate("slate", "Slate", 0xFF3D82CC, 0xFF21599E, false),
     Sage("sage", "Sage", 0xFF50856A, 0xFF3B6650, false),
     Amber("amber", "Amber", 0xFFC57A35, 0xFF9F5F24, false),
     Plum("plum", "Plum", 0xFF735D9E, 0xFF57437F, false),

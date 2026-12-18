@@ -45,7 +45,8 @@ let plates: [String: Plate] = [
     "paper": Plate(key: "paper", top: hex(0xEFE3D2), bottom: hex(0xDCCBB3), light: true),
     "ink": Plate(key: "ink", top: hex(0x2A241F), bottom: hex(0x181513), light: false),
     "terracotta": Plate(key: "terracotta", top: hex(0xC05A45), bottom: hex(0x9D4637), light: false),
-    "slate": Plate(key: "slate", top: hex(0x4A7DAE), bottom: hex(0x345E88), light: false),
+    // Classic Flowlist blue, used by the Original icon and blue themes.
+    "slate": Plate(key: "slate", top: hex(0x3D82CC), bottom: hex(0x21599E), light: false),
     "sage": Plate(key: "sage", top: hex(0x50856A), bottom: hex(0x3B6650), light: false),
     "amber": Plate(key: "amber", top: hex(0xC57A35), bottom: hex(0x9F5F24), light: false),
     "plum": Plate(key: "plum", top: hex(0x735D9E), bottom: hex(0x57437F), light: false),
@@ -81,7 +82,7 @@ func art(for palette: String) -> Art? {
     }
 }
 
-let shapes = ["origami_f", "plane", "stack", "folio", "cascade", "folded", "checklist", "fan"]
+let shapes = ["origami_f", "plane", "stack", "fan", "folio", "cascade", "folded", "checklist", "original"]
 
 let arguments = CommandLine.arguments
 guard arguments.count >= 4 else {
@@ -478,6 +479,46 @@ func drawFan(_ context: CGContext, _ t: Art) {
     context.fillEllipse(in: CGRect(x: cap.x - 22, y: cap.y - 22, width: 44, height: 44))
 }
 
+/// The classic Flowlist checklist: three white rings, checkmarks and bars.
+/// Uses the original 1024 coordinates (Core Graphics bottom-left origin).
+func drawOriginal(_ context: CGContext, _ t: Art) {
+    context.saveGState()
+    context.setStrokeColor(color(t.primary, 0.9))
+    context.setFillColor(color(t.primary, 0.92))
+    for index in 0..<3 {
+        let y = 700 - CGFloat(index) * 170
+        let center = CGPoint(x: 300, y: y)
+        context.setLineWidth(26)
+        context.addArc(
+            center: center,
+            radius: 62,
+            startAngle: 0,
+            endAngle: .pi * 2,
+            clockwise: false
+        )
+        context.strokePath()
+        context.setLineWidth(28)
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        context.move(to: CGPoint(x: center.x - 32, y: center.y - 2))
+        context.addLine(to: CGPoint(x: center.x - 8, y: center.y - 28))
+        context.addLine(to: CGPoint(x: center.x + 38, y: center.y + 22))
+        context.strokePath()
+        let width: CGFloat = index == 2 ? 300 : 340
+        let bar = CGRect(x: 420, y: y - 27, width: width, height: 54)
+        context.addPath(
+            CGPath(
+                roundedRect: bar,
+                cornerWidth: 27,
+                cornerHeight: 27,
+                transform: nil
+            )
+        )
+        context.fillPath()
+    }
+    context.restoreGState()
+}
+
 func drawArtwork(_ context: CGContext, shape: String) {
     switch shape {
     case "origami_f": drawOrigamiF(context, tokens)
@@ -488,6 +529,7 @@ func drawArtwork(_ context: CGContext, shape: String) {
     case "folded": drawFolded(context, tokens)
     case "checklist": drawChecklist(context, tokens)
     case "fan": drawFan(context, tokens)
+    case "original": drawOriginal(context, tokens)
     default: fatalError("handled shape missing")
     }
 }
