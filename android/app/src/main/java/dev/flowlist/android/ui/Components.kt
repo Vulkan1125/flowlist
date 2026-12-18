@@ -156,8 +156,19 @@ val LocalTaskSelection = compositionLocalOf<TaskSelection?> { null }
 /// Settings → Tasks → Haptics gates the tick on completion, drag and swipe.
 val LocalHapticsEnabled = compositionLocalOf { true }
 
-/// Settings → Tasks can hide the metadata line under each task title.
-val LocalShowRowMetadata = compositionLocalOf { true }
+/// Settings → Tasks controls the metadata line under each task title.
+data class RowMetadataOptions(
+    val show: Boolean = true,
+    val project: Boolean = true,
+    val dates: Boolean = true,
+    val tags: Boolean = true,
+    val progress: Boolean = true,
+)
+
+val LocalRowMetadata = compositionLocalOf { RowMetadataOptions() }
+
+/// Settings → Tasks → Compact rows trims row air without hiding content.
+val LocalCompactRows = compositionLocalOf { false }
 
 /// One segment of a row's metadata line: text, or a glyph the Mac also draws
 /// (the defer mark and the repeat arrow).
@@ -191,10 +202,12 @@ fun TaskRow(
     val sequenceBlocked = !task.completed && task.blockedByTask != null
     val onHold = !task.completed && task.blockedByProject != null
     val dimmed = sequenceBlocked || onHold
+    val meta = LocalRowMetadata.current
+    val compact = LocalCompactRows.current
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 54.dp)
+            .heightIn(min = if (compact) 46.dp else 54.dp)
             .background(
                 when {
                     dragging -> colors.raised
@@ -214,7 +227,12 @@ fun TaskRow(
             .clickable {
                 if (selection != null) selection.toggle(task.id) else onClick()
             }
-            .padding(start = (16 + depth * 18).dp, end = 12.dp, top = 9.dp, bottom = 9.dp),
+            .padding(
+                start = (16 + depth * 18).dp,
+                end = 12.dp,
+                top = if (compact) 6.dp else 9.dp,
+                bottom = if (compact) 6.dp else 9.dp,
+            ),
         verticalAlignment = Alignment.Top,
     ) {
         if (selection != null) {
@@ -257,8 +275,8 @@ fun TaskRow(
                     text = task.title,
                     style = MaterialTheme.typography.bodyLarge.copy(
                         fontWeight = FontWeight.W600,
-                        fontSize = 15.sp,
-                        lineHeight = 20.sp,
+                        fontSize = if (compact) 14.5.sp else 15.sp,
+                        lineHeight = if (compact) 19.sp else 20.sp,
                     ),
                     color = if (task.completed) colors.faint else colors.ink,
                     textDecoration = if (task.completed) TextDecoration.LineThrough else null,
@@ -323,10 +341,11 @@ fun TaskRow(
                 else -> colors.faint
             }
             val details = buildList {
-                if (childCount > 0) {
+                if (!meta.show) return@buildList
+                if (meta.progress && childCount > 0) {
                     add(DetailPart.Label("[$childDone/$childCount]", colors.faint))
                 }
-                task.projectName?.let { add(DetailPart.Label(it, colors.faint)) }
+                if (meta.project) task.projectName?.let { add(DetailPart.Label(it, colors.faint)) }
                 if (task.blockedByTag != null && !task.completed) {
                     add(DetailPart.Label("Blocked by #${task.blockedByTag}", colors.warning))
                 }
@@ -336,22 +355,30 @@ fun TaskRow(
                 if (task.blockedByProject != null && !task.completed) {
                     add(DetailPart.Label("Project on hold", colors.warning))
                 }
-                task.due?.let { add(DetailPart.Label(it.label(), dueColor)) }
-                task.planned?.let { add(DetailPart.Label("Plan ${it.label()}", colors.faint)) }
-                val defer = task.defer
-                if (defer != null && isUpcoming(defer.at)) {
-                    add(DetailPart.Glyph(Icons.Outlined.Schedule, "Deferred"))
-                    add(DetailPart.Label(defer.label(), colors.faint))
+                if (meta.dates) {
+                    task.due?.let { add(DetailPart.Label(it.label(), dueColor)) }
+                    task.planned?.let { add(DetailPart.Label("Plan ${it.label()}", colors.faint)) }
+                    val defer = task.defer
+                    if (defer != null && isUpcoming(defer.at)) {
+                        add(DetailPart.Glyph(Icons.Outlined.Schedule, "Deferred"))
+                        add(DetailPart.Label(defer.label(), colors.faint))
+                    }
+                    repeatRowLabel(task.repeat)?.let { label ->
+                        add(DetailPart.Glyph(Icons.Outlined.Repeat, "Repeats"))
+                        add(DetailPart.Label(label, colors.faint))
+                    }
                 }
-                repeatRowLabel(task.repeat)?.let { label ->
-                    add(DetailPart.Glyph(Icons.Outlined.Repeat, "Repeats"))
-                    add(DetailPart.Label(label, colors.faint))
+                if (meta.progress) {
+                    if (task.checklistTotal > 0) {
+                        add(DetailPart.Label("${task.checklistDone}/${task.checklistTotal}", colors.faint))
+                    }
+                    task.estimateMin?.let { add(DetailPart.Label(formatEstimate(it), colors.faint)) }
                 }
-                if (task.checklistTotal > 0) add(DetailPart.Label("${task.checklistDone}/${task.checklistTotal}", colors.faint))
-                task.estimateMin?.let { add(DetailPart.Label(formatEstimate(it), colors.faint)) }
-                if (task.tags.isNotEmpty()) add(DetailPart.Label(task.tags.joinToString(" ") { "#$it" }, colors.faint))
+                if (meta.tags && task.tags.isNotEmpty()) {
+                    add(DetailPart.Label(task.tags.joinToString(" ") { "#$it" }, colors.faint))
+                }
             }
-            if (LocalShowRowMetadata.current && details.isNotEmpty()) {
+            if (meta.show && details.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(2.dp))
                 val inline = buildMap {
                     details.forEachIndexed { index, part ->

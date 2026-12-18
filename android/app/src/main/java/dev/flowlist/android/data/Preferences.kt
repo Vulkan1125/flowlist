@@ -86,6 +86,12 @@ data class AppPreferences(
     /// Note editor text size in sp, and coloured Markdown headings/lists/code.
     val noteTextSize: Int = 15,
     val noteColors: Boolean = true,
+    /// Phone-appropriate row layout: compact density and per-field metadata toggles.
+    val compactRowDensity: Boolean = false,
+    val showRowProject: Boolean = true,
+    val showRowDates: Boolean = true,
+    val showRowTags: Boolean = true,
+    val showRowProgress: Boolean = true,
 ) {
     fun sortFor(view: String): String = viewSorts[view] ?: sortBy
 
@@ -208,6 +214,11 @@ class PreferencesStore(context: Context) {
             cleanupTasksDays = prefs.getInt("cleanup_tasks_days", 0).takeIf { it > 0 },
             noteTextSize = prefs.getInt("note_text_size", 15).coerceIn(12, 22),
             noteColors = prefs.getBoolean("note_colors", true),
+            compactRowDensity = prefs.getBoolean("compact_row_density", false),
+            showRowProject = prefs.getBoolean("show_row_project", true),
+            showRowDates = prefs.getBoolean("show_row_dates", true),
+            showRowTags = prefs.getBoolean("show_row_tags", true),
+            showRowProgress = prefs.getBoolean("show_row_progress", true),
         )
     }
 
@@ -268,6 +279,11 @@ class PreferencesStore(context: Context) {
             .putInt("cleanup_tasks_days", value.cleanupTasksDays ?: 0)
             .putInt("note_text_size", value.noteTextSize.coerceIn(12, 22))
             .putBoolean("note_colors", value.noteColors)
+            .putBoolean("compact_row_density", value.compactRowDensity)
+            .putBoolean("show_row_project", value.showRowProject)
+            .putBoolean("show_row_dates", value.showRowDates)
+            .putBoolean("show_row_tags", value.showRowTags)
+            .putBoolean("show_row_progress", value.showRowProgress)
             .apply()
     }
 }

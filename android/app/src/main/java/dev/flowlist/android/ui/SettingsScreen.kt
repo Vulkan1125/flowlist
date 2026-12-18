@@ -966,11 +966,50 @@ private fun TaskSettings(preferences: AppPreferences, onChange: (AppPreferences)
     Spacer(modifier = Modifier.height(14.dp))
     SettingsCard("Rows") {
         ToggleRow(
-            "Row metadata",
-            "Project, dates, tags and counts under each title",
-            !preferences.hideRowMetadata,
+            title = "Compact rows",
+            detail = "Tighter spacing and a slightly smaller task title",
+            checked = preferences.compactRowDensity,
+        ) {
+            onChange(preferences.copy(compactRowDensity = it))
+        }
+        ToggleRow(
+            title = "Row metadata",
+            detail = "Show details under each task title",
+            checked = !preferences.hideRowMetadata,
         ) {
             onChange(preferences.copy(hideRowMetadata = !it))
+        }
+        if (!preferences.hideRowMetadata) {
+            Spacer(modifier = Modifier.height(4.dp))
+            SmallLabel("Under each task")
+            ToggleRow(
+                title = "Project",
+                detail = "Project name",
+                checked = preferences.showRowProject,
+            ) {
+                onChange(preferences.copy(showRowProject = it))
+            }
+            ToggleRow(
+                title = "Dates",
+                detail = "Due, planned, deferred and repeat",
+                checked = preferences.showRowDates,
+            ) {
+                onChange(preferences.copy(showRowDates = it))
+            }
+            ToggleRow(
+                title = "Tags",
+                detail = "Tag names",
+                checked = preferences.showRowTags,
+            ) {
+                onChange(preferences.copy(showRowTags = it))
+            }
+            ToggleRow(
+                title = "Progress",
+                detail = "Subtasks, checklist and estimate",
+                checked = preferences.showRowProgress,
+            ) {
+                onChange(preferences.copy(showRowProgress = it))
+            }
         }
     }
     Spacer(modifier = Modifier.height(14.dp))

@@ -1041,7 +1041,14 @@ fun MainScreen(
         CompositionLocalProvider(
             LocalTaskDrag provides taskDrag,
             LocalTaskSelection provides selectionState,
-            LocalShowRowMetadata provides !preferences.hideRowMetadata,
+            LocalRowMetadata provides RowMetadataOptions(
+                show = !preferences.hideRowMetadata,
+                project = preferences.showRowProject,
+                dates = preferences.showRowDates,
+                tags = preferences.showRowTags,
+                progress = preferences.showRowProgress,
+            ),
+            LocalCompactRows provides preferences.compactRowDensity,
             LocalHapticsEnabled provides preferences.haptics,
         ) {
         Row(
