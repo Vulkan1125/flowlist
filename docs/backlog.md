@@ -879,6 +879,12 @@ Follow-up from the Android ↔ Mac gap audit. Priorities for the next pass:
       search (with a selected-place card), the current location or Maps; Nearby
       measures from the phone, and geofenced notifications fire when arriving
       near a geotagged tag with open tasks.
+- [x] **Android Nearby schematic map** — offline Compose map above the Nearby
+      list with pan/pinch zoom, ±/Recenter, distance rings and radius boundary,
+      origin marker, located-tag pins with task-count badges, All places,
+      Full map/Show list with selected-tag card, list scroll/selection sync and
+      Back-to-list. No Google Maps API key, billing, network or new permission;
+      uses the existing phone or library location.
 - [x] **Android multi-select** — a header checklist opens select mode; bulk
       complete/reopen, bulk trash with one Undo, and Trash select-all plus a
       confirmed delete-forever.

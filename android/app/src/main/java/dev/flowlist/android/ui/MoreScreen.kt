@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -1202,7 +1203,6 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var deviceLocation by remember { mutableStateOf<GeoDto?>(null) }
-    var requested by remember { mutableStateOf(false) }
     val locationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { grants ->
@@ -1240,7 +1240,6 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
                         if (hasPermission) {
                             scope.launch { deviceLocation = DeviceLocation.current(context) }
                         } else {
-                            requested = true
                             locationPermission.launch(
                                 arrayOf(
                                     Manifest.permission.ACCESS_FINE_LOCATION,
@@ -1260,92 +1259,191 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
         }
         return
     }
+
     val radius = db.settings.nearbyRadiusKm
-    val nearby = db.tags.values
+    var allPlaces by remember { mutableStateOf(false) }
+    var fullMap by remember { mutableStateOf(false) }
+    var selectedTagId by remember { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()
+    BackHandler(enabled = fullMap) { fullMap = false }
+
+    val located = db.tags.values
         .mapNotNull { tag ->
             tag.location?.let { place -> tag to distanceKm(origin, place) }
         }
-        .filter { (_, km) -> km <= radius }
         .sortedBy { (_, km) -> km }
-    if (nearby.isEmpty()) {
+    val nearby = located.filter { (_, km) -> km <= radius }
+    val shown = if (allPlaces) located else nearby
+    val places = shown.map { (tag, km) ->
+        NearbyMapPlace(tag = tag, distanceKm = km, taskCount = db.tagUsageCount(tag.id))
+    }
+    LaunchedEffect(places.map { it.tag.id }, allPlaces) {
+        if (places.none { it.tag.id == selectedTagId }) selectedTagId = null
+    }
+    if (places.isEmpty()) {
+        val hasAnyLocated = located.isNotEmpty()
+        val title = if (allPlaces || !hasAnyLocated) "Nothing nearby" else "Nothing nearby"
+        val body = when {
+            allPlaces || !hasAnyLocated ->
+                "Geotag a tag to place it on Nearby."
+            else ->
+                "No tagged places within ${radius.toInt()} km."
+        }
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
-            SpotEmptyState(
-                title = "Nothing nearby",
-                body = "No tagged places within ${radius.toInt()} km.",
-                art = { NearbyIllustration() },
-            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                SpotEmptyState(
+                    title = title,
+                    body = body,
+                    art = { NearbyIllustration() },
+                )
+                if (!allPlaces && hasAnyLocated) {
+                    TextButton(
+                        onClick = { allPlaces = true },
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+                    ) {
+                        Text("Show all places", color = colors.accent)
+                    }
+                }
+            }
         }
         return
     }
-    LazyColumn(contentPadding = PaddingValues(bottom = 20.dp)) {
-        item(key = "nearby-header") {
-            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
-                Text(
-                    text = "WITHIN ${radius.toInt()} KM",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.faint,
-                )
-                Text(
-                    text = if (deviceLocation != null) {
-                        "Using your phone's location"
-                    } else {
-                        "Using the library location"
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.faint,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
+
+    fun selectPlace(tag: TagDto) {
+        selectedTagId = tag.id
+        if (!fullMap) {
+            val index = places.indexOfFirst { it.tag.id == tag.id }
+            if (index >= 0) {
+                scope.launch { listState.animateScrollToItem(index + 1) }
             }
         }
-        items(nearby, key = { it.first.id }) { (tag, km) ->
-            val count = db.tagUsageCount(tag.id)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 2.dp)
-                    .clip(FlowSmallCardShape)
-                    .background(colors.card)
-                    .clickable { onOpenTag(tag) }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(colors.accent.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Tag,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
+    }
+
+    if (fullMap) {
+        NearbySchematicMap(
+            origin = origin,
+            places = places,
+            radiusKm = radius,
+            allPlaces = allPlaces,
+            onAllPlacesChange = { allPlaces = it },
+            selectedTagId = selectedTagId,
+            onSelect = { selectPlace(it) },
+            onOpen = onOpenTag,
+            fullMap = true,
+            onFullMapChange = { fullMap = it },
+            modifier = Modifier.fillMaxSize(),
+            rounded = false,
+        )
+        return
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        NearbySchematicMap(
+            origin = origin,
+            places = places,
+            radiusKm = radius,
+            allPlaces = allPlaces,
+            onAllPlacesChange = { allPlaces = it },
+            selectedTagId = selectedTagId,
+            onSelect = { selectPlace(it) },
+            onOpen = onOpenTag,
+            fullMap = false,
+            onFullMapChange = { fullMap = it },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(236.dp)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            rounded = true,
+        )
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(bottom = 20.dp),
+        ) {
+            item(key = "nearby-header") {
+                Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
                     Text(
-                        text = "#${tag.name}",
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                        color = colors.ink,
-                    )
-                    Text(
-                        text = "${"%.1f".format(km)} km away · $count task${if (count == 1) "" else "s"}",
-                        style = MaterialTheme.typography.labelMedium,
+                        text = if (allPlaces) "ALL PLACES" else "WITHIN ${radius.toInt()} KM",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
                         color = colors.faint,
                     )
+                    Text(
+                        text = if (deviceLocation != null) {
+                            "Using your phone's location"
+                        } else {
+                            "Using the library location"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.faint,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
                 }
-                Icon(
-                    imageVector = Icons.Outlined.ChevronRight,
-                    contentDescription = null,
-                    tint = colors.faint,
-                    modifier = Modifier.size(20.dp),
-                )
+            }
+            items(places, key = { it.tag.id }) { place ->
+                val tag = place.tag
+                val selected = tag.id == selectedTagId
+                val shape = FlowSmallCardShape
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 2.dp)
+                        .clip(shape)
+                        .background(if (selected) colors.accent.copy(alpha = 0.10f) else colors.card)
+                        .then(
+                            if (selected) {
+                                Modifier.border(1.dp, colors.accent.copy(alpha = 0.55f), shape)
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .clickable {
+                            selectedTagId = tag.id
+                            onOpenTag(tag)
+                        }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(colors.accent.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Tag,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "#${tag.name}",
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                            color = colors.ink,
+                        )
+                        Text(
+                            text = "${formatNearbyDistance(place.distanceKm)} away · ${place.taskCount} task${if (place.taskCount == 1) "" else "s"}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.faint,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Outlined.ChevronRight,
+                        contentDescription = null,
+                        tint = colors.faint,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
     }

@@ -1,0 +1,714 @@
+package dev.flowlist.android.ui
+
+import android.graphics.Paint
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Tag
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.flowlist.android.data.GeoDto
+import dev.flowlist.android.data.TagDto
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.ln
+import kotlin.math.log10
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.tan
+
+/** One located tag shown on the schematic Nearby map. */
+data class NearbyMapPlace(
+    val tag: TagDto,
+    val distanceKm: Double,
+    val taskCount: Int,
+)
+
+internal data class MercPoint(val x: Double, val y: Double)
+
+internal data class MapFit(val center: MercPoint, val scale: Double)
+
+internal data class ScreenPoint(val x: Float, val y: Float)
+
+private const val EARTH_RADIUS_KM = 6371.0
+private const val MIN_MERCATOR_SPAN = 0.00006
+private const val MIN_ZOOM = 0.6f
+private const val MAX_ZOOM = 14f
+
+/** Web Mercator coordinates; NaN-safe for latitudes near the poles. */
+internal fun mercatorPoint(lat: Double, lon: Double): MercPoint {
+    val safeLat = lat.coerceIn(-85.05112878, 85.05112878)
+    val latRad = Math.toRadians(safeLat)
+    return MercPoint(
+        x = Math.toRadians(lon),
+        y = ln(tan(PI / 4 + latRad / 2)),
+    )
+}
+
+/** Fit the given points into a viewport with room for pins and controls. */
+internal fun fitMap(
+    points: List<GeoDto>,
+    widthPx: Float,
+    heightPx: Float,
+    paddingPx: Float,
+): MapFit = fitMap(points, widthPx, heightPx, paddingPx, paddingPx, paddingPx, paddingPx)
+
+internal fun fitMap(
+    points: List<GeoDto>,
+    widthPx: Float,
+    heightPx: Float,
+    leftPx: Float,
+    topPx: Float,
+    rightPx: Float,
+    bottomPx: Float,
+): MapFit {
+    if (points.isEmpty()) return MapFit(MercPoint(0.0, 0.0), 1.0)
+    val projected = points.map { mercatorPoint(it.lat, it.lon) }
+    val minX = projected.minOf { it.x }
+    val maxX = projected.maxOf { it.x }
+    val minY = projected.minOf { it.y }
+    val maxY = projected.maxOf { it.y }
+    val center = MercPoint((minX + maxX) / 2.0, (minY + maxY) / 2.0)
+    val spanX = max(maxX - minX, MIN_MERCATOR_SPAN)
+    val spanY = max(maxY - minY, MIN_MERCATOR_SPAN)
+    val availableW = max(widthPx - leftPx - rightPx, 1f).toDouble()
+    val availableH = max(heightPx - topPx - bottomPx, 1f).toDouble()
+    return MapFit(center, min(availableW / spanX, availableH / spanY))
+}
+
+/** Project a coordinate into the map Box, with the current zoom and pan. */
+internal fun mapScreenPoint(
+    lat: Double,
+    lon: Double,
+    fit: MapFit,
+    zoom: Float,
+    panX: Float,
+    panY: Float,
+    widthPx: Float,
+    heightPx: Float,
+): ScreenPoint {
+    val point = mercatorPoint(lat, lon)
+    return ScreenPoint(
+        x = widthPx / 2f + ((point.x - fit.center.x) * fit.scale * zoom).toFloat() + panX,
+        y = heightPx / 2f - ((point.y - fit.center.y) * fit.scale * zoom).toFloat() + panY,
+    )
+}
+
+/** Pixels per kilometre at a latitude for the current map fit and zoom. */
+internal fun pixelsPerKm(fit: MapFit, zoom: Float, latitude: Double): Double {
+    val safeLat = latitude.coerceIn(-85.0, 85.0)
+    return fit.scale * zoom / (EARTH_RADIUS_KM * cos(Math.toRadians(safeLat)))
+}
+
+/** A human-friendly ring interval (1, 2, 5 × 10ⁿ km). */
+internal fun niceRingStepKm(maxKm: Double): Double {
+    if (maxKm <= 0.0 || !maxKm.isFinite()) return 1.0
+    val target = maxKm / 3.0
+    if (target <= 0.0) return 0.1
+    val power = 10.0.pow(floor(log10(target)))
+    val fraction = target / power
+    val nice = when {
+        fraction <= 1.0 -> 1.0
+        fraction <= 2.0 -> 2.0
+        fraction <= 5.0 -> 5.0
+        else -> 10.0
+    }
+    return nice * power
+}
+
+internal fun ringDistancesKm(maxKm: Double): List<Double> {
+    if (maxKm <= 0.0 || !maxKm.isFinite()) return emptyList()
+    val step = niceRingStepKm(maxKm)
+    val rings = mutableListOf<Double>()
+    var km = step
+    while (km <= maxKm + 1e-9 && rings.size < 4) {
+        rings += km
+        km += step
+    }
+    return rings
+}
+
+internal fun formatNearbyDistance(km: Double): String {
+    if (!km.isFinite() || km <= 0.0) return "here"
+    return if (km < 1.0) {
+        "${max(1, (km * 1000.0).roundToInt())} m"
+    } else if (km < 10.0) {
+        String.format(Locale.getDefault(), "%.1f km", km)
+    } else {
+        "${km.roundToInt()} km"
+    }
+}
+
+internal fun formatRingDistance(km: Double): String {
+    val rounded = (km * 1000.0).roundToInt() / 1000.0
+    return if (rounded >= 1.0 && rounded == rounded.roundToInt().toDouble()) {
+        "${rounded.roundToInt()} km"
+    } else if (rounded >= 1.0) {
+        String.format(Locale.getDefault(), "%.1f km", rounded)
+    } else {
+        "${(rounded * 1000.0).roundToInt()} m"
+    }
+}
+
+/**
+ * Offline schematic Nearby map. No map provider, API key, network or billing
+ * is used: tags are projected from their coordinates around the current origin,
+ * with distance rings, task-count pins, pan/zoom and selection sync.
+ */
+@Composable
+internal fun NearbySchematicMap(
+    origin: GeoDto,
+    places: List<NearbyMapPlace>,
+    radiusKm: Double,
+    allPlaces: Boolean,
+    onAllPlacesChange: (Boolean) -> Unit,
+    selectedTagId: String?,
+    onSelect: (TagDto) -> Unit,
+    onOpen: (TagDto) -> Unit,
+    fullMap: Boolean,
+    onFullMapChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    rounded: Boolean = !fullMap,
+) {
+    val colors = flow
+    val density = LocalDensity.current
+    val shape = if (rounded) RoundedCornerShape(22.dp) else RoundedCornerShape(0.dp)
+    val fitPoints = remember(origin.lat, origin.lon, places.map { Triple(it.tag.id, it.tag.location?.lat, it.tag.location?.lon) }) {
+        buildList {
+            add(origin)
+            places.forEach { place -> place.tag.location?.let { add(it) } }
+        }
+    }
+    val selectedPlace = places.firstOrNull { it.tag.id == selectedTagId }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .clip(shape)
+            .background(colors.field)
+            .then(
+                if (rounded) {
+                    Modifier.border(1.dp, colors.hairline, shape)
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
+        val widthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+        val heightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+        val leftInset = with(density) { 48.dp.toPx() }
+        val topInset = with(density) { 66.dp.toPx() }
+        val rightInset = with(density) { 48.dp.toPx() }
+        val bottomInset = with(density) { 72.dp.toPx() }
+        val fit = remember(fitPoints, widthPx, heightPx, leftInset, topInset, rightInset, bottomInset) {
+            fitMap(fitPoints, widthPx, heightPx, leftInset, topInset, rightInset, bottomInset)
+        }
+        var zoom by remember { mutableStateOf(1f) }
+        var pan by remember { mutableStateOf(Offset.Zero) }
+        LaunchedEffect(fit, widthPx, heightPx) {
+            zoom = 1f
+            pan = Offset.Zero
+        }
+
+        val maxDistance = places.maxOfOrNull { it.distanceKm } ?: radiusKm
+        val ringMax = maxDistance.coerceAtLeast(0.3)
+        val rings = ringDistancesKm(ringMax)
+        val labelPaint = remember(colors.faint, density) {
+            Paint().apply {
+                isAntiAlias = true
+                color = colors.faint.toArgb()
+                textSize = with(density) { 10.sp.toPx() }
+            }
+        }
+        val originPoint = mapScreenPoint(
+            origin.lat,
+            origin.lon,
+            fit,
+            zoom,
+            pan.x,
+            pan.y,
+            widthPx,
+            heightPx,
+        )
+        val pxPerKm = pixelsPerKm(fit, zoom, origin.lat)
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(fit, widthPx, heightPx) {
+                    detectTransformGestures { centroid, panChange, zoomChange, _ ->
+                        val oldZoom = zoom
+                        val newZoom = (oldZoom * zoomChange).coerceIn(MIN_ZOOM, MAX_ZOOM)
+                        val actual = newZoom / oldZoom
+                        val center = Offset(widthPx / 2f, heightPx / 2f)
+                        pan = centroid - center - (centroid - center - pan) * actual + panChange
+                        zoom = newZoom
+                    }
+                },
+        ) {
+            val w = size.width
+            val h = size.height
+            val grid = 40.dp.toPx()
+            var gx = (w / 2f) % grid
+            while (gx < w) {
+                drawLine(
+                    color = colors.hairline.copy(alpha = 0.28f),
+                    start = Offset(gx, 0f),
+                    end = Offset(gx, h),
+                    strokeWidth = 1.dp.toPx(),
+                )
+                gx += grid
+            }
+            var gy = (h / 2f) % grid
+            while (gy < h) {
+                drawLine(
+                    color = colors.hairline.copy(alpha = 0.28f),
+                    start = Offset(0f, gy),
+                    end = Offset(w, gy),
+                    strokeWidth = 1.dp.toPx(),
+                )
+                gy += grid
+            }
+            if (originPoint.x.isFinite() && originPoint.y.isFinite()) {
+                val halo = max(w, h) * 0.7f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            colors.accent.copy(alpha = 0.10f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(originPoint.x, originPoint.y),
+                        radius = halo,
+                    ),
+                    radius = halo,
+                    center = Offset(originPoint.x, originPoint.y),
+                )
+            }
+            // Faint spokes from the current origin to each pinned place.
+            places.forEach { place ->
+                val loc = place.tag.location ?: return@forEach
+                val point = mapScreenPoint(
+                    loc.lat,
+                    loc.lon,
+                    fit,
+                    zoom,
+                    pan.x,
+                    pan.y,
+                    widthPx,
+                    heightPx,
+                )
+                drawLine(
+                    color = colors.accent.copy(alpha = 0.12f),
+                    start = Offset(originPoint.x, originPoint.y),
+                    end = Offset(point.x, point.y),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            }
+            val originOffset = Offset(originPoint.x, originPoint.y)
+            val maxCorner = kotlin.math.hypot(
+                max(originPoint.x, w - originPoint.x).toDouble(),
+                max(originPoint.y, h - originPoint.y).toDouble(),
+            ).toFloat() + 2f
+            // Distance rings around the origin, labelled where they stay on-screen.
+            rings.forEach { km ->
+                val radius = (km * pxPerKm).toFloat()
+                if (radius.isFinite() && radius > 4.dp.toPx() && radius < maxCorner) {
+                    drawCircle(
+                        color = colors.accent.copy(alpha = 0.16f),
+                        radius = radius,
+                        center = originOffset,
+                        style = Stroke(width = 1.dp.toPx()),
+                    )
+                    val candidates = listOf(
+                        Offset(originPoint.x + radius + 4.dp.toPx(), originPoint.y - 3.dp.toPx()),
+                        Offset(originPoint.x, originPoint.y + radius + 12.dp.toPx()),
+                        Offset(originPoint.x - radius - 4.dp.toPx(), originPoint.y - 3.dp.toPx()),
+                        Offset(originPoint.x, originPoint.y - radius - 3.dp.toPx()),
+                    )
+                    val label = formatRingDistance(km)
+                    val textWidth = labelPaint.measureText(label)
+                    val spot = candidates.firstOrNull { point ->
+                        point.x >= 8.dp.toPx() &&
+                            point.x + textWidth <= w - 8.dp.toPx() &&
+                            point.y >= 18.dp.toPx() &&
+                            point.y <= h - 8.dp.toPx()
+                    }
+                    if (spot != null) {
+                        drawContext.canvas.nativeCanvas.drawText(label, spot.x, spot.y, labelPaint)
+                    }
+                }
+            }
+            if (!allPlaces && radiusKm > 0.0) {
+                val radius = (radiusKm * pxPerKm).toFloat()
+                if (radius.isFinite() && radius > 4.dp.toPx() && radius < maxCorner) {
+                    drawCircle(
+                        color = colors.accent.copy(alpha = 0.42f),
+                        radius = radius,
+                        center = originOffset,
+                        style = Stroke(
+                            width = 1.25.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(
+                                floatArrayOf(6.dp.toPx(), 5.dp.toPx()),
+                            ),
+                        ),
+                    )
+                }
+            }
+            // Origin marker.
+            drawCircle(
+                color = colors.accent.copy(alpha = 0.18f),
+                radius = 13.dp.toPx(),
+                center = Offset(originPoint.x, originPoint.y),
+            )
+            drawCircle(
+                color = colors.accent,
+                radius = 5.5.dp.toPx(),
+                center = Offset(originPoint.x, originPoint.y),
+            )
+            drawCircle(
+                color = colors.onAccent,
+                radius = 2.dp.toPx(),
+                center = Offset(originPoint.x, originPoint.y),
+            )
+        }
+
+        // Compass north marker, centred between the corner chips.
+        Text(
+            text = "N",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.faint,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp),
+        )
+
+        // Tag pins are real composable targets, so tapping them stays accessible.
+        val pinSizePx = with(density) { 48.dp.toPx() }
+        places
+            .sortedWith(compareBy({ it.tag.id == selectedTagId }, { -it.distanceKm }))
+            .forEach { place ->
+                val location = place.tag.location ?: return@forEach
+                val point = mapScreenPoint(
+                    location.lat,
+                    location.lon,
+                    fit,
+                    zoom,
+                    pan.x,
+                    pan.y,
+                    widthPx,
+                    heightPx,
+                )
+                val selected = place.tag.id == selectedTagId
+                MapPin(
+                    place = place,
+                    selected = selected,
+                    onClick = { onSelect(place.tag) },
+                    modifier = Modifier.offset {
+                        IntOffset(
+                            (point.x - pinSizePx / 2f).roundToInt(),
+                            (point.y - pinSizePx / 2f).roundToInt(),
+                        )
+                    },
+                )
+            }
+
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            MapChip(
+                label = "All places",
+                selected = allPlaces,
+                contentDescription = if (allPlaces) {
+                    "Show only places within the nearby radius"
+                } else {
+                    "Show all located places"
+                },
+                onClick = { onAllPlacesChange(!allPlaces) },
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(10.dp),
+        ) {
+            MapChip(
+                label = if (fullMap) "Show list" else "Full map",
+                selected = false,
+                contentDescription = if (fullMap) {
+                    "Show the nearby list"
+                } else {
+                    "Expand the map"
+                },
+                onClick = { onFullMapChange(!fullMap) },
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            MapIconButton(
+                text = "−",
+                contentDescription = "Zoom out",
+                onClick = { zoom = (zoom / 1.25f).coerceIn(MIN_ZOOM, MAX_ZOOM) },
+            )
+            MapIconButton(
+                text = "+",
+                contentDescription = "Zoom in",
+                onClick = { zoom = (zoom * 1.25f).coerceIn(MIN_ZOOM, MAX_ZOOM) },
+            )
+            MapIconButton(
+                contentDescription = "Recenter the map on nearby places",
+                onClick = {
+                    zoom = 1f
+                    pan = Offset.Zero
+                },
+                icon = Icons.Rounded.MyLocation,
+            )
+        }
+
+
+        if (fullMap && selectedPlace != null) {
+            val count = selectedPlace.taskCount
+            Surface(
+                onClick = { onOpen(selectedPlace.tag) },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 14.dp, end = 14.dp, bottom = 56.dp)
+                    .fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = colors.sheet,
+                border = BorderStroke(1.dp, colors.hairline),
+                shadowElevation = 3.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Place,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(19.dp),
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "#${selectedPlace.tag.name}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.ink,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = "${formatNearbyDistance(selectedPlace.distanceKm)} away · $count task${if (count == 1) "" else "s"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.faint,
+                            maxLines = 1,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Outlined.Tag,
+                        contentDescription = "Open tag",
+                        tint = colors.faint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MapPin(
+    place: NearbyMapPlace,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = flow
+    val count = place.taskCount
+    val pinSize = if (selected) 38.dp else 32.dp
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .semantics {
+                contentDescription = buildString {
+                    if (selected) append("Selected. ")
+                    append("Tag ${place.tag.name}, ${formatNearbyDistance(place.distanceKm)} away, ")
+                    append("$count task${if (count == 1) "" else "s"}")
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier.size(pinSize),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .background(if (selected) colors.accent else colors.sheet)
+                    .border(
+                        width = 1.dp,
+                        color = if (selected) colors.accent else colors.accent.copy(alpha = 0.65f),
+                        shape = CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Place,
+                    contentDescription = null,
+                    tint = if (selected) colors.onAccent else colors.accent,
+                    modifier = Modifier.size(if (selected) 21.dp else 18.dp),
+                )
+            }
+            if (count > 0) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 4.dp, y = (-4).dp)
+                        .widthIn(min = 18.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) colors.ink else colors.accent)
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (count > 99) "99+" else count.toString(),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (selected) colors.background else colors.onAccent,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MapChip(
+    label: String,
+    selected: Boolean,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    val colors = flow
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (selected) colors.accent else colors.sheet)
+            .border(
+                width = 1.dp,
+                color = if (selected) colors.accent else colors.hairline,
+                shape = CircleShape,
+            )
+            .clickable(onClick = onClick)
+            .semantics { this.contentDescription = contentDescription }
+            .padding(horizontal = 11.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = if (selected) colors.onAccent else colors.ink,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun MapIconButton(
+    contentDescription: String,
+    onClick: () -> Unit,
+    text: String? = null,
+    icon: ImageVector? = null,
+) {
+    val colors = flow
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(colors.sheet)
+            .border(1.dp, colors.hairline, CircleShape)
+            .clickable(onClick = onClick)
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = colors.ink,
+                modifier = Modifier.size(18.dp),
+            )
+        } else {
+            Text(
+                text = text.orEmpty(),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.ink,
+            )
+        }
+    }
+}
+

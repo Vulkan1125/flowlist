@@ -313,6 +313,16 @@ Review, Completed, Archive, Trash, Tags, Priorities, Changed and Attachments
 open as full pages, not modal sheets. Back returns to the previous perspective.
 Inside Tags, Back first returns to the tag list, then leaves Tags.
 
+**Nearby** opens with an offline schematic map above the distance-ranked tag
+list. It uses your phone's foreground location when allowed, or the library
+location otherwise; no API key, billing or network is involved. The map shows
+distance rings (and the dashed nearby radius), an origin dot, and one pin per
+located tag with its task-count badge. Pinch or drag to pan and zoom, or use
+the −, + and Recenter buttons. Tapping a pin selects the tag and scrolls its
+row into view; **All places** drops the radius and fits every located tag,
+**Full map** expands the map with **Show list** to return, and Back in full
+map returns to the list first.
+
 In **Trash**, swipe right to restore a task and left to delete it permanently;
 the delete swipe still asks before purging. Settings → Tasks → **Trash swipes**
 can swap those sides or turn swipes off, which brings the Restore and Delete
