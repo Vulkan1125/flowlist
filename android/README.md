@@ -153,16 +153,20 @@ The core builder also reads `ANDROID_NDK_HOME`, `ANDROID_HOME` or
   tags and repeat rules), a Forecast calendar, a home-screen widget and due
   reminders.
 - **Nearby map:** a single place-search bar above a street map that defaults
-  to MapLibre + keyless OpenFreeMap tiles (© OpenStreetMap · OpenFreeMap; no
-  Google Maps SDK, API key or billing) with a **Radar** chip for the offline
-  Compose schematic map. Both share pan/pinch zoom, ± and Recenter, origin
-  dot, tappable tag pins with task counts, All places, Full map/Show list and
-  list selection sync; Radar also labels each pin with its #tag name and
+  to MapLibre + keyless OpenFreeMap tiles (© OpenStreetMap · OpenFreeMap; light
+  or dark style following the app; no Google Maps SDK, API key or billing)
+  with a **Radar** chip for the offline Compose schematic map. Both share
+  pan/pinch zoom, ± and Recenter, origin dot, tappable pins with task counts,
+  selected-pin highlighting, All places, Full map/Show list and list selection
+  sync; Radar labels each pin with its plain place name (home tag shows a home
+  icon), moves names that would be blocked by pins, draws names above pins and
   thins distance-ring labels when zoomed in. Nearby asks for foreground
   location on open, names the active source — phone, home tag, searched place
   or library location — with **Home** / **Use my location** / **Update**
-  actions, and opens on the home tag when one is set under More → Tags. Place
-  search uses Android's geocoder like tag geotagging.
+  actions, and opens on the home tag when set under More → Tags (⋮ menu or
+  Edit tag). Drawer edge-swipes are off in Nearby so panning the map never
+  opens the sidebar. Place search uses Android's geocoder like tag
+  geotagging.
 - Full-screen reminders draw over another app: complete, dismiss or snooze from
   the card, optionally pausing media. Tasks due together merge into one card.
 - Per-item notifications cover Defer, Planned, Latest Start, Due, relative

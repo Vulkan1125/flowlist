@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Undo
@@ -828,21 +829,29 @@ fun MoreDestination(
                                     .padding(start = 16.dp, top = 13.dp, bottom = 13.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    "#${item.name}",
-                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                                    color = if (db.tagIsBlocked(item.id)) colors.faint else colors.ink,
+                                val rowIsHome = db.settings.homeTag == item.id
+                                Row(
                                     modifier = Modifier.weight(1f),
-                                )
-                                if (db.settings.homeTag == item.id) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Home,
-                                        contentDescription = "Home tag",
-                                        tint = colors.accent,
-                                        modifier = Modifier.size(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (rowIsHome) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Home,
+                                            contentDescription = "Home tag",
+                                            tint = colors.accent,
+                                            modifier = Modifier.size(17.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                    }
+                                    Text(
+                                        text = if (rowIsHome) item.name else "#${item.name}",
+                                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                        color = if (db.tagIsBlocked(item.id)) colors.faint else colors.ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
                                 }
+                                Spacer(modifier = Modifier.width(6.dp))
                                 if (item.status != "available") {
                                     Text(
                                         tagStatusLabel(item.status),
@@ -1343,7 +1352,7 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
     val sourceLabel = when {
         searchedName != null -> "Using searched place · $searchedName"
         resolvingWithPhone -> "Using your phone's location"
-        resolvingWithHome -> "Using home · #$homeName"
+        resolvingWithHome -> "Using home · $homeName"
         origin != null -> db.settings.currentLocationName?.let { "Using library location · $it" }
             ?: if (locationDenied) "Using library location · location denied" else "Using library location"
         else -> ""
@@ -1382,7 +1391,7 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
                         title = if (hasPermission) "Finding your location…" else "Location needed",
                         body = when {
                             hasPermission -> "Your tagged places will appear once the phone finds you."
-                            homeTag != null -> "Add a location to #${homeTag.name} in Tags to use it as home, allow location access, or search for a place above."
+                            homeTag != null -> "Add a location to ${homeTag.name} in Tags to use it as home, allow location access, or search for a place above."
                             else -> "Allow location access, search for a place above, or geotag a tag and set it as home in Tags."
                         },
                         art = { NearbyIllustration() },
@@ -1411,7 +1420,7 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
                 searchedName != null ->
                     "No tagged places within ${radius.toInt()} km of $searchedName."
                 resolvingWithHome ->
-                    "No tagged places within ${radius.toInt()} km of home (#$homeName)."
+                    "No tagged places within ${radius.toInt()} km of home ($homeName)."
                 resolvingWithPhone ->
                     "No tagged places within ${radius.toInt()} km of your phone."
                 else ->
@@ -1470,6 +1479,7 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
                     fullMap = true,
                     onFullMapChange = { fullMap = it },
                     onMapKindChange = { mapKind = it },
+                    homeTagId = homeTagId,
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     rounded = false,
                 )
@@ -1486,6 +1496,7 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
                     fullMap = true,
                     onFullMapChange = { fullMap = it },
                     onMapKindChange = { mapKind = it },
+                    homeTagId = homeTagId,
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     rounded = false,
                 )
@@ -1503,6 +1514,7 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
                     fullMap = false,
                     onFullMapChange = { fullMap = it },
                     onMapKindChange = { mapKind = it },
+                    homeTagId = homeTagId,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(232.dp)
@@ -1522,6 +1534,7 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
                     fullMap = false,
                     onFullMapChange = { fullMap = it },
                     onMapKindChange = { mapKind = it },
+                    homeTagId = homeTagId,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(232.dp)
@@ -1566,6 +1579,13 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
                                 },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                             ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Home,
+                                    contentDescription = null,
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
                                 Text(
                                     text = "Home",
                                     color = colors.accent,
@@ -1613,6 +1633,7 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        val rowIsHome = tag.id == homeTagId
                         Box(
                             modifier = Modifier
                                 .size(38.dp)
@@ -1621,8 +1642,8 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Tag,
-                                contentDescription = null,
+                                imageVector = if (rowIsHome) Icons.Rounded.Home else Icons.Rounded.Place,
+                                contentDescription = if (rowIsHome) "Home tag" else null,
                                 tint = colors.accent,
                                 modifier = Modifier.size(19.dp),
                             )
@@ -1630,12 +1651,12 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "#${tag.name}",
+                                text = tag.name,
                                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                                 color = colors.ink,
                             )
                             Text(
-                                text = "${if (tag.id == homeTagId) "Home · " else ""}${formatNearbyDistance(place.distanceKm)} away · ${place.taskCount} task${if (place.taskCount == 1) "" else "s"}",
+                                text = nearbyDistanceLine(place, homeTagId),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colors.faint,
                             )

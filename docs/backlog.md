@@ -880,17 +880,21 @@ Follow-up from the Android ↔ Mac gap audit. Priorities for the next pass:
       measures from the phone, and geofenced notifications fire when arriving
       near a geotagged tag with open tasks.
 - [x] **Android Nearby map** — default MapLibre street map with keyless
-      OpenFreeMap tiles (© OpenStreetMap · OpenFreeMap) plus a Radar toggle to
-      the offline schematic map; single place-search bar above the map (header
-      search hidden), pan/pinch zoom, ±/Recenter, distance rings and radius
-      boundary on Radar, origin marker, name-labelled tag pins with task-count
-      badges, All places, Full map/Show list with selected-tag card, list
-      scroll/selection sync and Back-to-list. Opening Nearby asks for
-      foreground location; the header names phone, home tag, searched place or
-      library location with Home / Use my location / Update actions. Tags can
-      be set as home from More → Tags and Nearby opens on the home tag by
-      default. Search uses Android's place lookup or saved geotags as a
-      temporary origin. No Google Maps API key or billing.
+      OpenFreeMap tiles (light or dark style matching the app; © OpenStreetMap
+      · OpenFreeMap) plus a Radar toggle to the offline schematic map; single
+      place-search bar above the map (header search hidden), pan/pinch zoom,
+      ±/Recenter, distance rings and radius boundary on Radar, origin marker,
+      plain-name place pins with task-count badges, home-icon markers, name
+      pills that move around blocking pins and stay above them, selected-pin
+      highlighting on both maps, All places, Full map/Show list with
+      selected-tag card, list scroll/selection sync and Back-to-list. Drawer
+      edge-swipes are disabled in Nearby so map panning never opens the
+      sidebar. Opening Nearby asks for foreground location; the header names
+      phone, home tag, searched place or library location with Home / Use my
+      location / Update actions. Tags can be set as home from More → Tags
+      (menu or Edit tag) and Nearby opens on the home tag by default. Search
+      uses Android's place lookup or saved geotags as a temporary origin. No
+      Google Maps API key or billing.
 - [x] **Android multi-select** — a header checklist opens select mode; bulk
       complete/reopen, bulk trash with one Undo, and Trash select-all plus a
       confirmed delete-forever.

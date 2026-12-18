@@ -315,24 +315,32 @@ Inside Tags, Back first returns to the tag list, then leaves Tags.
 
 **Nearby** opens with a single place-search bar above a street map and the
 distance-ranked tag list. The street map uses MapLibre with keyless OpenFreeMap
-tiles (© OpenStreetMap · OpenFreeMap, shown in the corner); it needs a network
-connection but no Google Maps SDK, API key or billing. Tap **Radar** on the
-map to switch to the offline schematic view: distance rings and the dashed
-nearby radius around an origin dot, and one pin per located tag with its
-#tag name and task-count badge. Tap **Map** to return to the street map. Both
-views share pinch/drag pan and zoom, the −, + and Recenter buttons, **All
-places** to drop the radius and fit every located tag, and **Full map** with
-**Show list** to return (Back in full map returns to the list first). Tapping
-a pin selects the tag and scrolls its row into view.
+tiles (© OpenStreetMap · OpenFreeMap, shown in the corner); it follows the
+app's light or dark appearance and needs a network connection but no Google
+Maps SDK, API key or billing. Tap **Radar** on the map to switch to the offline
+schematic view: distance rings and the dashed nearby radius around an origin
+dot, and one pin per located place with its plain place name (no `#`), a
+task-count badge, and a home icon for the home tag. Name pills move above or
+beside a pin if another pin or label would cover them, and always draw above
+the pins. Tap **Map** to return to the street map. Both views share pinch/drag
+pan and zoom, the −, + and Recenter buttons, **All places** to drop the radius
+and fit every located tag, and **Full map** with **Show list** to return (Back
+in full map returns to the list first). Tapping a pin or its name selects the
+tag, highlights the selected pin (a white pin with an accent rim in the street
+map, an accent pin in Radar) and scrolls its list row into view. Sidebar
+edge-swipes are off while Nearby is open, so panning the map never opens the
+drawer; use the hamburger to change perspective.
 
 Opening Nearby asks for foreground location and uses your phone's position when
 allowed. The list header names the active source: **Using your phone's
-location**, **Using home · #tag**, **Using searched place**, or **Using library
+location**, **Using home · name**, **Using searched place**, or **Using library
 location**, with **Home**, **Use my location** and **Update** actions as
-appropriate. To make a place the default, open More → **Tags**, tap a geotagged
-tag's ⋮ menu and choose **Set as home** — the tag gets a home badge (and
-**Clear home** removes it). Nearby then opens on that home tag until you choose
-your phone location or search for another place.
+appropriate. To set or change the home tag, open More → **Tags** and tap a
+geotagged tag's ⋮ menu → **Set as home** (or edit the tag and tap **Use as home
+tag**). Setting another tag replaces the old home automatically; **Clear home**
+removes it. The home tag shows a home icon instead of `#` in Tags and Nearby,
+and Nearby opens on it until you choose your phone location or search for
+another place.
 
 Tap **Search for a place or address** to search with Android's place lookup or
 pick a saved geotagged tag. Choosing a result temporarily centres Nearby on

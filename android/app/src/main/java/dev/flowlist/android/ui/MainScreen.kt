@@ -859,7 +859,7 @@ fun MainScreen(
     }
     ModalNavigationDrawer(
         drawerState = drawer,
-        gesturesEnabled = !wide && tab != Tab.Settings,
+        gesturesEnabled = !wide && tab != Tab.Settings && moreView != MoreView.Nearby,
         drawerContent = {
             ModalDrawerSheet(
                 modifier = Modifier.width(310.dp).fillMaxHeight(),
@@ -1493,13 +1493,13 @@ fun MainScreen(
                                     )
                                 } else if (item.location == null) {
                                     toasts.show(
-                                        message = "Add a location to use #${item.name} as home",
+                                        message = "Add a location to use ${item.name} as home",
                                         duration = SnackbarDuration.Short,
                                     )
                                     tagEditor = TagEditorTarget(item, item.parent)
                                 } else {
                                     toasts.show(
-                                        message = "Home set to #${item.name}",
+                                        message = "Home set to ${item.name}",
                                         duration = SnackbarDuration.Short,
                                     )
                                 }
@@ -2282,9 +2282,26 @@ fun MainScreen(
 
     tagEditor?.let { target ->
         val editing = target.tag
+        val homeTagId = snapshot?.db?.settings?.homeTag
         TagEditorDialog(
             target = target,
             tags = snapshot?.db?.tags?.values?.toList().orEmpty(),
+            isHome = editing != null && editing.id == homeTagId,
+            onHomeChange = editing?.let { item ->
+                { makeHome ->
+                    scope.launch {
+                        repository.setHomeTag(if (makeHome) item.id else null)
+                        toasts.show(
+                            message = if (makeHome) {
+                                "Home set to ${item.name}"
+                            } else {
+                                "Home tag cleared"
+                            },
+                            duration = SnackbarDuration.Short,
+                        )
+                    }
+                }
+            },
             onDismiss = { tagEditor = null },
             onSave = { name, parent, location, status ->
                 tagEditor = null

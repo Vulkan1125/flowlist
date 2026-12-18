@@ -503,20 +503,28 @@ working domain and GUI. This page tracks what is implemented and verified.
       cached, and fast snapshots earn a wider preload margin. No location
       permission is requested; the location stays manual.
 - [x] Android Nearby map: the default street map uses MapLibre with keyless
-      OpenFreeMap tiles (© OpenStreetMap · OpenFreeMap) and no Google Maps SDK,
-      API key or billing; the **Radar** chip switches to the offline Compose
-      schematic map, which labels each pin with its #tag name and thins
-      crowded distance-ring labels when zoomed in. Both views share pan/pinch
-      zoom, ± and Recenter, origin marker, tappable tag pins with task-count
-      badges, All places, Full map/Show list with a selected-tag card, list
-      selection sync and Back-to-list. Nearby has one place-search bar above
-      the map (the header search icon is hidden there); the sheet uses
-      Android's place lookup plus saved geotagged tags for a temporary origin.
-      Opening Nearby asks for foreground location; the header names the active
-      source — phone, home tag, searched place or library location — with
-      Home / **Use my location** / **Update** actions. Any located tag can be
-      set as home from More → Tags (home badge, **Clear home**); Nearby opens
-      on the home tag by default and falls back to phone or library location.
+      OpenFreeMap tiles (© OpenStreetMap · OpenFreeMap; light style or the
+      OpenFreeMap dark style matching the app appearance) and no Google Maps
+      SDK, API key or billing. The **Radar** chip switches to the offline
+      Compose schematic map: names are plain place names (no `#`), the home
+      tag uses a home icon, name pills move above or beside pins when crowded
+      (and draw above pins so names stay visible), and crowded ring labels are
+      thinned when zoomed in. Tapping a street pin or its info-window name
+      selects it, highlights the pin with a white/accent marker and shows the
+      selected card; tapping a Radar name does the same. Both views share
+      pan/pinch zoom, ± and Recenter, origin marker, tappable pins with
+      task-count badges, All places, Full map/Show list with a selected-tag
+      card, list selection sync and Back-to-list; drawer edge-swipes are off
+      in Nearby so panning the map never opens the sidebar. Nearby has one
+      place-search bar above the map (the header search icon is hidden there);
+      the sheet uses Android's place lookup plus saved geotagged tags for a
+      temporary origin. Opening Nearby asks for foreground location; the
+      header names the active source — phone, home tag, searched place or
+      library location — with Home / **Use my location** / **Update**
+      actions. Any located tag can be set as home from More → Tags (⋮ menu or
+      Edit tag; home icon replaces `#`, **Clear home** removes it); Nearby
+      opens on the home tag by default and falls back to phone or library
+      location.
 - [x] Nearby map provider: Settings → Nearby chooses Apple Maps (built in,
       no key) or a keyed provider (MapTiler, Mapbox). A keyed provider's API
       key is masked while typing, validated with the provider before saving,

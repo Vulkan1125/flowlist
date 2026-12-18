@@ -11,6 +11,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import android.content.Context
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.ui.platform.LocalFocusManager
 import android.Manifest
@@ -942,6 +943,8 @@ fun FolderEditorDialog(
 fun TagEditorDialog(
     target: TagEditorTarget,
     tags: List<TagDto>,
+    isHome: Boolean = false,
+    onHomeChange: ((Boolean) -> Unit)? = null,
     onDismiss: () -> Unit,
     onSave: (name: String, parent: String?, location: GeoDto?, status: String) -> Unit,
     onDelete: (() -> Unit)?,
@@ -1228,6 +1231,24 @@ fun TagEditorDialog(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Use my location", color = colors.accent)
+                }
+                if (tag != null && onHomeChange != null) {
+                    TextButton(
+                        onClick = { onHomeChange(!isHome) },
+                        modifier = Modifier.padding(top = 2.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Home,
+                            contentDescription = null,
+                            tint = if (isHome) colors.accent else colors.faint,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isHome) "Home tag · tap to clear" else "Use as home tag",
+                            color = colors.accent,
+                        )
+                    }
                 }
                 if (onDelete != null) {
                     TextButton(onClick = onDelete, modifier = Modifier.padding(top = 10.dp)) {

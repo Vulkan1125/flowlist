@@ -43,7 +43,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Tag
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material3.Icon
@@ -213,6 +214,116 @@ internal fun formatNearbyDistance(km: Double): String {
     }
 }
 
+internal fun nearbyDistanceLine(place: NearbyMapPlace, homeTagId: String?): String {
+    val where = if (place.distanceKm < 0.05) {
+        if (place.tag.id == homeTagId) "At home" else "Here"
+    } else {
+        "${formatNearbyDistance(place.distanceKm)} away"
+    }
+    val count = place.taskCount
+    return "$where · $count task${if (count == 1) "" else "s"}"
+}
+
+internal data class RadarLabelObstacle(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+)
+
+internal data class RadarLabelItem(
+    val tagId: String,
+    val point: ScreenPoint,
+    val width: Float,
+)
+
+private fun overlapArea(a: RadarLabelObstacle, b: RadarLabelObstacle): Float {
+    val w = min(a.right, b.right) - max(a.left, b.left)
+    val h = min(a.bottom, b.bottom) - max(a.top, b.top)
+    return if (w > 0f && h > 0f) w * h else 0f
+}
+
+private fun outsideArea(rect: RadarLabelObstacle, bounds: RadarLabelObstacle): Float {
+    val w = rect.right - rect.left
+    val h = rect.bottom - rect.top
+    val insideW = min(rect.right, bounds.right) - max(rect.left, bounds.left)
+    val insideH = min(rect.bottom, bounds.bottom) - max(rect.top, bounds.top)
+    val inside = if (insideW > 0f && insideH > 0f) insideW * insideH else 0f
+    return (w * h - inside).coerceAtLeast(0f)
+}
+
+/**
+ * Places radar name pills around their pins without covering pins or each
+ * other. Items are placed in priority order (selected first), trying the
+ * preferred spot under the pin before moving above, beside or nudging sideways.
+ * When every spot is crowded the least-overlapping one is clamped on-screen;
+ * the labels are also drawn above pins so a name is never hidden.
+ */
+internal fun radarLabelPositions(
+    items: List<RadarLabelItem>,
+    height: Float,
+    pinHalf: Float,
+    gap: Float,
+    bounds: RadarLabelObstacle,
+    pins: List<RadarLabelObstacle>,
+): Map<String, ScreenPoint> {
+    val placed = mutableListOf<RadarLabelObstacle>()
+    val result = mutableMapOf<String, ScreenPoint>()
+    val nudge = max(gap * 1.6f, pinHalf * 0.85f)
+    items.forEach { item ->
+        val w = item.width
+        val x = item.point.x
+        val y = item.point.y
+        val below = y + pinHalf + gap
+        val above = y - pinHalf - gap - height
+        val candidates = listOf(
+            ScreenPoint(x - w / 2f, below),
+            ScreenPoint(x - w / 2f, above),
+            ScreenPoint(x + pinHalf + gap, y - height / 2f),
+            ScreenPoint(x - pinHalf - gap - w, y - height / 2f),
+            ScreenPoint(x - w / 2f + nudge, below),
+            ScreenPoint(x - w / 2f - nudge, below),
+            ScreenPoint(x - w / 2f + nudge, above),
+            ScreenPoint(x - w / 2f - nudge, above),
+        )
+        val obstacles = pins + placed
+        var best = candidates.first()
+        var bestScore = Float.POSITIVE_INFINITY
+        for (candidate in candidates) {
+            val rect = RadarLabelObstacle(
+                candidate.x,
+                candidate.y,
+                candidate.x + w,
+                candidate.y + height,
+            )
+            var score = outsideArea(rect, bounds)
+            obstacles.forEach { obstacle -> score += overlapArea(rect, obstacle) * 4f }
+            if (score <= 0f) {
+                best = candidate
+                bestScore = 0f
+                break
+            }
+            if (score < bestScore) {
+                bestScore = score
+                best = candidate
+            }
+        }
+        val topLeft = ScreenPoint(
+            best.x.coerceIn(bounds.left, max(bounds.left, bounds.right - w)),
+            best.y.coerceIn(bounds.top, max(bounds.top, bounds.bottom - height)),
+        )
+        result[item.tagId] = topLeft
+        val pad = gap * 0.35f
+        placed += RadarLabelObstacle(
+            topLeft.x - pad,
+            topLeft.y - pad,
+            topLeft.x + w + pad,
+            topLeft.y + height + pad,
+        )
+    }
+    return result
+}
+
 internal fun formatRingDistance(km: Double): String {
     val rounded = (km * 1000.0).roundToInt() / 1000.0
     return if (rounded >= 1.0 && rounded == rounded.roundToInt().toDouble()) {
@@ -242,6 +353,7 @@ internal fun NearbySchematicMap(
     fullMap: Boolean,
     onFullMapChange: (Boolean) -> Unit,
     onMapKindChange: (NearbyMapKind) -> Unit,
+    homeTagId: String? = null,
     modifier: Modifier = Modifier,
     rounded: Boolean = !fullMap,
 ) {
@@ -453,72 +565,41 @@ internal fun NearbySchematicMap(
             )
         }
 
-        // Names sit under their pins so the radar reads as places, not just icons.
-        val labelWidthPx = with(density) { 108.dp.toPx() }
-        val labelGapPx = with(density) { 24.dp.toPx() }
-        val labelEdgePx = with(density) { 4.dp.toPx() }
-        val labelHeightPx = with(density) { 20.dp.toPx() }
-        places
-            .sortedByDescending { it.distanceKm }
-            .forEach { place ->
-                val location = place.tag.location ?: return@forEach
-                val point = mapScreenPoint(
-                    location.lat,
-                    location.lon,
-                    fit,
-                    zoom,
-                    pan.x,
-                    pan.y,
-                    widthPx,
-                    heightPx,
-                )
-                val selected = place.tag.id == selectedTagId
-                val left = (point.x - labelWidthPx / 2f)
-                    .coerceIn(labelEdgePx, (widthPx - labelWidthPx - labelEdgePx).coerceAtLeast(labelEdgePx))
-                val top = (point.y + labelGapPx)
-                    .coerceAtMost((heightPx - labelHeightPx - labelEdgePx).coerceAtLeast(labelEdgePx))
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(left.roundToInt(), top.roundToInt()) }
-                        .width(with(density) { 108.dp }),
-                    contentAlignment = Alignment.TopCenter,
-                ) {
-                    Text(
-                        text = "#${place.tag.name}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        fontWeight = FontWeight.Medium,
-                        color = if (selected) colors.onAccent else colors.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (selected) colors.accent else colors.sheet.copy(alpha = 0.94f))
-                            .border(
-                                1.dp,
-                                if (selected) colors.accent else colors.hairline,
-                                CircleShape,
-                            )
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
-            }
-
-        // Tag pins are real composable targets, so tapping them stays accessible.
+        // Pins sit on the map; name pills are placed around them, moving above
+        // or beside a pin when the preferred spot would be covered.
         val pinSizePx = with(density) { 48.dp.toPx() }
+        val pinHalfPx = with(density) { 20.dp.toPx() }
+        val labelHeightPx = with(density) { 22.dp.toPx() }
+        val labelGapPx = with(density) { 5.dp.toPx() }
+        val labelEdgePx = with(density) { 4.dp.toPx() }
+        val labelMaxPx = with(density) { 132.dp.toPx() }
+        val labelPadPx = with(density) { 20.dp.toPx() }
+        val homeIconPx = with(density) { 15.dp.toPx() }
+        val measurePaint = remember(density) {
+            Paint().apply {
+                isAntiAlias = true
+                textSize = with(density) { 10.sp.toPx() }
+            }
+        }
+        val screenPoints = places.mapNotNull { place ->
+            val location = place.tag.location ?: return@mapNotNull null
+            val point = mapScreenPoint(
+                location.lat,
+                location.lon,
+                fit,
+                zoom,
+                pan.x,
+                pan.y,
+                widthPx,
+                heightPx,
+            )
+            place.tag.id to point
+        }.toMap()
+
         places
             .sortedWith(compareBy({ it.tag.id == selectedTagId }, { -it.distanceKm }))
             .forEach { place ->
-                val location = place.tag.location ?: return@forEach
-                val point = mapScreenPoint(
-                    location.lat,
-                    location.lon,
-                    fit,
-                    zoom,
-                    pan.x,
-                    pan.y,
-                    widthPx,
-                    heightPx,
-                )
+                val point = screenPoints[place.tag.id] ?: return@forEach
                 val selected = place.tag.id == selectedTagId
                 MapPin(
                     place = place,
@@ -532,6 +613,107 @@ internal fun NearbySchematicMap(
                     },
                 )
             }
+
+        val labelOrder = places
+            .filter { screenPoints.containsKey(it.tag.id) }
+            .sortedWith(
+                compareByDescending<NearbyMapPlace> { it.tag.id == selectedTagId }
+                    .thenBy { it.distanceKm },
+            )
+        val labelWidths = labelOrder.associate { place ->
+            val textWidth = measurePaint.measureText(place.tag.name)
+            val homeExtra = if (place.tag.id == homeTagId) homeIconPx else 0f
+            place.tag.id to (textWidth + labelPadPx + homeExtra)
+                .coerceIn(with(density) { 44.dp.toPx() }, labelMaxPx)
+        }
+        val labelItems = labelOrder.mapNotNull { place ->
+            val point = screenPoints[place.tag.id] ?: return@mapNotNull null
+            RadarLabelItem(
+                tagId = place.tag.id,
+                point = point,
+                width = labelWidths[place.tag.id] ?: labelMaxPx,
+            )
+        }
+        val pinObstacles = screenPoints.values.map { point ->
+            RadarLabelObstacle(
+                point.x - pinHalfPx,
+                point.y - pinHalfPx,
+                point.x + pinHalfPx,
+                point.y + pinHalfPx,
+            )
+        }
+        val labelBounds = RadarLabelObstacle(
+            left = labelEdgePx,
+            top = with(density) { 54.dp.toPx() },
+            right = widthPx - labelEdgePx,
+            bottom = heightPx - with(density) { (if (fullMap) 122.dp else 56.dp).toPx() },
+        )
+        val labelPositions = radarLabelPositions(
+            items = labelItems,
+            height = labelHeightPx,
+            pinHalf = pinHalfPx,
+            gap = labelGapPx,
+            bounds = labelBounds,
+            pins = pinObstacles,
+        )
+
+        // Names are emitted after pins so a crowded label still sits on top.
+        labelOrder.asReversed().forEach { place ->
+            val point = labelPositions[place.tag.id] ?: return@forEach
+            val widthPxForLabel = labelWidths[place.tag.id] ?: labelMaxPx
+            val selected = place.tag.id == selectedTagId
+            val isHome = place.tag.id == homeTagId
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(point.x.roundToInt(), point.y.roundToInt()) }
+                    .width(with(density) { widthPxForLabel.toDp() })
+                    .height(with(density) { labelHeightPx.toDp() })
+                    .clickable { onSelect(place.tag) }
+                    .semantics {
+                        contentDescription = buildString {
+                            if (selected) append("Selected. ")
+                            if (isHome) append("Home place ")
+                            append(place.tag.name)
+                            append(", ")
+                            append(nearbyDistanceLine(place, homeTagId))
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (selected) colors.accent else colors.sheet.copy(alpha = 0.96f))
+                        .border(
+                            1.dp,
+                            if (selected) colors.accent else colors.hairline,
+                            CircleShape,
+                        )
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    if (isHome) {
+                        Icon(
+                            imageVector = Icons.Rounded.Home,
+                            contentDescription = null,
+                            tint = if (selected) colors.onAccent else colors.accent,
+                            modifier = Modifier.size(11.dp),
+                        )
+                        Spacer(modifier = Modifier.width(2.dp))
+                    }
+                    Text(
+                        text = place.tag.name,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        fontWeight = FontWeight.Medium,
+                        color = if (selected) colors.onAccent else colors.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
+            }
+        }
 
         Row(
             modifier = Modifier
@@ -609,6 +791,7 @@ internal fun NearbySchematicMap(
         if (fullMap && selectedPlace != null) {
             NearbySelectedPlaceCard(
                 place = selectedPlace,
+                homeTagId = homeTagId,
                 onOpen = onOpen,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -764,11 +947,12 @@ internal fun MapIconButton(
 @Composable
 internal fun NearbySelectedPlaceCard(
     place: NearbyMapPlace,
+    homeTagId: String? = null,
     onOpen: (TagDto) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = flow
-    val count = place.taskCount
+    val isHome = place.tag.id == homeTagId
     Surface(
         onClick = { onOpen(place.tag) },
         modifier = modifier,
@@ -782,31 +966,31 @@ internal fun NearbySelectedPlaceCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = Icons.Rounded.Place,
-                contentDescription = null,
+                imageVector = if (isHome) Icons.Rounded.Home else Icons.Rounded.Place,
+                contentDescription = if (isHome) "Home tag" else null,
                 tint = colors.accent,
                 modifier = Modifier.size(19.dp),
             )
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "#${place.tag.name}",
+                    text = place.tag.name,
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.ink,
                     maxLines = 1,
                 )
                 Text(
-                    text = "${formatNearbyDistance(place.distanceKm)} away · $count task${if (count == 1) "" else "s"}",
+                    text = nearbyDistanceLine(place, homeTagId),
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.faint,
                     maxLines = 1,
                 )
             }
             Icon(
-                imageVector = Icons.Outlined.Tag,
+                imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = "Open tag",
                 tint = colors.faint,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(19.dp),
             )
         }
     }
@@ -1084,7 +1268,7 @@ internal fun NearbyPlaceSearchSheet(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "#${name.substringAfterLast(" / ")}",
+                                    text = name.substringAfterLast(" / "),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = colors.ink,
                                     maxLines = 1,

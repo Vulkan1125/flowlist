@@ -1,12 +1,19 @@
 package dev.flowlist.android
 
 import dev.flowlist.android.data.GeoDto
+import dev.flowlist.android.data.TagDto
+import dev.flowlist.android.ui.NearbyMapPlace
+import dev.flowlist.android.ui.RadarLabelItem
+import dev.flowlist.android.ui.RadarLabelObstacle
+import dev.flowlist.android.ui.ScreenPoint
 import dev.flowlist.android.ui.fitMap
 import dev.flowlist.android.ui.formatNearbyDistance
 import dev.flowlist.android.ui.mapScreenPoint
 import dev.flowlist.android.ui.mercatorPoint
+import dev.flowlist.android.ui.nearbyDistanceLine
 import dev.flowlist.android.ui.niceRingStepKm
 import dev.flowlist.android.ui.pixelsPerKm
+import dev.flowlist.android.ui.radarLabelPositions
 import dev.flowlist.android.ui.ringDistancesKm
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -79,5 +86,76 @@ class NearbyMapTest {
         assertEquals("1.2 km", formatNearbyDistance(1.2))
         assertEquals("15 km", formatNearbyDistance(15.4))
         assertEquals("here", formatNearbyDistance(0.0))
+    }
+
+    @Test
+    fun nearby_distance_line_names_home_and_here() {
+        val home = NearbyMapPlace(TagDto(id = "home", name = "Edlapadu"), 0.0, 2)
+        val here = NearbyMapPlace(TagDto(id = "other", name = "Guntur"), 0.0, 0)
+        val away = NearbyMapPlace(TagDto(id = "far", name = "Field"), 0.053, 1)
+        assertEquals("At home · 2 tasks", nearbyDistanceLine(home, "home"))
+        assertEquals("Here · 0 tasks", nearbyDistanceLine(here, "home"))
+        assertEquals("53 m away · 1 task", nearbyDistanceLine(away, "home"))
+    }
+
+    @Test
+    fun radar_name_moves_when_a_pin_blocks_the_spot_below() {
+        val anchor = ScreenPoint(100f, 100f)
+        val blocker = ScreenPoint(100f, 150f)
+        val pinHalf = 20f
+        val gap = 5f
+        val height = 22f
+        val width = 60f
+        val pins = listOf(anchor, blocker).map { p ->
+            RadarLabelObstacle(p.x - pinHalf, p.y - pinHalf, p.x + pinHalf, p.y + pinHalf)
+        }
+        val positions = radarLabelPositions(
+            items = listOf(RadarLabelItem("a", anchor, width)),
+            height = height,
+            pinHalf = pinHalf,
+            gap = gap,
+            bounds = RadarLabelObstacle(0f, 50f, 300f, 250f),
+            pins = pins,
+        )
+        val pos = positions.getValue("a")
+        val preferredTop = anchor.y + pinHalf + gap
+        assertTrue(pos.y != preferredTop || pos.x != anchor.x - width / 2f)
+        val rect = RadarLabelObstacle(pos.x, pos.y, pos.x + width, pos.y + height)
+        pins.forEach { pin ->
+            val overlapW = minOf(rect.right, pin.right) - maxOf(rect.left, pin.left)
+            val overlapH = minOf(rect.bottom, pin.bottom) - maxOf(rect.top, pin.top)
+            assertTrue(overlapW <= 0f || overlapH <= 0f)
+        }
+    }
+
+    @Test
+    fun radar_names_do_not_overlap_each_other() {
+        val items = listOf(
+            RadarLabelItem("a", ScreenPoint(100f, 100f), 60f),
+            RadarLabelItem("b", ScreenPoint(120f, 100f), 70f),
+        )
+        val pins = items.map { item ->
+            RadarLabelObstacle(
+                item.point.x - 20f,
+                item.point.y - 20f,
+                item.point.x + 20f,
+                item.point.y + 20f,
+            )
+        }
+        val positions = radarLabelPositions(
+            items = items,
+            height = 22f,
+            pinHalf = 20f,
+            gap = 5f,
+            bounds = RadarLabelObstacle(0f, 50f, 320f, 250f),
+            pins = pins,
+        )
+        val rects = items.map { item ->
+            val pos = positions.getValue(item.tagId)
+            RadarLabelObstacle(pos.x, pos.y, pos.x + item.width, pos.y + 22f)
+        }
+        val w = minOf(rects[0].right, rects[1].right) - maxOf(rects[0].left, rects[1].left)
+        val h = minOf(rects[0].bottom, rects[1].bottom) - maxOf(rects[0].top, rects[1].top)
+        assertTrue(w <= 0f || h <= 0f)
     }
 }

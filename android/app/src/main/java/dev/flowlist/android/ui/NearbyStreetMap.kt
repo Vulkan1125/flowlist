@@ -1,5 +1,8 @@
 package dev.flowlist.android.ui
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,6 +37,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +53,8 @@ import dev.flowlist.android.data.GeoDto
 import dev.flowlist.android.data.TagDto
 import kotlinx.coroutines.delay
 import org.maplibre.android.MapLibre
+import org.maplibre.android.annotations.Icon
+import org.maplibre.android.annotations.IconFactory
 import org.maplibre.android.annotations.Marker
 import org.maplibre.android.annotations.MarkerOptions
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -58,7 +65,8 @@ import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 
-private const val STREET_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
+private const val LIGHT_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
+private const val DARK_STYLE_URL = "https://tiles.openfreemap.org/styles/dark"
 
 /**
  * Keyless street map (MapLibre + OpenFreeMap). Pan, pinch and double-tap are
@@ -77,17 +85,20 @@ internal fun NearbyStreetMap(
     fullMap: Boolean,
     onFullMapChange: (Boolean) -> Unit,
     onMapKindChange: (NearbyMapKind) -> Unit,
+    homeTagId: String? = null,
     modifier: Modifier = Modifier,
     rounded: Boolean = !fullMap,
 ) {
     val colors = flow
+    val dark = colors.background.luminance() < 0.5f
+    val styleUrl = if (dark) DARK_STYLE_URL else LIGHT_STYLE_URL
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val shape = if (rounded) RoundedCornerShape(22.dp) else RoundedCornerShape(0.dp)
     val lifecycleOwner = LocalLifecycleOwner.current
     val placesState = rememberUpdatedState(places)
+    val selectedTagState = rememberUpdatedState(selectedTagId)
     val onSelectState = rememberUpdatedState(onSelect)
-    val onOpenState = rememberUpdatedState(onOpen)
 
     val mapState = remember { mutableStateOf<MapLibreMap?>(null) }
     val styleLoaded = remember { mutableStateOf(false) }
@@ -95,6 +106,14 @@ internal fun NearbyStreetMap(
     var retryNonce by remember { mutableIntStateOf(0) }
     var cameraNonce by remember { mutableIntStateOf(0) }
     val markerTags = remember { mutableMapOf<Marker, TagDto>() }
+    val markersByTag = remember { mutableMapOf<String, Marker>() }
+    val accentArgb = colors.accent.toArgb()
+    val normalMarkerIcon = remember(context) {
+        runCatching { IconFactory.getInstance(context).defaultMarker() }.getOrNull()
+    }
+    val selectedMarkerIcon = remember(context, accentArgb) {
+        runCatching { selectedStreetMarkerIcon(context, accentArgb) }.getOrNull()
+    }
 
     val mapView = remember {
         runCatching { MapLibre.getInstance(context.applicationContext) }
@@ -142,12 +161,12 @@ internal fun NearbyStreetMap(
         }
     }
 
-    LaunchedEffect(mapState.value, retryNonce) {
+    LaunchedEffect(mapState.value, retryNonce, dark) {
         val map = mapState.value ?: return@LaunchedEffect
         styleLoaded.value = false
         mapFailed.value = false
         runCatching {
-            map.setStyle(Style.Builder().fromUri(STREET_STYLE_URL)) { _ ->
+            map.setStyle(Style.Builder().fromUri(styleUrl)) { _ ->
                 styleLoaded.value = true
                 mapFailed.value = false
             }
@@ -158,21 +177,47 @@ internal fun NearbyStreetMap(
         if (!styleLoaded.value) mapFailed.value = true
     }
 
-    LaunchedEffect(styleLoaded.value, places.map { Triple(it.tag.id, it.tag.location?.lat, it.tag.location?.lon) }) {
+    LaunchedEffect(
+        styleLoaded.value,
+        dark,
+        homeTagId,
+        places.map { Triple(it.tag.id, it.tag.location?.lat, it.tag.location?.lon) },
+    ) {
+        markerTags.clear()
+        markersByTag.clear()
         val map = mapState.value ?: return@LaunchedEffect
         if (!styleLoaded.value) return@LaunchedEffect
         runCatching {
-            markerTags.clear()
             map.removeAnnotations()
             places.forEach { place ->
                 val location = place.tag.location ?: return@forEach
-                val marker = map.addMarker(
-                    MarkerOptions()
-                        .position(LatLng(location.lat, location.lon))
-                        .title("#${place.tag.name}")
-                        .snippet("${formatNearbyDistance(place.distanceKm)} away · ${place.taskCount} task${if (place.taskCount == 1) "" else "s"}"),
-                )
+                val options = MarkerOptions()
+                    .position(LatLng(location.lat, location.lon))
+                    .title(place.tag.name)
+                    .snippet(nearbyDistanceLine(place, homeTagId))
+                val icon = if (place.tag.id == selectedTagState.value) {
+                    selectedMarkerIcon ?: normalMarkerIcon
+                } else {
+                    normalMarkerIcon
+                }
+                icon?.let { options.icon(it) }
+                val marker = map.addMarker(options)
                 markerTags[marker] = place.tag
+                markersByTag[place.tag.id] = marker
+            }
+        }
+    }
+
+    LaunchedEffect(selectedTagId, styleLoaded.value, places.map { it.tag.id }, normalMarkerIcon, selectedMarkerIcon) {
+        if (!styleLoaded.value) return@LaunchedEffect
+        markersByTag.forEach { (tagId, marker) ->
+            val icon = if (tagId == selectedTagId) {
+                selectedMarkerIcon ?: normalMarkerIcon
+            } else {
+                normalMarkerIcon
+            }
+            icon?.let { selected ->
+                runCatching { marker.setIcon(selected) }
             }
         }
     }
@@ -213,7 +258,7 @@ internal fun NearbyStreetMap(
                         false
                     }
                     map.setOnInfoWindowClickListener { marker ->
-                        markerTags[marker]?.let { tag -> onOpenState.value(tag) }
+                        markerTags[marker]?.let { tag -> onSelectState.value(tag) }
                         true
                     }
                     map.addOnMapClickListener { false }
@@ -346,6 +391,7 @@ internal fun NearbyStreetMap(
         if (fullMap && selectedPlace != null) {
             NearbySelectedPlaceCard(
                 place = selectedPlace,
+                homeTagId = homeTagId,
                 onOpen = onOpen,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -369,6 +415,70 @@ internal fun NearbyStreetMap(
                 .padding(horizontal = 6.dp, vertical = 1.dp),
         )
     }
+}
+
+/**
+ * The default MapLibre marker tinted to the Flowlist accent with a white halo,
+ * so the selected pin stands out on both light and dark street maps.
+ */
+private fun selectedStreetMarkerIcon(context: Context, accent: Int): Icon {
+    val factory = IconFactory.getInstance(context)
+    val base = factory.defaultMarker()
+    val source = base.bitmap
+    val width = source.width
+    val height = source.height
+    val src = IntArray(width * height)
+    source.getPixels(src, 0, width, 0, 0, width, height)
+    val alpha = IntArray(width * height) { AndroidColor.alpha(src[it]) }
+    val out = IntArray(width * height)
+    val radius = 2
+    for (y in 0 until height) {
+        for (x in 0 until width) {
+            val index = y * width + x
+            val p = src[index]
+            val a = alpha[index]
+            if (a > 0) {
+                val r = AndroidColor.red(p)
+                val g = AndroidColor.green(p)
+                val b = AndroidColor.blue(p)
+                val maxC = maxOf(r, g, b)
+                val minC = minOf(r, g, b)
+                val neutral = maxC - minC < 22
+                val rgb = when {
+                    // The neutral white center becomes the accent dot.
+                    neutral && maxC > 200 -> accent
+                    // Leave the soft gray drop shadow neutral.
+                    neutral -> p
+                    // Red fill becomes a white pin body; the darker rim and
+                    // center ring take the accent, so a selected pin is
+                    // clearly different from the default red pin even when
+                    // the app accent is red.
+                    (r * 299 + g * 587 + b * 114) / 1000 > 95 -> 0x00FFFFFF
+                    else -> accent
+                }
+                out[index] = (a shl 24) or (rgb and 0x00FFFFFF)
+            } else {
+                var maxAlpha = 0
+                for (dy in -radius..radius) {
+                    val ny = y + dy
+                    if (ny !in 0 until height) continue
+                    for (dx in -radius..radius) {
+                        val nx = x + dx
+                        if (nx !in 0 until width) continue
+                        val na = alpha[ny * width + nx]
+                        if (na > maxAlpha) maxAlpha = na
+                    }
+                }
+                if (maxAlpha > 24) {
+                    val glow = minOf(150, maxAlpha)
+                    out[index] = (glow shl 24) or (accent and 0x00FFFFFF)
+                }
+            }
+        }
+    }
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    bitmap.setPixels(out, 0, width, 0, 0, width, height)
+    return factory.fromBitmap(bitmap)
 }
 
 private fun fitStreetCamera(

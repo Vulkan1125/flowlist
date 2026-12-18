@@ -44,8 +44,8 @@
 - **Nearby street map, offline Radar and home tag.** Nearby now defaults to a
   street map using MapLibre with keyless OpenFreeMap tiles (© OpenStreetMap ·
   OpenFreeMap; no Google Maps SDK, API key or billing) with a **Radar** chip
-  that switches to the offline schematic map. Radar now labels each pin with
-  its #tag name and skips crowded ring labels when zoomed in. Nearby keeps one
+  that switches to the offline schematic map. Radar labels each pin with its
+  place name and skips crowded ring labels when zoomed in. Nearby keeps one
   place-search bar (the header search icon is hidden there), requests
   foreground location on open, and names the active source — phone, home tag,
   searched place or library location — with Home / Use my location / Update
@@ -54,6 +54,16 @@
   map views share pan/pinch zoom, ± and Recenter, tappable pins, All places,
   Full map/Show list with a selected-tag card, list selection sync and
   Back-to-list.
+- **Nearby map polish and home clarity.** The street map follows the app's
+  light or dark appearance (OpenFreeMap light/dark styles). Nearby place
+  names drop their `#` prefix in map labels, cards and list rows, and the home
+  tag shows a home icon instead of `#` across Tags and Nearby. Radar name
+  pills move above or beside blocking pins and render above pins so names stay
+  visible; tapping a Radar name or a street pin/info-window name selects the
+  tag and highlights its pin (the street pin becomes a white pin with accent
+  rim). Drawer edge-swipes are disabled while Nearby is open so panning the
+  map never opens the sidebar. Tags can also set or clear the home tag from
+  the Edit tag dialog.
 
 ## 0.14.6
 
