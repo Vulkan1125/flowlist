@@ -98,8 +98,8 @@ The core builder also reads `ANDROID_NDK_HOME`, `ANDROID_HOME` or
 
 - Themes: Tomato (default), Plain, Paper, Mist, Catppuccin, Nord, Gruvbox,
   Dracula, Tokyo Night, Vesper, Graphite and Midnight. Light and dark families
-  are chosen separately, with theme, wallpaper or custom accent tones and a
-  launcher icon in the family's colour.
+  are chosen separately, with theme, wallpaper or custom accent tones and
+  eight selectable launcher icon designs (Origami F by default).
 - Material 3 Expressive layout and typography: bundled Manrope variable font
   (SIL OFL, see `third_party/Manrope-OFL.txt`), accent overline headers with a
   menu circle and separate circular Search/View buttons (View opens a

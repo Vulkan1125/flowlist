@@ -9,27 +9,45 @@ enum class AppIcon(
     val key: String,
     val label: String,
     val alias: String,
-    val color: Long,
 ) {
-    Red("red", "Red", ".IconRed", 0xFFCC5D49),
-    Blue("blue", "Blue", ".IconBlue", 0xFF4B7EAF),
-    Green("green", "Green", ".IconGreen", 0xFF508564),
-    Orange("orange", "Orange", ".IconOrange", 0xFFCC7E3F),
-    Purple("purple", "Purple", ".IconPurple", 0xFF7661A8),
-    Graphite("graphite", "Graphite", ".IconGraphite", 0xFF4A4643);
+    OrigamiF("origami_f", "Origami F", ".IconOrigamiF"),
+    Plane("plane", "Paper Plane", ".IconPlane"),
+    Stack("stack", "Paper Stack", ".IconStack"),
+    Folio("folio", "Paper Folio", ".IconFolio"),
+    Cascade("cascade", "Cascade", ".IconCascade"),
+    FoldedInk("folded_ink", "Folded Ink", ".IconFoldedInk"),
+    FoldedPaper("folded_paper", "Folded Paper", ".IconFoldedPaper"),
+    Checklist("checklist", "Checklist", ".IconChecklist");
 
     val resId: Int
         get() = when (this) {
-            Red -> R.mipmap.ic_launcher_red
-            Blue -> R.mipmap.ic_launcher_blue
-            Green -> R.mipmap.ic_launcher_green
-            Orange -> R.mipmap.ic_launcher_orange
-            Purple -> R.mipmap.ic_launcher_purple
-            Graphite -> R.mipmap.ic_launcher_graphite
+            OrigamiF -> R.mipmap.ic_launcher_origami_f
+            Plane -> R.mipmap.ic_launcher_plane
+            Stack -> R.mipmap.ic_launcher_stack
+            Folio -> R.mipmap.ic_launcher_folio
+            Cascade -> R.mipmap.ic_launcher_cascade
+            FoldedInk -> R.mipmap.ic_launcher_folded_ink
+            FoldedPaper -> R.mipmap.ic_launcher_folded_paper
+            Checklist -> R.mipmap.ic_launcher_checklist
+        }
+
+    /// A 192 px full-icon thumbnail for the Settings picker.
+    val previewResId: Int
+        get() = when (this) {
+            OrigamiF -> R.drawable.ic_icon_origami_f
+            Plane -> R.drawable.ic_icon_plane
+            Stack -> R.drawable.ic_icon_stack
+            Folio -> R.drawable.ic_icon_folio
+            Cascade -> R.drawable.ic_icon_cascade
+            FoldedInk -> R.drawable.ic_icon_folded_ink
+            FoldedPaper -> R.drawable.ic_icon_folded_paper
+            Checklist -> R.drawable.ic_icon_checklist
         }
 
     companion object {
-        fun fromKey(key: String?): AppIcon = entries.firstOrNull { it.key == key } ?: Red
+        val DEFAULT = OrigamiF
+
+        fun fromKey(key: String?): AppIcon = entries.firstOrNull { it.key == key } ?: DEFAULT
     }
 }
 
@@ -38,7 +56,7 @@ object AppIcons {
 
     fun current(context: Context): AppIcon {
         // The saved choice is authoritative; component state only helps when a
-        // package update resets it.
+        // package update resets it. Old colour-plate keys fall back to Origami F.
         val stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString("icon", null)
         if (stored != null) return AppIcon.fromKey(stored)
@@ -47,7 +65,7 @@ object AppIcons {
             val state = manager.getComponentEnabledSetting(component(context, icon))
             if (state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) return icon
         }
-        return AppIcon.Red
+        return AppIcon.DEFAULT
     }
 
     fun apply(context: Context, icon: AppIcon) {

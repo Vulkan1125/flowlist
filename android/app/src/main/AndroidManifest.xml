@@ -19,9 +19,9 @@
     <application
         android:name=".FlowlistApplication"
         android:allowBackup="false"
-        android:icon="@mipmap/ic_launcher_red"
+        android:icon="@mipmap/ic_launcher_origami_f"
         android:label="@string/app_name"
-        android:roundIcon="@mipmap/ic_launcher_red_round"
+        android:roundIcon="@mipmap/ic_launcher_origami_f_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Flowlist"
         android:usesCleartextTraffic="true">
@@ -61,12 +61,12 @@
         </activity>
 
         <activity-alias
-            android:name=".IconRed"
+            android:name=".IconOrigamiF"
             android:targetActivity=".MainActivity"
             android:enabled="true"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_red"
-            android:roundIcon="@mipmap/ic_launcher_red_round"
+            android:icon="@mipmap/ic_launcher_origami_f"
+            android:roundIcon="@mipmap/ic_launcher_origami_f_round"
             android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -74,12 +74,12 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".IconBlue"
+            android:name=".IconPlane"
             android:targetActivity=".MainActivity"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_blue"
-            android:roundIcon="@mipmap/ic_launcher_blue_round"
+            android:icon="@mipmap/ic_launcher_plane"
+            android:roundIcon="@mipmap/ic_launcher_plane_round"
             android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -87,12 +87,12 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".IconGreen"
+            android:name=".IconStack"
             android:targetActivity=".MainActivity"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_green"
-            android:roundIcon="@mipmap/ic_launcher_green_round"
+            android:icon="@mipmap/ic_launcher_stack"
+            android:roundIcon="@mipmap/ic_launcher_stack_round"
             android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -100,12 +100,12 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".IconOrange"
+            android:name=".IconFolio"
             android:targetActivity=".MainActivity"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_orange"
-            android:roundIcon="@mipmap/ic_launcher_orange_round"
+            android:icon="@mipmap/ic_launcher_folio"
+            android:roundIcon="@mipmap/ic_launcher_folio_round"
             android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -113,12 +113,12 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".IconPurple"
+            android:name=".IconCascade"
             android:targetActivity=".MainActivity"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_purple"
-            android:roundIcon="@mipmap/ic_launcher_purple_round"
+            android:icon="@mipmap/ic_launcher_cascade"
+            android:roundIcon="@mipmap/ic_launcher_cascade_round"
             android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -126,19 +126,44 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".IconGraphite"
+            android:name=".IconFoldedInk"
             android:targetActivity=".MainActivity"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_graphite"
-            android:roundIcon="@mipmap/ic_launcher_graphite_round"
+            android:icon="@mipmap/ic_launcher_folded_ink"
+            android:roundIcon="@mipmap/ic_launcher_folded_ink_round"
             android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-
+        <activity-alias
+            android:name=".IconFoldedPaper"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_folded_paper"
+            android:roundIcon="@mipmap/ic_launcher_folded_paper_round"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".IconChecklist"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_checklist"
+            android:roundIcon="@mipmap/ic_launcher_checklist_round"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <activity
             android:name=".notify.ReminderActivity"

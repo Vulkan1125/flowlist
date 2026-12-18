@@ -1,25 +1,28 @@
 #!/bin/sh
 # Build the Flowlist app icon set from the Core Graphics drawing script:
-# the signature ink .icns/PNG, the coloured Dock/launcher plates and the
-# Android adaptive foreground.
+# the signature Origami F .icns/PNG, all eight full icons for macOS Dock
+# choices, the eight Android adaptive foregrounds and their preview thumbnails.
 #
 # Usage: scripts/make-icon.sh
 
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 icons="$root/assets/icons"
+res="$root/android/app/src/main/res"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/flowlist-icon.XXXXXX")
 setdir="$tmp/Flowlist.iconset"
 trap 'rm -rf "$tmp"' EXIT
 
-mkdir -p "$icons" "$setdir"
-swift "$root/scripts/make-icon.swift" "$tmp/icon_ink.png" ink
-for variant in red blue green orange purple; do
+mkdir -p "$icons" "$res/drawable-xxxhdpi" "$res/drawable-nodpi" "$setdir"
+
+variants="origami_f plane stack folio cascade folded_ink folded_paper checklist"
+for variant in $variants; do
 	swift "$root/scripts/make-icon.swift" "$icons/Flowlist-$variant.png" "$variant"
+	swift "$root/scripts/make-icon.swift" \
+		"$res/drawable-xxxhdpi/ic_launcher_foreground_$variant.png" "$variant" foreground
+	sips -z 192 192 "$icons/Flowlist-$variant.png" \
+		--out "$res/drawable-nodpi/ic_icon_$variant.png" >/dev/null
 done
-swift "$root/scripts/make-icon.swift" "$icons/Flowlist-graphite.png" graphite
-swift "$root/scripts/make-icon.swift" \
-	"$root/android/app/src/main/res/drawable-xxxhdpi/ic_launcher_foreground.png" foreground
 
 for spec in \
 	"16:icon_16x16.png" \
@@ -34,9 +37,10 @@ for spec in \
 	"1024:icon_512x512@2x.png"; do
 	scale=${spec%%:*}
 	name=${spec#*:}
-	sips -z "$scale" "$scale" "$tmp/icon_ink.png" --out "$setdir/$name" >/dev/null
+	sips -z "$scale" "$scale" "$icons/Flowlist-origami_f.png" \
+		--out "$setdir/$name" >/dev/null
 done
 
 iconutil -c icns "$setdir" -o "$icons/Flowlist.icns"
-cp "$tmp/icon_ink.png" "$icons/Flowlist.png"
-echo "wrote $icons/Flowlist.icns, Flowlist.png, colour plates and Android foreground"
+cp "$icons/Flowlist-origami_f.png" "$icons/Flowlist.png"
+echo "wrote $icons/Flowlist.icns, Flowlist.png, 8 designs and Android foregrounds"

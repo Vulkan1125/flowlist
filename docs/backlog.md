@@ -839,7 +839,7 @@ Follow-up from the Android ↔ Mac gap audit. Priorities for the next pass:
 - [x] **Joined Mac task rows** — the per-row drag spacer is gone, so consecutive
       top-level rows touch; metadata keeps normal gaps and still wraps.
 - [x] **Widget theme, icon and picker preview** — “Follow app” tracks the app’s
-      light/dark choice, the header icon follows the launcher icon colour, and
+      light/dark choice, the header icon follows the chosen launcher icon, and
       the widget picker shows a real preview.
 - [x] **Widget day/night colours** — RemoteViews carries both palettes, so
       device theme changes apply without waking the app.

@@ -166,14 +166,18 @@ instead of leaving a toggle that silently does nothing.
 scripts/make-icon.sh
 ```
 
-The icon is drawn with Core Graphics by `scripts/make-icon.swift`: a flowing
-checkmark/list ribbon on the signature warm ink tile. The script also writes
-the six coloured `assets/icons/Flowlist-<colour>.png` plates (red, blue, green,
-orange, purple, graphite) and the 432 px Android adaptive foreground
-(`android/app/src/main/res/drawable-xxxhdpi/ic_launcher_foreground.png`), then
-scales the ink artwork into an `.iconset` with `sips` and packs it with
-`iconutil`. This needs macOS with the Swift toolchain; the checked-in `.icns`
-keeps Linux and CI builds working without it.
+![Eight Flowlist icon designs: Origami F (default), Paper Plane, Paper Stack, Paper Folio, Cascade, Folded Check Ink, Folded Check Paper and Refined Checklist](images/icon-designs.png)
+
+The icons are drawn with Core Graphics by `scripts/make-icon.swift` in eight
+art-directed designs: `origami_f` (default), `plane`, `stack`, `folio`,
+`cascade`, `folded_ink`, `folded_paper` and `checklist`. The script writes all
+eight `assets/icons/Flowlist-<design>.png` full icons for macOS Dock choices,
+their 432 px Android adaptive foregrounds
+(`android/app/src/main/res/drawable-xxxhdpi/ic_launcher_foreground_<design>.png`),
+and 192 px preview thumbnails for the Android Settings picker. It scales
+Origami F into an `.iconset` with `sips` and packs it with `iconutil` for the
+bundle `.icns`/`.png`. This needs macOS with the Swift toolchain; the
+checked-in `.icns` keeps Linux and CI builds working without it.
 
 ## Build without GPUI
 

@@ -7,33 +7,39 @@
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AppIcon {
-    Blue,
-    Red,
-    Green,
-    Orange,
-    Purple,
     #[default]
-    Graphite,
+    OrigamiF,
+    Plane,
+    Stack,
+    Folio,
+    Cascade,
+    FoldedInk,
+    FoldedPaper,
+    Checklist,
 }
 
 impl AppIcon {
-    pub const ALL: [AppIcon; 6] = [
-        AppIcon::Blue,
-        AppIcon::Red,
-        AppIcon::Green,
-        AppIcon::Orange,
-        AppIcon::Purple,
-        AppIcon::Graphite,
+    pub const ALL: [AppIcon; 8] = [
+        AppIcon::OrigamiF,
+        AppIcon::Plane,
+        AppIcon::Stack,
+        AppIcon::Folio,
+        AppIcon::Cascade,
+        AppIcon::FoldedInk,
+        AppIcon::FoldedPaper,
+        AppIcon::Checklist,
     ];
 
     pub fn slug(self) -> &'static str {
         match self {
-            AppIcon::Blue => "blue",
-            AppIcon::Red => "red",
-            AppIcon::Green => "green",
-            AppIcon::Orange => "orange",
-            AppIcon::Purple => "purple",
-            AppIcon::Graphite => "graphite",
+            AppIcon::OrigamiF => "origami_f",
+            AppIcon::Plane => "plane",
+            AppIcon::Stack => "stack",
+            AppIcon::Folio => "folio",
+            AppIcon::Cascade => "cascade",
+            AppIcon::FoldedInk => "folded_ink",
+            AppIcon::FoldedPaper => "folded_paper",
+            AppIcon::Checklist => "checklist",
         }
     }
 
@@ -43,35 +49,37 @@ impl AppIcon {
 
     pub fn label(self) -> &'static str {
         match self {
-            AppIcon::Blue => "Blue",
-            AppIcon::Red => "Red",
-            AppIcon::Green => "Green",
-            AppIcon::Orange => "Orange",
-            AppIcon::Purple => "Purple",
-            AppIcon::Graphite => "Graphite",
+            AppIcon::OrigamiF => "Origami F",
+            AppIcon::Plane => "Paper Plane",
+            AppIcon::Stack => "Paper Stack",
+            AppIcon::Folio => "Paper Folio",
+            AppIcon::Cascade => "Cascade",
+            AppIcon::FoldedInk => "Folded Check Ink",
+            AppIcon::FoldedPaper => "Folded Check Paper",
+            AppIcon::Checklist => "Refined Checklist",
         }
     }
 
-    /// The swatch colour shown in Settings, matching the tile's mid tone.
-    pub fn color(self) -> u32 {
-        match self {
-            AppIcon::Blue => 0x4B7EAF,
-            AppIcon::Red => 0xCC5D49,
-            AppIcon::Green => 0x508564,
-            AppIcon::Orange => 0xCC7E3F,
-            AppIcon::Purple => 0x7661A8,
-            AppIcon::Graphite => 0x2F2823,
-        }
+    /// Stable index matching [AppIcon::ALL], used to cache decoded images.
+    pub fn index(self) -> usize {
+        Self::ALL
+            .iter()
+            .position(|icon| *icon == self)
+            .unwrap_or_default()
     }
 
-    fn bytes(self) -> &'static [u8] {
+    pub fn bytes(self) -> &'static [u8] {
         match self {
-            AppIcon::Blue => include_bytes!("../../../assets/icons/Flowlist-blue.png"),
-            AppIcon::Red => include_bytes!("../../../assets/icons/Flowlist-red.png"),
-            AppIcon::Green => include_bytes!("../../../assets/icons/Flowlist-green.png"),
-            AppIcon::Orange => include_bytes!("../../../assets/icons/Flowlist-orange.png"),
-            AppIcon::Purple => include_bytes!("../../../assets/icons/Flowlist-purple.png"),
-            AppIcon::Graphite => include_bytes!("../../../assets/icons/Flowlist-graphite.png"),
+            AppIcon::OrigamiF => include_bytes!("../../../assets/icons/Flowlist-origami_f.png"),
+            AppIcon::Plane => include_bytes!("../../../assets/icons/Flowlist-plane.png"),
+            AppIcon::Stack => include_bytes!("../../../assets/icons/Flowlist-stack.png"),
+            AppIcon::Folio => include_bytes!("../../../assets/icons/Flowlist-folio.png"),
+            AppIcon::Cascade => include_bytes!("../../../assets/icons/Flowlist-cascade.png"),
+            AppIcon::FoldedInk => include_bytes!("../../../assets/icons/Flowlist-folded_ink.png"),
+            AppIcon::FoldedPaper => {
+                include_bytes!("../../../assets/icons/Flowlist-folded_paper.png")
+            }
+            AppIcon::Checklist => include_bytes!("../../../assets/icons/Flowlist-checklist.png"),
         }
     }
 }
@@ -121,6 +129,7 @@ mod tests {
         assert_eq!(slugs.len(), AppIcon::ALL.len());
         for icon in AppIcon::ALL {
             assert_eq!(AppIcon::from_slug(icon.slug()), Some(icon));
+            assert_eq!(AppIcon::ALL[icon.index()], icon);
         }
     }
 

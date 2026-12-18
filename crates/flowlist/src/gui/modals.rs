@@ -44,6 +44,25 @@ use super::session::RowLayout;
 use super::{FlowlistApp, FocusArea, icons, widgets};
 use crate::app_icon::{self, AppIcon};
 
+/// Decode the embedded Dock icon PNGs once so opening Settings does not
+/// rebuild eight 1024 px images on every render.
+fn app_icon_image(icon: AppIcon) -> std::sync::Arc<gpui::Image> {
+    use std::sync::{Arc, OnceLock};
+    static IMAGES: OnceLock<Vec<Arc<gpui::Image>>> = OnceLock::new();
+    let images = IMAGES.get_or_init(|| {
+        AppIcon::ALL
+            .iter()
+            .map(|icon| {
+                Arc::new(gpui::Image::from_bytes(
+                    gpui::ImageFormat::Png,
+                    icon.bytes().to_vec(),
+                ))
+            })
+            .collect()
+    });
+    images[icon.index()].clone()
+}
+
 /// The smallest thumb Zed's regular scrollbar uses.
 const SETTINGS_SCROLL_MIN_THUMB: f32 = 25.0;
 
@@ -9859,7 +9878,7 @@ impl FlowlistApp {
             Some("Dock and app-switcher icon."),
             div()
                 .flex()
-                .items_center()
+                .flex_wrap()
                 .gap_2()
                 .children(AppIcon::ALL.into_iter().map(|icon| {
                     let selected = self.app_icon == icon;
@@ -9867,11 +9886,11 @@ impl FlowlistApp {
                         .id(gpui::ElementId::Name(
                             format!("dock-icon-{}", icon.slug()).into(),
                         ))
-                        .size(px(26.))
-                        .rounded_md()
-                        .bg(rgb(icon.color()))
-                        .border_2()
-                        .border_color(if selected { theme.text } else { theme.border })
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap_1()
+                        .w(px(64.))
                         .cursor_pointer()
                         .hover(|style| style.opacity(0.9))
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -9881,6 +9900,28 @@ impl FlowlistApp {
                             this.toast = Some(format!("{} Dock icon", icon.label()));
                             cx.notify();
                         }))
+                        .child(
+                            div()
+                                .size(px(40.))
+                                .rounded_md()
+                                .border_2()
+                                .border_color(if selected {
+                                    theme.accent
+                                } else {
+                                    theme.border_soft
+                                })
+                                .child(gpui::img(app_icon_image(icon)).size(px(40.))),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(if selected {
+                                    theme.text
+                                } else {
+                                    theme.text_faint
+                                })
+                                .child(icon.label()),
+                        )
                 })),
         );
 

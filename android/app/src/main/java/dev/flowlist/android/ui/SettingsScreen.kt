@@ -14,6 +14,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -101,6 +102,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -786,33 +788,56 @@ private fun AppearanceSettings(
     }
     Spacer(modifier = Modifier.height(14.dp))
     SettingsCard("App icon") {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(AppIcon.entries, key = { it.key }) { icon ->
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(Color(icon.color))
-                        .border(
-                            if (appIcon == icon) 2.5.dp else 1.dp,
-                            if (appIcon == icon) colors.ink else Color.Transparent,
-                            RoundedCornerShape(13.dp),
-                        )
-                        .clickable {
-                            AppIcons.apply(context, icon)
-                            appIcon = icon
-                            scope.launch {
-                                WidgetUpdater.refresh(context.applicationContext)
-                            }
-                        },
-                    contentAlignment = Alignment.Center,
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            AppIcon.entries.chunked(4).forEach { rowIcons ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_launcher_foreground),
-                        contentDescription = "${icon.label} icon",
-                        tint = Color(0xFFF7F0E4),
-                        modifier = Modifier.size(26.dp),
-                    )
+                    rowIcons.forEach { icon ->
+                        val selected = appIcon == icon
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .border(
+                                        if (selected) 2.5.dp else 1.dp,
+                                        if (selected) colors.accent else colors.hairline,
+                                        RoundedCornerShape(16.dp),
+                                    )
+                                    .clickable {
+                                        AppIcons.apply(context, icon)
+                                        appIcon = icon
+                                        scope.launch {
+                                            WidgetUpdater.refresh(context.applicationContext)
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Image(
+                                    painter = painterResource(icon.previewResId),
+                                    contentDescription = "${icon.label} icon",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(16.dp)),
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = icon.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) colors.ink else colors.faint,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                            )
+                        }
+                    }
+                    repeat(4 - rowIcons.size) { Spacer(modifier = Modifier.weight(1f)) }
                 }
             }
         }

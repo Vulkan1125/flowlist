@@ -15,7 +15,7 @@
         <ImageView
             android:layout_width="26dp"
             android:layout_height="26dp"
-            android:src="@mipmap/ic_launcher_red" />
+            android:src="@mipmap/ic_launcher_origami_f" />
 
         <TextView
             android:layout_width="wrap_content"

@@ -569,7 +569,7 @@ pub struct Session {
     /// Keep the theme family but take light/dark from the OS.
     #[serde(default)]
     pub follow_system: Option<bool>,
-    /// Alternate Dock icon, e.g. `red`. Absent means the blue artwork.
+    /// Alternate Dock icon, e.g. `plane`. Absent means Origami F.
     #[serde(default)]
     pub app_icon: Option<String>,
     /// Show the macOS close, minimise and zoom buttons over the header.
