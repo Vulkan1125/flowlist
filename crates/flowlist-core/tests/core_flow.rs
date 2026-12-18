@@ -99,7 +99,10 @@ fn a_batch_creates_a_tree_in_one_undo_step() {
         .execute(Command::CreateTasks(vec![first, second]))
         .unwrap();
     assert_eq!(outcome.created.len(), 2);
-    assert_eq!(store.db().task(&child).unwrap().parent, Some(parent.clone()));
+    assert_eq!(
+        store.db().task(&child).unwrap().parent,
+        Some(parent.clone())
+    );
     assert_eq!(store.db().task(&parent).unwrap().parent, None);
     store.undo().unwrap();
     assert!(store.db().tasks.is_empty());
@@ -589,10 +592,7 @@ fn empty_import_is_rejected_and_success_is_undoable() {
             mode: ImportMode::Replace,
         })
         .unwrap_err();
-    assert!(
-        error.to_string().contains("no importable items"),
-        "{error}"
-    );
+    assert!(error.to_string().contains("no importable items"), "{error}");
     assert_eq!(store.db().tasks.len(), 1);
 
     let mut imported = flowlist_core::db::Db::new();
@@ -696,7 +696,8 @@ fn folder_and_tag_parent_cycles_are_repaired() {
     let mut a = flowlist_core::model::Folder::new("A");
     a.id = f1.clone();
     a.parent = Some(f2.clone());
-    a.child_order.push(flowlist_core::ids::ContainerId::Folder(f1.clone()));
+    a.child_order
+        .push(flowlist_core::ids::ContainerId::Folder(f1.clone()));
     let mut b = flowlist_core::model::Folder::new("B");
     b.id = f2.clone();
     b.parent = Some(f1.clone());
@@ -766,21 +767,21 @@ fn pending_transaction_is_completed_on_open() {
         history: store.history().clone(),
         archive: None,
     };
-    transaction
-        .data
-        .db
-        .add_task_to_inbox(Task::new("B"));
+    transaction.data.db.add_task_to_inbox(Task::new("B"));
     transaction.data.db.touch();
     transaction.data.revision = transaction.data.revision.saturating_add(1);
     transaction.data.updated_at = chrono::Utc::now();
-    transaction.history.entries.push(flowlist_core::persist::HistoryEntry {
-        label: "Add task B".to_string(),
-        at: chrono::Utc::now(),
-        revision: transaction.data.revision,
-        state: transaction.data.db.clone(),
-        vault: None,
-        archive: None,
-    });
+    transaction
+        .history
+        .entries
+        .push(flowlist_core::persist::HistoryEntry {
+            label: "Add task B".to_string(),
+            at: chrono::Utc::now(),
+            revision: transaction.data.revision,
+            state: transaction.data.db.clone(),
+            vault: None,
+            archive: None,
+        });
     transaction.history.cursor = transaction.history.entries.len() - 1;
     flowlist_core::persist::save_transaction(&paths, &transaction).unwrap();
     drop(store);
@@ -1273,21 +1274,20 @@ fn located_places_ignores_the_radius_and_ranks_from_an_optional_origin() {
         lat: 47.6062,
         lon: -122.3321,
     };
-    let create_tag =
-        |store: &mut Store, name: &str, location: flowlist_core::model::Geo| {
-            let id = store
-                .execute(Command::CreateTag {
-                    name: name.into(),
-                    parent: None,
-                    status: TagStatus::Available,
-                    location: Some(location),
-                    position: Position::End,
-                })
-                .unwrap()
-                .created[0]
-                .clone();
-            store.db().resolve_tag(&id).unwrap()
-        };
+    let create_tag = |store: &mut Store, name: &str, location: flowlist_core::model::Geo| {
+        let id = store
+            .execute(Command::CreateTag {
+                name: name.into(),
+                parent: None,
+                status: TagStatus::Available,
+                location: Some(location),
+                position: Position::End,
+            })
+            .unwrap()
+            .created[0]
+            .clone();
+        store.db().resolve_tag(&id).unwrap()
+    };
     let tag_task = |store: &mut Store, title: &str, tag: TagId| {
         let task = add(store, title);
         let task_id = store.db().resolve_task(&task).unwrap();
@@ -1313,8 +1313,7 @@ fn located_places_ignores_the_radius_and_ranks_from_an_optional_origin() {
     assert_eq!(places[1].name, "Office");
     assert_eq!(places[1].tasks, vec![report]);
 
-    let places =
-        flowlist_core::query::located_places(store.db(), Some(seattle), Utc::now());
+    let places = flowlist_core::query::located_places(store.db(), Some(seattle), Utc::now());
     assert_eq!(places.len(), 2);
     assert_eq!(places[0].name, "Office", "the nearest place comes first");
     assert!(places[0].distance_km < 0.01);
@@ -1387,20 +1386,21 @@ fn located_places_skips_finished_trashed_and_unlocated_tasks() {
         lat: 47.6062,
         lon: -122.3321,
     };
-    let create_tag = |store: &mut Store, name: &str, location: Option<flowlist_core::model::Geo>| {
-        let id = store
-            .execute(Command::CreateTag {
-                name: name.into(),
-                parent: None,
-                status: TagStatus::Available,
-                location,
-                position: Position::End,
-            })
-            .unwrap()
-            .created[0]
-            .clone();
-        store.db().resolve_tag(&id).unwrap()
-    };
+    let create_tag =
+        |store: &mut Store, name: &str, location: Option<flowlist_core::model::Geo>| {
+            let id = store
+                .execute(Command::CreateTag {
+                    name: name.into(),
+                    parent: None,
+                    status: TagStatus::Available,
+                    location,
+                    position: Position::End,
+                })
+                .unwrap()
+                .created[0]
+                .clone();
+            store.db().resolve_tag(&id).unwrap()
+        };
     let tag_task = |store: &mut Store, title: &str, tag: TagId| {
         let task = add(store, title);
         let task_id = store.db().resolve_task(&task).unwrap();
@@ -2962,11 +2962,7 @@ fn today_keeps_slipped_plans_separate_from_planned_today() {
         let mut task = NewTask::new(title);
         task.planned = planned;
         task.due = due;
-        let id = store
-            .execute(Command::CreateTask(task))
-            .unwrap()
-            .created[0]
-            .clone();
+        let id = store.execute(Command::CreateTask(task)).unwrap().created[0].clone();
         store.db().resolve_task(&id).unwrap()
     };
 
@@ -3008,11 +3004,7 @@ fn forecast_keeps_each_date_type_independent() {
         let mut task = NewTask::new(title);
         task.planned = planned;
         task.due = due;
-        let id = store
-            .execute(Command::CreateTask(task))
-            .unwrap()
-            .created[0]
-            .clone();
+        let id = store.execute(Command::CreateTask(task)).unwrap().created[0].clone();
         store.db().resolve_task(&id).unwrap()
     };
 
@@ -3029,10 +3021,11 @@ fn forecast_keeps_each_date_type_independent() {
 
     let data = forecast::forecast(store.db(), Utc::now(), false, false);
     assert!(data.planned_today.contains(&both));
-    assert!(data
-        .days
-        .get(&(today + Duration::days(5)))
-        .is_some_and(|day| day.due.contains(&both)));
+    assert!(
+        data.days
+            .get(&(today + Duration::days(5)))
+            .is_some_and(|day| day.due.contains(&both))
+    );
     assert!(data.past_planned.contains(&slipped));
     assert!(data.later.contains(&future));
     assert!(data.later.contains(&near_future));
@@ -3041,10 +3034,16 @@ fn forecast_keeps_each_date_type_independent() {
 
     let on_planned = query::tasks_on_date(store.db(), today, Utc::now(), true, false, false);
     assert!(on_planned.contains(&both));
-    let on_due = query::tasks_on_date(store.db(), today + Duration::days(5), Utc::now(), true, false, false);
+    let on_due = query::tasks_on_date(
+        store.db(),
+        today + Duration::days(5),
+        Utc::now(),
+        true,
+        false,
+        false,
+    );
     assert!(on_due.contains(&both));
 }
-
 
 #[test]
 fn planned_dates_inherit_from_project_and_parent_with_overrides() {
@@ -3073,39 +3072,24 @@ fn planned_dates_inherit_from_project_and_parent_with_overrides() {
         .created[0]
         .clone();
     let from_project_id = store.db().resolve_task(&from_project_id).unwrap();
-    assert_eq!(
-        store.db().effective_planned(&from_project_id),
-        Some(day(0))
-    );
+    assert_eq!(store.db().effective_planned(&from_project_id), Some(day(0)));
 
     let mut own = NewTask::new("Own plan wins");
     own.project = Some(project_id.clone());
     own.planned = Some(day(2));
-    let own_id = store
-        .execute(Command::CreateTask(own))
-        .unwrap()
-        .created[0]
-        .clone();
+    let own_id = store.execute(Command::CreateTask(own)).unwrap().created[0].clone();
     let own_id = store.db().resolve_task(&own_id).unwrap();
     assert_eq!(store.db().effective_planned(&own_id), Some(day(2)));
 
     let mut parent = NewTask::new("Parent plan");
     parent.project = Some(project_id.clone());
     parent.planned = Some(day(1));
-    let parent_id = store
-        .execute(Command::CreateTask(parent))
-        .unwrap()
-        .created[0]
-        .clone();
+    let parent_id = store.execute(Command::CreateTask(parent)).unwrap().created[0].clone();
     let parent_id = store.db().resolve_task(&parent_id).unwrap();
 
     let mut child = NewTask::new("Child inherits parent");
     child.parent = Some(parent_id.clone());
-    let child_id = store
-        .execute(Command::CreateTask(child))
-        .unwrap()
-        .created[0]
-        .clone();
+    let child_id = store.execute(Command::CreateTask(child)).unwrap().created[0].clone();
     let child_id = store.db().resolve_task(&child_id).unwrap();
     assert_eq!(store.db().effective_planned(&child_id), Some(day(1)));
 
@@ -3132,11 +3116,13 @@ fn planned_dates_inherit_from_project_and_parent_with_overrides() {
         .created[0]
         .clone();
     let inbox_id = store.db().resolve_task(&inbox_id).unwrap();
-    assert!(store
-        .db()
-        .inbox_unscheduled_outline(false)
-        .iter()
-        .any(|row| row.task == inbox_id));
+    assert!(
+        store
+            .db()
+            .inbox_unscheduled_outline(false)
+            .iter()
+            .any(|row| row.task == inbox_id)
+    );
 
     // Today sees the inherited plan.
     let groups = query::today(store.db(), true, Utc::now());
@@ -3163,7 +3149,6 @@ fn planned_dates_inherit_from_project_and_parent_with_overrides() {
     assert_eq!(store.db().effective_planned(&own_id), Some(day(2)));
 }
 
-
 #[test]
 fn project_due_and_defer_constrain_tasks() {
     use chrono::Duration;
@@ -3187,11 +3172,7 @@ fn project_due_and_defer_constrain_tasks() {
 
     let mut plain = NewTask::new("Follows project");
     plain.project = Some(project_id.clone());
-    let plain_id = store
-        .execute(Command::CreateTask(plain))
-        .unwrap()
-        .created[0]
-        .clone();
+    let plain_id = store.execute(Command::CreateTask(plain)).unwrap().created[0].clone();
     let plain_id = store.db().resolve_task(&plain_id).unwrap();
     assert_eq!(store.db().effective_defer(&plain_id), Some(day(0)));
     assert_eq!(store.db().effective_due(&plain_id), Some(day(4)));
@@ -3200,11 +3181,7 @@ fn project_due_and_defer_constrain_tasks() {
     let mut early = NewTask::new("Earlier due");
     early.project = Some(project_id.clone());
     early.due = Some(day(2));
-    let early_id = store
-        .execute(Command::CreateTask(early))
-        .unwrap()
-        .created[0]
-        .clone();
+    let early_id = store.execute(Command::CreateTask(early)).unwrap().created[0].clone();
     let early_id = store.db().resolve_task(&early_id).unwrap();
     assert_eq!(store.db().effective_due(&early_id), Some(day(2)));
 
@@ -3231,11 +3208,7 @@ fn project_due_and_defer_constrain_tasks() {
     // A task with a later due cannot be moved in silently.
     let mut late = NewTask::new("Later due");
     late.due = Some(day(6));
-    let late_id = store
-        .execute(Command::CreateTask(late))
-        .unwrap()
-        .created[0]
-        .clone();
+    let late_id = store.execute(Command::CreateTask(late)).unwrap().created[0].clone();
     let late_id = store.db().resolve_task(&late_id).unwrap();
     let placement = flowlist_core::command::TaskPlacement::Project {
         project: project_id.clone(),
@@ -3245,16 +3218,20 @@ fn project_due_and_defer_constrain_tasks() {
         flowlist_core::command::date_conflicts_for_move(store.db(), &[late_id.clone()], &placement);
     assert_eq!(conflicts.len(), 1);
     assert!(conflicts[0].due.is_some());
-    assert!(conflicts[0]
-        .container
-        .as_ref()
-        .is_some_and(|(name, parent)| name.contains("Project deadline") && !parent));
-    assert!(store
-        .execute(Command::MoveTasks {
-            ids: vec![late_id.clone()],
-            placement: placement.clone(),
-        })
-        .is_err());
+    assert!(
+        conflicts[0]
+            .container
+            .as_ref()
+            .is_some_and(|(name, parent)| name.contains("Project deadline") && !parent)
+    );
+    assert!(
+        store
+            .execute(Command::MoveTasks {
+                ids: vec![late_id.clone()],
+                placement: placement.clone(),
+            })
+            .is_err()
+    );
     store
         .execute(Command::MoveTasksAdjusted {
             ids: vec![late_id.clone()],
@@ -3278,19 +3255,11 @@ fn project_due_and_defer_constrain_tasks() {
     let mut parent = NewTask::new("Parent due");
     parent.project = Some(project_id.clone());
     parent.due = Some(day(1));
-    let parent_id = store
-        .execute(Command::CreateTask(parent))
-        .unwrap()
-        .created[0]
-        .clone();
+    let parent_id = store.execute(Command::CreateTask(parent)).unwrap().created[0].clone();
     let parent_id = store.db().resolve_task(&parent_id).unwrap();
     let mut child = NewTask::new("Child follows parent");
     child.parent = Some(parent_id.clone());
-    let child_id = store
-        .execute(Command::CreateTask(child))
-        .unwrap()
-        .created[0]
-        .clone();
+    let child_id = store.execute(Command::CreateTask(child)).unwrap().created[0].clone();
     let child_id = store.db().resolve_task(&child_id).unwrap();
     assert_eq!(store.db().effective_due(&child_id), Some(day(1)));
 
@@ -3308,12 +3277,8 @@ fn project_due_and_defer_constrain_tasks() {
         ..Default::default()
     };
     assert_eq!(
-        flowlist_core::command::date_conflicts_for_task_patch(
-            store.db(),
-            &patch_late_id,
-            &patch
-        )
-        .len(),
+        flowlist_core::command::date_conflicts_for_task_patch(store.db(), &patch_late_id, &patch)
+            .len(),
         1
     );
     store
@@ -3335,10 +3300,12 @@ fn project_due_and_defer_constrain_tasks() {
         &project_patch,
     );
     assert!(!project_conflicts.is_empty());
-    assert!(project_conflicts[0]
-        .container
-        .as_ref()
-        .is_some_and(|(name, parent)| name.contains("Project deadline") && !parent));
+    assert!(
+        project_conflicts[0]
+            .container
+            .as_ref()
+            .is_some_and(|(name, parent)| name.contains("Project deadline") && !parent)
+    );
     store
         .execute(Command::UpdateProjectAdjusted {
             id: project_id.clone(),
@@ -3365,10 +3332,7 @@ fn project_due_and_defer_constrain_tasks() {
         .unwrap()
         .created[0]
         .clone();
-    let due_today_project_id = store
-        .db()
-        .resolve_project(&due_today_project_id)
-        .unwrap();
+    let due_today_project_id = store.db().resolve_project(&due_today_project_id).unwrap();
     let mut due_today_task = NewTask::new("Due by project today");
     due_today_task.project = Some(due_today_project_id);
     let due_today_task_id = store
@@ -3378,17 +3342,21 @@ fn project_due_and_defer_constrain_tasks() {
         .clone();
     let due_today_task_id = store.db().resolve_task(&due_today_task_id).unwrap();
     let groups = query::today(store.db(), true, Utc::now());
-    assert!(groups
-        .iter()
-        .flat_map(|group| group.rows.iter())
-        .any(|row| row.id == due_today_task_id));
+    assert!(
+        groups
+            .iter()
+            .flat_map(|group| group.rows.iter())
+            .any(|row| row.id == due_today_task_id)
+    );
 
     // Forecast uses the effective due date.
     let forecast = query::forecast::forecast(store.db(), Utc::now(), false, false);
-    assert!(forecast
-        .days
-        .get(&(today + Duration::days(4)))
-        .is_some_and(|day| day.due.contains(&plain_id)));
+    assert!(
+        forecast
+            .days
+            .get(&(today + Duration::days(4)))
+            .is_some_and(|day| day.due.contains(&plain_id))
+    );
 
     // A project defer date blocks availability, matching the project gate.
     let mut deferred_project = NewProject::new("Deferred project");
@@ -3401,11 +3369,7 @@ fn project_due_and_defer_constrain_tasks() {
     let deferred_project_id = store.db().resolve_project(&deferred_project_id).unwrap();
     let mut blocked = NewTask::new("Blocked by project");
     blocked.project = Some(deferred_project_id);
-    let blocked_id = store
-        .execute(Command::CreateTask(blocked))
-        .unwrap()
-        .created[0]
-        .clone();
+    let blocked_id = store.execute(Command::CreateTask(blocked)).unwrap().created[0].clone();
     let blocked_id = store.db().resolve_task(&blocked_id).unwrap();
     assert!(!availability::availability(store.db(), &blocked_id, Utc::now()).is_available());
 }
@@ -3538,11 +3502,7 @@ fn json_null_in_a_patch_clears_the_field() {
 
     let mut task = NewTask::new("Clear the priority");
     task.priority = Some(Priority::High);
-    let id = store
-        .execute(Command::CreateTask(task))
-        .unwrap()
-        .created[0]
-        .clone();
+    let id = store.execute(Command::CreateTask(task)).unwrap().created[0].clone();
     let task_id = store.db().resolve_task(&id).unwrap();
 
     // A phone sends the patch over JSON, so an explicit null has to mean
@@ -3655,11 +3615,7 @@ fn defer_after_due_is_rejected_on_create_and_update() {
     let mut valid = NewTask::new("Valid dates");
     valid.due = Some(due);
     valid.defer = Some(Stamp::date_only(today - chrono::Duration::days(1)));
-    let id = store
-        .execute(Command::CreateTask(valid))
-        .unwrap()
-        .created[0]
-        .clone();
+    let id = store.execute(Command::CreateTask(valid)).unwrap().created[0].clone();
     let task_id = store.db().resolve_task(&id).unwrap();
 
     assert!(
@@ -3688,27 +3644,15 @@ fn converting_subtasks_flattens_them_into_one_off_steps() {
     let parent = add_task(&mut store, "Parent");
     let mut first = NewTask::new("First child");
     first.parent = Some(parent.clone());
-    let first = store
-        .execute(Command::CreateTask(first))
-        .unwrap()
-        .created[0]
-        .clone();
+    let first = store.execute(Command::CreateTask(first)).unwrap().created[0].clone();
     let first = store.db().resolve_task(&first).unwrap();
     let mut second = NewTask::new("Second child");
     second.parent = Some(parent.clone());
-    let second = store
-        .execute(Command::CreateTask(second))
-        .unwrap()
-        .created[0]
-        .clone();
+    let second = store.execute(Command::CreateTask(second)).unwrap().created[0].clone();
     let second = store.db().resolve_task(&second).unwrap();
     let mut nested = NewTask::new("Nested child");
     nested.parent = Some(second.clone());
-    let nested = store
-        .execute(Command::CreateTask(nested))
-        .unwrap()
-        .created[0]
-        .clone();
+    let nested = store.execute(Command::CreateTask(nested)).unwrap().created[0].clone();
     let nested = store.db().resolve_task(&nested).unwrap();
 
     store
@@ -3719,9 +3663,7 @@ fn converting_subtasks_flattens_them_into_one_off_steps() {
         .unwrap();
 
     store
-        .execute(Command::ConvertSubtasksToOneOff {
-            id: parent.clone(),
-        })
+        .execute(Command::ConvertSubtasksToOneOff { id: parent.clone() })
         .unwrap();
 
     let task = &store.db().tasks[&parent];
@@ -3733,7 +3675,11 @@ fn converting_subtasks_flattens_them_into_one_off_steps() {
             .iter()
             .map(|item| (item.title.as_str(), item.completed))
             .collect::<Vec<_>>(),
-        vec![("First child", true), ("Second child", false), ("Nested child", false)]
+        vec![
+            ("First child", true),
+            ("Second child", false),
+            ("Nested child", false)
+        ]
     );
     assert!(!store.db().tasks.contains_key(&first));
     assert!(!store.db().tasks.contains_key(&second));
@@ -3747,28 +3693,16 @@ fn sequential_children_must_be_completed_in_order() {
 
     let mut parent = NewTask::new("Sequential parent");
     parent.sequential = true;
-    let parent = store
-        .execute(Command::CreateTask(parent))
-        .unwrap()
-        .created[0]
-        .clone();
+    let parent = store.execute(Command::CreateTask(parent)).unwrap().created[0].clone();
     let parent = store.db().resolve_task(&parent).unwrap();
 
     let mut first = NewTask::new("First");
     first.parent = Some(parent.clone());
-    let first = store
-        .execute(Command::CreateTask(first))
-        .unwrap()
-        .created[0]
-        .clone();
+    let first = store.execute(Command::CreateTask(first)).unwrap().created[0].clone();
     let first = store.db().resolve_task(&first).unwrap();
     let mut second = NewTask::new("Second");
     second.parent = Some(parent.clone());
-    let second = store
-        .execute(Command::CreateTask(second))
-        .unwrap()
-        .created[0]
-        .clone();
+    let second = store.execute(Command::CreateTask(second)).unwrap().created[0].clone();
     let second = store.db().resolve_task(&second).unwrap();
 
     let error = store
@@ -4062,7 +3996,10 @@ fn fullscreen_reminder_can_follow_due_or_use_its_own_time() {
         .execute(Command::UpdateTask {
             id: task.clone(),
             patch: TaskPatch {
-                due: Some(Some(Stamp::on(due_day, NaiveTime::from_hms_opt(9, 0, 0).unwrap()))),
+                due: Some(Some(Stamp::on(
+                    due_day,
+                    NaiveTime::from_hms_opt(9, 0, 0).unwrap(),
+                ))),
                 fullscreen_reminder: Some(true),
                 ..Default::default()
             },
@@ -4195,11 +4132,7 @@ fn forecast_puts_project_dates_above_the_tasks() {
     let mut due = NewProject::new("Due today");
     due.due = Some(day(0));
     due.planned = Some(day(0));
-    let due_id = store
-        .execute(Command::CreateProject(due))
-        .unwrap()
-        .created[0]
-        .clone();
+    let due_id = store.execute(Command::CreateProject(due)).unwrap().created[0].clone();
     let due_id = store.db().resolve_project(&due_id).unwrap();
 
     let mut deferred = NewProject::new("Deferred tomorrow");
@@ -4213,11 +4146,7 @@ fn forecast_puts_project_dates_above_the_tasks() {
 
     let mut held = NewProject::new("On hold tomorrow");
     held.due = Some(day(1));
-    let held_id = store
-        .execute(Command::CreateProject(held))
-        .unwrap()
-        .created[0]
-        .clone();
+    let held_id = store.execute(Command::CreateProject(held)).unwrap().created[0].clone();
     let held_id = store.db().resolve_project(&held_id).unwrap();
     store
         .execute(Command::SetProjectStatus {
@@ -4228,11 +4157,7 @@ fn forecast_puts_project_dates_above_the_tasks() {
 
     let mut done = NewProject::new("Done today");
     done.due = Some(day(0));
-    let done_id = store
-        .execute(Command::CreateProject(done))
-        .unwrap()
-        .created[0]
-        .clone();
+    let done_id = store.execute(Command::CreateProject(done)).unwrap().created[0].clone();
     let done_id = store.db().resolve_project(&done_id).unwrap();
     store
         .execute(Command::SetProjectStatus {
@@ -4252,20 +4177,12 @@ fn forecast_puts_project_dates_above_the_tasks() {
 
     let mut next = NewProject::new("Next month");
     next.due = Some(day(40));
-    let next_id = store
-        .execute(Command::CreateProject(next))
-        .unwrap()
-        .created[0]
-        .clone();
+    let next_id = store.execute(Command::CreateProject(next)).unwrap().created[0].clone();
     let next_id = store.db().resolve_project(&next_id).unwrap();
 
     let mut past = NewProject::new("Past due");
     past.due = Some(day(-2));
-    let past_id = store
-        .execute(Command::CreateProject(past))
-        .unwrap()
-        .created[0]
-        .clone();
+    let past_id = store.execute(Command::CreateProject(past)).unwrap().created[0].clone();
     let past_id = store.db().resolve_project(&past_id).unwrap();
 
     let mut alpha_task = NewTask::new("Alpha task");
@@ -4308,16 +4225,15 @@ fn forecast_puts_project_dates_above_the_tasks() {
     let today_rows = &group("forecast:today").rows;
     assert_eq!(today_rows[0].id, alpha_task_id);
     assert!(today_rows.iter().any(|row| row.id == other_task_id));
-    assert!(query::projects_on_date(store.db(), today + Duration::days(1), true, false)
-        .contains(&deferred_id));
+    assert!(
+        query::projects_on_date(store.db(), today + Duration::days(1), true, false)
+            .contains(&deferred_id)
+    );
     assert!(query::forecast_past_projects(store.db(), Utc::now(), true, false).contains(&past_id));
-    assert!(query::forecast_future_projects(
-        store.db(),
-        today + Duration::days(7),
-        true,
-        false
-    )
-    .contains(&later_id));
+    assert!(
+        query::forecast_future_projects(store.db(), today + Duration::days(7), true, false)
+            .contains(&later_id)
+    );
 
     // The Planned toggle hides a planned-only project without hiding its due
     // siblings.
@@ -4330,12 +4246,18 @@ fn forecast_puts_project_dates_above_the_tasks() {
         .clone();
     let planned_id = store.db().resolve_project(&planned_id).unwrap();
     let groups = query::forecast_view(store.db(), Utc::now(), true, false, false);
-    assert!(groups
-        .iter()
-        .find(|group| group.key == "forecast:planned-today")
-        .is_some_and(|group| group.projects.contains(&planned_id)));
+    assert!(
+        groups
+            .iter()
+            .find(|group| group.key == "forecast:planned-today")
+            .is_some_and(|group| group.projects.contains(&planned_id))
+    );
     let groups = query::forecast_view(store.db(), Utc::now(), false, false, false);
-    assert!(!groups.iter().any(|group| group.projects.contains(&planned_id)));
+    assert!(
+        !groups
+            .iter()
+            .any(|group| group.projects.contains(&planned_id))
+    );
 }
 
 #[test]
@@ -4353,11 +4275,7 @@ fn batch_project_status_and_deletion_are_single_steps() {
     let alpha_id = store.db().resolve_project(&alpha_id).unwrap();
     let mut beta = NewProject::new("Beta");
     beta.position = ContainerPosition::End;
-    let beta_id = store
-        .execute(Command::CreateProject(beta))
-        .unwrap()
-        .created[0]
-        .clone();
+    let beta_id = store.execute(Command::CreateProject(beta)).unwrap().created[0].clone();
     let beta_id = store.db().resolve_project(&beta_id).unwrap();
 
     store
@@ -4420,19 +4338,11 @@ fn batch_task_updates_commit_once_and_roll_back_on_conflict() {
     let day = |offset: i64| Stamp::date_only(today + Duration::days(offset));
 
     let mut one = NewTask::new("One");
-    let one_id = store
-        .execute(Command::CreateTask(one))
-        .unwrap()
-        .created[0]
-        .clone();
+    let one_id = store.execute(Command::CreateTask(one)).unwrap().created[0].clone();
     let one_id = store.db().resolve_task(&one_id).unwrap();
     let mut two = NewTask::new("Two");
     two.due = Some(day(6));
-    let two_id = store
-        .execute(Command::CreateTask(two))
-        .unwrap()
-        .created[0]
-        .clone();
+    let two_id = store.execute(Command::CreateTask(two)).unwrap().created[0].clone();
     let two_id = store.db().resolve_task(&two_id).unwrap();
 
     store
@@ -4468,17 +4378,19 @@ fn batch_task_updates_commit_once_and_roll_back_on_conflict() {
         .created[0]
         .clone();
     let project_id = store.db().resolve_project(&project_id).unwrap();
-    assert!(store
-        .execute(Command::BatchUpdateTasks {
-            ids: vec![one_id.clone(), two_id.clone()],
-            patch: TaskPatch {
-                project: Some(Some(project_id.clone())),
-                ..Default::default()
-            },
-            add_tags: Vec::new(),
-            remove_tags: Vec::new(),
-        })
-        .is_err());
+    assert!(
+        store
+            .execute(Command::BatchUpdateTasks {
+                ids: vec![one_id.clone(), two_id.clone()],
+                patch: TaskPatch {
+                    project: Some(Some(project_id.clone())),
+                    ..Default::default()
+                },
+                add_tags: Vec::new(),
+                remove_tags: Vec::new(),
+            })
+            .is_err()
+    );
     assert_eq!(store.db().tasks[&one_id].project, None);
     assert_eq!(store.db().tasks[&two_id].project, None);
 }
@@ -4503,19 +4415,11 @@ fn forecast_tag_and_flagged_undated_tasks_join_forecast() {
     let tag_id = store.db().resolve_tag(&tag_id).unwrap();
 
     let mut tagged = NewTask::new("Tagged undated");
-    let tagged_id = store
-        .execute(Command::CreateTask(tagged))
-        .unwrap()
-        .created[0]
-        .clone();
+    let tagged_id = store.execute(Command::CreateTask(tagged)).unwrap().created[0].clone();
     let tagged_id = store.db().resolve_task(&tagged_id).unwrap();
     let mut flagged = NewTask::new("Flagged undated");
     flagged.flagged = true;
-    let flagged_id = store
-        .execute(Command::CreateTask(flagged))
-        .unwrap()
-        .created[0]
-        .clone();
+    let flagged_id = store.execute(Command::CreateTask(flagged)).unwrap().created[0].clone();
     let flagged_id = store.db().resolve_task(&flagged_id).unwrap();
     store
         .execute(Command::SetTaskTags {
@@ -4536,11 +4440,18 @@ fn forecast_tag_and_flagged_undated_tasks_join_forecast() {
 
     let groups = query::forecast_view(store.db(), Utc::now(), true, false, false);
     let group = |key: &str| groups.iter().find(|group| group.key == key).unwrap();
-    assert!(group("forecast:tag").rows.iter().any(|row| row.id == tagged_id));
-    assert!(group("forecast:flagged")
-        .rows
-        .iter()
-        .any(|row| row.id == flagged_id));
+    assert!(
+        group("forecast:tag")
+            .rows
+            .iter()
+            .any(|row| row.id == tagged_id)
+    );
+    assert!(
+        group("forecast:flagged")
+            .rows
+            .iter()
+            .any(|row| row.id == flagged_id)
+    );
 }
 
 #[test]
@@ -4673,11 +4584,7 @@ fn due_only_forecast_skips_defer_and_planned_dates() {
     let mut task = NewTask::new("Due only");
     task.defer = Some(Stamp::date_only(today));
     task.due = Some(Stamp::date_only(tomorrow));
-    let id = store
-        .execute(Command::CreateTask(task))
-        .unwrap()
-        .created[0]
-        .clone();
+    let id = store.execute(Command::CreateTask(task)).unwrap().created[0].clone();
     let task_id = store.db().resolve_task(&id).unwrap();
 
     let normal = flowlist_core::query::forecast_view(store.db(), Utc::now(), true, false, false);
@@ -4700,24 +4607,14 @@ fn due_only_forecast_skips_defer_and_planned_dates() {
             .find(|group| group.key == "forecast:tomorrow")
             .is_some_and(|group| group.rows.iter().any(|row| row.id == task_id))
     );
-    assert!(!flowlist_core::query::tasks_on_date(
-        store.db(),
-        today,
-        Utc::now(),
-        true,
-        true,
-        false
-    )
-    .contains(&task_id));
-    assert!(flowlist_core::query::tasks_on_date(
-        store.db(),
-        tomorrow,
-        Utc::now(),
-        true,
-        true,
-        false
-    )
-    .contains(&task_id));
+    assert!(
+        !flowlist_core::query::tasks_on_date(store.db(), today, Utc::now(), true, true, false)
+            .contains(&task_id)
+    );
+    assert!(
+        flowlist_core::query::tasks_on_date(store.db(), tomorrow, Utc::now(), true, true, false)
+            .contains(&task_id)
+    );
 }
 
 #[test]
@@ -4733,7 +4630,9 @@ fn the_shipped_running_view_is_renamed_without_touching_a_custom_one() {
         .expect("fresh library seeds Running tasks");
     shipped.name = "Running".to_string();
     store
-        .execute(Command::SavePerspective { perspective: shipped })
+        .execute(Command::SavePerspective {
+            perspective: shipped,
+        })
         .unwrap();
     store
         .execute(Command::SavePerspective {
@@ -4750,7 +4649,10 @@ fn the_shipped_running_view_is_renamed_without_touching_a_custom_one() {
         .map(|perspective| perspective.name.as_str())
         .collect();
     assert_eq!(
-        names.iter().filter(|name| **name == "Running tasks").count(),
+        names
+            .iter()
+            .filter(|name| **name == "Running tasks")
+            .count(),
         1
     );
     assert_eq!(
@@ -4849,9 +4751,7 @@ fn compact_archive_moves_restores_deletes_and_undoes() {
     let mut child = NewTask::new("Project child");
     child.id = Some(child_id.clone());
     child.parent = Some(store.db().resolve_task(&project_task_id).unwrap());
-    store
-        .execute(Command::CreateTask(child))
-        .unwrap();
+    store.execute(Command::CreateTask(child)).unwrap();
     store
         .execute(Command::SetProjectStatus {
             id: project.clone(),
@@ -4976,7 +4876,11 @@ fn exported_library_bundles_the_compacted_archive() {
     assert!(store.archive().is_empty() == false);
     let json = store.export_json().unwrap();
     let file = flowlist_core::export::from_json_file(&json).unwrap();
-    assert!(file.archive.as_ref().is_some_and(|archive| archive.db.tasks.len() == 1));
+    assert!(
+        file.archive
+            .as_ref()
+            .is_some_and(|archive| archive.db.tasks.len() == 1)
+    );
 
     let (_other_dir, other_paths) = setup();
     let mut other = Store::open(other_paths.clone()).unwrap();
@@ -5031,12 +4935,13 @@ fn cleanup_plan_respects_age_and_rule_switches() {
         })
         .unwrap();
     let now = Utc::now();
-    assert!(
-        flowlist_core::archive_rules::plan(store.db(), now, Some(30), Some(30)).is_empty()
-    );
+    assert!(flowlist_core::archive_rules::plan(store.db(), now, Some(30), Some(30)).is_empty());
     let later = now + Duration::days(40);
     let both = flowlist_core::archive_rules::plan(store.db(), later, Some(30), Some(30));
-    assert!(both.projects.contains(&project), "done project should be due");
+    assert!(
+        both.projects.contains(&project),
+        "done project should be due"
+    );
     assert!(both.tasks.contains(&task), "completed task should be due");
     let projects_only = flowlist_core::archive_rules::plan(store.db(), later, Some(30), None);
     assert!(!projects_only.projects.is_empty());
@@ -5083,7 +4988,11 @@ fn keeping_session_after_lock_keeps_vault_open_and_encrypts_all_items() {
         )
         .unwrap();
     assert!(store.is_unlocked());
-    assert!(!std::fs::read_to_string(paths.data()).unwrap().contains("Second Secret"));
+    assert!(
+        !std::fs::read_to_string(paths.data())
+            .unwrap()
+            .contains("Second Secret")
+    );
 
     // Backgrounding the app locks the session and hides both projects.
     store.lock_now().unwrap();
@@ -5114,7 +5023,11 @@ fn vault_setup_from_settings_starts_unlocked_and_locks_immediately() {
     assert!(store.has_vault());
     assert!(store.is_unlocked());
     assert!(store.db().locked.is_empty());
-    assert!(!std::fs::read_to_string(paths.data()).unwrap().contains("correct horse"));
+    assert!(
+        !std::fs::read_to_string(paths.data())
+            .unwrap()
+            .contains("correct horse")
+    );
 
     let project = add_project_in(&mut store, "Secret Project", None);
     store
@@ -5125,9 +5038,11 @@ fn vault_setup_from_settings_starts_unlocked_and_locks_immediately() {
         .unwrap();
     assert!(!store.is_unlocked());
     assert!(!store.db().projects.contains_key(&project));
-    assert!(!std::fs::read_to_string(paths.data())
-        .unwrap()
-        .contains("Secret Project"));
+    assert!(
+        !std::fs::read_to_string(paths.data())
+            .unwrap()
+            .contains("Secret Project")
+    );
 
     store.unlock_recovery(&prepared.recovery_key).unwrap();
     assert!(store.db().projects.contains_key(&project));
@@ -5191,7 +5106,12 @@ fn locked_folder_encrypts_content_and_survives_unlock_edit_and_undo() {
     let history_text = std::fs::read_to_string(paths.history()).unwrap();
     assert!(!history_text.contains("Hidden task about gifts"));
     let journal = paths.journal();
-    assert!(!journal.exists() || !std::fs::read_to_string(&journal).unwrap().contains("Hidden"));
+    assert!(
+        !journal.exists()
+            || !std::fs::read_to_string(&journal)
+                .unwrap()
+                .contains("Hidden")
+    );
     let backups = paths.backups_dir();
     if backups.exists() {
         for entry in std::fs::read_dir(&backups).unwrap().flatten() {
@@ -5212,9 +5132,11 @@ fn locked_folder_encrypts_content_and_survives_unlock_edit_and_undo() {
     assert!(!clear.tags.contains_key(&private_child));
     assert!(flowlist_core::query::view(clear, BuiltinPerspective::Projects, Utc::now()).is_empty());
     assert!(flowlist_core::search::search(clear, "Hidden", 10).is_empty());
-    assert!(!flowlist_core::query::view(clear, BuiltinPerspective::Today, Utc::now())
-        .iter()
-        .any(|group| group.rows.iter().any(|row| row.id == task)));
+    assert!(
+        !flowlist_core::query::view(clear, BuiltinPerspective::Today, Utc::now())
+            .iter()
+            .any(|group| group.rows.iter().any(|row| row.id == task))
+    );
 
     // Wrong passphrase leaves the store locked.
     assert!(store.unlock("wrong passphrase").is_err());
@@ -5226,9 +5148,11 @@ fn locked_folder_encrypts_content_and_survives_unlock_edit_and_undo() {
     assert_eq!(store.db().tasks[&task].title, "Hidden task about gifts");
     assert!(store.db().tags.contains_key(&private_parent));
     assert!(store.db().tags.contains_key(&private_child));
-    assert!(store.db().tags[&private_parent]
-        .child_order
-        .contains(&private_child));
+    assert!(
+        store.db().tags[&private_parent]
+            .child_order
+            .contains(&private_child)
+    );
 
     // Edit while unlocked, lock again, then undo while locked.
     store
@@ -5258,14 +5182,21 @@ fn locked_folder_encrypts_content_and_survives_unlock_edit_and_undo() {
     store.undo().unwrap();
     // Still locked; undo restored the previous encrypted snapshot.
     assert!(!store.is_unlocked());
-    assert!(!std::fs::read_to_string(paths.data()).unwrap().contains("Hidden task about gifts"));
+    assert!(
+        !std::fs::read_to_string(paths.data())
+            .unwrap()
+            .contains("Hidden task about gifts")
+    );
     store.unlock("correct horse battery").unwrap();
     assert_eq!(store.db().tasks[&task].title, "Hidden task about gifts");
 
     // Locking a second project reuses the vault and keeps the passphrase.
     let other = add_project_in(&mut store, "Second Secret", None);
     let second = store
-        .lock_item(flowlist_core::ids::ContainerId::Project(other.clone()), None)
+        .lock_item(
+            flowlist_core::ids::ContainerId::Project(other.clone()),
+            None,
+        )
         .unwrap();
     assert!(second.recovery_key.is_none());
     let text = std::fs::read_to_string(paths.data()).unwrap();
@@ -5376,7 +5307,12 @@ fn reset_lock_deletes_locked_items_without_passphrase() {
     assert!(removed >= 1);
     assert!(store.db().folders.get(&folder).is_none());
     assert!(store.db().tasks.contains_key(&public));
-    assert!(!store.db().locked.contains(&flowlist_core::ids::ContainerId::Project(project)));
+    assert!(
+        !store
+            .db()
+            .locked
+            .contains(&flowlist_core::ids::ContainerId::Project(project))
+    );
     assert!(store.db().validate().is_ok());
     let text = std::fs::read_to_string(paths.data()).unwrap();
     assert!(!text.contains("Secret"));
@@ -5421,9 +5357,11 @@ fn locked_items_stay_hidden_from_every_view_and_public_names_are_optional() {
     assert!(clear.is_locked_placeholder(&flowlist_core::ids::ContainerId::Folder(secret.clone())));
     // The locked folder stays in its clear parent's order so the placeholder
     // keeps its position.
-    assert!(clear.folders[&outer]
-        .child_order
-        .contains(&flowlist_core::ids::ContainerId::Folder(secret.clone())));
+    assert!(
+        clear.folders[&outer]
+            .child_order
+            .contains(&flowlist_core::ids::ContainerId::Folder(secret.clone()))
+    );
     let stats = flowlist_core::stats::compute(clear, Utc::now());
     assert_eq!(stats.total_tasks, 1);
     assert_eq!(stats.folders, 1, "locked folder is not counted");

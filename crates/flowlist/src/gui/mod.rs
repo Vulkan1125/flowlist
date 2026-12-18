@@ -22,9 +22,9 @@ mod notifications;
 mod perspective;
 mod place_search;
 mod preview;
-mod richtext;
 mod quick_capture;
 mod reminder;
+mod richtext;
 mod screen_picker;
 mod session;
 mod sidebar;
@@ -61,12 +61,10 @@ use flowlist_core::command::{
     TagPatch, TaskPatch, TaskPlacement,
 };
 use flowlist_core::db::{ContainerPosition, DateConflict, Db, OrderKey, Position};
-use flowlist_core::ids::{
-    ChecklistId, ContainerId, FolderId, HeadingId, ProjectId, TagId, TaskId,
-};
+use flowlist_core::ids::{ChecklistId, ContainerId, FolderId, HeadingId, ProjectId, TagId, TaskId};
 use flowlist_core::model::{
-    BuiltinPerspective, GroupBy, Priority, ProjectKind, ProjectStatus, RepeatEnd, SortBy, TagStatus,
-    TaskAlert, tag::Geo,
+    BuiltinPerspective, GroupBy, Priority, ProjectKind, ProjectStatus, RepeatEnd, SortBy,
+    TagStatus, TaskAlert, tag::Geo,
 };
 use flowlist_core::parse::{parse_duration, parse_quick, parse_stamp};
 use flowlist_core::paths::DataPaths;
@@ -75,7 +73,7 @@ use flowlist_core::store::Store;
 use flowlist_core::time::{Stamp, StampZone, format_duration, local_date, now};
 use flowlist_core::{export, taskpaper};
 
-use crate::app_icon::{self, AppIcon};
+use crate::app_icon::{self, AppIcon, AppIconColor};
 use background::AbstractStyle;
 use drag::{DragFolder, DragProject, DragTask};
 use icons::Icon;
@@ -158,7 +156,6 @@ fn hide_owned_console() {
         }
     }
 }
-
 
 /// The command modifier for text-editing and app shortcuts. GPUI calls the
 /// Windows key `platform` on Windows, but Flowlist follows the native habit:
@@ -559,11 +556,7 @@ fn menu_position_above(
     if top >= max_height + INSET {
         (x, (viewport.1 - top + 4.0).max(INSET), true)
     } else {
-        (
-            x,
-            top + f32::from(anchor.size.height) + 4.0,
-            false,
-        )
+        (x, top + f32::from(anchor.size.height) + 4.0, false)
     }
 }
 
@@ -581,9 +574,7 @@ fn menu_position_right(
     let right = f32::from(anchor.origin.x) + f32::from(anchor.size.width) - INSET;
     let y = f32::from(anchor.origin.y) + f32::from(anchor.size.height) + 4.0;
     (
-        (right - width)
-            .min((viewport.0 - width).max(0.0))
-            .max(0.0),
+        (right - width).min((viewport.0 - width).max(0.0)).max(0.0),
         y.min((viewport.1 - height).max(0.0)).max(0.0),
     )
 }
@@ -613,10 +604,7 @@ fn restored_view_state(view: &View, options: &session::ViewOptions) -> RestoredV
         show_completed: options.show_completed.unwrap_or(false),
         only_available: options.only_available.unwrap_or(false),
         hide_past: options.hide_past.unwrap_or(false),
-        priority_filters: effective_priority_filters(
-            view,
-            options_priority_filters(options),
-        ),
+        priority_filters: effective_priority_filters(view, options_priority_filters(options)),
         layout: options.layout,
         density: options.density,
         hidden_fields: options.hidden_fields.clone(),
@@ -775,10 +763,7 @@ fn date_picker_caret(theme: theme::Theme, x: f32) -> AnyElement {
         |_, _, _| (),
         move |bounds, _, window, _| {
             let base_left = gpui::point(bounds.origin.x, bounds.origin.y + bounds.size.height);
-            let apex = gpui::point(
-                bounds.origin.x + bounds.size.width / 2.0,
-                bounds.origin.y,
-            );
+            let apex = gpui::point(bounds.origin.x + bounds.size.width / 2.0, bounds.origin.y);
             let base_right = gpui::point(
                 bounds.origin.x + bounds.size.width,
                 bounds.origin.y + bounds.size.height,
@@ -908,8 +893,13 @@ pub struct FlowlistApp {
     blur_view_hidden: bool,
     /// The palette last pushed as the native solid window background.
     solid_bg: Option<(theme::ThemeKind, theme::Appearance)>,
-    /// Alternate Dock icon, saved with the session.
+    /// Dock icon shape, saved with the session.
     app_icon: AppIcon,
+    /// Dock icon colour preference: Follow theme or a manual palette.
+    app_icon_color: AppIconColor,
+    /// Last composited Dock icon pushed to AppKit, to avoid repainting it
+    /// every frame while the palette and shape are unchanged.
+    applied_dock_icon: Cell<Option<(AppIcon, app_icon::IconPalette)>>,
     view: View,
     /// Projects and folders scoping every perspective.
     focus_targets: Vec<FocusTarget>,
@@ -1567,8 +1557,9 @@ impl FlowlistApp {
         let locked_show_names = session.locked_show_names.unwrap_or(false);
         let locked_notify_tasks = session.locked_notify.unwrap_or(false);
         let lock_auto_minutes = session.lock_auto_minutes.unwrap_or(15);
-        let vault_quick_unlock =
-            session.vault_quick_unlock.unwrap_or(cfg!(target_os = "macos"));
+        let vault_quick_unlock = session
+            .vault_quick_unlock
+            .unwrap_or(cfg!(target_os = "macos"));
         let (theme_kind, theme_appearance) = session.theme_choice();
         let plain_accent_light = session.plain_accent(theme::Appearance::Light);
         let plain_accent_dark = session.plain_accent(theme::Appearance::Dark);
@@ -1668,6 +1659,11 @@ impl FlowlistApp {
             .as_deref()
             .and_then(AppIcon::from_slug)
             .unwrap_or_default();
+        let app_icon_color = session
+            .app_icon_color
+            .as_deref()
+            .and_then(AppIconColor::from_slug)
+            .unwrap_or_default();
         let priority_filters = session.priority_filters();
         let only_available = session.only_available.unwrap_or(false);
         let follow_system = session.follow_system.unwrap_or(false);
@@ -1748,6 +1744,11 @@ impl FlowlistApp {
         let forecast_latest_start = session.forecast_latest_start.unwrap_or(false);
         let forecast_calendar_expanded = session.forecast_calendar_expanded.unwrap_or(true);
         let forecast_calendar_height = session.forecast_calendar_height;
+        let initial_dock_palette = app_icon::resolve_palette(
+            app_icon_color,
+            theme.kind().slug(),
+            theme.appearance() == theme::Appearance::Dark,
+        );
 
         let mut app = Self {
             store,
@@ -1766,6 +1767,8 @@ impl FlowlistApp {
             blur_view_hidden: false,
             solid_bg: None,
             app_icon,
+            app_icon_color,
+            applied_dock_icon: Cell::new(Some((app_icon, initial_dock_palette))),
             view,
             focus_targets,
             last_focus_targets,
@@ -1999,10 +2002,7 @@ impl FlowlistApp {
             pending_emails: Vec::new(),
             notes_preview_scroll: ScrollHandle::new(),
             notes_edit_preview: session.notes_edit_preview.unwrap_or(false),
-            notes_font_size: session
-                .notes_font_size
-                .unwrap_or(14.0)
-                .clamp(12.0, 22.0),
+            notes_font_size: session.notes_font_size.unwrap_or(14.0).clamp(12.0, 22.0),
             notes_colors: session.notes_colors.unwrap_or(true),
             inspector_notes_colors: session.inspector_notes_colors.unwrap_or(true),
             notes_to_attachments: session.notes_to_attachments.unwrap_or(true),
@@ -2091,7 +2091,7 @@ impl FlowlistApp {
         if language_needs_save {
             app.save_session();
         }
-        app_icon::apply(app_icon);
+        app_icon::apply(app_icon, initial_dock_palette);
         calendar::refresh_permission();
         if app.calendar_events_enabled {
             app.refresh_calendar_events(cx);
@@ -2248,10 +2248,7 @@ impl FlowlistApp {
         if self.notified_revision == Some(revision) {
             return;
         }
-        let count = notifications::schedule_with_locked(
-            self.store.db(),
-            self.locked_notify_tasks,
-        );
+        let count = notifications::schedule_with_locked(self.store.db(), self.locked_notify_tasks);
         self.notified_revision = Some(revision);
         if self.notification_scheduled != count {
             self.notification_scheduled = count;
@@ -2356,9 +2353,7 @@ impl FlowlistApp {
                 if task.completed || task.is_trashed() {
                     continue;
                 }
-                if !self.locked_notify_tasks
-                    && flowlist_core::lock::task_is_locked(db, &task.id)
-                {
+                if !self.locked_notify_tasks && flowlist_core::lock::task_is_locked(db, &task.id) {
                     continue;
                 }
                 let stamps = db.fullscreen_reminder_stamps(&task.id);
@@ -2543,7 +2538,10 @@ impl FlowlistApp {
 
     /// Lock the vault in this window and return to a safe view if the current
     /// project or folder is now hidden.
-    pub(super) fn lock_vault_now(&mut self, cx: &mut Context<Self>) -> std::result::Result<(), String> {
+    pub(super) fn lock_vault_now(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> std::result::Result<(), String> {
         if self.store.is_unlocked() && self.locked_show_names {
             let _ = self.store.set_public_locked_names(true);
         }
@@ -2651,6 +2649,7 @@ impl FlowlistApp {
             use_wallpaper: Some(self.use_wallpaper),
             wallpaper_opacity: Some(self.wallpaper_opacity),
             app_icon: Some(self.app_icon.slug().to_string()),
+            app_icon_color: Some(self.app_icon_color.slug().to_string()),
             priority_filter: if self.priority_filters.len() == 1 {
                 self.priority_filters
                     .iter()
@@ -2778,8 +2777,7 @@ impl FlowlistApp {
     /// view's own layout untouched.
     fn remember_view_options(&mut self) {
         if self.shared_layout_enabled {
-            self.shared_layout =
-                session::LayoutOptions::from_view(&self.current_view_options());
+            self.shared_layout = session::LayoutOptions::from_view(&self.current_view_options());
         }
         let options = self.stored_view_options();
         self.view_options.insert(self.view.key(), options);
@@ -2814,9 +2812,12 @@ impl FlowlistApp {
     fn redundant_grouping(&self, view: &View, group: Option<GroupBy>) -> bool {
         match (view, group) {
             (View::Project(_), Some(GroupBy::Project)) => true,
-            (View::Tag(id), Some(GroupBy::Tag)) => {
-                !self.store.db().tags.values().any(|tag| tag.parent.as_ref() == Some(id))
-            }
+            (View::Tag(id), Some(GroupBy::Tag)) => !self
+                .store
+                .db()
+                .tags
+                .values()
+                .any(|tag| tag.parent.as_ref() == Some(id)),
             _ => false,
         }
     }
@@ -3348,8 +3349,7 @@ impl FlowlistApp {
         let mut hidden = BTreeSet::new();
         // A folder paints one section per project by default; grouping it by
         // anything else mixes projects, so the column earns its place again.
-        let folder_sections =
-            matches!(self.view, View::Folder(_)) && self.group.is_none();
+        let folder_sections = matches!(self.view, View::Folder(_)) && self.group.is_none();
         if matches!(self.view, View::Project(_))
             || self.group == Some(GroupBy::Project)
             || folder_sections
@@ -3390,10 +3390,7 @@ impl FlowlistApp {
         let mut root_completed = false;
         for row in db.project_outline_with(id, self.show_completed, self.keep_completed_subtasks) {
             if row.depth == 0 {
-                root_completed = db
-                    .tasks
-                    .get(&row.task)
-                    .is_some_and(|task| task.completed);
+                root_completed = db.tasks.get(&row.task).is_some_and(|task| task.completed);
             }
             let mut task_row = query::row_for(db, &row.task, at);
             task_row.depth = row.depth;
@@ -3607,9 +3604,9 @@ impl FlowlistApp {
                                 label: format!("{path} / {}", heading.title),
                                 detail: "Heading".to_string(),
                                 icon: Icon::ListChecks,
-                                action: QuickOpenAction::Open(
-                                    sidebar::SidebarTarget::Project(id.clone()),
-                                ),
+                                action: QuickOpenAction::Open(sidebar::SidebarTarget::Project(
+                                    id.clone(),
+                                )),
                                 rank: 3,
                             });
                         }
@@ -4447,9 +4444,7 @@ impl FlowlistApp {
         };
         attachments
             .iter()
-            .map(|path| {
-                flowlist_core::model::attachment::attachment_url(path).to_string()
-            })
+            .map(|path| flowlist_core::model::attachment::attachment_url(path).to_string())
             .collect()
     }
 
@@ -4462,9 +4457,11 @@ impl FlowlistApp {
             return false;
         };
         let mut existing = self.note_attachment_urls();
-        existing.extend(self.notes_pending_attachments.iter().map(|path| {
-            flowlist_core::model::attachment::attachment_url(path).to_string()
-        }));
+        existing.extend(
+            self.notes_pending_attachments
+                .iter()
+                .map(|path| flowlist_core::model::attachment::attachment_url(path).to_string()),
+        );
         // When the setting is off, files added from a note stay in the note
         // only. A link is still an attachment, and an image reference still
         // lands in the buffer so the note can display it.
@@ -4534,7 +4531,12 @@ impl FlowlistApp {
     fn insert_note_image_markup(&mut self, path: &str, cx: &mut Context<Self>) {
         self.note_snapshot();
         let name = flowlist_core::model::attachment::attachment_name(path);
-        let before: String = self.field.text().chars().take(self.field.cursor()).collect();
+        let before: String = self
+            .field
+            .text()
+            .chars()
+            .take(self.field.cursor())
+            .collect();
         let after: String = self
             .field
             .text()
@@ -4556,9 +4558,7 @@ impl FlowlistApp {
     /// Attach paths and, for images, also put a Markdown reference in the
     /// note so the image can be viewed inline.
     fn attach_note_files(&mut self, paths: Vec<String>, cx: &mut Context<Self>) -> bool {
-        let task_target = self
-            .notes_attachment_target()
-            .and_then(|(task, _)| task);
+        let task_target = self.notes_attachment_target().and_then(|(task, _)| task);
         let mut attach_paths = Vec::with_capacity(paths.len());
         let mut images = Vec::new();
         for path in paths {
@@ -4649,8 +4649,7 @@ impl FlowlistApp {
         }
         if self.selected_one().as_ref() == Some(&id)
             && (self.notes_expanded
-                || (self.editing == Some(EditField::Notes)
-                    && self.focus == FocusArea::Field))
+                || (self.editing == Some(EditField::Notes) && self.focus == FocusArea::Field))
         {
             self.insert_note_image_markup(&path, cx);
             return;
@@ -4768,7 +4767,12 @@ impl FlowlistApp {
         if trimmed.is_empty() || trimmed.chars().any(char::is_whitespace) {
             return false;
         }
-        let before: String = self.field.text().chars().take(self.field.cursor()).collect();
+        let before: String = self
+            .field
+            .text()
+            .chars()
+            .take(self.field.cursor())
+            .collect();
         if before.match_indices("```").count() % 2 == 1 {
             return false;
         }
@@ -5477,9 +5481,9 @@ impl FlowlistApp {
                     Some(modals::Modal::Perspective { form }) => form,
                     _ => return None,
                 };
-                let buffer =
-                    form.rule(rule)
-                        .map(|node| if second { &node.text2 } else { &node.text })?;
+                let buffer = form
+                    .rule(rule)
+                    .map(|node| if second { &node.text2 } else { &node.text })?;
                 flowlist_core::parse::parse_date(buffer.text().trim(), now())
                     .ok()
                     .map(Stamp::date_only)
@@ -5500,7 +5504,9 @@ impl FlowlistApp {
         self.date_picker = Some(field);
         self.date_picker_cursor = cursor;
         self.date_picker_month = first_of_month(cursor);
-        self.date_picker_zone = stored.map(|stamp| stamp.zone).unwrap_or(StampZone::Floating);
+        self.date_picker_zone = stored
+            .map(|stamp| stamp.zone)
+            .unwrap_or(StampZone::Floating);
         self.date_picker_step = DatePickerStep::Calendar;
         self.date_picker_unit = ClockUnit::Hour;
         self.date_picker_boxes.borrow_mut().clear();
@@ -5523,9 +5529,7 @@ impl FlowlistApp {
     /// Typing in the email sheet's Project field opens its results, the way a
     /// combobox should, without a trip to the chevron.
     fn sync_email_project_menu(&mut self) {
-        if self.modal_focus != 2
-            || !matches!(self.modal, Some(modals::Modal::EmailImport { .. }))
-        {
+        if self.modal_focus != 2 || !matches!(self.modal, Some(modals::Modal::EmailImport { .. })) {
             return;
         }
         if let Some(modals::Modal::EmailImport {
@@ -5573,7 +5577,9 @@ impl FlowlistApp {
         self.date_picker = Some(DateField::Due);
         self.date_picker_cursor = date;
         self.date_picker_month = first_of_month(date);
-        self.date_picker_zone = parsed.map(|stamp| stamp.zone).unwrap_or(StampZone::Floating);
+        self.date_picker_zone = parsed
+            .map(|stamp| stamp.zone)
+            .unwrap_or(StampZone::Floating);
         self.date_picker_step = DatePickerStep::Calendar;
         self.date_picker_unit = ClockUnit::Hour;
         self.date_picker_time = parsed
@@ -5883,7 +5889,7 @@ impl FlowlistApp {
     fn date_picker_back_to_calendar(&mut self, cx: &mut Context<Self>) {
         if self.date_picker_step == DatePickerStep::Clock {
             self.date_picker_step = DatePickerStep::Calendar;
-                cx.notify();
+            cx.notify();
         }
     }
 
@@ -5896,7 +5902,7 @@ impl FlowlistApp {
         if all_day {
             self.date_picker_time = None;
             self.date_picker_step = DatePickerStep::Calendar;
-            } else {
+        } else {
             if self.date_picker_time.is_none() {
                 let settings = &self.store.db().settings;
                 self.date_picker_time = Some(picker_default_time(
@@ -5907,7 +5913,7 @@ impl FlowlistApp {
             }
             self.date_picker_step = DatePickerStep::Clock;
             self.date_picker_unit = ClockUnit::Hour;
-            }
+        }
         cx.notify();
     }
 
@@ -5996,7 +6002,12 @@ impl FlowlistApp {
             self.date_picker_time = None;
             self.date_picker_step = DatePickerStep::Calendar;
             self.date_picker_unit = ClockUnit::Hour;
-            let rule = self.store.db().tasks.get(&id).and_then(|task| task.repeat.clone());
+            let rule = self
+                .store
+                .db()
+                .tasks
+                .get(&id)
+                .and_then(|task| task.repeat.clone());
             if let Some(mut rule) = rule {
                 rule.end = RepeatEnd::OnDate(date);
                 self.set_task_repeat(&id, Some(rule), cx);
@@ -6102,7 +6113,12 @@ impl FlowlistApp {
             self.date_picker_step = DatePickerStep::Calendar;
             self.date_picker_unit = ClockUnit::Hour;
             if let Some(id) = self.selected_one() {
-                let rule = self.store.db().tasks.get(&id).and_then(|task| task.repeat.clone());
+                let rule = self
+                    .store
+                    .db()
+                    .tasks
+                    .get(&id)
+                    .and_then(|task| task.repeat.clone());
                 if let Some(mut rule) = rule {
                     rule.end = RepeatEnd::Never;
                     self.set_task_repeat(&id, Some(rule), cx);
@@ -6452,8 +6468,7 @@ impl FlowlistApp {
                 let count = match value.parse::<u32>() {
                     Ok(count) if (1..=999).contains(&count) => count,
                     _ => {
-                        self.field_error =
-                            Some("Repeat count must be 1–999".to_string());
+                        self.field_error = Some("Repeat count must be 1–999".to_string());
                         cx.notify();
                         return false;
                     }
@@ -6984,11 +6999,7 @@ impl FlowlistApp {
         }
     }
 
-    fn set_task_section_hover(
-        &mut self,
-        heading: Option<HeadingId>,
-        cx: &mut Context<Self>,
-    ) {
+    fn set_task_section_hover(&mut self, heading: Option<HeadingId>, cx: &mut Context<Self>) {
         if self.task_section_hover != heading {
             self.task_section_hover = heading;
             cx.notify();
@@ -8010,9 +8021,7 @@ impl FlowlistApp {
             match origin {
                 modals::RecoveryKeyOrigin::FirstLock => self.store.cancel_prepared_lock(),
                 modals::RecoveryKeyOrigin::VaultSetup => self.store.cancel_prepared_vault(),
-                modals::RecoveryKeyOrigin::Regenerated => {
-                    self.store.cancel_prepared_recovery()
-                }
+                modals::RecoveryKeyOrigin::Regenerated => self.store.cancel_prepared_recovery(),
             }
         }
         if let Some((light, dark)) = self.accent_on_open.take() {
@@ -8238,8 +8247,7 @@ impl FlowlistApp {
                     );
                     match result {
                         Ok(()) if still_open => {
-                            app.nearby_key_busy =
-                                Some((provider, NearbyKeyBusy::Saving));
+                            app.nearby_key_busy = Some((provider, NearbyKeyBusy::Saving));
                             cx.notify();
                             true
                         }
@@ -8300,9 +8308,7 @@ impl FlowlistApp {
                 match save_result {
                     Ok(()) => {
                         if still_open {
-                            if let Some(modals::Modal::Settings { api_key, .. }) =
-                                &mut app.modal
-                            {
+                            if let Some(modals::Modal::Settings { api_key, .. }) = &mut app.modal {
                                 api_key.clear();
                             }
                             app.nearby_key_feedback = Some((
@@ -8322,8 +8328,7 @@ impl FlowlistApp {
                     Err(message) => {
                         if still_open {
                             app.nearby_key_feedback = Some((provider, false, message));
-                            if let Some(modals::Modal::Settings { section, .. }) =
-                                &mut app.modal
+                            if let Some(modals::Modal::Settings { section, .. }) = &mut app.modal
                                 && *section != modals::SettingsSection::Nearby
                             {
                                 *section = modals::SettingsSection::Nearby;
@@ -8512,8 +8517,7 @@ impl FlowlistApp {
         encoded: &str,
         cx: &mut Context<Self>,
     ) -> std::result::Result<(), String> {
-        let key = flowlist_core::vault::VaultKey::from_base64(encoded)
-            .map_err(plain_error)?;
+        let key = flowlist_core::vault::VaultKey::from_base64(encoded).map_err(plain_error)?;
         self.store
             .unlock_with_key(&key)
             .map_err(|error| error.to_string())?;
@@ -8628,7 +8632,9 @@ impl FlowlistApp {
                             .max(1),
                     )
                 };
-                let existing_project = editing.as_ref().and_then(|id| self.store.db().projects.get(id));
+                let existing_project = editing
+                    .as_ref()
+                    .and_then(|id| self.store.db().projects.get(id));
                 let parse_date = |buffer: &text::TextBuffer,
                                   label: &str,
                                   existing: Option<flowlist_core::time::Stamp>|
@@ -8751,7 +8757,10 @@ impl FlowlistApp {
                             .get(id)
                             .map(|task| task.custom_notifications.clone())
                             .unwrap_or_default();
-                        if !custom.iter().any(|existing| existing.instant() == stamp.instant()) {
+                        if !custom
+                            .iter()
+                            .any(|existing| existing.instant() == stamp.instant())
+                        {
                             custom.push(stamp);
                         }
                         custom.sort_by_key(|stamp| stamp.instant());
@@ -8771,7 +8780,10 @@ impl FlowlistApp {
                             .get(id)
                             .map(|project| project.custom_notifications.clone())
                             .unwrap_or_default();
-                        if !custom.iter().any(|existing| existing.instant() == stamp.instant()) {
+                        if !custom
+                            .iter()
+                            .any(|existing| existing.instant() == stamp.instant())
+                        {
                             custom.push(stamp);
                         }
                         custom.sort_by_key(|stamp| stamp.instant());
@@ -8873,7 +8885,9 @@ impl FlowlistApp {
                 }
                 self.save_session();
             }
-            modals::Modal::DeleteArchived { projects, tasks, .. } => {
+            modals::Modal::DeleteArchived {
+                projects, tasks, ..
+            } => {
                 self.execute(Command::DeleteArchive {
                     projects: projects.clone(),
                     tasks: tasks.clone(),
@@ -8903,7 +8917,10 @@ impl FlowlistApp {
                 self.toast = Some(if *whole {
                     platform_keys("Moved the repeating series to Trash · ⌘Z to undo")
                 } else {
-                    platform_keys(&format!("Moved {} occurrence(s) to Trash · ⌘Z to undo", ids.len()))
+                    platform_keys(&format!(
+                        "Moved {} occurrence(s) to Trash · ⌘Z to undo",
+                        ids.len()
+                    ))
                 });
             }
             modals::Modal::HideSubtasks { id, .. } => {
@@ -9025,10 +9042,7 @@ impl FlowlistApp {
                 }
             }
             modals::Modal::NewTag {
-                tab,
-                name,
-                chosen,
-                ..
+                tab, name, chosen, ..
             } => {
                 let mut name = name.text().trim().to_string();
                 let location = match tab {
@@ -9307,8 +9321,7 @@ impl FlowlistApp {
                 // Apply the layout default before the first session write so
                 // a view without its own choice records the new default.
                 self.default_layout = *default_layout;
-                if !self.shared_layout_enabled
-                    && !self.view_options.contains_key(&self.view.key())
+                if !self.shared_layout_enabled && !self.view_options.contains_key(&self.view.key())
                 {
                     self.layout = *default_layout;
                 }
@@ -9636,14 +9649,11 @@ impl FlowlistApp {
                         self.notified_revision = None;
                         self.calendar_last_refresh = None;
                         self.toast = Some(
-                            "Vault set up. Lock any folder or project from its menu."
-                                .to_string(),
+                            "Vault set up. Lock any folder or project from its menu.".to_string(),
                         );
                     }
                     modals::RecoveryKeyOrigin::Regenerated => {
-                        self.store
-                            .commit_prepared_recovery()
-                            .map_err(plain_error)?;
+                        self.store.commit_prepared_recovery().map_err(plain_error)?;
                         self.toast = Some("Recovery key updated".to_string());
                     }
                 }
@@ -9678,9 +9688,7 @@ impl FlowlistApp {
                 self.toast = Some("Passphrase changed".to_string());
             }
             modals::Modal::ResetLock => {
-                self.store
-                    .reset_lock()
-                    .map_err(plain_error)?;
+                self.store.reset_lock().map_err(plain_error)?;
                 self.forget_vault_key();
                 self.vault_active_at = None;
                 self.after_vault_changed(cx);
@@ -9689,9 +9697,7 @@ impl FlowlistApp {
                 self.toast = Some("Locked items deleted".to_string());
             }
             modals::Modal::RemoveLock => {
-                self.store
-                    .remove_lock()
-                    .map_err(plain_error)?;
+                self.store.remove_lock().map_err(plain_error)?;
                 self.forget_vault_key();
                 self.vault_active_at = None;
                 self.after_vault_changed(cx);
@@ -9795,11 +9801,13 @@ impl FlowlistApp {
         if self.notes_expanded {
             if self.notes_read_mode {
                 let line = (self.notes_font_size * 1.55).max(20.0);
-                let page = (f32::from(self.notes_preview_scroll.bounds().size.height) * 0.85)
-                    .max(line);
+                let page =
+                    (f32::from(self.notes_preview_scroll.bounds().size.height) * 0.85).max(line);
                 match stroke.key.as_str() {
                     "escape" => self.close_notes_expanded(false, cx),
-                    "enter" | "return" if command_modifier(&mods) => self.close_notes_expanded(true, cx),
+                    "enter" | "return" if command_modifier(&mods) => {
+                        self.close_notes_expanded(true, cx)
+                    }
                     "space" if mods.shift => self.scroll_notes_reader(-page, cx),
                     "space" => self.scroll_notes_reader(page, cx),
                     "pagedown" => self.scroll_notes_reader(page, cx),
@@ -9811,7 +9819,9 @@ impl FlowlistApp {
                     "g" if !command_modifier(&mods) && mods.shift => {
                         self.scroll_notes_reader(f32::INFINITY, cx)
                     }
-                    "g" if !command_modifier(&mods) => self.scroll_notes_reader(f32::NEG_INFINITY, cx),
+                    "g" if !command_modifier(&mods) => {
+                        self.scroll_notes_reader(f32::NEG_INFINITY, cx)
+                    }
                     "home" => self.scroll_notes_reader(f32::NEG_INFINITY, cx),
                     "end" => self.scroll_notes_reader(f32::INFINITY, cx),
                     _ => {}
@@ -9847,7 +9857,10 @@ impl FlowlistApp {
                 self.close_notes_expanded(true, cx);
                 return;
             }
-            if !command_modifier(&mods) && !mods.shift && (stroke.key == "enter" || stroke.key == "return") {
+            if !command_modifier(&mods)
+                && !mods.shift
+                && (stroke.key == "enter" || stroke.key == "return")
+            {
                 self.notes_newline(cx);
                 return;
             }
@@ -9984,8 +9997,7 @@ impl FlowlistApp {
                     }
                     "down" if len > 0 => {
                         if let Some(modals::Modal::EmailImport {
-                            project_highlight,
-                            ..
+                            project_highlight, ..
                         }) = &mut self.modal
                         {
                             *project_highlight = (current + 1).min(len - 1);
@@ -9995,8 +10007,7 @@ impl FlowlistApp {
                     }
                     "up" if len > 0 => {
                         if let Some(modals::Modal::EmailImport {
-                            project_highlight,
-                            ..
+                            project_highlight, ..
                         }) = &mut self.modal
                         {
                             *project_highlight = current.saturating_sub(1);
@@ -10365,7 +10376,10 @@ impl FlowlistApp {
                         _ => {}
                     }
                 }
-                if !command_modifier(&mods) && (stroke.key == "enter" || stroke.key == "return") && !mods.shift {
+                if !command_modifier(&mods)
+                    && (stroke.key == "enter" || stroke.key == "return")
+                    && !mods.shift
+                {
                     self.notes_newline(cx);
                     return;
                 }
@@ -10564,7 +10578,7 @@ impl FlowlistApp {
                 }
                 if self.settings_layout_menu_open {
                     self.settings_layout_menu_open = false;
-        self.settings_align_menu = None;
+                    self.settings_align_menu = None;
                     cx.notify();
                     return;
                 }
@@ -10776,7 +10790,11 @@ impl FlowlistApp {
 
         // ⌘⇧V turns a pasted outline into a tree of tasks. A plain ⌘V stays
         // an ordinary paste everywhere, fields included.
-        if command_modifier(&mods) && mods.shift && stroke.key == "v" && self.focus == FocusArea::Content {
+        if command_modifier(&mods)
+            && mods.shift
+            && stroke.key == "v"
+            && self.focus == FocusArea::Content
+        {
             self.paste_outline(cx);
             return;
         }
@@ -10990,7 +11008,7 @@ impl FlowlistApp {
                     || self.sidebar_menu.is_some()
                 {
                     self.view_menu_open = false;
-        self.priority_menu_open = false;
+                    self.priority_menu_open = false;
                     self.notification_menu = None;
                     self.repeat_menu = None;
                     self.sidebar_menu = None;
@@ -11130,7 +11148,7 @@ impl FlowlistApp {
                     || self.sidebar_menu.is_some()
                 {
                     self.view_menu_open = false;
-        self.priority_menu_open = false;
+                    self.priority_menu_open = false;
                     self.notification_menu = None;
                     self.repeat_menu = None;
                     self.sidebar_menu = None;
@@ -11821,7 +11839,13 @@ impl FlowlistApp {
         // remembered choice still applies the next time a note has content.
         let has_note = self
             .selected_one()
-            .and_then(|id| self.store.db().tasks.get(&id).map(|task| task.notes.clone()))
+            .and_then(|id| {
+                self.store
+                    .db()
+                    .tasks
+                    .get(&id)
+                    .map(|task| task.notes.clone())
+            })
             .is_some_and(|notes| !notes.trim().is_empty());
         self.notes_read_mode = has_note && self.notes_read_preference;
         if self.editing != Some(EditField::Notes) {
@@ -11984,8 +12008,7 @@ impl FlowlistApp {
                     } else {
                         counters[0] += 1;
                     }
-                } else if counters[level] == 0
-                    || last_level.is_none_or(|previous| previous < level)
+                } else if counters[level] == 0 || last_level.is_none_or(|previous| previous < level)
                 {
                     counters[level] = 1;
                 } else {
@@ -11999,8 +12022,7 @@ impl FlowlistApp {
                 out[index] = format!("{indent}{marker}{rest}");
                 if index == caret_line {
                     let dot = trimmed.find('.').unwrap_or(0);
-                    let old_marker =
-                        dot + 1 + usize::from(trimmed[dot + 1..].starts_with(' '));
+                    let old_marker = dot + 1 + usize::from(trimmed[dot + 1..].starts_with(' '));
                     caret_marker_delta = marker.chars().count() as i32 - old_marker as i32;
                 }
                 last_level = Some(level);
@@ -12135,9 +12157,7 @@ impl FlowlistApp {
             .or_else(|| {
                 let digits = trimmed.chars().take_while(|ch| ch.is_ascii_digit()).count();
                 if digits > 0 {
-                    trimmed[digits..]
-                        .strip_prefix(". ")
-                        .map(|rest| rest)
+                    trimmed[digits..].strip_prefix(". ").map(|rest| rest)
                 } else {
                     None
                 }
@@ -12241,11 +12261,11 @@ impl FlowlistApp {
         }
         rebuilt.extend(&chars[end..]);
         self.field.set(rebuilt);
-        self.field.set_cursor(new_caret.min(self.field.cursor_chars()), false);
+        self.field
+            .set_cursor(new_caret.min(self.field.cursor_chars()), false);
         self.renumber_note_list_block(cx);
         cx.notify();
     }
-
 
     fn active_buffer_mut(&mut self) -> Option<&mut text::TextBuffer> {
         match self.focus {
@@ -12642,11 +12662,10 @@ enum NotePasteItem {
 fn is_image_path(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
     [
-        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".svg", ".heic",
-        ".heif",
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".svg", ".heic", ".heif",
     ]
-        .iter()
-        .any(|ext| lower.ends_with(ext))
+    .iter()
+    .any(|ext| lower.ends_with(ext))
 }
 
 /// A pending image only joins Attachments while its inline reference is
@@ -12841,10 +12860,7 @@ fn options_priority_filters(options: &session::ViewOptions) -> BTreeSet<Priority
         .filter_map(|slug| Priority::from_slug(slug))
         .collect();
     if set.is_empty()
-        && let Some(priority) = options
-            .priority
-            .as_deref()
-            .and_then(Priority::from_slug)
+        && let Some(priority) = options.priority.as_deref().and_then(Priority::from_slug)
     {
         set.insert(priority);
     }
@@ -12880,9 +12896,7 @@ impl FlowlistApp {
             BuiltinPerspective::Projects => db
                 .projects
                 .values()
-                .filter(|project| {
-                    !project.is_archived() && self.focus_allows_project(&project.id)
-                })
+                .filter(|project| !project.is_archived() && self.focus_allows_project(&project.id))
                 .count(),
             BuiltinPerspective::Forecast => {
                 let due_counts = db.settings.forecast_due_counts;
@@ -13299,6 +13313,7 @@ impl FlowlistApp {
             }),
         };
         state["app_icon"] = serde_json::json!(self.app_icon.slug());
+        state["app_icon_color"] = serde_json::json!(self.app_icon_color.slug());
         state["notifications"] = serde_json::json!({
             "enabled": self.due_notifications,
             "permission": self.notification_permission.label(),
@@ -13710,13 +13725,13 @@ impl FlowlistApp {
         state["batch_boxes"] = serde_json::json!(self.batch_boxes.borrow().clone());
         state["notification_boxes"] = serde_json::json!(self.notification_boxes.borrow().clone());
         state["notes_boxes"] = serde_json::json!(self.notes_boxes.borrow().clone());
-        state["inspector_priority_open"] = serde_json::json!(self.inspector_priority_menu.is_some());
+        state["inspector_priority_open"] =
+            serde_json::json!(self.inspector_priority_menu.is_some());
         state["inspector_priority_anchor"] =
             serde_json::json!(anchor(self.inspector_priority_anchor.get()));
         state["notes_expanded"] = serde_json::json!(self.notes_expanded);
-        state["notes_inline"] = serde_json::json!(
-            self.editing == Some(EditField::Notes) && !self.notes_expanded
-        );
+        state["notes_inline"] =
+            serde_json::json!(self.editing == Some(EditField::Notes) && !self.notes_expanded);
         state["notes_section_open"] = serde_json::json!(self
             .selected_one()
             .and_then(|id| self.store.db().tasks.get(&id))
@@ -13730,7 +13745,8 @@ impl FlowlistApp {
         let inline_max = f32::from(self.notes_inline_scroll.max_offset().height).max(0.0);
         state["notes_inline_scroll"] = serde_json::json!([inline_scrolled, inline_max]);
         state["notes_pending"] = serde_json::json!(self.notes_pending_attachments.len());
-        state["notes_text"] = serde_json::json!(self.notes_expanded.then(|| self.field.text().to_string()));
+        state["notes_text"] =
+            serde_json::json!(self.notes_expanded.then(|| self.field.text().to_string()));
         state["notes_cursor"] = serde_json::json!(self.notes_expanded.then(|| self.field.cursor()));
         state["notes_font_size"] = serde_json::json!(self.notes_font_size);
         state["notes_edit_preview"] = serde_json::json!(self.notes_edit_preview);
@@ -13752,10 +13768,11 @@ impl FlowlistApp {
                 NotificationTarget::Task(id) => format!("task:{id}"),
                 NotificationTarget::Project(id) => format!("project:{id}"),
             }));
-        state["repeat_menu"] = serde_json::json!(self
-            .repeat_menu
-            .as_ref()
-            .map(|(id, menu)| format!("{}:{id}", menu.slug())));
+        state["repeat_menu"] = serde_json::json!(
+            self.repeat_menu
+                .as_ref()
+                .map(|(id, menu)| format!("{}:{id}", menu.slug()))
+        );
         state["batch"] = serde_json::json!(if self.selected.len() > 1 {
             Some(serde_json::json!({
                 "count": self.selected.len(),
@@ -14037,16 +14054,8 @@ impl FlowlistApp {
                     .py_1()
                     .rounded_sm()
                     .text_xs()
-                    .text_color(if active {
-                        theme.accent
-                    } else {
-                        theme.text_dim
-                    })
-                    .bg(if active {
-                        theme.selection
-                    } else {
-                        theme.clear
-                    })
+                    .text_color(if active { theme.accent } else { theme.text_dim })
+                    .bg(if active { theme.selection } else { theme.clear })
                     .cursor_pointer()
                     .hover(|style| style.bg(theme.hover))
                     .child((*label).to_string())
@@ -14056,9 +14065,9 @@ impl FlowlistApp {
                             .text_color(theme.text_faint)
                             .child(shortcut.clone()),
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.header_menu_activate(index, cx)
-                    })),
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.header_menu_activate(index, cx)),
+                    ),
             );
         }
         menu.into_any_element()
@@ -14109,14 +14118,19 @@ impl FlowlistApp {
             .child(
                 div()
                     .id("help")
-                    .flow_tip(self, cx, theme, format!("{} (?)", self.strings().keyboard_help))
+                    .flow_tip(
+                        self,
+                        cx,
+                        theme,
+                        format!("{} (?)", self.strings().keyboard_help),
+                    )
                     .child(self.with_header_label(
                         widgets::icon_button(theme, Icon::Help, false),
                         self.strings().help,
                     ))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.open_modal(modals::Modal::Help, cx)
-                    })),
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.open_modal(modals::Modal::Help, cx)),
+                    ),
             )
             .child(
                 div()
@@ -14175,11 +14189,13 @@ impl FlowlistApp {
                     // The native window buttons sit at x = 18..72 when they
                     // are shown, so the name and history have to start after
                     // them rather than underneath.
-                    .pl(px(if cfg!(target_os = "macos") && self.traffic_lights_visible {
-                        88.
-                    } else {
-                        16.
-                    }))
+                    .pl(px(
+                        if cfg!(target_os = "macos") && self.traffic_lights_visible {
+                            88.
+                        } else {
+                            16.
+                        },
+                    ))
                     .child(
                         div()
                             .cursor(CursorStyle::OpenHand)
@@ -14225,9 +14241,7 @@ impl FlowlistApp {
                             )),
                     )
                     .child(self.focus_eye_button(cx))
-                    .when(cfg!(target_os = "windows"), |this| {
-                        this.child(more_button)
-                    }),
+                    .when(cfg!(target_os = "windows"), |this| this.child(more_button)),
             )
             .child(
                 div()
@@ -14314,7 +14328,7 @@ impl FlowlistApp {
                                     self.strings().add_task,
                                     true,
                                 )
-                                    .into_any_element()
+                                .into_any_element()
                             })
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.open_quick_capture(window, cx)
@@ -14374,9 +14388,11 @@ impl FlowlistApp {
                                             Icon::Minus,
                                             false,
                                         )
-                                        .on_click(cx.listener(|_, _, window, _| {
-                                            window.minimize_window();
-                                        })),
+                                        .on_click(
+                                            cx.listener(|_, _, window, _| {
+                                                window.minimize_window();
+                                            }),
+                                        ),
                                     )
                                     .child(
                                         widgets::caption_button(
@@ -14385,9 +14401,11 @@ impl FlowlistApp {
                                             Icon::Square,
                                             false,
                                         )
-                                        .on_click(cx.listener(|_, _, window, _| {
-                                            window.zoom_window();
-                                        })),
+                                        .on_click(
+                                            cx.listener(|_, _, window, _| {
+                                                window.zoom_window();
+                                            }),
+                                        ),
                                     )
                                     .child(
                                         widgets::caption_button(
@@ -14396,18 +14414,20 @@ impl FlowlistApp {
                                             Icon::Close,
                                             true,
                                         )
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            if this.keep_running_for_reminders
-                                                && this.due_notifications
-                                                && notifications::permission().allowed()
-                                                && !FORCE_QUIT
-                                                    .load(std::sync::atomic::Ordering::Relaxed)
-                                            {
-                                                window.minimize_window();
-                                            } else {
-                                                cx.quit();
-                                            }
-                                        })),
+                                        .on_click(
+                                            cx.listener(|this, _, window, cx| {
+                                                if this.keep_running_for_reminders
+                                                    && this.due_notifications
+                                                    && notifications::permission().allowed()
+                                                    && !FORCE_QUIT
+                                                        .load(std::sync::atomic::Ordering::Relaxed)
+                                                {
+                                                    window.minimize_window();
+                                                } else {
+                                                    cx.quit();
+                                                }
+                                            }),
+                                        ),
                                     ),
                             )
                     }),
@@ -14670,6 +14690,16 @@ impl Focusable for FlowlistApp {
 
 impl Render for FlowlistApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let dock_palette = app_icon::resolve_palette(
+            self.app_icon_color,
+            self.theme.kind().slug(),
+            self.theme.appearance() == theme::Appearance::Dark,
+        );
+        let dock_target = (self.app_icon, dock_palette);
+        if self.applied_dock_icon.get() != Some(dock_target) {
+            app_icon::apply(self.app_icon, dock_palette);
+            self.applied_dock_icon.set(Some(dock_target));
+        }
         let measured = window.bounds().size;
         let measured = (f32::from(measured.width), f32::from(measured.height));
         let changed = self.window_size != Some(measured);
@@ -14923,11 +14953,7 @@ impl Render for FlowlistApp {
             root = root.child(fade_in("notification-menu-fade", layer));
         }
         if let Some((id, menu)) = self.repeat_menu.clone()
-            && let Some(anchor) = self
-                .repeat_menu_anchors
-                .borrow()
-                .get(menu.slug())
-                .copied()
+            && let Some(anchor) = self.repeat_menu_anchors.borrow().get(menu.slug()).copied()
         {
             let height = match menu {
                 RepeatMenu::Unit => 190.0,
@@ -15603,11 +15629,11 @@ mod tests {
     use super::rank_suggestions;
     use super::theme::Appearance;
     use super::{
-        DATE_PICKER_HEIGHT, DATE_PICKER_WIDTH, DateField, View, accent_for, clock_hour_12,
-        clock_hour_24, date_picker_position,
-        first_of_month, group_state_key, inline_date_picker_position, menu_position_right,
-        effective_priority_filters, list_continuation, note_attachment_survives, note_paste_item,
-        picker_default_time, picker_stamp, stepped_time, NotePasteItem,
+        DATE_PICKER_HEIGHT, DATE_PICKER_WIDTH, DateField, NotePasteItem, View, accent_for,
+        clock_hour_12, clock_hour_24, date_picker_position, effective_priority_filters,
+        first_of_month, group_state_key, inline_date_picker_position, list_continuation,
+        menu_position_right, note_attachment_survives, note_paste_item, picker_default_time,
+        picker_stamp, stepped_time,
     };
     use chrono::{NaiveDate, NaiveTime};
     use flowlist_core::model::{BuiltinPerspective, Priority};
@@ -15711,8 +15737,8 @@ mod tests {
 
     #[test]
     fn switching_views_restores_each_views_row_layout() {
-        use super::session;
         use super::restored_view_state;
+        use super::session;
         use std::collections::BTreeSet;
 
         let inbox = session::ViewOptions {
@@ -15731,10 +15757,7 @@ mod tests {
         saved.insert("inbox".to_string(), inbox);
         saved.insert("flagged".to_string(), flagged);
 
-        let first = restored_view_state(
-            &View::Builtin(BuiltinPerspective::Inbox),
-            &saved["inbox"],
-        );
+        let first = restored_view_state(&View::Builtin(BuiltinPerspective::Inbox), &saved["inbox"]);
         assert_eq!(first.layout, session::RowLayout::Fluid);
         assert_eq!(first.density, session::Density::Comfortable);
         assert!(first.hidden_fields.is_empty());
@@ -15752,10 +15775,7 @@ mod tests {
         assert_eq!(second.columns, vec!["tags".to_string(), "due".to_string()]);
 
         // And back again: the first view kept its comfortable fluid rows.
-        let back = restored_view_state(
-            &View::Builtin(BuiltinPerspective::Inbox),
-            &saved["inbox"],
-        );
+        let back = restored_view_state(&View::Builtin(BuiltinPerspective::Inbox), &saved["inbox"]);
         assert_eq!(back.layout, session::RowLayout::Fluid);
         assert_eq!(back.density, session::Density::Comfortable);
     }
@@ -15830,9 +15850,18 @@ mod tests {
     #[test]
     fn list_enter_continues_or_ends_the_marker() {
         assert_eq!(list_continuation("- item"), (Some("- ".to_string()), false));
-        assert_eq!(list_continuation("> quote"), (Some("> ".to_string()), false));
-        assert_eq!(list_continuation("2. item"), (Some("1. ".to_string()), false));
-        assert_eq!(list_continuation("b. item"), (Some("1. ".to_string()), false));
+        assert_eq!(
+            list_continuation("> quote"),
+            (Some("> ".to_string()), false)
+        );
+        assert_eq!(
+            list_continuation("2. item"),
+            (Some("1. ".to_string()), false)
+        );
+        assert_eq!(
+            list_continuation("b. item"),
+            (Some("1. ".to_string()), false)
+        );
         assert_eq!(list_continuation("- "), (None, true));
         assert_eq!(list_continuation("1. "), (None, true));
         assert_eq!(list_continuation("plain line"), (None, false));
@@ -15860,10 +15889,7 @@ mod tests {
             Some(NotePasteItem::Link("https://www.example.com".to_string()))
         );
         assert_eq!(note_paste_item("example.com"), None);
-        assert_eq!(
-            note_paste_item("read https://example.com first"),
-            None
-        );
+        assert_eq!(note_paste_item("read https://example.com first"), None);
         assert_eq!(note_paste_item("just words"), None);
         assert_eq!(note_paste_item("screenshot.png"), None);
 
@@ -15871,9 +15897,7 @@ mod tests {
         std::fs::write(&path, b"x").unwrap();
         assert_eq!(
             note_paste_item(&path.to_string_lossy()),
-            Some(NotePasteItem::Path(
-                path.to_string_lossy().to_string()
-            ))
+            Some(NotePasteItem::Path(path.to_string_lossy().to_string()))
         );
         std::fs::remove_file(&path).ok();
     }

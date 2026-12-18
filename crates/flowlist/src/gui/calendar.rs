@@ -98,9 +98,7 @@ impl Event {
         } else {
             format!(
                 "{} {}",
-                self.start
-                    .with_timezone(&chrono::Local)
-                    .format("%H:%M"),
+                self.start.with_timezone(&chrono::Local).format("%H:%M"),
                 self.title
             )
         }
@@ -125,7 +123,8 @@ pub fn refresh_permission() {
     unsafe {
         use objc::{class, msg_send, sel, sel_impl};
 
-        let status: isize = msg_send![class!(EKEventStore), authorizationStatusForEntityType: 0isize];
+        let status: isize =
+            msg_send![class!(EKEventStore), authorizationStatusForEntityType: 0isize];
         store_status(status);
     }
 }
@@ -186,16 +185,20 @@ pub fn calendars() -> Vec<CalendarInfo> {
 
 #[cfg(target_os = "macos")]
 unsafe fn macos_calendars() -> Vec<CalendarInfo> {
-    use std::ffi::CStr;
-    use std::os::raw::c_char;
     use objc::runtime::Object;
     use objc::{class, msg_send, sel, sel_impl};
+    use std::ffi::CStr;
+    use std::os::raw::c_char;
 
     fn string(ptr: *mut Object) -> Option<String> {
-        if ptr.is_null() { return None; }
+        if ptr.is_null() {
+            return None;
+        }
         unsafe {
             let text: *const c_char = msg_send![ptr, UTF8String];
-            if text.is_null() { None } else {
+            if text.is_null() {
+                None
+            } else {
                 Some(CStr::from_ptr(text).to_string_lossy().into_owned())
             }
         }
@@ -203,19 +206,33 @@ unsafe fn macos_calendars() -> Vec<CalendarInfo> {
 
     let store: *mut Object = msg_send![class!(EKEventStore), alloc];
     let store: *mut Object = msg_send![store, init];
-    if store.is_null() { return Vec::new(); }
+    if store.is_null() {
+        return Vec::new();
+    }
     let raw: *mut Object = msg_send![store, calendarsForEntityType: 0isize];
     let mut out = Vec::new();
     if !raw.is_null() {
         let count: usize = msg_send![raw, count];
         for index in 0..count {
             let calendar: *mut Object = msg_send![raw, objectAtIndex: index];
-            if calendar.is_null() { continue; }
+            if calendar.is_null() {
+                continue;
+            }
             let id = string(msg_send![calendar, calendarIdentifier]).unwrap_or_default();
-            let title = string(msg_send![calendar, title]).unwrap_or_else(|| "Calendar".to_string());
+            let title =
+                string(msg_send![calendar, title]).unwrap_or_else(|| "Calendar".to_string());
             let source: *mut Object = msg_send![calendar, source];
-            let source = if source.is_null() { None } else { string(msg_send![source, title]) };
-            out.push(CalendarInfo { id, title, color: event_color(calendar), source });
+            let source = if source.is_null() {
+                None
+            } else {
+                string(msg_send![source, title])
+            };
+            out.push(CalendarInfo {
+                id,
+                title,
+                color: event_color(calendar),
+                source,
+            });
         }
     }
     let _: () = msg_send![store, release];
@@ -311,14 +328,15 @@ unsafe fn macos_events(from: NaiveDate, to: NaiveDate) -> Vec<Event> {
                 .filter(|end| *end >= start)
                 .unwrap_or(start);
             let calendar: *mut Object = msg_send![event, calendar];
-            let calendar_title = string(msg_send![calendar, title])
-                .unwrap_or_else(|| "Calendar".to_string());
+            let calendar_title =
+                string(msg_send![calendar, title]).unwrap_or_else(|| "Calendar".to_string());
             let calendar_id = string(msg_send![calendar, calendarIdentifier]).unwrap_or_default();
             let color = event_color(calendar);
             events.push(Event {
                 id: string(msg_send![event, eventIdentifier])
                     .unwrap_or_else(|| format!("event:{index}")),
-                title: string(msg_send![event, title]).unwrap_or_else(|| "Untitled event".to_string()),
+                title: string(msg_send![event, title])
+                    .unwrap_or_else(|| "Untitled event".to_string()),
                 start,
                 end,
                 all_day: msg_send![event, isAllDay],
@@ -330,7 +348,14 @@ unsafe fn macos_events(from: NaiveDate, to: NaiveDate) -> Vec<Event> {
         }
     }
     let _: () = msg_send![store, release];
-    events.sort_by_key(|event| (local_date(event.start), !event.all_day, event.start, event.title.to_lowercase()));
+    events.sort_by_key(|event| {
+        (
+            local_date(event.start),
+            !event.all_day,
+            event.start,
+            event.title.to_lowercase(),
+        )
+    });
     events
 }
 
@@ -355,10 +380,30 @@ unsafe fn event_color(calendar: *mut objc::runtime::Object) -> Option<u32> {
 
 fn test_calendars() -> Vec<CalendarInfo> {
     vec![
-        CalendarInfo { id: "work".into(), title: "Work".into(), color: Some(0x3B82F6), source: Some("iCloud".into()) },
-        CalendarInfo { id: "personal".into(), title: "Personal".into(), color: Some(0xF59E0B), source: Some("iCloud".into()) },
-        CalendarInfo { id: "holidays".into(), title: "Holidays".into(), color: Some(0xEF4444), source: Some("Holidays".into()) },
-        CalendarInfo { id: "birthdays".into(), title: "Birthdays".into(), color: Some(0xA855F7), source: Some("Birthdays".into()) },
+        CalendarInfo {
+            id: "work".into(),
+            title: "Work".into(),
+            color: Some(0x3B82F6),
+            source: Some("iCloud".into()),
+        },
+        CalendarInfo {
+            id: "personal".into(),
+            title: "Personal".into(),
+            color: Some(0xF59E0B),
+            source: Some("iCloud".into()),
+        },
+        CalendarInfo {
+            id: "holidays".into(),
+            title: "Holidays".into(),
+            color: Some(0xEF4444),
+            source: Some("Holidays".into()),
+        },
+        CalendarInfo {
+            id: "birthdays".into(),
+            title: "Birthdays".into(),
+            color: Some(0xA855F7),
+            source: Some("Birthdays".into()),
+        },
     ]
 }
 

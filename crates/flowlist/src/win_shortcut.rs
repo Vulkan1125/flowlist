@@ -52,7 +52,9 @@ fn clean_path(path: &Path) -> String {
 fn shortcut_target(path: &Path) -> Option<PathBuf> {
     #[cfg(target_os = "windows")]
     unsafe {
-        use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile, STGM_READ};
+        use windows::Win32::System::Com::{
+            CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile, STGM_READ,
+        };
         use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
         use windows::core::{HSTRING, Interface};
 
@@ -108,9 +110,8 @@ fn write_shortcut(path: &Path, exe: &Path) -> Result<(), String> {
     let exe = HSTRING::from(clean_path(exe));
     let target = HSTRING::from(clean_path(path));
     unsafe {
-        let link: IShellLinkW =
-            CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)
-                .map_err(|error| format!("Could not open the shortcut API: {error}"))?;
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)
+            .map_err(|error| format!("Could not open the shortcut API: {error}"))?;
         link.SetPath(&exe)
             .map_err(|error| format!("Could not set the shortcut target: {error}"))?;
         link.SetArguments(&HSTRING::from(""))

@@ -14,7 +14,9 @@ use flowlist_core::model::{
     RepeatMode, RepeatPattern, RepeatRule, RepeatSchedule,
 };
 use flowlist_core::parse::{parse_duration, parse_stamp};
-use flowlist_core::time::{IntervalUnit, Stamp, StampZone, current_zone_name, format_duration, human_date, local_date, now};
+use flowlist_core::time::{
+    IntervalUnit, Stamp, StampZone, current_zone_name, format_duration, human_date, local_date, now,
+};
 
 use super::content::month_grid;
 use super::drag::{
@@ -1569,7 +1571,7 @@ impl FlowlistApp {
                     );
                 }))
                 .into_any_element();
-                        let check = is_task.then(|| {
+            let check = is_task.then(|| {
                 let checked = fsr_times.contains(&at.timestamp());
                 let fsr_target = target.clone();
                 notification_checkbox(
@@ -1635,7 +1637,7 @@ impl FlowlistApp {
                     );
                 }))
                 .into_any_element();
-                        let check = is_task.then(|| {
+            let check = is_task.then(|| {
                 let checked = fsr_times.contains(&at.timestamp());
                 let fsr_target = target.clone();
                 let key = format!("notification-fsr:alert.{index}");
@@ -1686,7 +1688,7 @@ impl FlowlistApp {
                     );
                 }))
                 .into_any_element();
-                        let check = is_task.then(|| {
+            let check = is_task.then(|| {
                 let checked = fsr_times.contains(&at.timestamp());
                 let fsr_target = target.clone();
                 let key = format!("notification-fsr:custom.{index}");
@@ -1734,9 +1736,7 @@ impl FlowlistApp {
                     .text_xs()
                     .whitespace_normal()
                     .text_color(theme.text_faint)
-                    .child(
-                        "Check any notification to show it full screen instead of as a banner.",
-                    ),
+                    .child("Check any notification to show it full screen instead of as a banner."),
             );
         }
         let add_target = target.clone();
@@ -2336,7 +2336,12 @@ impl FlowlistApp {
         body.into_any_element()
     }
 
-    pub(super) fn set_task_repeat(&mut self, id: &TaskId, rule: Option<RepeatRule>, cx: &mut Context<Self>) {
+    pub(super) fn set_task_repeat(
+        &mut self,
+        id: &TaskId,
+        rule: Option<RepeatRule>,
+        cx: &mut Context<Self>,
+    ) {
         let applied = self
             .execute(Command::UpdateTask {
                 id: id.clone(),
@@ -2385,7 +2390,10 @@ impl FlowlistApp {
             .unwrap_or(IntervalUnit::Weeks);
         let mode = rule.as_ref().map(|rule| rule.mode).unwrap_or_default();
         let schedule = rule.as_ref().map(|rule| rule.schedule).unwrap_or_default();
-        let end = rule.as_ref().map(|rule| rule.end.clone()).unwrap_or_default();
+        let end = rule
+            .as_ref()
+            .map(|rule| rule.end.clone())
+            .unwrap_or_default();
         let weekdays_selected = rule
             .as_ref()
             .is_some_and(|rule| !rule.selected_weekdays().is_empty());
@@ -2582,19 +2590,9 @@ impl FlowlistApp {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.text_faint)
-                                .child("After"),
-                        )
+                        .child(div().text_xs().text_color(theme.text_faint).child("After"))
                         .child(number)
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.text_faint)
-                                .child("times"),
-                        ),
+                        .child(div().text_xs().text_color(theme.text_faint).child("times")),
                 );
             }
             if let Some(rule) = &rule {
@@ -2632,12 +2630,7 @@ impl FlowlistApp {
             .flex()
             .flex_col()
             .gap_1()
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.text_faint)
-                    .child(label),
-            )
+            .child(div().text_xs().text_color(theme.text_faint).child(label))
             .child(
                 div()
                     .w_full()
@@ -3033,11 +3026,7 @@ impl FlowlistApp {
         menu
     }
 
-    pub(super) fn render_repeat_mode_menu(
-        &self,
-        id: &TaskId,
-        cx: &mut Context<Self>,
-    ) -> gpui::Div {
+    pub(super) fn render_repeat_mode_menu(&self, id: &TaskId, cx: &mut Context<Self>) -> gpui::Div {
         let current = self
             .store
             .db()
@@ -3046,7 +3035,11 @@ impl FlowlistApp {
             .and_then(|task| task.repeat.as_ref())
             .map(|rule| rule.mode)
             .unwrap_or_default();
-        let selected = if current == RepeatMode::DueAgain { 0 } else { 1 };
+        let selected = if current == RepeatMode::DueAgain {
+            0
+        } else {
+            1
+        };
         let id = id.clone();
         self.render_repeat_choice_menu(
             &[("due", "Due Date"), ("defer", "Defer Until Date")],
@@ -3127,11 +3120,7 @@ impl FlowlistApp {
         )
     }
 
-    pub(super) fn render_repeat_end_menu(
-        &self,
-        id: &TaskId,
-        cx: &mut Context<Self>,
-    ) -> gpui::Div {
+    pub(super) fn render_repeat_end_menu(&self, id: &TaskId, cx: &mut Context<Self>) -> gpui::Div {
         let current = self
             .store
             .db()
@@ -3420,11 +3409,12 @@ impl FlowlistApp {
             )
             .child(icons::icon(Icon::ChevronDown, 12.0, theme.text_faint))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.inspector_priority_menu = if this.inspector_priority_menu.as_ref() == Some(&click_id) {
-                    None
-                } else {
-                    Some(click_id.clone())
-                };
+                this.inspector_priority_menu =
+                    if this.inspector_priority_menu.as_ref() == Some(&click_id) {
+                        None
+                    } else {
+                        Some(click_id.clone())
+                    };
                 cx.notify();
             }));
         div()
@@ -3456,12 +3446,7 @@ impl FlowlistApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.theme;
-        let current = self
-            .store
-            .db()
-            .tasks
-            .get(id)
-            .and_then(|task| task.priority);
+        let current = self.store.db().tasks.get(id).and_then(|task| task.priority);
         let mut menu = div()
             .flex()
             .flex_col()
@@ -4145,35 +4130,30 @@ impl FlowlistApp {
                         }),
                 );
 
-        let footer = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(
-                        div()
-                            .id("date-picker-today")
-                            .flow_tip(self, cx, theme, "Today (t)")
-                            .child(self.probed("today", widgets::button(theme, "Today", false)))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.choose_date_picker_date(local_date(now()), cx);
-                            })),
-                    )
-                    .child(
-                        div()
-                            .id("date-picker-clear")
-                            .flow_tip(self, cx, theme, "Clear the date (⌫)")
-                            .child(self.probed("clear", widgets::button(theme, "Clear", false)))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.clear_date_picker(cx);
-                            })),
-                    ),
-            );
+        let footer = div().flex().items_center().justify_between().gap_2().child(
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .child(
+                    div()
+                        .id("date-picker-today")
+                        .flow_tip(self, cx, theme, "Today (t)")
+                        .child(self.probed("today", widgets::button(theme, "Today", false)))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.choose_date_picker_date(local_date(now()), cx);
+                        })),
+                )
+                .child(
+                    div()
+                        .id("date-picker-clear")
+                        .flow_tip(self, cx, theme, "Clear the date (⌫)")
+                        .child(self.probed("clear", widgets::button(theme, "Clear", false)))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.clear_date_picker(cx);
+                        })),
+                ),
+        );
 
         let rule_date = matches!(field, DateField::RuleDate { .. });
         let show_zone = !rule_date && !matches!(field, DateField::RepeatEnd);
@@ -4222,68 +4202,67 @@ impl FlowlistApp {
                             .id("clock-am")
                             .flow_tip(self, cx, theme, "Morning")
                             .child(self.probed("clock-am", widgets::toggle_chip(theme, "AM", !pm)))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.set_date_picker_half(false, cx)
-                            })),
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.set_date_picker_half(false, cx)),
+                            ),
                     )
                     .child(
                         div()
                             .id("clock-pm")
                             .flow_tip(self, cx, theme, "Afternoon and evening")
                             .child(self.probed("clock-pm", widgets::toggle_chip(theme, "PM", pm)))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.set_date_picker_half(true, cx)
-                            })),
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.set_date_picker_half(true, cx)),
+                            ),
                     ),
             );
 
-        let footer =
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .child(
-                            div()
-                                .id("date-picker-back")
-                                .flow_tip(self, cx, theme, "Back to the calendar (esc)")
-                                .child(self.probed("back", widgets::button(theme, "Back", false)))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.date_picker_back_to_calendar(cx)
-                                })),
-                        )
-                        .child(
-                            div()
-                                .id("date-picker-clock-all-day")
-                                .flow_tip(self, cx, theme, "Clear the time (a)")
-                                .child(self.probed(
-                                    "clock-all-day",
-                                    widgets::toggle_chip(
-                                        theme,
-                                        "All day",
-                                        self.date_picker_time.is_none(),
-                                    ),
-                                ))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.clear_date_picker_time(cx)
-                                })),
-                        ),
-                )
-                .child(
-                    div()
-                        .id("date-picker-done")
-                        .flow_tip(self, cx, theme, "Set the date and time (⏎)")
-                        .child(self.probed("done", widgets::button(theme, "Done", true)))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let date = this.date_picker_cursor;
-                            this.apply_date_picker(date, cx);
-                        })),
-                );
+        let footer = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        div()
+                            .id("date-picker-back")
+                            .flow_tip(self, cx, theme, "Back to the calendar (esc)")
+                            .child(self.probed("back", widgets::button(theme, "Back", false)))
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.date_picker_back_to_calendar(cx)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("date-picker-clock-all-day")
+                            .flow_tip(self, cx, theme, "Clear the time (a)")
+                            .child(self.probed(
+                                "clock-all-day",
+                                widgets::toggle_chip(
+                                    theme,
+                                    "All day",
+                                    self.date_picker_time.is_none(),
+                                ),
+                            ))
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.clear_date_picker_time(cx)),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .id("date-picker-done")
+                    .flow_tip(self, cx, theme, "Set the date and time (⏎)")
+                    .child(self.probed("done", widgets::button(theme, "Done", true)))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let date = this.date_picker_cursor;
+                        this.apply_date_picker(date, cx);
+                    })),
+            );
 
         div()
             .flex()
@@ -4387,11 +4366,7 @@ impl FlowlistApp {
                             })
                             .when(!has_selection && focused, |this| {
                                 this.child(
-                                    div()
-                                        .w(px(1.5))
-                                        .h(px(24.))
-                                        .bg(theme.accent)
-                                        .flex_shrink_0(),
+                                    div().w(px(1.5)).h(px(24.)).bg(theme.accent).flex_shrink_0(),
                                 )
                             })
                             .child(after)
@@ -4486,35 +4461,35 @@ impl FlowlistApp {
                             this.attach_note_files(paths, cx);
                         },
                     ))
-                    .child(self.notes_probe(
-                        "inline-editor",
-                        div()
-                            .id("inline-notes-scroll")
-                            .h(px(height))
-                            .rounded_md()
-                            .border_1()
-                            .border_color(theme.accent)
-                            .bg(theme.bg)
-                            .overflow_y_scroll()
-                            .track_scroll(&self.notes_inline_scroll)
-                            // The note box owns the wheel while the pointer is
-                            // over it; the inspector must not scroll behind it.
-                            .on_scroll_wheel(cx.listener(|_, _, _, cx| {
-                                cx.stop_propagation()
-                            }))
-                            .child(widgets::text_area_with_size_and_cursor_plain(
-                                theme,
-                                &self.field,
-                                "Write in Markdown — # heading, **bold**, *italic*, - list",
-                                true,
-                                height,
-                                14.0,
-                                21.0,
-                                cx.listener(|this, hit: &widgets::TextHit, _, cx| {
-                                    this.field_text_hit(hit, cx)
-                                }),
-                            )),
-                    )),
+                    .child(
+                        self.notes_probe(
+                            "inline-editor",
+                            div()
+                                .id("inline-notes-scroll")
+                                .h(px(height))
+                                .rounded_md()
+                                .border_1()
+                                .border_color(theme.accent)
+                                .bg(theme.bg)
+                                .overflow_y_scroll()
+                                .track_scroll(&self.notes_inline_scroll)
+                                // The note box owns the wheel while the pointer is
+                                // over it; the inspector must not scroll behind it.
+                                .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.stop_propagation()))
+                                .child(widgets::text_area_with_size_and_cursor_plain(
+                                    theme,
+                                    &self.field,
+                                    "Write in Markdown — # heading, **bold**, *italic*, - list",
+                                    true,
+                                    height,
+                                    14.0,
+                                    21.0,
+                                    cx.listener(|this, hit: &widgets::TextHit, _, cx| {
+                                        this.field_text_hit(hit, cx)
+                                    }),
+                                )),
+                        ),
+                    ),
             );
             return row;
         }
@@ -4594,27 +4569,24 @@ impl FlowlistApp {
                 .rounded_sm()
                 .cursor_pointer()
                 .hover(|style| style.bg(theme.hover))
-                .child(self.notes_probe(
-                    id,
-                    div()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap_0p5()
-                        .child(
-                            div()
-                                .h(px(20.))
-                                .flex()
-                                .items_center()
-                                .child(icon.text_sm().text_color(theme.text)),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.text_faint)
-                                .child(title),
-                        ),
-                ))
+                .child(
+                    self.notes_probe(
+                        id,
+                        div()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .h(px(20.))
+                                    .flex()
+                                    .items_center()
+                                    .child(icon.text_sm().text_color(theme.text)),
+                            )
+                            .child(div().text_xs().text_color(theme.text_faint).child(title)),
+                    ),
+                )
         };
         let divider = || div().w(px(1.)).h(px(26.)).bg(theme.border_soft);
 
@@ -4681,38 +4653,26 @@ impl FlowlistApp {
                     "Bold",
                 )
                 .flow_tip(self, cx, theme, platform_keys("Bold (⌘B)"))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.wrap_note_selection("**", "**", cx)
-                })),
+                .on_click(cx.listener(|this, _, _, cx| this.wrap_note_selection("**", "**", cx))),
             )
             .child(
                 titled("notes-italic", div().child("I").italic(), "Italic")
                     .flow_tip(self, cx, theme, platform_keys("Italic (⌘I)"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.wrap_note_selection("*", "*", cx)
-                    })),
+                    .on_click(cx.listener(|this, _, _, cx| this.wrap_note_selection("*", "*", cx))),
             )
             .child(
-                titled(
-                    "notes-strike",
-                    div().child("S").line_through(),
-                    "Strike",
-                )
-                .flow_tip(self, cx, theme, "Strikethrough")
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.wrap_note_selection("~~", "~~", cx)
-                })),
+                titled("notes-strike", div().child("S").line_through(), "Strike")
+                    .flow_tip(self, cx, theme, "Strikethrough")
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.wrap_note_selection("~~", "~~", cx)),
+                    ),
             )
             .child(
-                titled(
-                    "notes-underline",
-                    div().child("U").underline(),
-                    "Underline",
-                )
-                .flow_tip(self, cx, theme, platform_keys("Underline (⌘U)"))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.wrap_note_selection("++", "++", cx)
-                })),
+                titled("notes-underline", div().child("U").underline(), "Underline")
+                    .flow_tip(self, cx, theme, platform_keys("Underline (⌘U)"))
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.wrap_note_selection("++", "++", cx)),
+                    ),
             )
             .child(
                 titled(
@@ -4721,9 +4681,7 @@ impl FlowlistApp {
                     "Code",
                 )
                 .flow_tip(self, cx, theme, platform_keys("Inline code (⌘`)"))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.wrap_note_selection("`", "`", cx)
-                })),
+                .on_click(cx.listener(|this, _, _, cx| this.wrap_note_selection("`", "`", cx))),
             )
             .child(divider())
             .child(
@@ -4747,9 +4705,7 @@ impl FlowlistApp {
             .child(
                 titled("notes-font-minus", div().child("A−"), "Smaller")
                     .flow_tip(self, cx, theme, platform_keys("Smaller text (⌘-)"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.adjust_note_font(-1.0, cx)
-                    })),
+                    .on_click(cx.listener(|this, _, _, cx| this.adjust_note_font(-1.0, cx))),
             )
             .child(
                 div()
@@ -4771,9 +4727,7 @@ impl FlowlistApp {
             .child(
                 titled("notes-font-plus", div().child("A+"), "Larger")
                     .flow_tip(self, cx, theme, platform_keys("Larger text (⌘=)"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.adjust_note_font(1.0, cx)
-                    })),
+                    .on_click(cx.listener(|this, _, _, cx| this.adjust_note_font(1.0, cx))),
             )
             .into_any_element()
     }
@@ -4794,27 +4748,22 @@ impl FlowlistApp {
             .cursor_pointer()
             .hover(|style| style.bg(theme.hover))
             .flow_tip(self, cx, theme, "Attach a file or image")
-            .child(self.notes_probe(
-                "notes-attach",
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap_0p5()
-                    .child(
-                        div()
-                            .h(px(20.))
-                            .flex()
-                            .items_center()
-                            .child(icons::icon(Icon::Paperclip, 13.0, theme.text)),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.text_faint)
-                            .child("Attach"),
-                    ),
-            ))
+            .child(
+                self.notes_probe(
+                    "notes-attach",
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap_0p5()
+                        .child(div().h(px(20.)).flex().items_center().child(icons::icon(
+                            Icon::Paperclip,
+                            13.0,
+                            theme.text,
+                        )))
+                        .child(div().text_xs().text_color(theme.text_faint).child("Attach")),
+                ),
+            )
             .on_click(cx.listener(|this, _, _, cx| this.pick_note_files(cx)))
             .into_any_element()
     }
@@ -4847,23 +4796,25 @@ impl FlowlistApp {
             .cursor_pointer()
             .hover(|style| style.bg(theme.hover))
             .flow_tip(self, cx, theme, "Show or hide the live preview")
-            .child(self.notes_probe(
-                "preview-toggle",
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(icons::icon(
-                        Icon::PanelRight,
-                        11.0,
-                        if self.notes_edit_preview {
-                            theme.accent
-                        } else {
-                            theme.text_dim
-                        },
-                    ))
-                    .child("Preview"),
-            ))
+            .child(
+                self.notes_probe(
+                    "preview-toggle",
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(icons::icon(
+                            Icon::PanelRight,
+                            11.0,
+                            if self.notes_edit_preview {
+                                theme.accent
+                            } else {
+                                theme.text_dim
+                            },
+                        ))
+                        .child("Preview"),
+                ),
+            )
             .on_click(cx.listener(|this, _, _, cx| {
                 this.notes_edit_preview = !this.notes_edit_preview;
                 this.save_session();
@@ -4960,23 +4911,25 @@ impl FlowlistApp {
                                     .cursor_pointer()
                                     .hover(|style| style.bg(theme.hover))
                                     .flow_tip(self, cx, theme, "Edit the Markdown")
-                                    .child(self.notes_probe(
-                                        "mode-edit",
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap_1()
-                                            .child(icons::icon(
-                                                Icon::Pencil,
-                                                11.0,
-                                                if !read_mode {
-                                                    theme.accent
-                                                } else {
-                                                    theme.text_dim
-                                                },
-                                            ))
-                                            .child("Edit"),
-                                    ))
+                                    .child(
+                                        self.notes_probe(
+                                            "mode-edit",
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .gap_1()
+                                                .child(icons::icon(
+                                                    Icon::Pencil,
+                                                    11.0,
+                                                    if !read_mode {
+                                                        theme.accent
+                                                    } else {
+                                                        theme.text_dim
+                                                    },
+                                                ))
+                                                .child("Edit"),
+                                        ),
+                                    )
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.notes_read_mode = false;
                                         this.notes_read_preference = false;
@@ -5008,23 +4961,25 @@ impl FlowlistApp {
                                     .cursor_pointer()
                                     .hover(|style| style.bg(theme.hover))
                                     .flow_tip(self, cx, theme, "Read the rendered note")
-                                    .child(self.notes_probe(
-                                        "mode-read",
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap_1()
-                                            .child(icons::icon(
-                                                Icon::BookOpen,
-                                                11.0,
-                                                if read_mode {
-                                                    theme.accent
-                                                } else {
-                                                    theme.text_dim
-                                                },
-                                            ))
-                                            .child("Read"),
-                                    ))
+                                    .child(
+                                        self.notes_probe(
+                                            "mode-read",
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .gap_1()
+                                                .child(icons::icon(
+                                                    Icon::BookOpen,
+                                                    11.0,
+                                                    if read_mode {
+                                                        theme.accent
+                                                    } else {
+                                                        theme.text_dim
+                                                    },
+                                                ))
+                                                .child("Read"),
+                                        ),
+                                    )
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.notes_read_mode = true;
                                         this.notes_read_preference = true;
@@ -5042,52 +4997,46 @@ impl FlowlistApp {
                             .hover(|style| style.text_color(theme.text))
                             .flow_tip(self, cx, theme, "Close (Esc)")
                             .child(icons::icon(Icon::Close, 14.0, theme.text_faint))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.close_notes_expanded(false, cx)
-                            })),
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.close_notes_expanded(false, cx)),
+                            ),
                     ),
             );
 
-        let editor = div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(
-                div()
-                    .id("notes-expanded-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.notes_expanded_scroll)
-                    .on_drop::<gpui::ExternalPaths>(cx.listener(
-                        |this, paths: &gpui::ExternalPaths, _, cx| {
-                            let paths: Vec<String> = paths
-                                .paths()
-                                .iter()
-                                .map(|path| path.to_string_lossy().to_string())
-                                .collect();
-                            this.attach_note_files(paths, cx);
-                        },
-                    ))
-                    .child(self.notes_probe(
-                        "expanded-editor",
-                        widgets::text_area_with_size_and_cursor_plain(
-                            theme,
-                            &self.field,
-                            "Write in Markdown — # heading, **bold**, *italic*, - list",
-                            true,
-                            body_height,
-                            self.notes_font_size,
-                            (self.notes_font_size * 1.55).max(20.0),
-                            cx.listener(|this, hit: &widgets::TextHit, _, cx| {
-                                this.field_text_hit(hit, cx)
-                            }),
-                        ),
-                    )),
-            );
+        let editor = div().flex_1().min_w_0().flex().flex_col().gap_2().child(
+            div()
+                .id("notes-expanded-scroll")
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .overflow_y_scroll()
+                .track_scroll(&self.notes_expanded_scroll)
+                .on_drop::<gpui::ExternalPaths>(cx.listener(
+                    |this, paths: &gpui::ExternalPaths, _, cx| {
+                        let paths: Vec<String> = paths
+                            .paths()
+                            .iter()
+                            .map(|path| path.to_string_lossy().to_string())
+                            .collect();
+                        this.attach_note_files(paths, cx);
+                    },
+                ))
+                .child(self.notes_probe(
+                    "expanded-editor",
+                    widgets::text_area_with_size_and_cursor_plain(
+                        theme,
+                        &self.field,
+                        "Write in Markdown — # heading, **bold**, *italic*, - list",
+                        true,
+                        body_height,
+                        self.notes_font_size,
+                        (self.notes_font_size * 1.55).max(20.0),
+                        cx.listener(|this, hit: &widgets::TextHit, _, cx| {
+                            this.field_text_hit(hit, cx)
+                        }),
+                    ),
+                )),
+        );
 
         let preview_text = self.field.text();
         let preview_body = if preview_text.trim().is_empty() {
@@ -5157,24 +5106,15 @@ impl FlowlistApp {
 
         let words = self.field.text().split_whitespace().count();
         let chars = self.field.text().chars().count();
-        let minutes = if words == 0 {
-            0
-        } else {
-            words.div_ceil(220)
-        };
+        let minutes = if words == 0 { 0 } else { words.div_ceil(220) };
         let footer = div()
             .flex()
             .items_center()
             .justify_between()
             .gap_4()
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.text_faint)
-                    .child(format!(
-                        "{words} words · {chars} characters · {minutes} min read · Markdown"
-                    )),
-            )
+            .child(div().text_xs().text_color(theme.text_faint).child(format!(
+                "{words} words · {chars} characters · {minutes} min read · Markdown"
+            )))
             .child(
                 div()
                     .flex()
@@ -5183,24 +5123,20 @@ impl FlowlistApp {
                     .child(
                         div()
                             .id("notes-expanded-cancel")
-                            .child(self.notes_probe(
-                                "cancel",
-                                widgets::button(theme, "Cancel", false),
-                            ))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.close_notes_expanded(false, cx)
-                            })),
+                            .child(
+                                self.notes_probe("cancel", widgets::button(theme, "Cancel", false)),
+                            )
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.close_notes_expanded(false, cx)),
+                            ),
                     )
                     .child(
                         div()
                             .id("notes-expanded-done")
-                            .child(self.notes_probe(
-                                "done",
-                                widgets::button(theme, "Done", true),
-                            ))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.close_notes_expanded(true, cx)
-                            })),
+                            .child(self.notes_probe("done", widgets::button(theme, "Done", true)))
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.close_notes_expanded(true, cx)),
+                            ),
                     ),
             );
 
@@ -5695,10 +5631,7 @@ impl FlowlistApp {
                                     ProjectStatus::Dropped => theme.text_faint,
                                 };
                                 div()
-                                    .id(super::sid(format!(
-                                        "project-status:{}",
-                                        candidate.label()
-                                    )))
+                                    .id(super::sid(format!("project-status:{}", candidate.label())))
                                     .cursor_pointer()
                                     .opacity(if candidate == status { 1.0 } else { 0.55 })
                                     .hover(|style| style.opacity(1.0))
@@ -5764,23 +5697,22 @@ impl FlowlistApp {
                                     .text_color(theme.text_dim)
                                     .child("Complete with last action"),
                             )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.text_faint)
-                                    .child(if single_actions {
-                                        "Single-action lists stay open."
-                                    } else {
-                                        "Mark done when the last task is completed."
-                                    }),
-                            ),
+                            .child(div().text_xs().text_color(theme.text_faint).child(
+                                if single_actions {
+                                    "Single-action lists stay open."
+                                } else {
+                                    "Mark done when the last task is completed."
+                                },
+                            )),
                     )
                     .when(!single_actions, |this| {
                         let toggle_id = project_id.clone();
                         this.child(
                             div()
                                 .on_children_prepainted(
-                                    self.theme_probe("project-complete-with-last-action".to_string()),
+                                    self.theme_probe(
+                                        "project-complete-with-last-action".to_string(),
+                                    ),
                                 )
                                 .id("project-complete-with-last-action")
                                 .child(widgets::switch(theme, complete_with_last_action))
@@ -5799,11 +5731,7 @@ impl FlowlistApp {
                         )
                     })
                     .when(single_actions, |this| {
-                        this.child(
-                            div()
-                                .opacity(0.38)
-                                .child(widgets::switch(theme, false)),
-                        )
+                        this.child(div().opacity(0.38).child(widgets::switch(theme, false)))
                     }),
             )
             .into_any_element();
@@ -5829,10 +5757,9 @@ impl FlowlistApp {
                 .flex_col()
                 .gap_2()
                 .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.text_faint)
-                        .child("No dates set. Update the project to add a due, planned or defer date."),
+                    div().text_xs().text_color(theme.text_faint).child(
+                        "No dates set. Update the project to add a due, planned or defer date.",
+                    ),
                 )
                 .child(
                     div()
@@ -5843,8 +5770,7 @@ impl FlowlistApp {
                         .hover(|style| style.text_color(theme.text))
                         .child("Update project")
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(modal) =
-                                super::modals::Modal::edit_project(this, &edit_id)
+                            if let Some(modal) = super::modals::Modal::edit_project(this, &edit_id)
                             {
                                 this.open_modal(modal, cx);
                             }

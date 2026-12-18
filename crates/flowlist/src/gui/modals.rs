@@ -35,32 +35,37 @@ use super::perspective::{
     DeferChoice, DueChoice, GroupOperator, IconTab, LayoutField, PerspectiveForm, PerspectiveTab,
     RuleKind, RuleNode, RuleTemplate, ViewChoice, ViewField, rule_summary,
 };
+use super::platform_keys;
 use super::screen_picker;
+use super::session::RowLayout;
 use super::text::TextBuffer;
 use super::theme::{self, Appearance, PLAIN_ACCENTS, Theme, ThemeKind};
-use super::platform_keys;
 use super::widgets::TipExt;
-use super::session::RowLayout;
 use super::{FlowlistApp, FocusArea, icons, widgets};
-use crate::app_icon::{self, AppIcon};
+use crate::app_icon::{self, AppIcon, AppIconColor, IconPalette};
 
-/// Decode the embedded Dock icon PNGs once so opening Settings does not
-/// rebuild eight 1024 px images on every render.
-fn app_icon_image(icon: AppIcon) -> std::sync::Arc<gpui::Image> {
-    use std::sync::{Arc, OnceLock};
-    static IMAGES: OnceLock<Vec<Arc<gpui::Image>>> = OnceLock::new();
-    let images = IMAGES.get_or_init(|| {
-        AppIcon::ALL
-            .iter()
-            .map(|icon| {
-                Arc::new(gpui::Image::from_bytes(
-                    gpui::ImageFormat::Png,
-                    icon.bytes().to_vec(),
-                ))
-            })
-            .collect()
-    });
-    images[icon.index()].clone()
+/// Composite and decode a Dock icon for the Settings picker, cached per
+/// shape + palette so re-renders are cheap.
+fn dock_icon_image(icon: AppIcon, palette: IconPalette) -> std::sync::Arc<gpui::Image> {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, OnceLock};
+    static IMAGES: OnceLock<Mutex<HashMap<(usize, usize), Arc<gpui::Image>>>> = OnceLock::new();
+    let cache = IMAGES.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = (icon.index(), palette.index());
+    if let Ok(map) = cache.lock() {
+        if let Some(image) = map.get(&key) {
+            return image.clone();
+        }
+    }
+    let bytes = app_icon::composite_bytes(icon, palette);
+    let image = Arc::new(gpui::Image::from_bytes(
+        gpui::ImageFormat::Png,
+        (*bytes).clone(),
+    ));
+    if let Ok(mut map) = cache.lock() {
+        map.insert(key, image.clone());
+    }
+    image
 }
 
 /// The smallest thumb Zed's regular scrollbar uses.
@@ -1134,7 +1139,9 @@ impl Modal {
                     "New project"
                 }
             }
-            Modal::Heading { heading: Some(_), .. } => "Rename heading",
+            Modal::Heading {
+                heading: Some(_), ..
+            } => "Rename heading",
             Modal::Heading { .. } => "New heading",
             Modal::IconPicker { .. } => "Project icon",
             Modal::AdjustDates { .. } => "Adjust dates?",
@@ -1276,12 +1283,8 @@ impl Modal {
                     "Enter your passphrase to see locked folders and projects."
                 }
             }
-            Modal::RecoveryKey { .. } => {
-                "Keep a copy somewhere safe. It won’t be shown again."
-            }
-            Modal::ChangePassphrase { .. } => {
-                "The vault key is rewrapped with the new passphrase."
-            }
+            Modal::RecoveryKey { .. } => "Keep a copy somewhere safe. It won’t be shown again.",
+            Modal::ChangePassphrase { .. } => "The vault key is rewrapped with the new passphrase.",
             Modal::ResetLock => {
                 "Permanently delete every locked item. The rest of the library stays."
             }
@@ -1309,7 +1312,9 @@ impl Modal {
             Modal::PriorityScope { .. } => "Apply",
             Modal::RemoveAttachment { .. } => "Remove",
             Modal::Uninstall { .. } => "Uninstall",
-            Modal::Heading { heading: Some(_), .. } => "Rename",
+            Modal::Heading {
+                heading: Some(_), ..
+            } => "Rename",
             Modal::Heading { .. } => "Create",
             Modal::IconPicker { .. } => "Close",
             Modal::PlaceSearch { .. } => "Search",
@@ -1385,9 +1390,7 @@ impl Modal {
             }
             Modal::VaultSetup { .. } => 2,
             Modal::Unlock { .. } => 1,
-            Modal::RecoveryKey { .. }
-            | Modal::ResetLock
-            | Modal::RemoveLock => 0,
+            Modal::RecoveryKey { .. } | Modal::ResetLock | Modal::RemoveLock => 0,
             Modal::ChangePassphrase { .. } => 2,
             Modal::Help => 0,
             Modal::EmailImport { .. } => 4,
@@ -1458,10 +1461,7 @@ impl Modal {
             },
             Modal::NewFolder { name, .. } => (index == 0).then_some(name),
             Modal::NewTag {
-                tab,
-                name,
-                query,
-                ..
+                tab, name, query, ..
             } => match (tab, index) {
                 (_, 0) => Some(name),
                 (TagFormTab::Geotag, 1) => Some(query),
@@ -1511,7 +1511,10 @@ impl Modal {
                 confirm,
                 ..
             }
-            | Modal::VaultSetup { passphrase, confirm } => match index {
+            | Modal::VaultSetup {
+                passphrase,
+                confirm,
+            } => match index {
                 0 => Some(passphrase),
                 1 => Some(confirm),
                 _ => None,
@@ -1522,10 +1525,7 @@ impl Modal {
                 1 => Some(confirm),
                 _ => None,
             },
-            Modal::RecoveryKey { .. }
-            | Modal::ResetLock
-            | Modal::RemoveLock
-            | Modal::Help => None,
+            Modal::RecoveryKey { .. } | Modal::ResetLock | Modal::RemoveLock | Modal::Help => None,
             Modal::Location { lat, lon } | Modal::TagLocation { lat, lon, .. } => match index {
                 0 => Some(lat),
                 1 => Some(lon),
@@ -1600,10 +1600,7 @@ impl Modal {
             },
             Modal::NewFolder { name, .. } => (index == 0).then_some(name),
             Modal::NewTag {
-                tab,
-                name,
-                query,
-                ..
+                tab, name, query, ..
             } => match (tab, index) {
                 (_, 0) => Some(name),
                 (TagFormTab::Geotag, 1) => Some(query),
@@ -1653,7 +1650,10 @@ impl Modal {
                 confirm,
                 ..
             }
-            | Modal::VaultSetup { passphrase, confirm } => match index {
+            | Modal::VaultSetup {
+                passphrase,
+                confirm,
+            } => match index {
                 0 => Some(passphrase),
                 1 => Some(confirm),
                 _ => None,
@@ -1664,10 +1664,7 @@ impl Modal {
                 1 => Some(confirm),
                 _ => None,
             },
-            Modal::RecoveryKey { .. }
-            | Modal::ResetLock
-            | Modal::RemoveLock
-            | Modal::Help => None,
+            Modal::RecoveryKey { .. } | Modal::ResetLock | Modal::RemoveLock | Modal::Help => None,
             Modal::Location { lat, lon } | Modal::TagLocation { lat, lon, .. } => match index {
                 0 => Some(lat),
                 1 => Some(lon),
@@ -1759,7 +1756,11 @@ impl Modal {
                 _ => "",
             },
             Modal::PlaceSearch { .. } => {
-                if index == 0 { "Search" } else { "" }
+                if index == 0 {
+                    "Search"
+                } else {
+                    ""
+                }
             }
             Modal::TagLocation { .. } => match index {
                 0 => "Latitude",
@@ -1782,14 +1783,16 @@ impl Modal {
             },
             Modal::Unlock { recovery, .. } => {
                 if index == 0 {
-                    if *recovery { "Recovery key" } else { "Passphrase" }
+                    if *recovery {
+                        "Recovery key"
+                    } else {
+                        "Passphrase"
+                    }
                 } else {
                     ""
                 }
             }
-            Modal::RecoveryKey { .. }
-            | Modal::ResetLock
-            | Modal::RemoveLock => "",
+            Modal::RecoveryKey { .. } | Modal::ResetLock | Modal::RemoveLock => "",
             Modal::ChangePassphrase { .. } => match index {
                 0 => "New passphrase",
                 1 => "Confirm passphrase",
@@ -1876,9 +1879,7 @@ impl FlowlistApp {
     /// The projects that match what is typed in the sheet's Project field.
     pub(super) fn email_project_choices(&self) -> Vec<(String, String)> {
         let needle = match self.modal.as_ref() {
-            Some(Modal::EmailImport { project, .. }) => {
-                project.text().trim().to_lowercase()
-            }
+            Some(Modal::EmailImport { project, .. }) => project.text().trim().to_lowercase(),
             _ => return Vec::new(),
         };
         let db = self.store.db();
@@ -1918,10 +1919,7 @@ impl FlowlistApp {
 
     /// The floating project search for the email sheet: a backdrop, a search
     /// field and the filtered project paths.
-    pub(super) fn render_email_project_menu(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    pub(super) fn render_email_project_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
         let anchor = self.email_menu_anchor.get()?;
         let project = match self.modal.as_ref()? {
@@ -1992,7 +1990,10 @@ impl FlowlistApp {
             .bg(theme.raised)
             .shadow_lg()
             .occlude()
-            .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.stop_propagation()))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|_, _, _, cx| cx.stop_propagation()),
+            )
             .child(list);
         Some(
             div()
@@ -2042,7 +2043,13 @@ impl FlowlistApp {
         let width = modal.width();
         let field_count = modal.field_count();
         let confirm_label = modal.confirm_label();
-        let confirm_blocked = matches!(modal, Modal::RecoveryKey { acknowledged: false, .. });
+        let confirm_blocked = matches!(
+            modal,
+            Modal::RecoveryKey {
+                acknowledged: false,
+                ..
+            }
+        );
         let is_help = matches!(modal, Modal::Help);
         let is_perspective = matches!(modal, Modal::Perspective { .. });
         let is_icon_picker = matches!(modal, Modal::IconPicker { .. });
@@ -2062,9 +2069,7 @@ impl FlowlistApp {
                 | Modal::RemoveLock
         );
         let modal_icon = match modal {
-            Modal::LockSetup { .. } | Modal::VaultSetup { .. } => {
-                Some((Icon::Lock, theme.accent))
-            }
+            Modal::LockSetup { .. } | Modal::VaultSetup { .. } => Some((Icon::Lock, theme.accent)),
             Modal::Unlock { .. } => Some((Icon::LockOpen, theme.accent)),
             Modal::RecoveryKey { .. } => None,
             Modal::ChangePassphrase { .. } => Some((Icon::Key, theme.accent)),
@@ -2263,9 +2268,7 @@ impl FlowlistApp {
                         )
                         .child(
                             div()
-                                .on_children_prepainted(
-                                    self.theme_probe("email-title".to_string()),
-                                )
+                                .on_children_prepainted(self.theme_probe("email-title".to_string()))
                                 .id("email-title")
                                 .cursor_text()
                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -2409,23 +2412,23 @@ impl FlowlistApp {
                                                     project,
                                                     "Inbox",
                                                     project_focused,
-                                                    cx.listener(|this, hit: &widgets::TextHit, _, cx| {
-                                                        this.set_modal_cursor(
-                                                            2,
-                                                            hit.index,
-                                                            hit.extend,
-                                                            hit.click_count,
-                                                            cx,
-                                                        );
-                                                    }),
+                                                    cx.listener(
+                                                        |this, hit: &widgets::TextHit, _, cx| {
+                                                            this.set_modal_cursor(
+                                                                2,
+                                                                hit.index,
+                                                                hit.extend,
+                                                                hit.click_count,
+                                                                cx,
+                                                            );
+                                                        },
+                                                    ),
                                                 ))
                                                 .child(
                                                     div()
-                                                        .on_children_prepainted(
-                                                            self.theme_probe(
-                                                                "email-project-menu".to_string(),
-                                                            ),
-                                                        )
+                                                        .on_children_prepainted(self.theme_probe(
+                                                            "email-project-menu".to_string(),
+                                                        ))
                                                         .id("email-project-menu")
                                                         .absolute()
                                                         .right(px(6.))
@@ -2450,8 +2453,14 @@ impl FlowlistApp {
                                                                 .borrow()
                                                                 .get("email-project")
                                                                 .map(|[x, y, w, h]| gpui::Bounds {
-                                                                    origin: gpui::point(px(*x), px(*y)),
-                                                                    size: gpui::size(px(*w), px(*h)),
+                                                                    origin: gpui::point(
+                                                                        px(*x),
+                                                                        px(*y),
+                                                                    ),
+                                                                    size: gpui::size(
+                                                                        px(*w),
+                                                                        px(*h),
+                                                                    ),
                                                                 });
                                                             let mut open = false;
                                                             if let Some(Modal::EmailImport {
@@ -2467,15 +2476,19 @@ impl FlowlistApp {
                                                                     *project_backup =
                                                                         project.text().to_string();
                                                                     project.select_all();
-                                                                    if let Some(Modal::EmailImport {
-                                                                        project_highlight,
-                                                                        ..
-                                                                    }) = &mut this.modal
+                                                                    if let Some(
+                                                                        Modal::EmailImport {
+                                                                            project_highlight,
+                                                                            ..
+                                                                        },
+                                                                    ) = &mut this.modal
                                                                     {
                                                                         *project_highlight = 0;
                                                                     }
                                                                 } else {
-                                                                    project.set(project_backup.clone());
+                                                                    project.set(
+                                                                        project_backup.clone(),
+                                                                    );
                                                                 }
                                                             }
                                                             this.email_menu_anchor.set(if open {
@@ -2520,23 +2533,23 @@ impl FlowlistApp {
                                                     due,
                                                     "tomorrow, friday 9am",
                                                     due_focused,
-                                                    cx.listener(|this, hit: &widgets::TextHit, _, cx| {
-                                                        this.set_modal_cursor(
-                                                            3,
-                                                            hit.index,
-                                                            hit.extend,
-                                                            hit.click_count,
-                                                            cx,
-                                                        );
-                                                    }),
+                                                    cx.listener(
+                                                        |this, hit: &widgets::TextHit, _, cx| {
+                                                            this.set_modal_cursor(
+                                                                3,
+                                                                hit.index,
+                                                                hit.extend,
+                                                                hit.click_count,
+                                                                cx,
+                                                            );
+                                                        },
+                                                    ),
                                                 ))
                                                 .child(
                                                     div()
-                                                        .on_children_prepainted(
-                                                            self.theme_probe(
-                                                                "email-due-menu".to_string(),
-                                                            ),
-                                                        )
+                                                        .on_children_prepainted(self.theme_probe(
+                                                            "email-due-menu".to_string(),
+                                                        ))
                                                         .id("email-due-menu")
                                                         .absolute()
                                                         .right(px(6.))
@@ -2560,19 +2573,18 @@ impl FlowlistApp {
                                                                 return;
                                                             }
                                                             let boxes = this.theme_boxes.borrow();
-                                                            let field =
-                                                                boxes.get("email-due").map(
-                                                                    |[x, y, w, h]| gpui::Bounds {
-                                                                        origin: gpui::point(
-                                                                            px(*x),
-                                                                            px(*y),
-                                                                        ),
-                                                                        size: gpui::size(
-                                                                            px(*w),
-                                                                            px(*h),
-                                                                        ),
-                                                                    },
-                                                                );
+                                                            let field = boxes.get("email-due").map(
+                                                                |[x, y, w, h]| gpui::Bounds {
+                                                                    origin: gpui::point(
+                                                                        px(*x),
+                                                                        px(*y),
+                                                                    ),
+                                                                    size: gpui::size(
+                                                                        px(*w),
+                                                                        px(*h),
+                                                                    ),
+                                                                },
+                                                            );
                                                             let caret = boxes
                                                                 .get("email-due-menu")
                                                                 .map(|[x, _, w, _]| x + w / 2.0);
@@ -2696,10 +2708,7 @@ impl FlowlistApp {
                             .gap_1()
                             .child(field_label(
                                 theme,
-                                &format!(
-                                    "Attachments ({})",
-                                    email.attachments.len()
-                                ),
+                                &format!("Attachments ({})", email.attachments.len()),
                             ))
                             .child(files),
                     );
@@ -2976,16 +2985,13 @@ impl FlowlistApp {
                                 .child(name.clone()),
                         )
                         .child(div().text_xs().text_color(theme.text_faint).child(detail))
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.text_faint)
-                                .child(if completed == 0 {
-                                    "No completed tasks will be removed.".to_string()
-                                } else {
-                                    format!("{completed} completed tasks will move to Trash too.")
-                                }),
-                        ),
+                        .child(div().text_xs().text_color(theme.text_faint).child(
+                            if completed == 0 {
+                                "No completed tasks will be removed.".to_string()
+                            } else {
+                                format!("{completed} completed tasks will move to Trash too.")
+                            },
+                        )),
                 );
             }
             if let Modal::DeleteTask {
@@ -3171,12 +3177,7 @@ impl FlowlistApp {
                         .flex()
                         .items_start()
                         .gap_2()
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(theme.warning)
-                                .child("•"),
-                        )
+                        .child(div().text_sm().text_color(theme.warning).child("•"))
                         .child(
                             div()
                                 .flex_1()
@@ -3373,9 +3374,7 @@ impl FlowlistApp {
                 );
                 body = body.child(
                     div()
-                        .on_children_prepainted(
-                            self.view_probe("recovery-ack".to_string()),
-                        )
+                        .on_children_prepainted(self.view_probe("recovery-ack".to_string()))
                         .id("recovery-ack")
                         .flex()
                         .items_center()
@@ -3389,9 +3388,7 @@ impl FlowlistApp {
                                 .child("I’ve saved this recovery key"),
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(Modal::RecoveryKey { acknowledged, .. }) =
-                                &mut this.modal
-                            {
+                            if let Some(Modal::RecoveryKey { acknowledged, .. }) = &mut this.modal {
                                 *acknowledged = !*acknowledged;
                             }
                             cx.notify();
@@ -3486,31 +3483,26 @@ impl FlowlistApp {
                                     .cursor_pointer()
                                     .w_full()
                                     .when(quick_busy, |this| this.opacity(0.6))
-                                    .child(
-                                        div()
-                                            .w_full()
-                                            .child(widgets::sheet_button(
-                                                theme,
-                                                button_label,
-                                                false,
-                                            )),
-                                    )
+                                    .child(div().w_full().child(widgets::sheet_button(
+                                        theme,
+                                        button_label,
+                                        false,
+                                    )))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.start_quick_unlock(cx);
                                     })),
                             )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.text_faint)
-                                    .child(hint),
-                            ),
+                            .child(div().text_xs().text_color(theme.text_faint).child(hint)),
                     );
                 }
                 let mut links = div().flex().items_center().justify_between().gap_2();
                 links = links.child(
                     div()
-                        .id(if recovery { "unlock-passphrase-link" } else { "unlock-recovery-link" })
+                        .id(if recovery {
+                            "unlock-passphrase-link"
+                        } else {
+                            "unlock-recovery-link"
+                        })
                         .text_xs()
                         .text_color(theme.accent)
                         .cursor_pointer()
@@ -3520,8 +3512,9 @@ impl FlowlistApp {
                             "Forgot passphrase? Use recovery key"
                         })
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(Modal::Unlock { input, recovery, .. }) =
-                                &mut this.modal
+                            if let Some(Modal::Unlock {
+                                input, recovery, ..
+                            }) = &mut this.modal
                             {
                                 *recovery = !*recovery;
                                 input.clear();
@@ -3709,9 +3702,7 @@ impl FlowlistApp {
             .border_1()
             .border_color(theme.border)
             .bg(if is_settings { theme.bg } else { theme.raised })
-            .when(is_email, |this| {
-                this.border_color(theme.text.opacity(0.14))
-            })
+            .when(is_email, |this| this.border_color(theme.text.opacity(0.14)))
             .shadow(vec![
                 gpui::BoxShadow {
                     color: gpui::hsla(0., 0., 0., shadow_alpha),
@@ -3796,12 +3787,7 @@ impl FlowlistApp {
         };
 
         if !is_help {
-            let mut footer = div()
-                .flex()
-                .items_center()
-                .justify_end()
-                .gap_2()
-                .pt_1();
+            let mut footer = div().flex().items_center().justify_end().gap_2().pt_1();
             if is_email {
                 footer = footer
                     .mt(px(4.))
@@ -4164,9 +4150,7 @@ impl FlowlistApp {
 
     fn render_modal_field(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
         let placeholder = match self.modal.as_ref() {
-            Some(Modal::Heading { .. }) if index == 0 => {
-                "e.g. Q1 Tasks or Design Specs"
-            }
+            Some(Modal::Heading { .. }) if index == 0 => "e.g. Q1 Tasks or Design Specs",
             _ => "",
         };
         self.render_modal_field_with(index, placeholder, false, None, cx)
@@ -4293,12 +4277,11 @@ impl FlowlistApp {
                         ))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
-                            this.modal_secret_reveal =
-                                if this.modal_secret_reveal == Some(index) {
-                                    None
-                                } else {
-                                    Some(index)
-                                };
+                            this.modal_secret_reveal = if this.modal_secret_reveal == Some(index) {
+                                None
+                            } else {
+                                Some(index)
+                            };
                             cx.notify();
                         })),
                 )
@@ -5618,9 +5601,7 @@ impl FlowlistApp {
                         .absolute()
                         .left(px(x))
                         .top(px(y))
-                        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
-                            cx.stop_propagation()
-                        })
+                        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .child(menu),
                 )
                 .into_any_element(),
@@ -5936,9 +5917,7 @@ impl FlowlistApp {
                         .absolute()
                         .left(px(x))
                         .top(px(y))
-                        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
-                            cx.stop_propagation()
-                        })
+                        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .child(menu),
                 )
                 .into_any_element(),
@@ -9120,7 +9099,10 @@ impl FlowlistApp {
             .pr_3()
             .border_r_1()
             .border_color(theme.border_soft);
-        for item in SettingsSection::ALL.into_iter().filter(|item| item.available()) {
+        for item in SettingsSection::ALL
+            .into_iter()
+            .filter(|item| item.available())
+        {
             rail = rail.child(self.settings_nav_row(item, section, cx));
         }
         let content = match section {
@@ -9417,8 +9399,8 @@ impl FlowlistApp {
                     this.set_opacity(target, v, cx);
                 }),
             )
-            .on_mouse_move(cx.listener(
-                move |this, event: &gpui::MouseMoveEvent, _, cx| {
+            .on_mouse_move(
+                cx.listener(move |this, event: &gpui::MouseMoveEvent, _, cx| {
                     if event.pressed_button != Some(gpui::MouseButton::Left) {
                         return;
                     }
@@ -9428,8 +9410,8 @@ impl FlowlistApp {
                     let x = f32::from(event.position.x - bounds.origin.x);
                     let v = (x / f32::from(bounds.size.width)).clamp(0.0, 1.0);
                     this.set_opacity(target, v, cx);
-                },
-            ));
+                }),
+            );
         div()
             .flex()
             .items_center()
@@ -9639,8 +9621,7 @@ impl FlowlistApp {
             .map(PathBuf::from)
             .filter(|path| path.is_dir())
             .unwrap_or_else(|| self.store.paths().root.clone());
-        let picked =
-            cx.prompt_for_new_path(&directory, Some("Flowlist Recovery Key.txt"));
+        let picked = cx.prompt_for_new_path(&directory, Some("Flowlist Recovery Key.txt"));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(path))) = picked.await else {
                 return;
@@ -9864,65 +9845,144 @@ impl FlowlistApp {
                         ),
                 )
                 .child(grid)
-                .child(div().text_xs().text_color(theme.text_faint).child(platform_keys(
-                    &format!(
-                        "{} · {} · ⌘T light/dark · ⇧⌘T next family",
-                        selected.hint(),
-                        appearance.label()
-                    ),
-                ))),
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.text_faint)
+                        .child(platform_keys(&format!(
+                            "{} · {} · ⌘T light/dark · ⇧⌘T next family",
+                            selected.hint(),
+                            appearance.label()
+                        ))),
+                ),
         );
 
+        let effective_palette = app_icon::resolve_palette(
+            self.app_icon_color,
+            selected.slug(),
+            appearance == Appearance::Dark,
+        );
+        let auto_palette =
+            app_icon::palette_for_theme(selected.slug(), appearance == Appearance::Dark);
+        let swatch_shape = self.app_icon;
+        let color_caption = if self.app_icon_color == AppIconColor::Theme {
+            format!("Following {} · {}", selected.label(), appearance.label())
+        } else {
+            format!("Manual · {}", self.app_icon_color.label())
+        };
         let icon_card = self.settings_card(
             "Dock icon",
-            Some("Dock and app-switcher icon."),
+            Some("Dock and app-switcher icon. Follow theme matches the active palette and light/dark appearance."),
             div()
                 .flex()
-                .flex_wrap()
+                .flex_col()
                 .gap_2()
-                .children(AppIcon::ALL.into_iter().map(|icon| {
-                    let selected = self.app_icon == icon;
+                .child(div().text_xs().text_color(theme.text_faint).child("SHAPE"))
+                .child(
                     div()
-                        .id(gpui::ElementId::Name(
-                            format!("dock-icon-{}", icon.slug()).into(),
-                        ))
                         .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap_1()
-                        .w(px(64.))
-                        .cursor_pointer()
-                        .hover(|style| style.opacity(0.9))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.app_icon = icon;
-                            app_icon::apply(icon);
-                            this.save_session();
-                            this.toast = Some(format!("{} Dock icon", icon.label()));
-                            cx.notify();
-                        }))
-                        .child(
+                        .flex_wrap()
+                        .gap_2()
+                        .children(AppIcon::ALL.into_iter().map(|icon| {
+                            let is_selected = self.app_icon == icon;
                             div()
-                                .size(px(40.))
-                                .rounded_md()
-                                .border_2()
-                                .border_color(if selected {
-                                    theme.accent
-                                } else {
-                                    theme.border_soft
-                                })
-                                .child(gpui::img(app_icon_image(icon)).size(px(40.))),
-                        )
-                        .child(
+                                .id(gpui::ElementId::Name(
+                                    format!("dock-icon-{}", icon.slug()).into(),
+                                ))
+                                .flex()
+                                .flex_col()
+                                .items_center()
+                                .gap_1()
+                                .w(px(68.))
+                                .cursor_pointer()
+                                .hover(|style| style.opacity(0.9))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.app_icon = icon;
+                                    this.save_session();
+                                    this.toast = Some(format!("{} Dock icon", icon.label()));
+                                    cx.notify();
+                                }))
+                                .child(
+                                    div()
+                                        .size(px(40.))
+                                        .rounded_md()
+                                        .border_2()
+                                        .border_color(if is_selected {
+                                            theme.accent
+                                        } else {
+                                            theme.border_soft
+                                        })
+                                        .child(
+                                            gpui::img(dock_icon_image(icon, effective_palette))
+                                                .size(px(40.)),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(if is_selected {
+                                            theme.text
+                                        } else {
+                                            theme.text_faint
+                                        })
+                                        .child(icon.label()),
+                                )
+                        })),
+                )
+                .child(div().text_xs().text_color(theme.text_faint).child("COLOUR"))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .children(AppIconColor::ALL.into_iter().map(|color| {
+                            let is_selected = self.app_icon_color == color;
+                            let palette = color.tone().unwrap_or(auto_palette);
                             div()
-                                .text_xs()
-                                .text_color(if selected {
-                                    theme.text
-                                } else {
-                                    theme.text_faint
-                                })
-                                .child(icon.label()),
-                        )
-                })),
+                                .id(gpui::ElementId::Name(
+                                    format!("dock-icon-color-{}", color.slug()).into(),
+                                ))
+                                .flex()
+                                .flex_col()
+                                .items_center()
+                                .gap_1()
+                                .w(px(62.))
+                                .cursor_pointer()
+                                .hover(|style| style.opacity(0.9))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.app_icon_color = color;
+                                    this.save_session();
+                                    this.toast = Some(format!("{} Dock icon colour", color.label()));
+                                    cx.notify();
+                                }))
+                                .child(
+                                    div()
+                                        .size(px(32.))
+                                        .rounded_md()
+                                        .border_2()
+                                        .border_color(if is_selected {
+                                            theme.accent
+                                        } else {
+                                            theme.border_soft
+                                        })
+                                        .child(
+                                            gpui::img(dock_icon_image(swatch_shape, palette))
+                                                .size(px(32.)),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(if is_selected {
+                                            theme.text
+                                        } else {
+                                            theme.text_faint
+                                        })
+                                        .child(color.label()),
+                                )
+                        })),
+                )
+                .child(div().text_xs().text_color(theme.text_faint).child(color_caption)),
         );
 
         // Language applies immediately (unlike the theme preview) because
@@ -10466,12 +10526,15 @@ impl FlowlistApp {
             .items_center()
             .justify_between()
             .gap_3()
-            .child(div().flex_1().text_sm().child("Use one layout for every view"))
             .child(
                 div()
-                    .on_children_prepainted(
-                        self.theme_probe("shared-layout-toggle".to_string()),
-                    )
+                    .flex_1()
+                    .text_sm()
+                    .child("Use one layout for every view"),
+            )
+            .child(
+                div()
+                    .on_children_prepainted(self.theme_probe("shared-layout-toggle".to_string()))
                     .id("shared-layout-toggle")
                     .child(widgets::switch(theme, shared_layout))
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -10572,34 +10635,30 @@ impl FlowlistApp {
         let toolbar_card = self.settings_card(
             "Toolbar",
             Some("Small titles under header icons."),
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(div().flex_1().text_sm().child("Show button titles"))
-                        .child(
-                            div()
-                                .on_children_prepainted(
-                                    self.theme_probe("toolbar-labels-toggle".to_string()),
-                                )
-                                .id("toolbar-labels-toggle")
-                                .child(widgets::switch(theme, toolbar_labels))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    if let Some(Modal::Settings { toolbar_labels, .. }) =
-                                        &mut this.modal
-                                    {
-                                        *toolbar_labels = !*toolbar_labels;
-                                    }
-                                    cx.notify();
-                                })),
-                        ),
-                ),
+            div().flex().flex_col().gap_2().child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(div().flex_1().text_sm().child("Show button titles"))
+                    .child(
+                        div()
+                            .on_children_prepainted(
+                                self.theme_probe("toolbar-labels-toggle".to_string()),
+                            )
+                            .id("toolbar-labels-toggle")
+                            .child(widgets::switch(theme, toolbar_labels))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(Modal::Settings { toolbar_labels, .. }) =
+                                    &mut this.modal
+                                {
+                                    *toolbar_labels = !*toolbar_labels;
+                                }
+                                cx.notify();
+                            })),
+                    ),
+            ),
         );
         div()
             .flex()
@@ -12536,7 +12595,8 @@ impl FlowlistApp {
                                 .id("notes-colors-toggle")
                                 .child(widgets::switch(theme, notes_colors))
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    if let Some(Modal::Settings { notes_colors, .. }) = &mut this.modal
+                                    if let Some(Modal::Settings { notes_colors, .. }) =
+                                        &mut this.modal
                                     {
                                         *notes_colors = !*notes_colors;
                                     }
@@ -12630,9 +12690,7 @@ impl FlowlistApp {
                 )
                 .child(
                     div()
-                        .on_children_prepainted(
-                            self.theme_probe("auto-archive-toggle".to_string()),
-                        )
+                        .on_children_prepainted(self.theme_probe("auto-archive-toggle".to_string()))
                         .id("auto-archive-toggle")
                         .child(widgets::switch(theme, auto_archive))
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -12740,19 +12798,21 @@ impl FlowlistApp {
                 this.modal_focus = 1;
                 cx.notify();
             }));
-        body = body.child(div().flex().items_center().child(
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .p(px(3.))
-                .rounded_full()
-                .border_1()
-                .border_color(theme.border_soft)
-                .bg(theme.hover)
-                .child(general_tab)
-                .child(geotag_tab),
-        ));
+        body = body.child(
+            div().flex().items_center().child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .p(px(3.))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(theme.border_soft)
+                    .bg(theme.hover)
+                    .child(general_tab)
+                    .child(geotag_tab),
+            ),
+        );
         body = body.child(self.render_modal_field_with(
             0,
             "e.g., Favorite Coffee Shop",
@@ -12767,12 +12827,7 @@ impl FlowlistApp {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.text_faint)
-                            .child("Place"),
-                    )
+                    .child(div().text_xs().text_color(theme.text_faint).child("Place"))
                     .child(widgets::dialog_text_field_with_cursor(
                         theme,
                         query,
@@ -12820,7 +12875,12 @@ impl FlowlistApp {
                                 .flex()
                                 .flex_col()
                                 .gap_1()
-                                .child(div().text_sm().text_color(theme.text).child(place.name.clone()))
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .text_color(theme.text)
+                                        .child(place.name.clone()),
+                                )
                                 .child(
                                     div()
                                         .text_xs()
@@ -12865,10 +12925,7 @@ impl FlowlistApp {
                             .child(div().text_sm().text_color(theme.text).child(name))
                             .when(!subtitle.is_empty(), |this| {
                                 this.child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.text_faint)
-                                        .child(subtitle),
+                                    div().text_xs().text_color(theme.text_faint).child(subtitle),
                                 )
                             })
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -12903,32 +12960,38 @@ impl FlowlistApp {
             return div().into_any_element();
         };
         let focused = self.modal_focus == 0;
-        let mut body = div().flex().flex_col().gap_2().child(
-            widgets::dialog_text_field_with_cursor(
-                theme,
-                query,
-                "City, address or place",
-                focused,
-                Some(Icon::Nearby),
-                cx.listener(|this, hit: &widgets::TextHit, _, cx| {
-                    this.set_modal_cursor(0, hit.index, hit.extend, hit.click_count, cx)
-                }),
-            ),
-        );
+        let mut body =
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(widgets::dialog_text_field_with_cursor(
+                    theme,
+                    query,
+                    "City, address or place",
+                    focused,
+                    Some(Icon::Nearby),
+                    cx.listener(|this, hit: &widgets::TextHit, _, cx| {
+                        this.set_modal_cursor(0, hit.index, hit.extend, hit.click_count, cx)
+                    }),
+                ));
         body = body.child(
             div()
                 .flex()
                 .items_center()
                 .gap_1()
                 .child(icons::icon(Icon::Info, 12.0, theme.text_faint))
-                .child(div().text_xs().text_color(theme.text_faint).child(
-                    if *loading {
-                        "Searching…".to_string()
-                    } else {
-                        "Press Enter to search. Flowlist never reads your device location."
-                            .to_string()
-                    },
-                )),
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.text_faint)
+                        .child(if *loading {
+                            "Searching…".to_string()
+                        } else {
+                            "Press Enter to search. Flowlist never reads your device location."
+                                .to_string()
+                        }),
+                ),
         );
 
         let db = self.store.db();
@@ -13003,7 +13066,12 @@ impl FlowlistApp {
                         .rounded_md()
                         .when(active, |this| this.bg(theme.selection))
                         .cursor_pointer()
-                        .child(div().text_sm().text_color(theme.text).child(result.name.clone()))
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(theme.text)
+                                .child(result.name.clone()),
+                        )
                         .when(!result.subtitle.is_empty(), |this| {
                             this.child(
                                 div()
@@ -13078,10 +13146,7 @@ impl FlowlistApp {
                 api_key,
                 ..
             }) => (*map_provider, api_key.text().to_string()),
-            _ => (
-                self.store.db().settings.nearby_map_provider,
-                String::new(),
-            ),
+            _ => (self.store.db().settings.nearby_map_provider, String::new()),
         };
         let open = self.settings_provider_menu_open;
         let provider_row = div()
@@ -13092,9 +13157,7 @@ impl FlowlistApp {
             .child(div().flex_1().text_sm().child("Provider"))
             .child(
                 div()
-                    .on_children_prepainted(
-                        self.theme_probe("settings-map-provider".to_string()),
-                    )
+                    .on_children_prepainted(self.theme_probe("settings-map-provider".to_string()))
                     .child(
                         div()
                             .id("settings-map-provider")
@@ -13122,12 +13185,7 @@ impl FlowlistApp {
                             })),
                     ),
             );
-        let mut map_body = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .w_full()
-            .child(provider_row);
+        let mut map_body = div().flex().flex_col().gap_2().w_full().child(provider_row);
         if provider.requires_key() {
             let stored = self.nearby_key_present.contains(&provider);
             let busy = self.nearby_key_busy(provider);
@@ -13145,25 +13203,19 @@ impl FlowlistApp {
             };
             let save_button: AnyElement = if working {
                 div()
-                    .on_children_prepainted(
-                        self.theme_probe("settings-map-save-key".to_string()),
-                    )
+                    .on_children_prepainted(self.theme_probe("settings-map-save-key".to_string()))
                     .id("settings-map-save-key")
                     .opacity(0.6)
                     .child(widgets::button(theme, save_label, true))
                     .into_any_element()
             } else {
                 div()
-                    .on_children_prepainted(
-                        self.theme_probe("settings-map-save-key".to_string()),
-                    )
+                    .on_children_prepainted(self.theme_probe("settings-map-save-key".to_string()))
                     .id("settings-map-save-key")
                     .cursor_pointer()
                     .when(!has_input, |this| this.opacity(0.65))
                     .child(widgets::button(theme, "Save key", true))
-                    .on_click(
-                        cx.listener(|this, _, _, cx| this.start_save_nearby_key(false, cx)),
-                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.start_save_nearby_key(false, cx)))
                     .into_any_element()
             };
             map_body = map_body
@@ -13443,10 +13495,17 @@ impl FlowlistApp {
                     parts.push(format!(
                         "{} completed {}",
                         plan.tasks.len(),
-                        if plan.tasks.len() == 1 { "task" } else { "tasks" }
+                        if plan.tasks.len() == 1 {
+                            "task"
+                        } else {
+                            "tasks"
+                        }
                     ));
                 }
-                format!("{} would move to the compacted archive now.", parts.join(" and "))
+                format!(
+                    "{} would move to the compacted archive now.",
+                    parts.join(" and ")
+                )
             };
             let mut status_row = div().flex().items_center().gap_2().child(
                 div()
@@ -13678,12 +13737,10 @@ impl FlowlistApp {
                     .text_color(theme.text_dim)
                     .child("No locked folders or projects."),
             );
-            vault_body = vault_body.child(
-                div()
-                    .text_xs()
-                    .text_color(theme.text_faint)
-                    .child("Set up a passphrase here, or right-click a folder or project → Lock…."),
-            );
+            vault_body =
+                vault_body.child(div().text_xs().text_color(theme.text_faint).child(
+                    "Set up a passphrase here, or right-click a folder or project → Lock….",
+                ));
             vault_body = vault_body.child(
                 div()
                     .on_children_prepainted(self.theme_probe("privacy-setup-vault".to_string()))
@@ -13695,7 +13752,11 @@ impl FlowlistApp {
                     })),
             );
         } else {
-            let status_color = if unlocked { theme.accent } else { theme.text_dim };
+            let status_color = if unlocked {
+                theme.accent
+            } else {
+                theme.text_dim
+            };
             vault_body = vault_body.child(
                 div()
                     .flex()
@@ -13726,7 +13787,9 @@ impl FlowlistApp {
                     .child({
                         if unlocked {
                             div()
-                                .on_children_prepainted(self.theme_probe("privacy-lock-now".to_string()))
+                                .on_children_prepainted(
+                                    self.theme_probe("privacy-lock-now".to_string()),
+                                )
                                 .id("privacy-lock-now")
                                 .cursor_pointer()
                                 .child(widgets::button(theme, "Lock now", false))
@@ -13741,7 +13804,9 @@ impl FlowlistApp {
                                 }))
                         } else {
                             div()
-                                .on_children_prepainted(self.theme_probe("privacy-unlock".to_string()))
+                                .on_children_prepainted(
+                                    self.theme_probe("privacy-unlock".to_string()),
+                                )
                                 .id("privacy-unlock")
                                 .cursor_pointer()
                                 .child(widgets::button(theme, "Unlock…", true))
@@ -13773,8 +13838,10 @@ impl FlowlistApp {
                     )
                     .child(
                         div()
-                            .on_children_prepainted(self.theme_probe("privacy-quick-unlock".to_string()))
-                                .id("privacy-quick-unlock")
+                            .on_children_prepainted(
+                                self.theme_probe("privacy-quick-unlock".to_string()),
+                            )
+                            .id("privacy-quick-unlock")
                             .cursor_pointer()
                             .child(widgets::switch(theme, quick_unlock))
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -13792,14 +13859,16 @@ impl FlowlistApp {
                     ),
             );
             vault_body = vault_body
-                .child(div()
-                    .text_xs()
-                    .text_color(theme.text_faint)
-                    .child(if unlocked {
-                        "Unlocked in this window. Manage the passphrase and recovery key below."
-                    } else {
-                        "Unlock the vault to change its passphrase, recovery key or lock."
-                    }))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.text_faint)
+                        .child(if unlocked {
+                            "Unlocked in this window. Manage the passphrase and recovery key below."
+                        } else {
+                            "Unlock the vault to change its passphrase, recovery key or lock."
+                        }),
+                )
                 .child(widgets::divider(theme))
                 .child(
                     div()
@@ -13809,7 +13878,9 @@ impl FlowlistApp {
                         .flex_wrap()
                         .child({
                             let mut button = div()
-                                .on_children_prepainted(self.theme_probe("privacy-change-passphrase".to_string()))
+                                .on_children_prepainted(
+                                    self.theme_probe("privacy-change-passphrase".to_string()),
+                                )
                                 .id("privacy-change-passphrase")
                                 .cursor_pointer()
                                 .child(widgets::button(theme, "Change passphrase…", false))
@@ -13831,7 +13902,9 @@ impl FlowlistApp {
                         })
                         .child({
                             let mut button = div()
-                                .on_children_prepainted(self.theme_probe("privacy-new-recovery".to_string()))
+                                .on_children_prepainted(
+                                    self.theme_probe("privacy-new-recovery".to_string()),
+                                )
                                 .id("privacy-new-recovery")
                                 .cursor_pointer()
                                 .child(widgets::button(theme, "New recovery key…", false))
@@ -13870,7 +13943,9 @@ impl FlowlistApp {
                         })
                         .child({
                             let mut button = div()
-                                .on_children_prepainted(self.theme_probe("privacy-remove-lock".to_string()))
+                                .on_children_prepainted(
+                                    self.theme_probe("privacy-remove-lock".to_string()),
+                                )
                                 .id("privacy-remove-lock")
                                 .cursor_pointer()
                                 .child(widgets::button(theme, "Remove lock…", false))
@@ -13982,9 +14057,7 @@ impl FlowlistApp {
                     let healthy = crate::serve::agent::healthy();
                     if installed && healthy {
                         match crate::serve::agent::remove() {
-                            Ok(_) => {
-                                this.toast = Some("Mobile access off".into())
-                            }
+                            Ok(_) => this.toast = Some("Mobile access off".into()),
                             Err(error) => this.toast = Some(error.to_string()),
                         }
                     } else {
@@ -13993,9 +14066,7 @@ impl FlowlistApp {
                         // branch instead of turning the switch off.
                         let mobile = crate::serve::load_mobile(&paths.root);
                         match crate::serve::agent::install(&paths, mobile.port) {
-                            Ok(_) => {
-                                this.toast = Some("Mobile access on".into())
-                            }
+                            Ok(_) => this.toast = Some("Mobile access on".into()),
                             Err(error) => this.toast = Some(error.to_string()),
                         }
                     }
@@ -14171,8 +14242,11 @@ impl FlowlistApp {
                     ),
             );
         }
-        let devices =
-            self.settings_card("Paired phones", Some("Revoking requires a new pairing."), devices);
+        let devices = self.settings_card(
+            "Paired phones",
+            Some("Revoking requires a new pairing."),
+            devices,
+        );
 
         div()
             .flex()
@@ -15010,11 +15084,7 @@ fn field_label(theme: super::theme::Theme, label: &str) -> impl IntoElement {
 
 /// A small file-type badge so PDFs and images are scannable at a glance.
 fn file_badge(theme: super::theme::Theme, name: &str) -> impl IntoElement {
-    let extension = name
-        .rsplit('.')
-        .next()
-        .unwrap_or("")
-        .to_ascii_uppercase();
+    let extension = name.rsplit('.').next().unwrap_or("").to_ascii_uppercase();
     let label: String = if extension.is_empty() {
         "FILE".to_string()
     } else {

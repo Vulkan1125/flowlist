@@ -339,7 +339,10 @@ fn text_headings_carry_counts_and_air() {
     seed(&paths.root);
     let output = run(&paths.root, &["list"]);
     let text = String::from_utf8(output.stdout).unwrap();
-    assert!(text.contains("Website · 1"), "the heading has a count: {text}");
+    assert!(
+        text.contains("Website · 1"),
+        "the heading has a count: {text}"
+    );
     assert!(text.contains("Errands · 1"), "{text}");
     assert!(
         text.contains("\n\nErrands · 1"),

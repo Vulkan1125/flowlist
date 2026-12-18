@@ -366,7 +366,10 @@ impl RuleKind {
     }
 
     pub fn is_group(&self) -> bool {
-        matches!(self, RuleKind::All(_) | RuleKind::Any(_) | RuleKind::None(_))
+        matches!(
+            self,
+            RuleKind::All(_) | RuleKind::Any(_) | RuleKind::None(_)
+        )
     }
 }
 
@@ -479,9 +482,9 @@ impl RuleTemplate {
             | RuleTemplate::TagStatus
             | RuleTemplate::TagsAny
             | RuleTemplate::TagsAll => "TAGS",
-            RuleTemplate::ItemKind
-            | RuleTemplate::Inbox
-            | RuleTemplate::SingleActions => "STRUCTURE",
+            RuleTemplate::ItemKind | RuleTemplate::Inbox | RuleTemplate::SingleActions => {
+                "STRUCTURE"
+            }
             RuleTemplate::ProjectStatus | RuleTemplate::Within => "PROJECTS",
             RuleTemplate::Search => "TEXT",
             RuleTemplate::GroupAll
@@ -502,10 +505,12 @@ impl RuleTemplate {
             RuleTemplate::Availability => RuleKind::Condition(Condition::Availability {
                 value: AvailabilityFilter::Remaining,
             }),
-            RuleTemplate::HasEstimate => RuleKind::Condition(Condition::HasEstimate { value: true }),
-            RuleTemplate::EstimateLessThan => RuleKind::Condition(Condition::EstimateLessThan {
-                minutes: 30,
-            }),
+            RuleTemplate::HasEstimate => {
+                RuleKind::Condition(Condition::HasEstimate { value: true })
+            }
+            RuleTemplate::EstimateLessThan => {
+                RuleKind::Condition(Condition::EstimateLessThan { minutes: 30 })
+            }
             RuleTemplate::EstimateGreaterThan => {
                 RuleKind::Condition(Condition::EstimateGreaterThan { minutes: 30 })
             }
@@ -546,9 +551,7 @@ impl RuleTemplate {
                 value: ItemKindFilter::NotProjectOrGroup,
             }),
             RuleTemplate::Inbox => RuleKind::Condition(Condition::InInbox),
-            RuleTemplate::SingleActions => {
-                RuleKind::Condition(Condition::InSingleActionsList)
-            }
+            RuleTemplate::SingleActions => RuleKind::Condition(Condition::InSingleActionsList),
             RuleTemplate::ProjectStatus => RuleKind::Condition(Condition::ProjectStatus {
                 value: ProjectStatusFilter::Active,
             }),
@@ -758,15 +761,15 @@ impl RuleNode {
 
     pub fn deep_clone(&self, next_id: &mut u64) -> Self {
         let kind = match &self.kind {
-            RuleKind::All(nodes) => RuleKind::All(
-                nodes.iter().map(|node| node.deep_clone(next_id)).collect(),
-            ),
-            RuleKind::Any(nodes) => RuleKind::Any(
-                nodes.iter().map(|node| node.deep_clone(next_id)).collect(),
-            ),
-            RuleKind::None(nodes) => RuleKind::None(
-                nodes.iter().map(|node| node.deep_clone(next_id)).collect(),
-            ),
+            RuleKind::All(nodes) => {
+                RuleKind::All(nodes.iter().map(|node| node.deep_clone(next_id)).collect())
+            }
+            RuleKind::Any(nodes) => {
+                RuleKind::Any(nodes.iter().map(|node| node.deep_clone(next_id)).collect())
+            }
+            RuleKind::None(nodes) => {
+                RuleKind::None(nodes.iter().map(|node| node.deep_clone(next_id)).collect())
+            }
             RuleKind::Comment => RuleKind::Comment,
             RuleKind::Condition(condition) => RuleKind::Condition(condition.clone()),
         };
@@ -810,8 +813,12 @@ fn condition_text(condition: &Condition) -> (String, String) {
             min_minutes,
             max_minutes,
         } => (
-            min_minutes.map(|value| value.to_string()).unwrap_or_default(),
-            max_minutes.map(|value| value.to_string()).unwrap_or_default(),
+            min_minutes
+                .map(|value| value.to_string())
+                .unwrap_or_default(),
+            max_minutes
+                .map(|value| value.to_string())
+                .unwrap_or_default(),
         ),
         Condition::EstimateLessThan { minutes } | Condition::EstimateGreaterThan { minutes } => {
             (minutes.to_string(), String::new())
@@ -822,8 +829,9 @@ fn condition_text(condition: &Condition) -> (String, String) {
                 from.map(|date| date.to_string()).unwrap_or_default(),
                 to.map(|date| date.to_string()).unwrap_or_default(),
             ),
-            DateRangeFilter::InPast { amount, .. }
-            | DateRangeFilter::InNext { amount, .. } => (amount.to_string(), String::new()),
+            DateRangeFilter::InPast { amount, .. } | DateRangeFilter::InNext { amount, .. } => {
+                (amount.to_string(), String::new())
+            }
             _ => (String::new(), String::new()),
         },
         _ => (String::new(), String::new()),
@@ -1236,7 +1244,10 @@ impl PerspectiveForm {
         let Some(first) = kind(conditions[0]) else {
             return false;
         };
-        if !conditions.iter().all(|condition| kind(condition) == Some(first)) {
+        if !conditions
+            .iter()
+            .all(|condition| kind(condition) == Some(first))
+        {
             return false;
         }
         for condition in conditions {
@@ -1262,10 +1273,8 @@ impl PerspectiveForm {
         }
         let mut grouped: Vec<FilterNode> = Vec::new();
         let mut group = |conditions: Vec<Condition>| {
-            let mut nodes: Vec<FilterNode> = conditions
-                .into_iter()
-                .map(FilterNode::Condition)
-                .collect();
+            let mut nodes: Vec<FilterNode> =
+                conditions.into_iter().map(FilterNode::Condition).collect();
             match nodes.len() {
                 0 => {}
                 1 => grouped.push(nodes.remove(0)),
@@ -1276,7 +1285,9 @@ impl PerspectiveForm {
             self.dues
                 .iter()
                 .map(|choice| Condition::Due {
-                    window: choice.window().expect("stored choices always have a window"),
+                    window: choice
+                        .window()
+                        .expect("stored choices always have a window"),
                 })
                 .collect(),
         );
@@ -1294,7 +1305,9 @@ impl PerspectiveForm {
             self.defers
                 .iter()
                 .map(|choice| Condition::Deferred {
-                    window: choice.window().expect("stored choices always have a window"),
+                    window: choice
+                        .window()
+                        .expect("stored choices always have a window"),
                 })
                 .collect(),
         );
@@ -1691,8 +1704,11 @@ fn find_rule_mut(node: &mut RuleNode, id: u64) -> Option<&mut RuleNode> {
     if node.id == id {
         return Some(node);
     }
-    node.children_mut()
-        .and_then(|children| children.iter_mut().find_map(|child| find_rule_mut(child, id)))
+    node.children_mut().and_then(|children| {
+        children
+            .iter_mut()
+            .find_map(|child| find_rule_mut(child, id))
+    })
 }
 
 fn remove_rule(node: &mut RuleNode, id: u64) -> bool {
@@ -1788,12 +1804,8 @@ pub fn condition_summary(db: &Db, condition: &Condition) -> String {
         Condition::Planned { window } => format!("Planned date is {}", window_label(*window)),
         Condition::HasRepeat { value: true } => "Is repeating".to_string(),
         Condition::HasRepeat { value: false } => "Is not repeating".to_string(),
-        Condition::FullscreenReminder { value: true } => {
-            "Has a full-screen reminder".to_string()
-        }
-        Condition::FullscreenReminder { value: false } => {
-            "Has no full-screen reminder".to_string()
-        }
+        Condition::FullscreenReminder { value: true } => "Has a full-screen reminder".to_string(),
+        Condition::FullscreenReminder { value: false } => "Has no full-screen reminder".to_string(),
         Condition::Estimate {
             min_minutes,
             max_minutes,
@@ -1829,7 +1841,11 @@ pub fn condition_summary(db: &Db, condition: &Condition) -> String {
             include_children,
         } => {
             let names = tag_names(db, ids);
-            let suffix = if *include_children { " (or child tags)" } else { "" };
+            let suffix = if *include_children {
+                " (or child tags)"
+            } else {
+                ""
+            };
             if names.is_empty() {
                 "Is tagged with any tag".to_string()
             } else {
@@ -1841,7 +1857,11 @@ pub fn condition_summary(db: &Db, condition: &Condition) -> String {
             include_children,
         } => {
             let names = tag_names(db, ids);
-            let suffix = if *include_children { " (or child tags)" } else { "" };
+            let suffix = if *include_children {
+                " (or child tags)"
+            } else {
+                ""
+            };
             if names.is_empty() {
                 "Is tagged with all selected tags".to_string()
             } else {
@@ -1863,7 +1883,10 @@ pub fn condition_summary(db: &Db, condition: &Condition) -> String {
                 } else {
                     ""
                 };
-                format!("Is contained within folder “{}”{suffix}", db.folder_path(id))
+                format!(
+                    "Is contained within folder “{}”{suffix}",
+                    db.folder_path(id)
+                )
             }
             (None, None) => "Is contained within any project or folder".to_string(),
         },
@@ -2012,9 +2035,9 @@ mod tests {
     fn conditions(filter: &FilterNode) -> Vec<Condition> {
         fn walk(node: &FilterNode, out: &mut Vec<Condition>) {
             match node {
-                FilterNode::All(nodes)
-                | FilterNode::Any(nodes)
-                | FilterNode::None(nodes) => nodes.iter().for_each(|node| walk(node, out)),
+                FilterNode::All(nodes) | FilterNode::Any(nodes) | FilterNode::None(nodes) => {
+                    nodes.iter().for_each(|node| walk(node, out))
+                }
                 FilterNode::Not(inner) | FilterNode::Disabled(inner) => walk(inner, out),
                 FilterNode::Condition(condition) => out.push(condition.clone()),
                 FilterNode::Comment(_) => {}

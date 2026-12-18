@@ -82,7 +82,14 @@ fn archive_compacts_lists_searches_restores_and_deletes() {
 
     let compacted = json(
         &root,
-        &["archive", "--projects-days", "0", "--tasks-days", "0", "--json"],
+        &[
+            "archive",
+            "--projects-days",
+            "0",
+            "--tasks-days",
+            "0",
+            "--json",
+        ],
     );
     assert_eq!(compacted["ok"], true, "{compacted}");
     let messages = compacted["messages"].to_string();
@@ -107,7 +114,13 @@ fn archive_compacts_lists_searches_restores_and_deletes() {
     // The restored task is active again and its completion date is fresh.
     let mut store = Store::open(DataPaths::new(&root)).unwrap();
     let task = store.db().resolve_task(&task_id).unwrap();
-    assert!(store.db().tasks.get(&task).is_some_and(|task| task.completed));
+    assert!(
+        store
+            .db()
+            .tasks
+            .get(&task)
+            .is_some_and(|task| task.completed)
+    );
     drop(store);
 
     let deleted = json(&root, &["archive", "--delete", &project_id, "--json"]);

@@ -5,88 +5,169 @@ import android.content.Context
 import android.content.pm.PackageManager
 import dev.flowlist.android.R
 
-enum class AppIcon(
+enum class IconShape(val key: String, val label: String) {
+    OrigamiF("origami_f", "Origami F"),
+    Plane("plane", "Paper Plane"),
+    Stack("stack", "Paper Stack"),
+    Folio("folio", "Paper Folio"),
+    Cascade("cascade", "Cascade"),
+    Folded("folded", "Folded Check"),
+    Checklist("checklist", "Checklist"),
+    Fan("fan", "Paper Fan"),
+}
+
+enum class IconTone(
     val key: String,
     val label: String,
-    val alias: String,
+    val bgTop: Long,
+    val bgBottom: Long,
+    val light: Boolean,
 ) {
-    OrigamiF("origami_f", "Origami F", ".IconOrigamiF"),
-    Plane("plane", "Paper Plane", ".IconPlane"),
-    Stack("stack", "Paper Stack", ".IconStack"),
-    Folio("folio", "Paper Folio", ".IconFolio"),
-    Cascade("cascade", "Cascade", ".IconCascade"),
-    FoldedInk("folded_ink", "Folded Ink", ".IconFoldedInk"),
-    FoldedPaper("folded_paper", "Folded Paper", ".IconFoldedPaper"),
-    Checklist("checklist", "Checklist", ".IconChecklist");
-
-    val resId: Int
-        get() = when (this) {
-            OrigamiF -> R.mipmap.ic_launcher_origami_f
-            Plane -> R.mipmap.ic_launcher_plane
-            Stack -> R.mipmap.ic_launcher_stack
-            Folio -> R.mipmap.ic_launcher_folio
-            Cascade -> R.mipmap.ic_launcher_cascade
-            FoldedInk -> R.mipmap.ic_launcher_folded_ink
-            FoldedPaper -> R.mipmap.ic_launcher_folded_paper
-            Checklist -> R.mipmap.ic_launcher_checklist
-        }
-
-    /// A 192 px full-icon thumbnail for the Settings picker.
-    val previewResId: Int
-        get() = when (this) {
-            OrigamiF -> R.drawable.ic_icon_origami_f
-            Plane -> R.drawable.ic_icon_plane
-            Stack -> R.drawable.ic_icon_stack
-            Folio -> R.drawable.ic_icon_folio
-            Cascade -> R.drawable.ic_icon_cascade
-            FoldedInk -> R.drawable.ic_icon_folded_ink
-            FoldedPaper -> R.drawable.ic_icon_folded_paper
-            Checklist -> R.drawable.ic_icon_checklist
-        }
-
-    companion object {
-        val DEFAULT = OrigamiF
-
-        fun fromKey(key: String?): AppIcon = entries.firstOrNull { it.key == key } ?: DEFAULT
-    }
+    Paper("paper", "Paper", 0xFFEFE3D2, 0xFFDCCBB3, true),
+    Ink("ink", "Ink", 0xFF2A241F, 0xFF181513, false),
+    Terracotta("terracotta", "Terracotta", 0xFFC05A45, 0xFF9D4637, false),
+    Slate("slate", "Slate", 0xFF4A7DAE, 0xFF345E88, false),
+    Sage("sage", "Sage", 0xFF50856A, 0xFF3B6650, false),
+    Amber("amber", "Amber", 0xFFC57A35, 0xFF9F5F24, false),
+    Plum("plum", "Plum", 0xFF735D9E, 0xFF57437F, false),
+    Graphite("graphite", "Graphite", 0xFF45413D, 0xFF2E2B28, false),
 }
+
+enum class IconColor(val key: String, val label: String, val tone: IconTone?) {
+    Theme("theme", "Theme", null),
+    Ink("ink", "Ink", IconTone.Ink),
+    Terracotta("terracotta", "Terracotta", IconTone.Terracotta),
+    Slate("slate", "Slate", IconTone.Slate),
+    Sage("sage", "Sage", IconTone.Sage),
+    Amber("amber", "Amber", IconTone.Amber),
+    Plum("plum", "Plum", IconTone.Plum),
+    Graphite("graphite", "Graphite", IconTone.Graphite),
+}
+
+data class IconSelection(
+    val shape: IconShape = IconShape.OrigamiF,
+    val color: IconColor = IconColor.Theme,
+)
 
 object AppIcons {
     private const val PREFS = "flowlist.icons"
+    private val DEFAULT = IconSelection()
 
-    fun current(context: Context): AppIcon {
-        // The saved choice is authoritative; component state only helps when a
-        // package update resets it. Old colour-plate keys fall back to Origami F.
-        val stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString("icon", null)
-        if (stored != null) return AppIcon.fromKey(stored)
-        val manager = context.packageManager
-        for (icon in AppIcon.entries) {
-            val state = manager.getComponentEnabledSetting(component(context, icon))
-            if (state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) return icon
-        }
-        return AppIcon.DEFAULT
-    }
-
-    fun apply(context: Context, icon: AppIcon) {
-        val manager = context.packageManager
-        for (candidate in AppIcon.entries) {
-            manager.setComponentEnabledSetting(
-                component(context, candidate),
-                if (candidate == icon) {
-                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                } else {
-                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-                },
-                PackageManager.DONT_KILL_APP,
-            )
-        }
+    private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putString("icon", icon.key)
-            .apply()
+
+    private fun aliasName(shape: IconShape, tone: IconTone) =
+        ".Icon_${shape.key}_${tone.key}"
+
+    private fun legacyShape(key: String?): IconShape? = when (key) {
+        "folded_ink", "folded_paper" -> IconShape.Folded
+        else -> IconShape.entries.firstOrNull { it.key == key }
     }
 
-    private fun component(context: Context, icon: AppIcon): ComponentName =
-        ComponentName(context.packageName, context.packageName + icon.alias)
+    fun currentSelection(context: Context): IconSelection {
+        val store = prefs(context)
+        val shapeKey = store.getString("shape", null)
+        val colorKey = store.getString("color", null)
+        if (shapeKey != null) {
+            val shape = IconShape.entries.firstOrNull { it.key == shapeKey } ?: DEFAULT.shape
+            val color = IconColor.entries.firstOrNull { it.key == colorKey } ?: IconColor.Theme
+            return IconSelection(shape, color)
+        }
+        // Migrate the earlier single-axis icon picker (and colour plates).
+        val legacy = store.getString("icon", null)
+        if (legacy != null) {
+            return IconSelection(legacyShape(legacy) ?: DEFAULT.shape, IconColor.Theme)
+        }
+        // Component state only helps when preferences were reset on update.
+        val manager = context.packageManager
+        for (shape in IconShape.entries) {
+            for (tone in IconTone.entries) {
+                val component = ComponentName(
+                    context.packageName,
+                    context.packageName + aliasName(shape, tone),
+                )
+                if (manager.getComponentEnabledSetting(component) ==
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                ) {
+                    val color = if (tone == IconTone.Paper) {
+                        IconColor.Theme
+                    } else {
+                        IconColor.entries.firstOrNull { it.tone == tone } ?: IconColor.Theme
+                    }
+                    return IconSelection(shape, color)
+                }
+            }
+        }
+        return DEFAULT
+    }
+
+    fun resolvedTone(selection: IconSelection, autoTone: IconTone): IconTone =
+        selection.color.tone ?: autoTone
+
+    /** Applies the chosen shape and colour, returning true if anything changed. */
+    fun apply(context: Context, selection: IconSelection, autoTone: IconTone): Boolean {
+        val tone = resolvedTone(selection, autoTone)
+        val store = prefs(context)
+        val shapeChanged = store.getString("shape", null) != selection.shape.key
+        val colorChanged = store.getString("color", null) != selection.color.key
+        val toneChanged = store.getString("tone", null) != tone.key
+        val legacy = store.getString("icon", null) != null
+        if (!shapeChanged && !colorChanged && !toneChanged && !legacy) return false
+        val manager = context.packageManager
+        val target = aliasName(selection.shape, tone)
+        for (shape in IconShape.entries) {
+            for (candidate in IconTone.entries) {
+                val alias = aliasName(shape, candidate)
+                manager.setComponentEnabledSetting(
+                    ComponentName(context.packageName, context.packageName + alias),
+                    if (alias == target) {
+                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                    } else {
+                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                    },
+                    PackageManager.DONT_KILL_APP,
+                )
+            }
+        }
+        store.edit()
+            .putString("shape", selection.shape.key)
+            .putString("color", selection.color.key)
+            .putString("tone", tone.key)
+            .remove("icon")
+            .apply()
+        return true
+    }
+
+    /** Re-applies a Follow-theme icon when the app theme or appearance changes. */
+    fun syncTheme(context: Context, autoTone: IconTone): Boolean {
+        val selection = currentSelection(context)
+        if (selection.color != IconColor.Theme) return false
+        return apply(context, selection, autoTone)
+    }
+
+    fun currentResId(context: Context): Int {
+        val selection = currentSelection(context)
+        val toneKey = prefs(context).getString("tone", null)
+            ?: selection.color.tone?.key
+            ?: IconTone.Paper.key
+        val shapeKey = selection.shape.key
+        return resourceId(context, "mipmap", "ic_launcher_${shapeKey}_${toneKey}")
+            ?: R.mipmap.ic_launcher_origami_f_paper
+    }
+
+    fun foregroundResId(context: Context, shape: IconShape, tone: IconTone): Int =
+        resourceId(
+            context,
+            "drawable",
+            "ic_launcher_foreground_${shape.key}_${tone.key}",
+        ) ?: resourceId(
+            context,
+            "drawable",
+            "ic_launcher_foreground_origami_f_paper",
+        ) ?: 0
+
+    private fun resourceId(context: Context, type: String, name: String): Int? {
+        val id = context.resources.getIdentifier(name, type, context.packageName)
+        return id.takeIf { it != 0 }
+    }
 }

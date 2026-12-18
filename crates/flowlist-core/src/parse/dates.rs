@@ -6,8 +6,8 @@
 
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, Utc};
 
-use crate::error::{Error, Result};
 use super::duration::parse_duration;
+use crate::error::{Error, Result};
 use crate::time::{
     IntervalUnit, Stamp, add_interval, local_date, local_naive, next_weekday, parse_weekday,
     parse_zone,
@@ -83,9 +83,8 @@ pub fn parse_stamp(input: &str, reference: DateTime<Utc>) -> Result<Stamp> {
             .ok_or_else(|| Error::Date(format!("could not understand date “{input}”")))?
     };
 
-    let time = time.or_else(|| {
-        tonight.then(|| NaiveTime::from_hms_opt(20, 0, 0).unwrap_or(NaiveTime::MIN))
-    });
+    let time = time
+        .or_else(|| tonight.then(|| NaiveTime::from_hms_opt(20, 0, 0).unwrap_or(NaiveTime::MIN)));
     Ok(match (fixed_zone, time) {
         (Some(zone), Some(time)) => Stamp::fixed_on(zone, date, time),
         (Some(zone), None) => Stamp::fixed_date_only(zone, date),

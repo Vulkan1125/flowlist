@@ -44,9 +44,9 @@ enum Block {
 /// words.
 pub(super) fn is_rich(notes: &str) -> bool {
     parse(notes).iter().any(|block| match block {
-        Block::Paragraph(inlines) => inlines
-            .iter()
-            .any(|inline| matches!(inline, Inline::Text { style, .. } if *style != SpanStyle::default())),
+        Block::Paragraph(inlines) => inlines.iter().any(
+            |inline| matches!(inline, Inline::Text { style, .. } if *style != SpanStyle::default()),
+        ),
         _ => true,
     })
 }
@@ -54,11 +54,7 @@ pub(super) fn is_rich(notes: &str) -> bool {
 /// A short inspector preview: image lines are omitted and long notes are cut
 /// to a few lines/characters. The expanded editor is the only place with the
 /// full note and its images.
-pub(super) fn compact_preview(
-    notes: &str,
-    max_lines: usize,
-    max_chars: usize,
-) -> (String, bool) {
+pub(super) fn compact_preview(notes: &str, max_lines: usize, max_chars: usize) -> (String, bool) {
     let has_image = notes
         .lines()
         .any(|line| line.trim_start().starts_with("!["));
@@ -84,12 +80,7 @@ pub(super) fn compact_preview(
     (preview, truncated)
 }
 
-pub(super) fn render(
-    theme: Theme,
-    notes: &str,
-    base_size: f32,
-    colors: bool,
-) -> AnyElement {
+pub(super) fn render(theme: Theme, notes: &str, base_size: f32, colors: bool) -> AnyElement {
     let mut column = div().flex().flex_col().gap_1().w_full();
     for block in parse(notes) {
         column = column.child(render_block(theme, block, base_size, colors));
@@ -161,20 +152,15 @@ fn render_block(theme: Theme, block: Block, base_size: f32, colors: bool) -> Any
                     })
                     .child("•"),
             )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(inline_text(
-                        theme,
-                        inlines,
-                        base_size,
-                        line_height,
-                        FontWeight::NORMAL,
-                        theme.text,
-                        colors,
-                    )),
-            )
+            .child(div().flex_1().min_w_0().child(inline_text(
+                theme,
+                inlines,
+                base_size,
+                line_height,
+                FontWeight::NORMAL,
+                theme.text,
+                colors,
+            )))
             .into_any_element(),
         Block::Numbered(number, level, inlines) => div()
             .flex()
@@ -197,29 +183,20 @@ fn render_block(theme: Theme, block: Block, base_size: f32, colors: bool) -> Any
                     })
                     .child(numbered_label(number, level)),
             )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(inline_text(
-                        theme,
-                        inlines,
-                        base_size,
-                        line_height,
-                        FontWeight::NORMAL,
-                        theme.text,
-                        colors,
-                    )),
-            )
+            .child(div().flex_1().min_w_0().child(inline_text(
+                theme,
+                inlines,
+                base_size,
+                line_height,
+                FontWeight::NORMAL,
+                theme.text,
+                colors,
+            )))
             .into_any_element(),
         Block::Quote(inlines) => div()
             .w_full()
             .border_l_2()
-            .border_color(if colors {
-                theme.accent
-            } else {
-                theme.border
-            })
+            .border_color(if colors { theme.accent } else { theme.border })
             .pl_3()
             .text_color(theme.text_dim)
             .child(inline_text(
@@ -241,11 +218,7 @@ fn image(theme: Theme, alt: String, path: String) -> AnyElement {
     if path.starts_with("http://") || path.starts_with("https://") {
         return div()
             .text_color(theme.text_faint)
-            .child(if alt.is_empty() {
-                path
-            } else {
-                alt
-            })
+            .child(if alt.is_empty() { path } else { alt })
             .into_any_element();
     }
     if file.is_file() {
@@ -345,9 +318,11 @@ fn inline_text(
                         color: colors.then_some(theme.text_dim),
                         wavy: false,
                     }),
-                    color: style
-                        .code
-                        .then_some(if colors { marker_color(theme) } else { theme.text }),
+                    color: style.code.then_some(if colors {
+                        marker_color(theme)
+                    } else {
+                        theme.text
+                    }),
                     background_color: style.code.then_some(if colors {
                         theme.accent_soft
                     } else {
@@ -370,10 +345,7 @@ fn inline_text(
         .w_full()
         .text_size(px(size))
         .line_height(px(line_height))
-        .child(
-            StyledText::new(plain)
-                .with_default_highlights(&text_style, highlights),
-        )
+        .child(StyledText::new(plain).with_default_highlights(&text_style, highlights))
         .into_any_element()
 }
 
@@ -412,35 +384,20 @@ fn parse(notes: &str) -> Vec<Block> {
                 .or_else(|| trimmed.strip_prefix("* "))
                 .or_else(|| trimmed.strip_prefix("+ "))
                 .unwrap_or(&trimmed[1..]);
-            let text = join_continuation(
-                &lines,
-                &mut index,
-                rest.to_string(),
-                raw.ends_with("  "),
-            );
+            let text = join_continuation(&lines, &mut index, rest.to_string(), raw.ends_with("  "));
             blocks.push(Block::Bullet(
                 level,
                 parse_inline(&text, SpanStyle::default()),
             ));
         } else if let Some((number, rest)) = numbered(trimmed) {
-            let text = join_continuation(
-                &lines,
-                &mut index,
-                rest.to_string(),
-                raw.ends_with("  "),
-            );
+            let text = join_continuation(&lines, &mut index, rest.to_string(), raw.ends_with("  "));
             blocks.push(Block::Numbered(
                 number,
                 level,
                 parse_inline(&text, SpanStyle::default()),
             ));
         } else if let Some(rest) = trimmed.strip_prefix("> ") {
-            let text = join_continuation(
-                &lines,
-                &mut index,
-                rest.to_string(),
-                raw.ends_with("  "),
-            );
+            let text = join_continuation(&lines, &mut index, rest.to_string(), raw.ends_with("  "));
             blocks.push(Block::Quote(parse_inline(&text, SpanStyle::default())));
         } else if let Some((alt, path, consumed)) = parse_image(trimmed)
             && consumed == trimmed.len()
@@ -453,16 +410,8 @@ fn parse(notes: &str) -> Vec<Block> {
             // A paragraph may be wrapped over several source lines. Join them
             // with a space, the way CommonMark renders a soft break, so notes
             // written in a fixed-width editor reflow to the panel.
-            let text = join_continuation(
-                &lines,
-                &mut index,
-                line.to_string(),
-                raw.ends_with("  "),
-            );
-            blocks.push(Block::Paragraph(parse_inline(
-                &text,
-                SpanStyle::default(),
-            )));
+            let text = join_continuation(&lines, &mut index, line.to_string(), raw.ends_with("  "));
+            blocks.push(Block::Paragraph(parse_inline(&text, SpanStyle::default())));
         }
         index += 1;
     }
@@ -665,7 +614,10 @@ fn parse_inline(text: &str, base: SpanStyle) -> Vec<Inline> {
             && let Some((inner, consumed)) = wrapped(rest, "++")
         {
             flush(&mut plain, &mut out, base);
-            let style = SpanStyle { underline: true, ..base };
+            let style = SpanStyle {
+                underline: true,
+                ..base
+            };
             out.extend(parse_inline(inner, style));
             index += consumed;
             continue;
@@ -674,7 +626,10 @@ fn parse_inline(text: &str, base: SpanStyle) -> Vec<Inline> {
             && let Some((inner, consumed)) = wrapped(rest, "~~")
         {
             flush(&mut plain, &mut out, base);
-            let style = SpanStyle { strike: true, ..base };
+            let style = SpanStyle {
+                strike: true,
+                ..base
+            };
             out.extend(parse_inline(inner, style));
             index += consumed;
             continue;
@@ -683,7 +638,10 @@ fn parse_inline(text: &str, base: SpanStyle) -> Vec<Inline> {
             && let Some((inner, consumed)) = wrapped(rest, "*")
         {
             flush(&mut plain, &mut out, base);
-            let style = SpanStyle { italic: true, ..base };
+            let style = SpanStyle {
+                italic: true,
+                ..base
+            };
             out.extend(parse_inline(inner, style));
             index += consumed;
             continue;
@@ -692,7 +650,10 @@ fn parse_inline(text: &str, base: SpanStyle) -> Vec<Inline> {
             && let Some((inner, consumed)) = wrapped(rest, "_")
         {
             flush(&mut plain, &mut out, base);
-            let style = SpanStyle { italic: true, ..base };
+            let style = SpanStyle {
+                italic: true,
+                ..base
+            };
             out.extend(parse_inline(inner, style));
             index += consumed;
             continue;
@@ -770,9 +731,7 @@ mod tests {
         parse(notes)
             .into_iter()
             .filter_map(|block| match block {
-                Block::Bullet(_, inlines) | Block::Numbered(_, _, inlines) => {
-                    Some(text(&inlines))
-                }
+                Block::Bullet(_, inlines) | Block::Numbered(_, _, inlines) => Some(text(&inlines)),
                 _ => None,
             })
             .collect()
@@ -854,7 +813,10 @@ mod tests {
         assert_eq!(blocks.len(), 2);
         assert_eq!(
             blocks[0],
-            Block::Paragraph(parse_inline("Intro text wrapped over two lines", SpanStyle::default()))
+            Block::Paragraph(parse_inline(
+                "Intro text wrapped over two lines",
+                SpanStyle::default()
+            ))
         );
         assert!(matches!(blocks[1], Block::Bullet(_, _)));
     }
@@ -945,8 +907,7 @@ mod tests {
 
     #[test]
     fn compact_preview_hides_images_and_caps_length() {
-        let (preview, truncated) =
-            compact_preview("one\n![Shot](/tmp/a.png)\ntwo\nthree", 2, 100);
+        let (preview, truncated) = compact_preview("one\n![Shot](/tmp/a.png)\ntwo\nthree", 2, 100);
         assert_eq!(preview, "one\ntwo…");
         assert!(truncated);
         let (preview, truncated) = compact_preview("short note", 8, 320);

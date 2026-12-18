@@ -74,12 +74,7 @@ impl Forecast {
 /// projects are excluded. Each date type is independent: a task planned for
 /// today and due next week appears in both places, and a planned date that has
 /// slipped stays in Past rather than moving forward.
-pub fn forecast(
-    db: &Db,
-    at: DateTime<Utc>,
-    due_only: bool,
-    show_latest_start: bool,
-) -> Forecast {
+pub fn forecast(db: &Db, at: DateTime<Utc>, due_only: bool, show_latest_start: bool) -> Forecast {
     let today = local_date(at);
     let tomorrow = today + chrono::Duration::days(1);
     let horizon = today + chrono::Duration::days(7);
@@ -193,11 +188,7 @@ pub fn forecast(
         if project.is_archived() || !project.status.is_open() {
             continue;
         }
-        for (date, kind) in [
-            (project.due, 0),
-            (project.defer, 1),
-            (project.planned, 2),
-        ] {
+        for (date, kind) in [(project.due, 0), (project.defer, 1), (project.planned, 2)] {
             if due_only && kind != 0 {
                 continue;
             }
@@ -292,12 +283,8 @@ pub fn forecast(
     result
         .deferred_today
         .sort_by_key(|id| db.effective_defer(id).map(|stamp| stamp.instant()));
-    result
-        .planned_today
-        .sort_by_key(|id| by_planned(db, id));
-    result
-        .past_planned
-        .sort_by_key(|id| by_planned(db, id));
+    result.planned_today.sort_by_key(|id| by_planned(db, id));
+    result.past_planned.sort_by_key(|id| by_planned(db, id));
     result
 }
 

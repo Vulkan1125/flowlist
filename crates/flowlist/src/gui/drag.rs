@@ -336,7 +336,6 @@ pub fn column_ghost(
     })
 }
 
-
 /// The compact chip shown while a Columns header is dragged. Unlike the
 /// full task ghost it hugs its label, so it reads as a column, not a task.
 pub struct ColumnGhost {

@@ -69,8 +69,7 @@ pub(super) fn project_badge(
         ProjectStatus::Done => ProjectBadge::Done,
         ProjectStatus::Dropped => ProjectBadge::Dropped,
         ProjectStatus::Active | ProjectStatus::OnHold => {
-            if total > 0 && open == 0 && kind != flowlist_core::model::ProjectKind::SingleActions
-            {
+            if total > 0 && open == 0 && kind != flowlist_core::model::ProjectKind::SingleActions {
                 ProjectBadge::Stalled
             } else {
                 ProjectBadge::Count(open)
@@ -626,8 +625,7 @@ impl FlowlistApp {
                 .is_some_and(|target| self.sidebar_selection.contains(target));
         let locked_placeholder = match &target {
             SidebarTarget::Folder(id) => {
-                db.locked.contains(&ContainerId::Folder(id.clone()))
-                    && !db.folders.contains_key(id)
+                db.locked.contains(&ContainerId::Folder(id.clone())) && !db.folders.contains_key(id)
             }
             SidebarTarget::Project(id) => {
                 db.locked.contains(&ContainerId::Project(id.clone()))
@@ -720,12 +718,10 @@ impl FlowlistApp {
                         false,
                         cx,
                         move |this, cx| {
-                            this.execute(
-                                flowlist_core::command::Command::SetProjectStatuses {
-                                    ids: ids.clone(),
-                                    status: option,
-                                },
-                            );
+                            this.execute(flowlist_core::command::Command::SetProjectStatuses {
+                                ids: ids.clone(),
+                                status: option,
+                            });
                             cx.notify();
                         },
                     ));
@@ -739,609 +735,605 @@ impl FlowlistApp {
                 false,
                 cx,
                 move |this, cx| {
-                    let modal = modals::Modal::delete_containers(
-                        projects.clone(),
-                        folders.clone(),
-                    );
+                    let modal = modals::Modal::delete_containers(projects.clone(), folders.clone());
                     this.open_modal(modal, cx);
                 },
             ));
         } else {
-        match target.clone() {
-            SidebarTarget::Builtin(perspective) => {
-                let open_target = SidebarTarget::Builtin(perspective);
-                items.push(self.sidebar_menu_item(
-                    "menu-open-view".to_string(),
-                    format!("Open {}", perspective.label()),
-                    false,
-                    false,
-                    cx,
-                    move |this, cx| this.sidebar_activate(open_target.clone(), cx),
-                ));
-                if perspective == BuiltinPerspective::Trash {
+            match target.clone() {
+                SidebarTarget::Builtin(perspective) => {
+                    let open_target = SidebarTarget::Builtin(perspective);
                     items.push(self.sidebar_menu_item(
-                        "menu-empty-trash".to_string(),
-                        "Empty Trash",
+                        "menu-open-view".to_string(),
+                        format!("Open {}", perspective.label()),
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| this.sidebar_activate(open_target.clone(), cx),
+                    ));
+                    if perspective == BuiltinPerspective::Trash {
+                        items.push(self.sidebar_menu_item(
+                            "menu-empty-trash".to_string(),
+                            "Empty Trash",
+                            true,
+                            false,
+                            cx,
+                            |this, cx| this.empty_trash(cx),
+                        ));
+                    }
+                }
+                SidebarTarget::Priority(priority) => {
+                    let open_target = SidebarTarget::Priority(priority);
+                    items.push(self.sidebar_menu_item(
+                        "menu-open-view".to_string(),
+                        format!("Open {} priority", priority.label()),
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| this.sidebar_activate(open_target.clone(), cx),
+                    ));
+                    if self.priority_filters.contains(&priority) {
+                        items.push(self.sidebar_menu_item(
+                            "menu-clear-priority".to_string(),
+                            "Clear priority filter",
+                            false,
+                            false,
+                            cx,
+                            move |this, cx| {
+                                this.priority_filters.remove(&priority);
+                                this.remember_view_options();
+                                this.save_session();
+                                cx.notify();
+                            },
+                        ));
+                    }
+                }
+                SidebarTarget::Custom(id) => {
+                    let open_target = SidebarTarget::Custom(id.clone());
+                    let edit_id = id.clone();
+                    let delete_id = id.clone();
+                    let name = db
+                        .perspectives
+                        .get(&id)
+                        .map(|perspective| perspective.name.clone())
+                        .unwrap_or_else(|| "view".to_string());
+                    items.push(self.sidebar_menu_item(
+                        "menu-open-view".to_string(),
+                        format!("Open “{name}”"),
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| this.sidebar_activate(open_target.clone(), cx),
+                    ));
+                    items.push(self.sidebar_menu_item(
+                        "menu-edit-view".to_string(),
+                        "Edit perspective…",
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| {
+                            if let Some(modal) = modals::Modal::perspective(this, &edit_id) {
+                                this.open_modal(modal, cx);
+                            }
+                        },
+                    ));
+                    let pin_id = id.clone();
+                    let pinned = db
+                        .perspectives
+                        .get(&id)
+                        .is_some_and(|perspective| perspective.pinned);
+                    items.push(self.sidebar_menu_item(
+                        "menu-pin-view".to_string(),
+                        if pinned {
+                            "Unpin from top"
+                        } else {
+                            "Pin to top"
+                        },
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| {
+                            let Some(mut perspective) =
+                                this.store.db().perspectives.get(&pin_id).cloned()
+                            else {
+                                return;
+                            };
+                            perspective.pinned = !perspective.pinned;
+                            if this
+                                .store
+                                .execute(flowlist_core::command::Command::SavePerspective {
+                                    perspective,
+                                })
+                                .is_ok()
+                            {
+                                cx.notify();
+                            }
+                        },
+                    ));
+                    items.push(self.sidebar_menu_divider());
+                    items.push(self.sidebar_menu_item(
+                        "menu-delete-view".to_string(),
+                        "Delete perspective",
                         true,
                         false,
                         cx,
-                        |this, cx| this.empty_trash(cx),
-                    ));
-                }
-            }
-            SidebarTarget::Priority(priority) => {
-                let open_target = SidebarTarget::Priority(priority);
-                items.push(self.sidebar_menu_item(
-                    "menu-open-view".to_string(),
-                    format!("Open {} priority", priority.label()),
-                    false,
-                    false,
-                    cx,
-                    move |this, cx| this.sidebar_activate(open_target.clone(), cx),
-                ));
-                if self.priority_filters.contains(&priority) {
-                    items.push(self.sidebar_menu_item(
-                        "menu-clear-priority".to_string(),
-                        "Clear priority filter",
-                        false,
-                        false,
-                        cx,
                         move |this, cx| {
-                            this.priority_filters.remove(&priority);
-                            this.remember_view_options();
-                            this.save_session();
-                            cx.notify();
-                        },
-                    ));
-                }
-            }
-            SidebarTarget::Custom(id) => {
-                let open_target = SidebarTarget::Custom(id.clone());
-                let edit_id = id.clone();
-                let delete_id = id.clone();
-                let name = db
-                    .perspectives
-                    .get(&id)
-                    .map(|perspective| perspective.name.clone())
-                    .unwrap_or_else(|| "view".to_string());
-                items.push(self.sidebar_menu_item(
-                    "menu-open-view".to_string(),
-                    format!("Open “{name}”"),
-                    false,
-                    false,
-                    cx,
-                    move |this, cx| this.sidebar_activate(open_target.clone(), cx),
-                ));
-                items.push(self.sidebar_menu_item(
-                    "menu-edit-view".to_string(),
-                    "Edit perspective…",
-                    false,
-                    false,
-                    cx,
-                    move |this, cx| {
-                        if let Some(modal) = modals::Modal::perspective(this, &edit_id) {
-                            this.open_modal(modal, cx);
-                        }
-                    },
-                ));
-                let pin_id = id.clone();
-                let pinned = db
-                    .perspectives
-                    .get(&id)
-                    .is_some_and(|perspective| perspective.pinned);
-                items.push(self.sidebar_menu_item(
-                    "menu-pin-view".to_string(),
-                    if pinned {
-                        "Unpin from top"
-                    } else {
-                        "Pin to top"
-                    },
-                    false,
-                    false,
-                    cx,
-                    move |this, cx| {
-                        let Some(mut perspective) =
-                            this.store.db().perspectives.get(&pin_id).cloned()
-                        else {
-                            return;
-                        };
-                        perspective.pinned = !perspective.pinned;
-                        if this
-                            .store
-                            .execute(flowlist_core::command::Command::SavePerspective {
-                                perspective,
-                            })
-                            .is_ok()
-                        {
-                            cx.notify();
-                        }
-                    },
-                ));
-                items.push(self.sidebar_menu_divider());
-                items.push(self.sidebar_menu_item(
-                    "menu-delete-view".to_string(),
-                    "Delete perspective",
-                    true,
-                    false,
-                    cx,
-                    move |this, cx| {
-                        this.delete_sidebar_entity(
-                            flowlist_core::command::Command::DeletePerspective {
-                                id: delete_id.clone(),
-                            },
-                            View::Custom(delete_id.clone()),
-                            cx,
-                        )
-                    },
-                ));
-            }
-            SidebarTarget::Folder(id) => {
-                let open_target = SidebarTarget::Folder(id.clone());
-                let rename_id = id.clone();
-                let edit_folder_id = id.clone();
-                let delete_id = id.clone();
-                let project_folder = id.clone();
-                let child_folder = id.clone();
-                let name = db
-                    .folders
-                    .get(&id)
-                    .map(|folder| folder.name.clone())
-                    .unwrap_or_else(|| "folder".to_string());
-                let archive_projects: Vec<ProjectId> = db
-                    .projects
-                    .values()
-                    .filter(|project| {
-                        !project.is_archived() && db.project_is_in_folder(&project.id, &id, true)
-                    })
-                    .map(|project| project.id.clone())
-                    .collect();
-                let unarchive_projects: Vec<ProjectId> = db
-                    .projects
-                    .values()
-                    .filter(|project| {
-                        project.is_archived() && db.project_is_in_folder(&project.id, &id, true)
-                    })
-                    .map(|project| project.id.clone())
-                    .collect();
-                items.push(self.sidebar_menu_item(
-                    "menu-open-view".to_string(),
-                    format!("Open “{name}”"),
-                    false,
-                    false,
-                    cx,
-                    move |this, cx| this.sidebar_activate(open_target.clone(), cx),
-                ));
-                let focus_name = name.clone();
-                let focus_target = FocusTarget::Folder(id.clone());
-                let focused = self.focus_targets.len() == 1
-                    && self.focus_targets[0] == focus_target;
-                let selected = self.sidebar_selection.contains(&focus_target);
-                let selection_count = self.sidebar_selection.len();
-                items.push(self.sidebar_menu_item(
-                    "menu-focus-folder".to_string(),
-                    if selected && selection_count > 1 {
-                        format!("Focus on {selection_count} selected")
-                    } else if focused {
-                        "Stop focusing".to_string()
-                    } else {
-                        format!("Focus on “{focus_name}”")
-                    },
-                    false,
-                    false,
-                    cx,
-                    move |this, cx| {
-                        if focused && !selected {
-                            this.clear_focus(cx);
-                        } else {
-                            this.focus_from_sidebar(focus_target.clone(), cx);
-                        }
-                    },
-                ));
-                items.push(self.sidebar_menu_divider());
-                items.push(self.sidebar_menu_item(
-                    "menu-rename-folder".to_string(),
-                    "Rename…",
-                    false,
-                    false,
-                    cx,
-                    move |this, cx| {
-                        let modal = modals::Modal::rename(
-                            this,
-                            modals::EntityRef::Folder(rename_id.clone()),
-                        );
-                        this.open_modal(modal, cx);
-                    },
-                ));
-                items.push(self.sidebar_menu_item(
-                    "menu-edit-folder".to_string(),
-                    "Edit folder…",
-                    false,
-                    false,
-                    cx,
-                    move |this, cx| {
-                        if let Some(modal) =
-                            modals::Modal::edit_folder(this, &edit_folder_id)
-                        {
-                            this.open_modal(modal, cx);
-                        }
-                    },
-                ));
-                let lock_container = ContainerId::Folder(id.clone());
-                if db.locked.contains(&lock_container) && db.folders.contains_key(&id) {
-                    items.push(self.sidebar_menu_item(
-                        "menu-lock-now".to_string(),
-                        "Lock now",
-                        false,
-                        false,
-                        cx,
-                        |this, cx| {
-                            if let Err(error) = this.lock_vault_now(cx) {
-                                this.toast = Some(error);
-                            }
-                            cx.notify();
-                        },
-                    ));
-                } else if !db.locked.contains(&lock_container) {
-                    let target_lock = lock_container.clone();
-                    items.push(self.sidebar_menu_item(
-                        "menu-lock-folder".to_string(),
-                        "Lock…",
-                        false,
-                        false,
-                        cx,
-                        move |this, cx| {
-                            let modal = modals::Modal::lock_setup(this, target_lock.clone());
-                            this.open_modal(modal, cx);
-                        },
-                    ));
-                }
-                items.push(self.sidebar_menu_divider());
-                items.push(self.sidebar_menu_item(
-                    "menu-new-project-here".to_string(),
-                    "New project here…",
-                    false,
-                    false,
-                    cx,
-                    move |this, cx| {
-                        this.view = View::Folder(project_folder.clone());
-                        let modal = modals::Modal::new_project(this);
-                        this.open_modal(modal, cx);
-                    },
-                ));
-                items.push(self.sidebar_menu_item(
-                    "menu-new-folder-here".to_string(),
-                    "New subfolder…",
-                    false,
-                    false,
-                    cx,
-                    move |this, cx| {
-                        this.view = View::Folder(child_folder.clone());
-                        let modal = modals::Modal::new_folder(this);
-                        this.open_modal(modal, cx);
-                    },
-                ));
-                items.push(self.sidebar_menu_divider());
-                if !archive_projects.is_empty() {
-                    let ids = archive_projects.clone();
-                    items.push(self.sidebar_menu_item(
-                        "menu-archive-folder-projects".to_string(),
-                        "Archive projects",
-                        false,
-                        false,
-                        cx,
-                        move |this, cx| {
-                            this.execute(flowlist_core::command::Command::ArchiveProjects {
-                                ids: ids.clone(),
-                                archived: true,
-                            });
-                            cx.notify();
-                        },
-                    ));
-                }
-                if !unarchive_projects.is_empty() {
-                    let ids = unarchive_projects.clone();
-                    items.push(self.sidebar_menu_item(
-                        "menu-unarchive-folder-projects".to_string(),
-                        "Unarchive projects",
-                        false,
-                        false,
-                        cx,
-                        move |this, cx| {
-                            this.execute(flowlist_core::command::Command::ArchiveProjects {
-                                ids: ids.clone(),
-                                archived: false,
-                            });
-                            cx.notify();
-                        },
-                    ));
-                }
-                items.push(self.sidebar_menu_divider());
-                items.push(self.sidebar_menu_item(
-                    "menu-delete-folder".to_string(),
-                    "Delete folder",
-                    true,
-                    false,
-                    cx,
-                    move |this, cx| {
-                        let modal = modals::Modal::delete_folder(this, delete_id.clone());
-                        this.open_modal(modal, cx);
-                    },
-                ));
-            }
-            SidebarTarget::Project(id) => {
-                let open_target = SidebarTarget::Project(id.clone());
-                let edit_id = id.clone();
-                let edit_project_id = id.clone();
-                let delete_id = id.clone();
-                let name = db
-                    .projects
-                    .get(&id)
-                    .map(|project| project.name.clone())
-                    .unwrap_or_else(|| "project".to_string());
-                let status = db.projects.get(&id).map(|project| project.status);
-                let archived = db
-                    .projects
-                    .get(&id)
-                    .is_some_and(|project| project.is_archived());
-                items.push(self.sidebar_menu_item(
-                    "menu-open-project".to_string(),
-                    format!("Open “{name}”"),
-                    false,
-                    false,
-                    cx,
-                    move |this, cx| this.sidebar_activate(open_target.clone(), cx),
-                ));
-                let focus_name = name.clone();
-                let focus_target = FocusTarget::Project(id.clone());
-                let focused = self.focus_targets.len() == 1
-                    && self.focus_targets[0] == focus_target;
-                let selected = self.sidebar_selection.contains(&focus_target);
-                let selection_count = self.sidebar_selection.len();
-                items.push(self.sidebar_menu_item(
-                    "menu-focus-project".to_string(),
-                    if selected && selection_count > 1 {
-                        format!("Focus on {selection_count} selected")
-                    } else if focused {
-                        "Stop focusing".to_string()
-                    } else {
-                        format!("Focus on “{focus_name}”")
-                    },
-                    false,
-                    false,
-                    cx,
-                    move |this, cx| {
-                        if focused && !selected {
-                            this.clear_focus(cx);
-                        } else {
-                            this.focus_from_sidebar(focus_target.clone(), cx);
-                        }
-                    },
-                ));
-                items.push(self.sidebar_menu_divider());
-                items.push(self.sidebar_menu_item(
-                    "menu-rename-project".to_string(),
-                    "Rename…",
-                    false,
-                    false,
-                    cx,
-                    move |this, cx| {
-                        let modal = modals::Modal::rename(
-                            this,
-                            modals::EntityRef::Project(edit_id.clone()),
-                        );
-                        this.open_modal(modal, cx);
-                    },
-                ));
-                items.push(self.sidebar_menu_item(
-                    "menu-edit-project".to_string(),
-                    "Edit project…",
-                    false,
-                    false,
-                    cx,
-                    move |this, cx| {
-                        if let Some(modal) =
-                            modals::Modal::edit_project(this, &edit_project_id)
-                        {
-                            this.open_modal(modal, cx);
-                        }
-                    },
-                ));
-                let lock_container = ContainerId::Project(id.clone());
-                if db.locked.contains(&lock_container) && db.projects.contains_key(&id) {
-                    items.push(self.sidebar_menu_item(
-                        "menu-lock-now".to_string(),
-                        "Lock now",
-                        false,
-                        false,
-                        cx,
-                        |this, cx| {
-                            if let Err(error) = this.lock_vault_now(cx) {
-                                this.toast = Some(error);
-                            }
-                            cx.notify();
-                        },
-                    ));
-                } else if !db.locked.contains(&lock_container) {
-                    let target_lock = lock_container.clone();
-                    items.push(self.sidebar_menu_item(
-                        "menu-lock-project".to_string(),
-                        "Lock…",
-                        false,
-                        false,
-                        cx,
-                        move |this, cx| {
-                            let modal = modals::Modal::lock_setup(this, target_lock.clone());
-                            this.open_modal(modal, cx);
-                        },
-                    ));
-                }
-                items.push(self.sidebar_menu_divider());
-                for option in ProjectStatus::ALL {
-                    let status_id = id.clone();
-                    items.push(self.sidebar_menu_item(
-                        format!("menu-project-status:{}", option.slug()),
-                        option.label(),
-                        false,
-                        status == Some(option),
-                        cx,
-                        move |this, cx| {
-                            this.execute(flowlist_core::command::Command::SetProjectStatus {
-                                id: status_id.clone(),
-                                status: option,
-                            });
-                            cx.notify();
-                        },
-                    ));
-                }
-                items.push(self.sidebar_menu_divider());
-                {
-                    let archive_id = id.clone();
-                    items.push(self.sidebar_menu_item(
-                        "menu-archive-project".to_string(),
-                        if archived {
-                            "Unarchive project"
-                        } else {
-                            "Archive project"
-                        },
-                        false,
-                        false,
-                        cx,
-                        move |this, cx| {
-                            this.execute(flowlist_core::command::Command::ArchiveProjects {
-                                ids: vec![archive_id.clone()],
-                                archived: !archived,
-                            });
-                            cx.notify();
-                        },
-                    ));
-                }
-                items.push(self.sidebar_menu_divider());
-                items.push(self.sidebar_menu_item(
-                    "menu-delete-project".to_string(),
-                    "Delete project",
-                    true,
-                    false,
-                    cx,
-                    move |this, cx| {
-                        let modal = modals::Modal::delete_project(this, delete_id.clone());
-                        this.open_modal(modal, cx);
-                    },
-                ));
-            }
-            SidebarTarget::Tag(id) => {
-                let open_target = SidebarTarget::Tag(id.clone());
-                let rename_id = id.clone();
-                let delete_id = id.clone();
-                let location_id = id.clone();
-                let child_tag = id.clone();
-                let name = db
-                    .tags
-                    .get(&id)
-                    .map(|tag| tag.name.clone())
-                    .unwrap_or_else(|| "tag".to_string());
-                items.push(self.sidebar_menu_item(
-                    "menu-open-tag".to_string(),
-                    format!("Open “{name}”"),
-                    false,
-                    false,
-                    cx,
-                    move |this, cx| this.sidebar_activate(open_target.clone(), cx),
-                ));
-                items.push(self.sidebar_menu_item(
-                    "menu-rename-tag".to_string(),
-                    "Rename…",
-                    false,
-                    false,
-                    cx,
-                    move |this, cx| {
-                        let modal =
-                            modals::Modal::rename(this, modals::EntityRef::Tag(rename_id.clone()));
-                        this.open_modal(modal, cx);
-                    },
-                ));
-                items.push(self.sidebar_menu_item(
-                    "menu-locate-tag".to_string(),
-                    "Set location…",
-                    false,
-                    false,
-                    cx,
-                    move |this, cx| {
-                        let modal = modals::Modal::tag_place_search(this, location_id.clone());
-                        this.open_modal(modal, cx);
-                    },
-                ));
-                let home_id = id.clone();
-                let home_name = name.clone();
-                let is_home = db.settings.home_tag.as_ref() == Some(&id);
-                let has_location = db.tags.get(&id).and_then(|tag| tag.location).is_some();
-                items.push(self.sidebar_menu_item(
-                    "menu-home-tag".to_string(),
-                    if is_home {
-                        "Clear home".to_string()
-                    } else {
-                        "Set as home".to_string()
-                    },
-                    false,
-                    false,
-                    cx,
-                    move |this, cx| {
-                        if is_home {
-                            this.execute(flowlist_core::command::Command::UpdateSettings(
-                                flowlist_core::command::SettingsPatch {
-                                    home_tag: Some(None),
-                                    ..Default::default()
+                            this.delete_sidebar_entity(
+                                flowlist_core::command::Command::DeletePerspective {
+                                    id: delete_id.clone(),
                                 },
-                            ));
-                            this.nearby_view = None;
-                            this.nearby_center = None;
-                            this.toast = Some("Home tag cleared".to_string());
+                                View::Custom(delete_id.clone()),
+                                cx,
+                            )
+                        },
+                    ));
+                }
+                SidebarTarget::Folder(id) => {
+                    let open_target = SidebarTarget::Folder(id.clone());
+                    let rename_id = id.clone();
+                    let edit_folder_id = id.clone();
+                    let delete_id = id.clone();
+                    let project_folder = id.clone();
+                    let child_folder = id.clone();
+                    let name = db
+                        .folders
+                        .get(&id)
+                        .map(|folder| folder.name.clone())
+                        .unwrap_or_else(|| "folder".to_string());
+                    let archive_projects: Vec<ProjectId> = db
+                        .projects
+                        .values()
+                        .filter(|project| {
+                            !project.is_archived()
+                                && db.project_is_in_folder(&project.id, &id, true)
+                        })
+                        .map(|project| project.id.clone())
+                        .collect();
+                    let unarchive_projects: Vec<ProjectId> = db
+                        .projects
+                        .values()
+                        .filter(|project| {
+                            project.is_archived() && db.project_is_in_folder(&project.id, &id, true)
+                        })
+                        .map(|project| project.id.clone())
+                        .collect();
+                    items.push(self.sidebar_menu_item(
+                        "menu-open-view".to_string(),
+                        format!("Open “{name}”"),
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| this.sidebar_activate(open_target.clone(), cx),
+                    ));
+                    let focus_name = name.clone();
+                    let focus_target = FocusTarget::Folder(id.clone());
+                    let focused =
+                        self.focus_targets.len() == 1 && self.focus_targets[0] == focus_target;
+                    let selected = self.sidebar_selection.contains(&focus_target);
+                    let selection_count = self.sidebar_selection.len();
+                    items.push(self.sidebar_menu_item(
+                        "menu-focus-folder".to_string(),
+                        if selected && selection_count > 1 {
+                            format!("Focus on {selection_count} selected")
+                        } else if focused {
+                            "Stop focusing".to_string()
                         } else {
-                            this.execute(flowlist_core::command::Command::UpdateSettings(
-                                flowlist_core::command::SettingsPatch {
-                                    home_tag: Some(Some(home_id.clone())),
-                                    ..Default::default()
-                                },
-                            ));
-                            this.nearby_view = None;
-                            this.nearby_center = None;
-                            if has_location {
-                                this.toast =
-                                    Some(format!("Home set to #{home_name}"));
+                            format!("Focus on “{focus_name}”")
+                        },
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| {
+                            if focused && !selected {
+                                this.clear_focus(cx);
                             } else {
-                                let modal =
-                                    modals::Modal::tag_place_search(this, home_id.clone());
+                                this.focus_from_sidebar(focus_target.clone(), cx);
+                            }
+                        },
+                    ));
+                    items.push(self.sidebar_menu_divider());
+                    items.push(self.sidebar_menu_item(
+                        "menu-rename-folder".to_string(),
+                        "Rename…",
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| {
+                            let modal = modals::Modal::rename(
+                                this,
+                                modals::EntityRef::Folder(rename_id.clone()),
+                            );
+                            this.open_modal(modal, cx);
+                        },
+                    ));
+                    items.push(self.sidebar_menu_item(
+                        "menu-edit-folder".to_string(),
+                        "Edit folder…",
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| {
+                            if let Some(modal) = modals::Modal::edit_folder(this, &edit_folder_id) {
                                 this.open_modal(modal, cx);
                             }
-                        }
-                        cx.notify();
-                    },
-                ));
-                items.push(self.sidebar_menu_item(
-                    "menu-new-subtag".to_string(),
-                    "New subtag…",
-                    false,
-                    false,
-                    cx,
-                    move |this, cx| {
-                        this.view = View::Tag(child_tag.clone());
-                        let modal = modals::Modal::new_tag(this);
-                        this.open_modal(modal, cx);
-                    },
-                ));
-                items.push(self.sidebar_menu_divider());
-                items.push(self.sidebar_menu_item(
-                    "menu-delete-tag".to_string(),
-                    "Delete tag",
-                    true,
-                    false,
-                    cx,
-                    move |this, cx| {
-                        let modal = modals::Modal::delete_tag(this, &delete_id);
-                        this.open_modal(modal, cx);
-                    },
-                ));
+                        },
+                    ));
+                    let lock_container = ContainerId::Folder(id.clone());
+                    if db.locked.contains(&lock_container) && db.folders.contains_key(&id) {
+                        items.push(self.sidebar_menu_item(
+                            "menu-lock-now".to_string(),
+                            "Lock now",
+                            false,
+                            false,
+                            cx,
+                            |this, cx| {
+                                if let Err(error) = this.lock_vault_now(cx) {
+                                    this.toast = Some(error);
+                                }
+                                cx.notify();
+                            },
+                        ));
+                    } else if !db.locked.contains(&lock_container) {
+                        let target_lock = lock_container.clone();
+                        items.push(self.sidebar_menu_item(
+                            "menu-lock-folder".to_string(),
+                            "Lock…",
+                            false,
+                            false,
+                            cx,
+                            move |this, cx| {
+                                let modal = modals::Modal::lock_setup(this, target_lock.clone());
+                                this.open_modal(modal, cx);
+                            },
+                        ));
+                    }
+                    items.push(self.sidebar_menu_divider());
+                    items.push(self.sidebar_menu_item(
+                        "menu-new-project-here".to_string(),
+                        "New project here…",
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| {
+                            this.view = View::Folder(project_folder.clone());
+                            let modal = modals::Modal::new_project(this);
+                            this.open_modal(modal, cx);
+                        },
+                    ));
+                    items.push(self.sidebar_menu_item(
+                        "menu-new-folder-here".to_string(),
+                        "New subfolder…",
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| {
+                            this.view = View::Folder(child_folder.clone());
+                            let modal = modals::Modal::new_folder(this);
+                            this.open_modal(modal, cx);
+                        },
+                    ));
+                    items.push(self.sidebar_menu_divider());
+                    if !archive_projects.is_empty() {
+                        let ids = archive_projects.clone();
+                        items.push(self.sidebar_menu_item(
+                            "menu-archive-folder-projects".to_string(),
+                            "Archive projects",
+                            false,
+                            false,
+                            cx,
+                            move |this, cx| {
+                                this.execute(flowlist_core::command::Command::ArchiveProjects {
+                                    ids: ids.clone(),
+                                    archived: true,
+                                });
+                                cx.notify();
+                            },
+                        ));
+                    }
+                    if !unarchive_projects.is_empty() {
+                        let ids = unarchive_projects.clone();
+                        items.push(self.sidebar_menu_item(
+                            "menu-unarchive-folder-projects".to_string(),
+                            "Unarchive projects",
+                            false,
+                            false,
+                            cx,
+                            move |this, cx| {
+                                this.execute(flowlist_core::command::Command::ArchiveProjects {
+                                    ids: ids.clone(),
+                                    archived: false,
+                                });
+                                cx.notify();
+                            },
+                        ));
+                    }
+                    items.push(self.sidebar_menu_divider());
+                    items.push(self.sidebar_menu_item(
+                        "menu-delete-folder".to_string(),
+                        "Delete folder",
+                        true,
+                        false,
+                        cx,
+                        move |this, cx| {
+                            let modal = modals::Modal::delete_folder(this, delete_id.clone());
+                            this.open_modal(modal, cx);
+                        },
+                    ));
+                }
+                SidebarTarget::Project(id) => {
+                    let open_target = SidebarTarget::Project(id.clone());
+                    let edit_id = id.clone();
+                    let edit_project_id = id.clone();
+                    let delete_id = id.clone();
+                    let name = db
+                        .projects
+                        .get(&id)
+                        .map(|project| project.name.clone())
+                        .unwrap_or_else(|| "project".to_string());
+                    let status = db.projects.get(&id).map(|project| project.status);
+                    let archived = db
+                        .projects
+                        .get(&id)
+                        .is_some_and(|project| project.is_archived());
+                    items.push(self.sidebar_menu_item(
+                        "menu-open-project".to_string(),
+                        format!("Open “{name}”"),
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| this.sidebar_activate(open_target.clone(), cx),
+                    ));
+                    let focus_name = name.clone();
+                    let focus_target = FocusTarget::Project(id.clone());
+                    let focused =
+                        self.focus_targets.len() == 1 && self.focus_targets[0] == focus_target;
+                    let selected = self.sidebar_selection.contains(&focus_target);
+                    let selection_count = self.sidebar_selection.len();
+                    items.push(self.sidebar_menu_item(
+                        "menu-focus-project".to_string(),
+                        if selected && selection_count > 1 {
+                            format!("Focus on {selection_count} selected")
+                        } else if focused {
+                            "Stop focusing".to_string()
+                        } else {
+                            format!("Focus on “{focus_name}”")
+                        },
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| {
+                            if focused && !selected {
+                                this.clear_focus(cx);
+                            } else {
+                                this.focus_from_sidebar(focus_target.clone(), cx);
+                            }
+                        },
+                    ));
+                    items.push(self.sidebar_menu_divider());
+                    items.push(self.sidebar_menu_item(
+                        "menu-rename-project".to_string(),
+                        "Rename…",
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| {
+                            let modal = modals::Modal::rename(
+                                this,
+                                modals::EntityRef::Project(edit_id.clone()),
+                            );
+                            this.open_modal(modal, cx);
+                        },
+                    ));
+                    items.push(self.sidebar_menu_item(
+                        "menu-edit-project".to_string(),
+                        "Edit project…",
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| {
+                            if let Some(modal) = modals::Modal::edit_project(this, &edit_project_id)
+                            {
+                                this.open_modal(modal, cx);
+                            }
+                        },
+                    ));
+                    let lock_container = ContainerId::Project(id.clone());
+                    if db.locked.contains(&lock_container) && db.projects.contains_key(&id) {
+                        items.push(self.sidebar_menu_item(
+                            "menu-lock-now".to_string(),
+                            "Lock now",
+                            false,
+                            false,
+                            cx,
+                            |this, cx| {
+                                if let Err(error) = this.lock_vault_now(cx) {
+                                    this.toast = Some(error);
+                                }
+                                cx.notify();
+                            },
+                        ));
+                    } else if !db.locked.contains(&lock_container) {
+                        let target_lock = lock_container.clone();
+                        items.push(self.sidebar_menu_item(
+                            "menu-lock-project".to_string(),
+                            "Lock…",
+                            false,
+                            false,
+                            cx,
+                            move |this, cx| {
+                                let modal = modals::Modal::lock_setup(this, target_lock.clone());
+                                this.open_modal(modal, cx);
+                            },
+                        ));
+                    }
+                    items.push(self.sidebar_menu_divider());
+                    for option in ProjectStatus::ALL {
+                        let status_id = id.clone();
+                        items.push(self.sidebar_menu_item(
+                            format!("menu-project-status:{}", option.slug()),
+                            option.label(),
+                            false,
+                            status == Some(option),
+                            cx,
+                            move |this, cx| {
+                                this.execute(flowlist_core::command::Command::SetProjectStatus {
+                                    id: status_id.clone(),
+                                    status: option,
+                                });
+                                cx.notify();
+                            },
+                        ));
+                    }
+                    items.push(self.sidebar_menu_divider());
+                    {
+                        let archive_id = id.clone();
+                        items.push(self.sidebar_menu_item(
+                            "menu-archive-project".to_string(),
+                            if archived {
+                                "Unarchive project"
+                            } else {
+                                "Archive project"
+                            },
+                            false,
+                            false,
+                            cx,
+                            move |this, cx| {
+                                this.execute(flowlist_core::command::Command::ArchiveProjects {
+                                    ids: vec![archive_id.clone()],
+                                    archived: !archived,
+                                });
+                                cx.notify();
+                            },
+                        ));
+                    }
+                    items.push(self.sidebar_menu_divider());
+                    items.push(self.sidebar_menu_item(
+                        "menu-delete-project".to_string(),
+                        "Delete project",
+                        true,
+                        false,
+                        cx,
+                        move |this, cx| {
+                            let modal = modals::Modal::delete_project(this, delete_id.clone());
+                            this.open_modal(modal, cx);
+                        },
+                    ));
+                }
+                SidebarTarget::Tag(id) => {
+                    let open_target = SidebarTarget::Tag(id.clone());
+                    let rename_id = id.clone();
+                    let delete_id = id.clone();
+                    let location_id = id.clone();
+                    let child_tag = id.clone();
+                    let name = db
+                        .tags
+                        .get(&id)
+                        .map(|tag| tag.name.clone())
+                        .unwrap_or_else(|| "tag".to_string());
+                    items.push(self.sidebar_menu_item(
+                        "menu-open-tag".to_string(),
+                        format!("Open “{name}”"),
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| this.sidebar_activate(open_target.clone(), cx),
+                    ));
+                    items.push(self.sidebar_menu_item(
+                        "menu-rename-tag".to_string(),
+                        "Rename…",
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| {
+                            let modal = modals::Modal::rename(
+                                this,
+                                modals::EntityRef::Tag(rename_id.clone()),
+                            );
+                            this.open_modal(modal, cx);
+                        },
+                    ));
+                    items.push(self.sidebar_menu_item(
+                        "menu-locate-tag".to_string(),
+                        "Set location…",
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| {
+                            let modal = modals::Modal::tag_place_search(this, location_id.clone());
+                            this.open_modal(modal, cx);
+                        },
+                    ));
+                    let home_id = id.clone();
+                    let home_name = name.clone();
+                    let is_home = db.settings.home_tag.as_ref() == Some(&id);
+                    let has_location = db.tags.get(&id).and_then(|tag| tag.location).is_some();
+                    items.push(self.sidebar_menu_item(
+                        "menu-home-tag".to_string(),
+                        if is_home {
+                            "Clear home".to_string()
+                        } else {
+                            "Set as home".to_string()
+                        },
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| {
+                            if is_home {
+                                this.execute(flowlist_core::command::Command::UpdateSettings(
+                                    flowlist_core::command::SettingsPatch {
+                                        home_tag: Some(None),
+                                        ..Default::default()
+                                    },
+                                ));
+                                this.nearby_view = None;
+                                this.nearby_center = None;
+                                this.toast = Some("Home tag cleared".to_string());
+                            } else {
+                                this.execute(flowlist_core::command::Command::UpdateSettings(
+                                    flowlist_core::command::SettingsPatch {
+                                        home_tag: Some(Some(home_id.clone())),
+                                        ..Default::default()
+                                    },
+                                ));
+                                this.nearby_view = None;
+                                this.nearby_center = None;
+                                if has_location {
+                                    this.toast = Some(format!("Home set to #{home_name}"));
+                                } else {
+                                    let modal =
+                                        modals::Modal::tag_place_search(this, home_id.clone());
+                                    this.open_modal(modal, cx);
+                                }
+                            }
+                            cx.notify();
+                        },
+                    ));
+                    items.push(self.sidebar_menu_item(
+                        "menu-new-subtag".to_string(),
+                        "New subtag…",
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| {
+                            this.view = View::Tag(child_tag.clone());
+                            let modal = modals::Modal::new_tag(this);
+                            this.open_modal(modal, cx);
+                        },
+                    ));
+                    items.push(self.sidebar_menu_divider());
+                    items.push(self.sidebar_menu_item(
+                        "menu-delete-tag".to_string(),
+                        "Delete tag",
+                        true,
+                        false,
+                        cx,
+                        move |this, cx| {
+                            let modal = modals::Modal::delete_tag(this, &delete_id);
+                            this.open_modal(modal, cx);
+                        },
+                    ));
+                }
             }
-        }
         }
 
         let menu_div = div()
@@ -1476,9 +1468,7 @@ impl FlowlistApp {
         let saved = ordered_perspectives(self.store.db());
         let custom: Vec<PerspectiveRow> = saved
             .into_iter()
-            .filter(|perspective| {
-                !options.is_hidden(&format!("custom:{}", perspective.id))
-            })
+            .filter(|perspective| !options.is_hidden(&format!("custom:{}", perspective.id)))
             .filter(|perspective| {
                 perspective.pinned
                     || !self.hide_empty_views
@@ -1588,12 +1578,12 @@ impl FlowlistApp {
                         .collect();
                     (
                         roots.is_empty(),
-                        roots.iter().any(|id| {
-                            db.tags.get(id).is_some_and(|tag| tag.location.is_none())
-                        }),
-                        roots.iter().any(|id| {
-                            db.tags.get(id).is_some_and(|tag| tag.location.is_some())
-                        }),
+                        roots
+                            .iter()
+                            .any(|id| db.tags.get(id).is_some_and(|tag| tag.location.is_none())),
+                        roots
+                            .iter()
+                            .any(|id| db.tags.get(id).is_some_and(|tag| tag.location.is_some())),
                     )
                 };
                 if empty {
@@ -1647,11 +1637,14 @@ impl FlowlistApp {
             let top = self.sidebar_viewport_top.get();
             let boxes = self.sidebar_section_boxes.borrow();
             let strings = self.strings();
-            let measured: Vec<(&'static str, f32)> =
-                [("saved", strings.saved), ("library", strings.library), ("tags", strings.tags)]
-                .into_iter()
-                .filter_map(|(key, label)| boxes.get(key).map(|bounds| (label, bounds[1])))
-                .collect();
+            let measured: Vec<(&'static str, f32)> = [
+                ("saved", strings.saved),
+                ("library", strings.library),
+                ("tags", strings.tags),
+            ]
+            .into_iter()
+            .filter_map(|(key, label)| boxes.get(key).map(|bounds| (label, bounds[1])))
+            .collect();
             pinned_section(&measured, top)
         };
         self.sidebar_sticky_label.set(sticky);
@@ -1714,10 +1707,10 @@ impl FlowlistApp {
                     div()
                         .id("new-folder")
                         .child(widgets::ghost_button_with_icon(
-                                theme,
-                                Icon::Plus,
-                                self.strings().new_folder,
-                            ))
+                            theme,
+                            Icon::Plus,
+                            self.strings().new_folder,
+                        ))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.open_modal(super::modals::Modal::new_folder(this), cx)
                         }))
@@ -1727,10 +1720,10 @@ impl FlowlistApp {
                     div()
                         .id("new-tag")
                         .child(widgets::ghost_button_with_icon(
-                                theme,
-                                Icon::Plus,
-                                self.strings().new_tag,
-                            ))
+                            theme,
+                            Icon::Plus,
+                            self.strings().new_tag,
+                        ))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.open_modal(super::modals::Modal::new_tag(this), cx)
                         }))
@@ -1865,7 +1858,12 @@ impl FlowlistApp {
                     .justify_center()
                     .child(icons::icon(glyph(perspective), 15.0, icon_color)),
             )
-            .child(div().flex_1().min_w_0().child(self.perspective_label(perspective)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(self.perspective_label(perspective)),
+            )
             .when(show_count && count > 0, |this| {
                 this.child(self.count_box(key.clone(), count, widgets::count(theme, count)))
             })
@@ -1923,7 +1921,12 @@ impl FlowlistApp {
                     .justify_center()
                     .child(icons::icon(Icon::Flagged, 14.0, icon_color)),
             )
-            .child(div().flex_1().min_w_0().child(super::i18n::priority_label(self.language, priority)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(super::i18n::priority_label(self.language, priority)),
+            )
             .when(show_count && count > 0, |this| {
                 this.child(self.count_box(key.clone(), count, widgets::count(theme, count)))
             })
@@ -1964,12 +1967,7 @@ impl FlowlistApp {
             })
             .unwrap_or(0);
         let count_key = format!("custom:{}", row.id);
-        let show_count = !self
-            .store
-            .db()
-            .settings
-            .sidebar
-            .is_count_hidden(&count_key);
+        let show_count = !self.store.db().settings.sidebar.is_count_hidden(&count_key);
         let id = row.id.clone();
         let pinned = row.pinned;
         let target_id = row.id.clone();
@@ -2003,17 +2001,12 @@ impl FlowlistApp {
                         None if pinned => {
                             icons::icon(Icon::Pin, 14.0, icon_color).into_any_element()
                         }
-                        None => icons::icon(Icon::Perspective, 14.0, icon_color)
-                            .into_any_element(),
+                        None => icons::icon(Icon::Perspective, 14.0, icon_color).into_any_element(),
                     }),
             )
             .child(self.row_name(row.name))
             .when(show_count && count > 0, |this| {
-                this.child(self.count_box(
-                    count_key,
-                    count,
-                    widgets::count(theme, count),
-                ))
+                this.child(self.count_box(count_key, count, widgets::count(theme, count)))
             })
             .on_mouse_down(
                 MouseButton::Right,
@@ -2089,21 +2082,20 @@ impl FlowlistApp {
             .when(cursor, |this| this.bg(theme.hover))
             .hover(|style| style.bg(theme.hover).text_color(theme.text))
             .flow_tip(self, cx, theme, "Locked · click to unlock")
-            .child(self.measured(
-                key.clone(),
-                div()
-                    .w(px(16.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(icons::icon(Icon::Lock, 13.0, theme.text_faint)),
-            ))
+            .child(
+                self.measured(
+                    key.clone(),
+                    div()
+                        .w(px(16.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(icons::icon(Icon::Lock, 13.0, theme.text_faint)),
+                ),
+            )
             .child(self.row_name(label))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.open_modal(
-                    modals::Modal::unlock(Some(unlock_container.clone())),
-                    cx,
-                );
+                this.open_modal(modals::Modal::unlock(Some(unlock_container.clone())), cx);
             }));
         let row = div()
             .on_mouse_down(
@@ -2171,8 +2163,9 @@ impl FlowlistApp {
                     let toggle_key = key.clone();
                     let active = self.view == View::Folder(id.clone());
                     let cursor = self.sidebar_cursor_is(&SidebarTarget::Folder(target_id.clone()));
-                    let focus_selected =
-                        self.sidebar_selection.contains(&FocusTarget::Folder(id.clone()));
+                    let focus_selected = self
+                        .sidebar_selection
+                        .contains(&FocusTarget::Folder(id.clone()));
                     let move_key = key.clone();
                     let folder_move_key = key.clone();
                     let folder_move_target = id.clone();
@@ -2289,21 +2282,10 @@ impl FlowlistApp {
                         .child(self.row_name(name))
                         .when(
                             db.locked.contains(&ContainerId::Folder(id.clone())),
-                            |this| {
-                                this.child(icons::icon(
-                                    Icon::LockOpen,
-                                    11.0,
-                                    self.theme.accent,
-                                ))
-                            },
+                            |this| this.child(icons::icon(Icon::LockOpen, 11.0, self.theme.accent)),
                         )
                         .when(focus_selected, |this| {
-                            this.child(
-                                div()
-                                    .size(px(6.))
-                                    .rounded_full()
-                                    .bg(self.theme.accent),
-                            )
+                            this.child(div().size(px(6.)).rounded_full().bg(self.theme.accent))
                         })
                         .when(show_count && count > 0, |this| {
                             this.child(self.count_box(
@@ -2410,7 +2392,11 @@ impl FlowlistApp {
                     } else {
                         (0, 0)
                     };
-                    let open = if focused { db.project_open_count(&id) } else { 0 };
+                    let open = if focused {
+                        db.project_open_count(&id)
+                    } else {
+                        0
+                    };
                     let badge =
                         project_badge(open, total, project.effective_kind(), project.status);
                     let show_count = !sidebar.is_count_hidden(&format!("project:{id}"));
@@ -2421,8 +2407,9 @@ impl FlowlistApp {
                     let target_id = id.clone();
                     let drop_id = id.clone();
                     let active = self.view == View::Project(id.clone());
-                    let focus_selected =
-                        self.sidebar_selection.contains(&FocusTarget::Project(id.clone()));
+                    let focus_selected = self
+                        .sidebar_selection
+                        .contains(&FocusTarget::Project(id.clone()));
                     let cursor = self.sidebar_cursor_is(&SidebarTarget::Project(target_id.clone()));
                     let drag_id = id.clone();
                     let drag_theme = self.theme;
@@ -2481,21 +2468,10 @@ impl FlowlistApp {
                         .child(self.row_name(project.name.clone()))
                         .when(
                             db.locked.contains(&ContainerId::Project(id.clone())),
-                            |this| {
-                                this.child(icons::icon(
-                                    Icon::LockOpen,
-                                    11.0,
-                                    self.theme.accent,
-                                ))
-                            },
+                            |this| this.child(icons::icon(Icon::LockOpen, 11.0, self.theme.accent)),
                         )
                         .when(focus_selected, |this| {
-                            this.child(
-                                div()
-                                    .size(px(6.))
-                                    .rounded_full()
-                                    .bg(self.theme.accent),
-                            )
+                            this.child(div().size(px(6.)).rounded_full().bg(self.theme.accent))
                         })
                         .when(show_badge, |this| {
                             this.child({
@@ -2536,36 +2512,36 @@ impl FlowlistApp {
                                             .into_any_element()
                                     } else {
                                         match badge {
-                                        ProjectBadge::Stalled => div()
-                                            .min_w(px(18.))
-                                            .into_any_element(),
-                                        ProjectBadge::Done => div()
-                                            .min_w(px(18.))
-                                            .px_1()
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .child(icons::icon(
-                                                Icon::Check,
-                                                11.0,
-                                                self.theme.success,
-                                            ))
-                                            .into_any_element(),
-                                        ProjectBadge::Dropped => div()
-                                            .min_w(px(18.))
-                                            .px_1()
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .child(icons::icon(
-                                                Icon::Close,
-                                                11.0,
-                                                self.theme.text_faint,
-                                            ))
-                                            .into_any_element(),
-                                        ProjectBadge::Count(open) => {
-                                            widgets::count(self.theme, open).into_any_element()
-                                        }
+                                            ProjectBadge::Stalled => {
+                                                div().min_w(px(18.)).into_any_element()
+                                            }
+                                            ProjectBadge::Done => div()
+                                                .min_w(px(18.))
+                                                .px_1()
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .child(icons::icon(
+                                                    Icon::Check,
+                                                    11.0,
+                                                    self.theme.success,
+                                                ))
+                                                .into_any_element(),
+                                            ProjectBadge::Dropped => div()
+                                                .min_w(px(18.))
+                                                .px_1()
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .child(icons::icon(
+                                                    Icon::Close,
+                                                    11.0,
+                                                    self.theme.text_faint,
+                                                ))
+                                                .into_any_element(),
+                                            ProjectBadge::Count(open) => {
+                                                widgets::count(self.theme, open).into_any_element()
+                                            }
                                         }
                                     })
                             })
@@ -2605,10 +2581,7 @@ impl FlowlistApp {
                                 );
                             } else {
                                 this.clear_sidebar_selection(cx);
-                                this.sidebar_activate(
-                                    SidebarTarget::Project(view_id.clone()),
-                                    cx,
-                                );
+                                this.sidebar_activate(SidebarTarget::Project(view_id.clone()), cx);
                             }
                         }));
                     if !self.focus_targets.is_empty()
@@ -2905,8 +2878,8 @@ pub(super) fn priority_color(theme: super::theme::Theme, priority: Priority) -> 
 #[cfg(test)]
 mod tests {
     use super::{ProjectBadge, anchors_rail, pinned_section, project_badge};
-    use flowlist_core::model::{ProjectKind, ProjectStatus};
     use flowlist_core::model::BuiltinPerspective;
+    use flowlist_core::model::{ProjectKind, ProjectStatus};
 
     #[test]
     fn the_three_anchors_never_leave_the_rail() {

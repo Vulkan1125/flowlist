@@ -167,17 +167,13 @@ mod platform {
             -2 | -3 | -4 => {
                 "Authentication was cancelled. Enter your passphrase to unlock.".to_string()
             }
-            -1 | -5 | -10 => {
-                "Couldn’t verify you. Enter your passphrase to unlock.".to_string()
-            }
+            -1 | -5 | -10 => "Couldn’t verify you. Enter your passphrase to unlock.".to_string(),
             -6 | -7 | -11 | -12 | -13 => {
                 "Touch ID or Apple Watch isn’t available. Enter your passphrase to unlock."
                     .to_string()
             }
-            -8 => {
-                "Touch ID is locked. Unlock it in System Settings or enter your passphrase."
-                    .to_string()
-            }
+            -8 => "Touch ID is locked. Unlock it in System Settings or enter your passphrase."
+                .to_string(),
             _ => "Authentication didn’t complete. Enter your passphrase to unlock.".to_string(),
         }
     }
@@ -188,7 +184,7 @@ mod platform {
             let context: *mut Object = msg_send![class!(LAContext), new];
             if context.is_null() {
                 return Err(
-                    "Could not start Touch ID. Enter your passphrase to unlock.".to_string(),
+                    "Could not start Touch ID. Enter your passphrase to unlock.".to_string()
                 );
             }
             let policy = biometric_policy();
@@ -302,9 +298,7 @@ mod platform {
 
 #[cfg(target_os = "windows")]
 mod platform {
-    use windows::Security::Credentials::UI::{
-        UserConsentVerificationResult, UserConsentVerifier,
-    };
+    use windows::Security::Credentials::UI::{UserConsentVerificationResult, UserConsentVerifier};
     use windows::Win32::System::RemoteDesktop::{
         WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK, WTSFreeMemory,
         WTSINFOEXW, WTSQuerySessionInformationW, WTSSessionInfoEx,
@@ -313,16 +307,19 @@ mod platform {
 
     pub(super) fn authenticate(reason: &str) -> Result<(), String> {
         let message = HSTRING::from(reason);
-        let operation = UserConsentVerifier::RequestVerificationAsync(&message)
-            .map_err(|_| "Windows Hello isn’t available. Enter your passphrase to unlock.".to_string())?;
-        let result = operation
-            .get()
-            .map_err(|_| "Windows Hello didn’t complete. Enter your passphrase to unlock.".to_string())?;
+        let operation = UserConsentVerifier::RequestVerificationAsync(&message).map_err(|_| {
+            "Windows Hello isn’t available. Enter your passphrase to unlock.".to_string()
+        })?;
+        let result = operation.get().map_err(|_| {
+            "Windows Hello didn’t complete. Enter your passphrase to unlock.".to_string()
+        })?;
         if result == UserConsentVerificationResult::Verified {
             return Ok(());
         }
         if result == UserConsentVerificationResult::Canceled {
-            return Err("Authentication was cancelled. Enter your passphrase to unlock.".to_string());
+            return Err(
+                "Authentication was cancelled. Enter your passphrase to unlock.".to_string(),
+            );
         }
         if result == UserConsentVerificationResult::DisabledByPolicy {
             return Err(
@@ -339,8 +336,10 @@ mod platform {
                 "Windows Hello couldn’t verify you. Enter your passphrase to unlock.".to_string(),
             );
         }
-        Err("Windows Hello isn’t set up on this device. Enter your passphrase to unlock."
-            .to_string())
+        Err(
+            "Windows Hello isn’t set up on this device. Enter your passphrase to unlock."
+                .to_string(),
+        )
     }
 
     pub(super) fn screen_is_locked() -> bool {
@@ -358,8 +357,7 @@ mod platform {
             {
                 return false;
             }
-            let locked = if !buffer.is_null()
-                && bytes as usize >= std::mem::size_of::<WTSINFOEXW>()
+            let locked = if !buffer.is_null() && bytes as usize >= std::mem::size_of::<WTSINFOEXW>()
             {
                 let info = &*(buffer.0 as *const WTSINFOEXW);
                 info.Level == 1

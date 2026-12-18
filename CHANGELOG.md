@@ -4,17 +4,23 @@
 
 ### App icon
 
-- **Eight paper/flow icons, Origami F default.** Replaced the old coloured
-  checklist plates with eight art-directed designs: **Origami F** (default
-  folded-paper F monogram), **Paper Plane**, **Paper Stack** (fanned sheets
-  with dog-ear), **Paper Folio**, **Cascade** (diagonal ribbons), plus
-  **Folded Check Ink**, **Folded Check Paper** and **Refined Checklist**.
-  All eight share the warm paper, sand, coral and deep-ink palette and are
-  selectable as complete designs rather than multiplied by colour plates.
-  Android now has eight launcher aliases, adaptive foregrounds and a labelled
-  two-row Settings picker; macOS offers the same eight Dock icons with labels;
-  the bundle icon and Windows `.ico` use Origami F. Regenerate with
-  `scripts/make-icon.sh` and `scripts/make-windows-icon.sh`.
+- **Shape × colour icon picker with Follow theme.** The app icon is now two
+  independent choices instead of a grid of combinations: **8 shapes**
+  (Origami F default, Paper Plane, Paper Stack, Paper Fan, Paper Folio,
+  Cascade, Folded Check and Checklist) and **8 colours** (Theme — default —
+  plus Ink, Terracotta, Slate, Sage, Amber, Plum and Graphite). The sheet
+  formerly split into Folded Check Ink/Paper is one **Folded Check** shape
+  whose stroke adapts to the palette, and the new eighth shape is **Paper
+  Fan**. Follow theme maps the app's light/dark appearance, theme family and
+  accent to the nearest drawn palette: light neutral themes use the warm
+  **Paper** tile with ink strokes, dark neutral themes use **Ink**, and other
+  families/accents map to the matching muted plate. The previous dark Origami
+  F icon is preserved exactly as **Origami F + Ink**. Android keeps 64
+  internal adaptive-icon aliases and switches them automatically when the
+  theme changes; macOS composites the Dock icon at runtime from embedded shape
+  and palette parts; the bundle `.icns`/`.png` and Windows `.ico` default to
+  Origami F on Paper. Regenerate parts with `scripts/make-icon.sh` and
+  `scripts/make-windows-icon.sh`.
 
 ### Dates and time zones
 

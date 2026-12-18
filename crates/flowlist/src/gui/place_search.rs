@@ -160,4 +160,3 @@ pub(super) fn search(
 ) -> Option<oneshot::Receiver<Vec<PlaceResult>>> {
     None
 }
-

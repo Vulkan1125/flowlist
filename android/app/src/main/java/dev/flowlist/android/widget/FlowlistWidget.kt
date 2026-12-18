@@ -133,7 +133,7 @@ class FlowlistWidget : GlanceAppWidget() {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Image(
-                        provider = ImageProvider(AppIcons.current(context).resId),
+                        provider = ImageProvider(AppIcons.currentResId(context)),
                         contentDescription = null,
                         modifier = GlanceModifier
                             .size((26f * headerScale).dp)

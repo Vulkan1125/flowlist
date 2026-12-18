@@ -16,12 +16,7 @@ use crate::time::{Stamp, local_date};
 
 /// Evaluate a saved filter against a project. Custom perspectives can list
 /// projects alongside actions, so every rule has a project meaning too.
-pub fn matches_project(
-    db: &Db,
-    project: &Project,
-    node: &FilterNode,
-    at: DateTime<Utc>,
-) -> bool {
+pub fn matches_project(db: &Db, project: &Project, node: &FilterNode, at: DateTime<Utc>) -> bool {
     match node {
         FilterNode::All(nodes) => nodes
             .iter()
@@ -107,8 +102,9 @@ fn project_condition_matches(
         Condition::HasDate { field, value } => {
             project_date_for(project, *field).is_some() == *value
         }
-        Condition::DateRange { field, range } => project_date_for(project, *field)
-            .is_some_and(|date| range_matches(date, range, at)),
+        Condition::DateRange { field, range } => {
+            project_date_for(project, *field).is_some_and(|date| range_matches(date, range, at))
+        }
         Condition::IsUntagged { value } => project.tags.is_empty() == *value,
         Condition::TagStatus { value } => project_tag_status_matches(db, project, *value, at),
         Condition::TagsAny {
@@ -173,10 +169,9 @@ fn project_is_available(db: &Db, project: &Project, at: DateTime<Utc>) -> bool {
     if project.kind == ProjectKind::SingleActions {
         return project_has_available_action(db, project, at);
     }
-    let has_remaining = db
-        .tasks
-        .values()
-        .any(|task| !task.completed && db.effective_project(&task.id).as_ref() == Some(&project.id));
+    let has_remaining = db.tasks.values().any(|task| {
+        !task.completed && db.effective_project(&task.id).as_ref() == Some(&project.id)
+    });
     !has_remaining || project_has_available_action(db, project, at)
 }
 
@@ -203,8 +198,7 @@ fn project_status_rule_matches(
         ProjectStatusFilter::ActiveWithNoRemainingActions => {
             project.status == ProjectStatus::Active
                 && !db.tasks.values().any(|task| {
-                    !task.completed
-                        && db.effective_project(&task.id).as_ref() == Some(&project.id)
+                    !task.completed && db.effective_project(&task.id).as_ref() == Some(&project.id)
                 })
         }
         ProjectStatusFilter::ActiveWithFutureDefer => {
@@ -245,12 +239,12 @@ fn project_date_for(project: &Project, field: DateField) -> Option<DateTime<Utc>
         DateField::Due => project.due.map(|stamp| stamp.instant()),
         DateField::Planned => project.planned.map(|stamp| stamp.instant()),
         DateField::Defer => project.defer.map(|stamp| stamp.instant()),
-        DateField::Completed => project.completed_at.or_else(|| {
-            (project.status == ProjectStatus::Done).then_some(project.modified_at)
-        }),
-        DateField::Dropped => project.dropped_at.or_else(|| {
-            (project.status == ProjectStatus::Dropped).then_some(project.modified_at)
-        }),
+        DateField::Completed => project
+            .completed_at
+            .or_else(|| (project.status == ProjectStatus::Done).then_some(project.modified_at)),
+        DateField::Dropped => project
+            .dropped_at
+            .or_else(|| (project.status == ProjectStatus::Dropped).then_some(project.modified_at)),
         DateField::Added => Some(project.created_at),
         DateField::Changed => Some(project.modified_at),
     }
@@ -299,9 +293,7 @@ pub fn condition_matches(db: &Db, task: &Task, condition: &Condition, at: DateTi
         Condition::Priority { value } => task.priority == Some(*value),
         Condition::Status { value } => status_matches(db, task, *value, at),
         Condition::Due { window } => window_matches(db.effective_due(&task.id), *window, at),
-        Condition::Deferred { window } => {
-            window_matches(db.effective_defer(&task.id), *window, at)
-        }
+        Condition::Deferred { window } => window_matches(db.effective_defer(&task.id), *window, at),
         Condition::Planned { window } => {
             window_matches(db.effective_planned(&task.id), *window, at)
         }
@@ -346,15 +338,16 @@ pub fn condition_matches(db: &Db, task: &Task, condition: &Condition, at: DateTi
         },
         Condition::Availability { value } => availability_matches(db, task, *value, at),
         Condition::HasEstimate { value } => task.estimate_min.is_some() == *value,
-        Condition::EstimateLessThan { minutes } => {
-            task.estimate_min.is_some_and(|estimate| estimate < *minutes)
-        }
-        Condition::EstimateGreaterThan { minutes } => {
-            task.estimate_min.is_some_and(|estimate| estimate > *minutes)
-        }
+        Condition::EstimateLessThan { minutes } => task
+            .estimate_min
+            .is_some_and(|estimate| estimate < *minutes),
+        Condition::EstimateGreaterThan { minutes } => task
+            .estimate_min
+            .is_some_and(|estimate| estimate > *minutes),
         Condition::HasDate { field, value } => date_for(db, task, *field, at).is_some() == *value,
-        Condition::DateRange { field, range } => date_for(db, task, *field, at)
-            .is_some_and(|date| range_matches(date, range, at)),
+        Condition::DateRange { field, range } => {
+            date_for(db, task, *field, at).is_some_and(|date| range_matches(date, range, at))
+        }
         Condition::IsUntagged { value } => effective_tags(db, task).is_empty() == *value,
         Condition::TagStatus { value } => tag_status_matches(db, task, *value, at),
         Condition::TagsAny {
@@ -493,8 +486,7 @@ fn task_is_first_available(db: &Db, task: &Task, at: DateTime<Utc>) -> bool {
         .map(|row| row.task)
         .find(|id| {
             db.tasks.get(id).is_some_and(|candidate| {
-                !candidate.completed
-                    && availability::availability(db, id, at).is_available()
+                !candidate.completed && availability::availability(db, id, at).is_available()
             })
         })
         .as_ref()
@@ -533,17 +525,19 @@ fn project_status_matches(
     match value {
         ProjectStatusFilter::Active => project.status == ProjectStatus::Active,
         ProjectStatusFilter::ActiveOrOnHold => {
-            matches!(project.status, ProjectStatus::Active | ProjectStatus::OnHold)
+            matches!(
+                project.status,
+                ProjectStatus::Active | ProjectStatus::OnHold
+            )
         }
         ProjectStatusFilter::OnHold => project.status == ProjectStatus::OnHold,
         ProjectStatusFilter::Completed => project.status == ProjectStatus::Done,
         ProjectStatusFilter::Dropped => project.status == ProjectStatus::Dropped,
         ProjectStatusFilter::ActiveWithNoRemainingActions => {
             project.status == ProjectStatus::Active
-                && !db
-                    .tasks
-                    .values()
-                    .any(|task| !task.completed && db.effective_project(&task.id).as_ref() == Some(&project.id))
+                && !db.tasks.values().any(|task| {
+                    !task.completed && db.effective_project(&task.id).as_ref() == Some(&project.id)
+                })
         }
         ProjectStatusFilter::ActiveWithFutureDefer => {
             project.status == ProjectStatus::Active
@@ -552,12 +546,7 @@ fn project_status_matches(
     }
 }
 
-fn tag_status_matches(
-    db: &Db,
-    task: &Task,
-    value: TagStatusFilter,
-    at: DateTime<Utc>,
-) -> bool {
+fn tag_status_matches(db: &Db, task: &Task, value: TagStatusFilter, at: DateTime<Utc>) -> bool {
     let tags = effective_tags(db, task);
     tags.iter().any(|id| {
         let Some(tag) = db.tags.get(id) else {
@@ -570,12 +559,10 @@ fn tag_status_matches(
             TagStatusFilter::OnHold => tag.status == TagStatus::OnHold,
             TagStatusFilter::Dropped => tag.status == TagStatus::Dropped,
             TagStatusFilter::ActiveWithAvailableActions => {
-                tag.status == TagStatus::Available
-                    && tag_has_available_action(db, id, at)
+                tag.status == TagStatus::Available && tag_has_available_action(db, id, at)
             }
             TagStatusFilter::ActiveWithNoAvailableActions => {
-                tag.status == TagStatus::Available
-                    && !tag_has_available_action(db, id, at)
+                tag.status == TagStatus::Available && !tag_has_available_action(db, id, at)
             }
         }
     })
@@ -592,12 +579,7 @@ fn tag_has_available_action(db: &Db, tag: &TagId, at: DateTime<Utc>) -> bool {
     })
 }
 
-fn date_for(
-    db: &Db,
-    task: &Task,
-    field: DateField,
-    _at: DateTime<Utc>,
-) -> Option<DateTime<Utc>> {
+fn date_for(db: &Db, task: &Task, field: DateField, _at: DateTime<Utc>) -> Option<DateTime<Utc>> {
     match field {
         DateField::Due => db.effective_due(&task.id).map(|stamp| stamp.instant()),
         DateField::Planned => db.effective_planned(&task.id).map(|stamp| stamp.instant()),
@@ -989,14 +971,26 @@ mod tests {
         let project = db.projects.get(&project_id).unwrap();
         assert!(matches_project(&db, project, &filter, at));
 
-        let groups = crate::query::run(&db, &filter, crate::model::SortBy::Manual, crate::model::GroupBy::None, false, at);
+        let groups = crate::query::run(
+            &db,
+            &filter,
+            crate::model::SortBy::Manual,
+            crate::model::GroupBy::None,
+            false,
+            at,
+        );
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].key, "projects");
         assert_eq!(groups[0].projects, vec![project_id]);
         assert!(groups[0].rows.is_empty());
     }
 
-    fn project_with_task(db: &mut Db, name: &str, folder: &FolderId, title: &str) -> (ProjectId, TaskId) {
+    fn project_with_task(
+        db: &mut Db,
+        name: &str,
+        folder: &FolderId,
+        title: &str,
+    ) -> (ProjectId, TaskId) {
         let project_id = db.add_project(Project::new(name));
         db.projects.get_mut(&project_id).unwrap().folder = Some(folder.clone());
         let mut task = Task::new(title);
@@ -1036,13 +1030,21 @@ mod tests {
         assert_eq!(groups[0].title, "Work");
         assert_eq!(groups[0].projects, vec![alpha.clone()]);
         assert_eq!(
-            groups[0].rows.iter().map(|row| row.id.clone()).collect::<Vec<_>>(),
+            groups[0]
+                .rows
+                .iter()
+                .map(|row| row.id.clone())
+                .collect::<Vec<_>>(),
             vec![alpha_task]
         );
         assert_eq!(groups[1].title, "Home");
         assert_eq!(groups[1].projects, vec![beta.clone()]);
         assert_eq!(
-            groups[1].rows.iter().map(|row| row.id.clone()).collect::<Vec<_>>(),
+            groups[1]
+                .rows
+                .iter()
+                .map(|row| row.id.clone())
+                .collect::<Vec<_>>(),
             vec![beta_task]
         );
     }
@@ -1188,8 +1190,7 @@ mod tests {
         let soon = FilterNode::condition(Condition::StatusKind {
             value: FilterStatus::DueSoon,
         });
-        db.tasks.get_mut(&task_id).unwrap().due =
-            Some(Stamp::date_only(local_date(Utc::now())));
+        db.tasks.get_mut(&task_id).unwrap().due = Some(Stamp::date_only(local_date(Utc::now())));
         let task = db.tasks[&task_id].clone();
         assert!(!matches(&db, &task, &soon, Utc::now()));
     }
@@ -1204,7 +1205,11 @@ mod tests {
             let mut task = Task::new("edge");
             task.due = Some(Stamp::date_only(today + Duration::days(offset)));
             let (db, task) = db_with_task(task);
-            assert_eq!(matches(&db, &task, &rule, Utc::now()), expected, "offset {offset}");
+            assert_eq!(
+                matches(&db, &task, &rule, Utc::now()),
+                expected,
+                "offset {offset}"
+            );
         }
     }
 
@@ -1217,7 +1222,11 @@ mod tests {
         db.tags.insert(work_id.clone(), work);
         db.tag_roots.push(work_id.clone());
         let project_id = db.add_project(Project::new("Project"));
-        db.projects.get_mut(&project_id).unwrap().tags.insert(work_id.clone());
+        db.projects
+            .get_mut(&project_id)
+            .unwrap()
+            .tags
+            .insert(work_id.clone());
         let mut parent = Task::new("Parent");
         parent.tags.insert(work_id.clone());
         parent.project = Some(project_id.clone());
@@ -1331,7 +1340,10 @@ mod tests {
         assert!(
             groups.iter().any(|group| group.title != "Not Dropped"),
             "{:?}",
-            groups.iter().map(|group| group.title.clone()).collect::<Vec<_>>()
+            groups
+                .iter()
+                .map(|group| group.title.clone())
+                .collect::<Vec<_>>()
         );
     }
 

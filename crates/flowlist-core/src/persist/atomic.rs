@@ -130,10 +130,7 @@ pub fn read_with_backup<T: DeserializeOwned>(path: &Path) -> Result<(T, Option<S
 /// Like `read_with_backup`, but a parsed value that fails `valid` is treated as
 /// corrupt. This lets `data.json` reject a valid-but-wrong document such as
 /// `{}` and fall back to a real snapshot.
-pub fn read_with_backup_validated<T, F>(
-    path: &Path,
-    valid: F,
-) -> Result<(T, Option<String>)>
+pub fn read_with_backup_validated<T, F>(path: &Path, valid: F) -> Result<(T, Option<String>)>
 where
     T: DeserializeOwned,
     F: Fn(&T) -> bool,
@@ -153,10 +150,7 @@ where
                 .map(|error| error.to_string())
                 .unwrap_or_else(|| "unexpected library shape".to_string());
             for backup in backup_candidates(path) {
-                if let Some(value) = fs::read(&backup)
-                    .ok()
-                    .and_then(|bytes| parsed(&bytes))
-                {
+                if let Some(value) = fs::read(&backup).ok().and_then(|bytes| parsed(&bytes)) {
                     return Ok((
                         value,
                         Some(format!(
@@ -172,10 +166,7 @@ where
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             for backup in backup_candidates(path) {
-                if let Some(value) = fs::read(&backup)
-                    .ok()
-                    .and_then(|bytes| parsed(&bytes))
-                {
+                if let Some(value) = fs::read(&backup).ok().and_then(|bytes| parsed(&bytes)) {
                     return Ok((
                         value,
                         Some(format!(
@@ -215,9 +206,10 @@ pub(crate) fn backup_candidates(path: &Path) -> Vec<PathBuf> {
             .flatten()
             .map(|entry| entry.path())
             .filter(|entry| {
-                entry.file_name().and_then(|name| name.to_str()).is_some_and(
-                    |name| name.starts_with(prefix) && name.ends_with(".json"),
-                )
+                entry
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with(prefix) && name.ends_with(".json"))
             })
             .collect();
         snapshots.sort_by(|a, b| b.cmp(a));

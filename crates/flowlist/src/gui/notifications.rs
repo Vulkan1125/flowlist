@@ -305,7 +305,9 @@ pub fn install() {
         }
         set_app_id();
         if let Err(error) = crate::win_shortcut::ensure() {
-            set_last_error(format!("Could not register the notification shortcut: {error}"));
+            set_last_error(format!(
+                "Could not register the notification shortcut: {error}"
+            ));
         }
     }
 }
@@ -437,9 +439,7 @@ pub fn tick() {
             let payload = root
                 .as_ref()
                 .map(|root| crate::toast_payload::encode(root, task));
-            if let Err(error) =
-                show_toast(&reminder.title, &reminder.body, payload.as_deref())
-            {
+            if let Err(error) = show_toast(&reminder.title, &reminder.body, payload.as_deref()) {
                 set_last_error(format!("Could not show a notification: {error}"));
             }
         }

@@ -166,12 +166,7 @@ mod tests {
     fn a_blank_line_starts_a_new_tree() {
         assert_eq!(
             parse_outline("A\n  A1\n\nB\n  B1"),
-            vec![
-                item(0, "A"),
-                item(1, "A1"),
-                item(0, "B"),
-                item(1, "B1"),
-            ]
+            vec![item(0, "A"), item(1, "A1"), item(0, "B"), item(1, "B1"),]
         );
     }
 
@@ -201,7 +196,11 @@ mod tests {
         assert_eq!(tasks[2].parent, Some(ids[1].clone()));
         assert_eq!(tasks[3].parent, Some(ids[0].clone()));
         assert_eq!(tasks[4].parent, None);
-        assert!(tasks.iter().all(|task| task.position == crate::db::Position::End));
+        assert!(
+            tasks
+                .iter()
+                .all(|task| task.position == crate::db::Position::End)
+        );
     }
 
     #[test]

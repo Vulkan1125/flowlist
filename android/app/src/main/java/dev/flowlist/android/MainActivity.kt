@@ -20,11 +20,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.flowlist.android.data.AppPreferences
+import dev.flowlist.android.icon.AppIcons
+import dev.flowlist.android.icon.IconThemes
 import dev.flowlist.android.data.PreferencesStore
 import dev.flowlist.android.data.ThemeStore
 import dev.flowlist.android.ui.FlowlistTheme
@@ -34,6 +37,7 @@ import dev.flowlist.android.data.SharedPayload
 import dev.flowlist.android.notify.NearbyReminders
 import dev.flowlist.android.ui.PairingScreen
 import dev.flowlist.android.ui.isDark
+import dev.flowlist.android.ui.themeColors
 import dev.flowlist.android.widget.FlowlistWidget
 import dev.flowlist.android.widget.WidgetUpdater
 import dev.flowlist.android.notify.DueNotifications
@@ -168,6 +172,14 @@ private fun FlowlistApp(
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     val dark = theme.isDark()
+
+    LaunchedEffect(theme, dark) {
+        val resolved = themeColors(theme, dark)
+        val autoTone = IconThemes.autoTone(theme, dark, resolved.accent.toArgb())
+        if (AppIcons.syncTheme(context.applicationContext, autoTone)) {
+            runCatching { WidgetUpdater.refresh(context.applicationContext) }
+        }
+    }
 
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect

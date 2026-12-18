@@ -103,9 +103,8 @@ pub fn mark_locked(db: &mut Db, container: ContainerId) -> Result<()> {
                 return Err(Error::invalid("That folder is already locked or missing"));
             }
             let descendants = db.folder_containers(id);
-            db.locked.retain(|entry| {
-                entry != &container && !descendants.contains(entry)
-            });
+            db.locked
+                .retain(|entry| entry != &container && !descendants.contains(entry));
             db.locked.push(container);
         }
         ContainerId::Project(id) => {
@@ -334,9 +333,10 @@ pub fn container_contains_locked(db: &Db, container: &ContainerId) -> bool {
             let Some(folder) = db.folders.get(id) else {
                 return false;
             };
-            folder.child_order.iter().any(|child| {
-                db.locked.contains(child) || container_contains_locked(db, child)
-            })
+            folder
+                .child_order
+                .iter()
+                .any(|child| db.locked.contains(child) || container_contains_locked(db, child))
         }
     }
 }

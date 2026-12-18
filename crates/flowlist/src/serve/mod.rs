@@ -805,11 +805,16 @@ fn upload_file(request: &Request, shared: &Shared) -> Response {
     if request.body.is_empty() {
         return Response::error(400, "empty file");
     }
-    let raw = request.query("name").unwrap_or_else(|| "attachment".to_string());
+    let raw = request
+        .query("name")
+        .unwrap_or_else(|| "attachment".to_string());
     let name = safe_file_name(&raw);
     let dir = shared.paths.root.join("attachments");
     if let Err(error) = std::fs::create_dir_all(&dir) {
-        return Response::error(500, format!("could not create the attachments folder: {error}"));
+        return Response::error(
+            500,
+            format!("could not create the attachments folder: {error}"),
+        );
     }
     let mut path = dir.join(&name);
     if path.exists() {
@@ -1051,10 +1056,7 @@ fn history(shared: &Shared, undo: bool) -> Response {
                 "db": flowlist_core::lock::without_locked_placeholders(&store.data().db),
             }),
         ),
-        Err(error) => Response::json(
-            200,
-            json!({ "ok": false, "error": error.to_string() }),
-        ),
+        Err(error) => Response::json(200, json!({ "ok": false, "error": error.to_string() })),
     }
 }
 
@@ -1220,10 +1222,7 @@ fn library_update(request: &Request, shared: &Shared) -> Response {
             }),
         );
     }
-    match store.execute(Command::Import {
-        db: body.db,
-        mode,
-    }) {
+    match store.execute(Command::Import { db: body.db, mode }) {
         Ok(_) => snapshot_response(shared),
         Err(error) => Response::error(400, format!("{error}")),
     }
@@ -1703,7 +1702,8 @@ mod tests {
         // through the Android token.
         post_reminder_dismissal(&paths.root, "mac-side");
         assert!(
-            reminder_dismissals(&paths.root, 0).1
+            reminder_dismissals(&paths.root, 0)
+                .1
                 .iter()
                 .any(|id| id == "mac-side")
         );

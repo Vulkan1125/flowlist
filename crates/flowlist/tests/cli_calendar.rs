@@ -100,7 +100,14 @@ fn markers_land_on_their_dates() {
 
     let past = stdout(&run(
         &paths.root,
-        &["calendar", &month(dates.past), "--months", "1", "--color", "never"],
+        &[
+            "calendar",
+            &month(dates.past),
+            "--months",
+            "1",
+            "--color",
+            "never",
+        ],
     ));
     assert!(past.contains(&cell(dates.past, '!')), "{past}");
     assert!(past.contains("! overdue"), "legend: {past}");
@@ -108,7 +115,14 @@ fn markers_land_on_their_dates() {
 
     let far = stdout(&run(
         &paths.root,
-        &["calendar", &month(dates.far), "--months", "1", "--color", "never"],
+        &[
+            "calendar",
+            &month(dates.far),
+            "--months",
+            "1",
+            "--color",
+            "never",
+        ],
     ));
     assert!(far.contains(&cell(dates.far, '*')), "{far}");
     assert!(far.contains(&cell(dates.planned, '.')), "{far}");
@@ -123,7 +137,10 @@ fn markers_land_on_their_dates() {
     ));
     assert!(now.contains(&cell(dates.today, '@')), "{now}");
     assert!(now.contains(&cell(dates.soon, '~')), "{now}");
-    assert!(now.contains("@ today") && now.contains("~ due soon"), "{now}");
+    assert!(
+        now.contains("@ today") && now.contains("~ due soon"),
+        "{now}"
+    );
 }
 
 #[test]
@@ -132,7 +149,15 @@ fn plain_output_is_colourless_and_fits() {
     let dates = seed(&paths.root);
     let text = stdout(&run(
         &paths.root,
-        &["calendar", &month(dates.far), "--months", "1", "--weeks", "--color", "never"],
+        &[
+            "calendar",
+            &month(dates.far),
+            "--months",
+            "1",
+            "--weeks",
+            "--color",
+            "never",
+        ],
     ));
     assert!(!text.contains('\u{1b}'), "{text}");
     for line in text.lines() {
@@ -145,7 +170,8 @@ fn plain_output_is_colourless_and_fits() {
     let row = first - Duration::days(offset);
     let week = row.iso_week().week();
     assert!(
-        text.lines().any(|line| line.starts_with(&format!("{week:>2} "))),
+        text.lines()
+            .any(|line| line.starts_with(&format!("{week:>2} "))),
         "week {week} in: {text}"
     );
 }
@@ -161,9 +187,11 @@ fn the_week_start_setting_rotates_the_header() {
     ));
     assert!(monday.contains("Mo  Tu"), "{monday}");
 
-    assert!(run(&paths.root, &["settings", "set", "week_starts_on=6"])
-        .status
-        .success());
+    assert!(
+        run(&paths.root, &["settings", "set", "week_starts_on=6"])
+            .status
+            .success()
+    );
     let sunday = stdout(&run(
         &paths.root,
         &["calendar", &month, "--months", "1", "--color", "never"],
@@ -177,7 +205,14 @@ fn months_wrap_instead_of_overflowing() {
     let dates = dates();
     let text = stdout(&run_columns(
         &paths.root,
-        &["calendar", &month(dates.far), "--months", "4", "--color", "never"],
+        &[
+            "calendar",
+            &month(dates.far),
+            "--months",
+            "4",
+            "--color",
+            "never",
+        ],
         60,
     ));
     let start = dates.far.with_day(1).unwrap();
@@ -221,10 +256,9 @@ fn json_carries_the_counts_and_markers() {
     assert_eq!(planned["planned"], 1);
     assert_eq!(planned["marker"], "planned");
 
-    let now: serde_json::Value = serde_json::from_slice(
-        &run(&paths.root, &["calendar", "--months", "1", "--json"]).stdout,
-    )
-    .unwrap();
+    let now: serde_json::Value =
+        serde_json::from_slice(&run(&paths.root, &["calendar", "--months", "1", "--json"]).stdout)
+            .unwrap();
     let today = now["days"]
         .as_array()
         .unwrap()
@@ -243,15 +277,35 @@ fn the_project_flag_narrows_the_calendar() {
     let alpha = start + Duration::days(9);
     let beta = start + Duration::days(10);
     for project in ["Alpha", "Beta"] {
-        assert!(run(&paths.root, &["project", "add", project]).status.success());
+        assert!(
+            run(&paths.root, &["project", "add", project])
+                .status
+                .success()
+        );
     }
-    add(&paths.root, "Alpha due", &["--project", "Alpha", "--due", &alpha.to_string()]);
-    add(&paths.root, "Beta due", &["--project", "Beta", "--due", &beta.to_string()]);
+    add(
+        &paths.root,
+        "Alpha due",
+        &["--project", "Alpha", "--due", &alpha.to_string()],
+    );
+    add(
+        &paths.root,
+        "Beta due",
+        &["--project", "Beta", "--due", &beta.to_string()],
+    );
 
     let value: serde_json::Value = serde_json::from_slice(
         &run(
             &paths.root,
-            &["calendar", &month(dates.far), "--months", "1", "--project", "Alpha", "--json"],
+            &[
+                "calendar",
+                &month(dates.far),
+                "--months",
+                "1",
+                "--project",
+                "Alpha",
+                "--json",
+            ],
         )
         .stdout,
     )
@@ -268,7 +322,16 @@ fn the_project_flag_narrows_the_calendar() {
 
     let text = stdout(&run(
         &paths.root,
-        &["calendar", &month(dates.far), "--months", "1", "--project", "Alpha", "--color", "never"],
+        &[
+            "calendar",
+            &month(dates.far),
+            "--months",
+            "1",
+            "--project",
+            "Alpha",
+            "--color",
+            "never",
+        ],
     ));
     assert!(text.contains(&cell(alpha, '*')), "{text}");
     assert!(!text.contains(&cell(beta, '*')), "{text}");
@@ -293,7 +356,14 @@ fn the_calendar_is_set_off_from_the_command_and_its_title() {
     let dates = dates();
     let text = stdout(&run(
         &paths.root,
-        &["calendar", &month(dates.far), "--months", "1", "--color", "never"],
+        &[
+            "calendar",
+            &month(dates.far),
+            "--months",
+            "1",
+            "--color",
+            "never",
+        ],
     ));
     assert!(
         text.starts_with('\n'),
@@ -316,7 +386,14 @@ fn neighbouring_month_days_are_blank() {
     let days = (start + chrono::Months::new(1) - Duration::days(1)).day();
     let text = stdout(&run(
         &paths.root,
-        &["calendar", &month(dates.far), "--months", "1", "--color", "never"],
+        &[
+            "calendar",
+            &month(dates.far),
+            "--months",
+            "1",
+            "--color",
+            "never",
+        ],
     ));
     let lines: Vec<&str> = text.lines().collect();
     let header = lines

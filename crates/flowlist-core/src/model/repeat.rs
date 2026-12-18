@@ -193,7 +193,10 @@ impl RepeatRule {
             RepeatEnd::Never => String::new(),
             RepeatEnd::OnDate(date) => format!(" and ends on {}", date.format("%b %-d, %Y")),
             RepeatEnd::AfterCount(count) => {
-                format!(" and ends after {count} occurrence{}", if count == 1 { "" } else { "s" })
+                format!(
+                    " and ends after {count} occurrence{}",
+                    if count == 1 { "" } else { "s" }
+                )
             }
         };
         format!("{every}, {origin}, scheduling {next}{end}.")
@@ -202,7 +205,11 @@ impl RepeatRule {
     /// The date of the last occurrence this rule will produce, when the
     /// schedule makes it predictable. After-completion rules depend on when
     /// the user completes each copy, so they return None.
-    pub fn projected_last_date(&self, due: Option<Stamp>, defer: Option<Stamp>) -> Option<NaiveDate> {
+    pub fn projected_last_date(
+        &self,
+        due: Option<Stamp>,
+        defer: Option<Stamp>,
+    ) -> Option<NaiveDate> {
         match self.end {
             RepeatEnd::OnDate(date) => Some(date),
             RepeatEnd::Never => None,
@@ -362,10 +369,9 @@ impl RepeatRule {
                             let shift = (next_date - old_due.local_date()).num_days();
                             Some(with_time_from(shift_by_days(defer, shift), defer))
                         }
-                        (None, Some(defer)) => Some(with_time_from(
-                            Stamp::date_only(next_date),
-                            defer,
-                        )),
+                        (None, Some(defer)) => {
+                            Some(with_time_from(Stamp::date_only(next_date), defer))
+                        }
                         _ => None,
                     };
                     (new_due, new_defer)
@@ -727,10 +733,7 @@ mod tests {
     fn large_pattern_intervals_keep_their_month_phase() {
         let due_date = date(2026, 11, 19); // third Thursday
         let mut rule = RepeatRule::new(RepeatMode::DueAgain, 500, IntervalUnit::Months);
-        rule.pattern = Some(RepeatPattern::NthWeekday {
-            nth: 3,
-            weekday: 4,
-        });
+        rule.pattern = Some(RepeatPattern::NthWeekday { nth: 3, weekday: 4 });
         let next = rule
             .next_occurrence(Some(Stamp::date_only(due_date)), None, Utc::now())
             .and_then(|outcome| outcome.due)
@@ -763,7 +766,9 @@ mod tests {
         let due = Stamp::on(date, NaiveTime::from_hms_opt(9, 40, 0).unwrap());
         let mut rule = RepeatRule::new(RepeatMode::DueAgain, 1, IntervalUnit::Hours);
         rule.schedule = RepeatSchedule::AfterCompletion;
-        let next = rule.next_occurrence(Some(due), None, due.instant()).unwrap();
+        let next = rule
+            .next_occurrence(Some(due), None, due.instant())
+            .unwrap();
         let next = next.due.unwrap();
         assert_eq!(next.local_date(), date);
         assert_eq!(

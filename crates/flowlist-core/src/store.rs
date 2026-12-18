@@ -12,11 +12,11 @@ use crate::archive::{ArchiveDb, ArchiveFile};
 use crate::command::{Command, Outcome};
 use crate::db::Db;
 use crate::error::{Error, Result};
+use crate::lock as vault_lock;
 use crate::model::{
     Condition, DueWindow, FilterNode, GroupBy, IconSpec, Perspective, ProjectIcon, SortBy,
     TaskStatus,
 };
-use crate::lock as vault_lock;
 use crate::paths::DataPaths;
 use crate::persist::lock::StoreGuard;
 use crate::persist::{self, DataFile, HistoryEntry, HistoryFile, SCHEMA_VERSION};
@@ -331,9 +331,7 @@ impl Store {
     /// the user can edit, rename or delete them; the settings marker only
     /// stops them from coming back.
     fn seed_shipped_views(&mut self) -> Result<()> {
-        if self.data.db.settings.seeded_running_view
-            && self.data.db.settings.cleared_running_icon
-        {
+        if self.data.db.settings.seeded_running_view && self.data.db.settings.cleared_running_icon {
             return Ok(());
         }
         // Never append a seed step to an existing undo trail. A fresh library
@@ -378,8 +376,7 @@ impl Store {
                     .max()
                     .unwrap_or(0)
                     + 1;
-                db.perspectives
-                    .insert(perspective.id.clone(), perspective);
+                db.perspectives.insert(perspective.id.clone(), perspective);
             }
             // Retire the old running figure from libraries that saw it. It is
             // kept as a legacy ProjectIcon value only so old data can load.
@@ -519,7 +516,12 @@ impl Store {
         let key = vault.unlock_passphrase(passphrase)?;
         let payload = vault.decrypt_payload(&key)?;
         let runtime = Self::reveal_with_key(&disk, &key)?;
-        self.history = persist::load_history(&self.paths, &disk.db, (!self.archive.is_empty()).then_some(&self.archive), disk.revision);
+        self.history = persist::load_history(
+            &self.paths,
+            &disk.db,
+            (!self.archive.is_empty()).then_some(&self.archive),
+            disk.revision,
+        );
         self.vault_key = Some(key);
         self.data = runtime;
         self.last_mtime = mtime(&self.paths.data());
@@ -541,7 +543,12 @@ impl Store {
         let key = vault.unlock_recovery(code)?;
         let payload = vault.decrypt_payload(&key)?;
         let runtime = Self::reveal_with_key(&disk, &key)?;
-        self.history = persist::load_history(&self.paths, &disk.db, (!self.archive.is_empty()).then_some(&self.archive), disk.revision);
+        self.history = persist::load_history(
+            &self.paths,
+            &disk.db,
+            (!self.archive.is_empty()).then_some(&self.archive),
+            disk.revision,
+        );
         self.vault_key = Some(key);
         self.data = runtime;
         self.last_mtime = mtime(&self.paths.data());
@@ -562,7 +569,12 @@ impl Store {
             .ok_or_else(|| Error::invalid("No locked folders or projects are set up"))?;
         let payload = vault.decrypt_payload(key)?;
         let runtime = Self::reveal_with_key(&disk, key)?;
-        self.history = persist::load_history(&self.paths, &disk.db, (!self.archive.is_empty()).then_some(&self.archive), disk.revision);
+        self.history = persist::load_history(
+            &self.paths,
+            &disk.db,
+            (!self.archive.is_empty()).then_some(&self.archive),
+            disk.revision,
+        );
         self.vault_key = Some(key.clone());
         self.data = runtime;
         self.last_mtime = mtime(&self.paths.data());
@@ -579,7 +591,12 @@ impl Store {
     pub fn lock_now(&mut self) -> Result<()> {
         let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
         let (disk, warning) = self.load_latest_locked()?;
-        let history = persist::load_history(&self.paths, &disk.db, (!self.archive.is_empty()).then_some(&self.archive), disk.revision);
+        let history = persist::load_history(
+            &self.paths,
+            &disk.db,
+            (!self.archive.is_empty()).then_some(&self.archive),
+            disk.revision,
+        );
         self.vault_key = None;
         self.data = disk;
         self.history = history;
@@ -643,8 +660,15 @@ impl Store {
             runtime.vault = Some(vault);
             (key, recovery, runtime)
         };
-        let mut outcome =
-            self.finish_lock(disk, warning, runtime, &key, container, show_names, keep_unlocked)?;
+        let mut outcome = self.finish_lock(
+            disk,
+            warning,
+            runtime,
+            &key,
+            container,
+            show_names,
+            keep_unlocked,
+        )?;
         outcome.recovery_key = recovery_key;
         Ok(outcome)
     }
@@ -765,8 +789,7 @@ impl Store {
         }
         let mut runtime = disk.clone();
         runtime.vault = Some(vault);
-        let outcome =
-            self.finish_lock(disk, warning, runtime, &key, target, show_names, false)?;
+        let outcome = self.finish_lock(disk, warning, runtime, &key, target, show_names, false)?;
         self.pending_first_lock = None;
         Ok(outcome)
     }
@@ -875,7 +898,12 @@ impl Store {
             if let Some(vault) = sealed.vault.as_mut() {
                 vault.public_names.clear();
             }
-            let mut history = persist::load_history(&self.paths, &disk.db, (!self.archive.is_empty()).then_some(&self.archive), disk.revision);
+            let mut history = persist::load_history(
+                &self.paths,
+                &disk.db,
+                (!self.archive.is_empty()).then_some(&self.archive),
+                disk.revision,
+            );
             for entry in &mut history.entries {
                 if let Some(vault) = entry.vault.as_mut() {
                     vault.public_names.clear();
@@ -901,10 +929,11 @@ impl Store {
             // already available from an earlier unlocked session.
             let roots = disk.db.locked.clone();
             let have_all = !roots.is_empty()
-                && disk
-                    .vault
-                    .as_ref()
-                    .is_some_and(|vault| roots.iter().all(|id| vault.public_names.contains_key(&id.to_string())));
+                && disk.vault.as_ref().is_some_and(|vault| {
+                    roots
+                        .iter()
+                        .all(|id| vault.public_names.contains_key(&id.to_string()))
+                });
             return Ok(have_all);
         };
         let runtime = Self::reveal_with_key(&disk, &key)?;
@@ -931,7 +960,12 @@ impl Store {
         sealed.updated_at = now();
         persist::save_data_clean(&self.paths, &sealed)?;
         // History snapshots do not need titles; keep them clean.
-        let mut history = persist::load_history(&self.paths, &disk.db, (!self.archive.is_empty()).then_some(&self.archive), disk.revision);
+        let mut history = persist::load_history(
+            &self.paths,
+            &disk.db,
+            (!self.archive.is_empty()).then_some(&self.archive),
+            disk.revision,
+        );
         for entry in &mut history.entries {
             if let Some(vault) = entry.vault.as_mut() {
                 vault.public_names.clear();
@@ -1040,7 +1074,12 @@ impl Store {
             .as_ref()
             .ok_or_else(|| Error::invalid("No locked folders or projects are set up"))?;
         let mut runtime = Self::reveal_with_key(&disk, &key)?;
-        let mut history = persist::load_history(&self.paths, &disk.db, (!self.archive.is_empty()).then_some(&self.archive), disk.revision);
+        let mut history = persist::load_history(
+            &self.paths,
+            &disk.db,
+            (!self.archive.is_empty()).then_some(&self.archive),
+            disk.revision,
+        );
         if history.current() != Some(&disk.db) {
             history = HistoryFile::from_snapshot_with_archive(
                 "Initial state",
@@ -1113,7 +1152,12 @@ impl Store {
             return Err(Error::invalid("No locked folders or projects are set up"));
         }
         let mut runtime = Self::reveal_with_key(&disk, &key)?;
-        let mut history = persist::load_history(&self.paths, &disk.db, (!self.archive.is_empty()).then_some(&self.archive), disk.revision);
+        let mut history = persist::load_history(
+            &self.paths,
+            &disk.db,
+            (!self.archive.is_empty()).then_some(&self.archive),
+            disk.revision,
+        );
         if history.current() != Some(&disk.db) {
             history = HistoryFile::from_snapshot_with_archive(
                 "Initial state",
@@ -1284,7 +1328,12 @@ impl Store {
         }
         let (mut archive, archive_warning) = match persist::load_archive(&self.paths) {
             Ok((archive, warning)) => (archive, warning),
-            Err(_) => ((!self.archive.is_empty()).then(|| self.archive.clone()).unwrap_or_default(), None),
+            Err(_) => (
+                (!self.archive.is_empty())
+                    .then(|| self.archive.clone())
+                    .unwrap_or_default(),
+                None,
+            ),
         };
         if let Some(bundled) = data.archive.take() {
             archive = bundled;
@@ -1400,7 +1449,8 @@ impl Store {
         Ok(Outcome {
             label: "Import library".to_string(),
             message: Some(if self.data.vault.is_some() {
-                "Library imported with a locked vault; unlock it with the original passphrase".to_string()
+                "Library imported with a locked vault; unlock it with the original passphrase"
+                    .to_string()
             } else {
                 "Library imported".to_string()
             }),

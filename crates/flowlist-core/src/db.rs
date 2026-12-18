@@ -509,9 +509,8 @@ impl Db {
             task.fullscreen_notifications
                 .iter()
                 .filter_map(|seconds| {
-                    chrono::DateTime::<chrono::Utc>::from_timestamp(*seconds, 0).map(|at| {
-                        Stamp::fixed_at(at, true, crate::time::current_zone())
-                    })
+                    chrono::DateTime::<chrono::Utc>::from_timestamp(*seconds, 0)
+                        .map(|at| Stamp::fixed_at(at, true, crate::time::current_zone()))
                 })
                 .collect()
         };
@@ -834,10 +833,8 @@ impl Db {
                 ),
             });
         }
-        let anchor = crate::time::local_to_utc(
-            due.local_date(),
-            chrono::NaiveTime::from_hms_opt(9, 0, 0)?,
-        );
+        let anchor =
+            crate::time::local_to_utc(due.local_date(), chrono::NaiveTime::from_hms_opt(9, 0, 0)?);
         Some(crate::time::Stamp::fixed_at(
             anchor - chrono::Duration::minutes(estimate as i64),
             true,
@@ -967,9 +964,7 @@ impl Db {
                     if self
                         .projects
                         .get(id)
-                        .is_some_and(|project| {
-                            !project.is_archived() && project.status.is_open()
-                        })
+                        .is_some_and(|project| !project.is_archived() && project.status.is_open())
                         && !self.project_is_ticked(id)
                     {
                         count += 1;
@@ -1227,7 +1222,10 @@ impl Db {
     /// The folders above `folder`, nearest first.
     pub fn folder_ancestors(&self, folder: &FolderId) -> Vec<FolderId> {
         let mut out = Vec::new();
-        let mut current = self.folders.get(folder).and_then(|folder| folder.parent.clone());
+        let mut current = self
+            .folders
+            .get(folder)
+            .and_then(|folder| folder.parent.clone());
         let mut guard = 0;
         while let Some(id) = current {
             guard += 1;
@@ -1235,7 +1233,10 @@ impl Db {
                 break;
             }
             out.push(id.clone());
-            current = self.folders.get(&id).and_then(|folder| folder.parent.clone());
+            current = self
+                .folders
+                .get(&id)
+                .and_then(|folder| folder.parent.clone());
         }
         out
     }
@@ -1672,10 +1673,7 @@ impl Db {
                     problems.push(format!("task {id} has a parent cycle"));
                     break;
                 }
-                current = self
-                    .tasks
-                    .get(&cursor)
-                    .and_then(|task| task.parent.clone());
+                current = self.tasks.get(&cursor).and_then(|task| task.parent.clone());
             }
             if task.completed && task.completed_at.is_none() {
                 problems.push(format!("completed task {id} has no completion date"));
@@ -1712,9 +1710,7 @@ impl Db {
                 ));
             }
             if !(1..=365).contains(&project.review_interval_days) {
-                problems.push(format!(
-                    "project {id} has a review interval outside 1–365"
-                ));
+                problems.push(format!("project {id} has a review interval outside 1–365"));
             }
         }
         if !(1..=365).contains(&self.settings.default_review_days) {
@@ -2007,10 +2003,7 @@ impl Db {
                     cyclic.insert(id.clone());
                     break;
                 }
-                current = self
-                    .tasks
-                    .get(&cursor)
-                    .and_then(|task| task.parent.clone());
+                current = self.tasks.get(&cursor).and_then(|task| task.parent.clone());
             }
         }
         if !cyclic.is_empty() {
@@ -2128,7 +2121,8 @@ impl Db {
                     task.reminder_at
                 };
                 if let Some(stamp) = stamp {
-                    task.fullscreen_notifications.insert(stamp.instant().timestamp());
+                    task.fullscreen_notifications
+                        .insert(stamp.instant().timestamp());
                     repaired.push(format!(
                         "migrated the full-screen reminder on task {}",
                         task.id
@@ -2137,10 +2131,7 @@ impl Db {
             }
             if !task.fullscreen_notifications.is_empty() && !task.fullscreen_reminder {
                 task.fullscreen_reminder = true;
-                repaired.push(format!(
-                    "restored the full-screen mark on task {}",
-                    task.id
-                ));
+                repaired.push(format!("restored the full-screen mark on task {}", task.id));
             }
             let mut checklist_ids: HashSet<ChecklistId> = HashSet::new();
             let before_checklist = task.checklist.len();
@@ -2152,7 +2143,10 @@ impl Db {
                 }
             });
             if task.checklist.len() != before_checklist {
-                repaired.push(format!("removed invalid checklist items from task {}", task.id));
+                repaired.push(format!(
+                    "removed invalid checklist items from task {}",
+                    task.id
+                ));
             }
             if let Some(rule) = &mut task.repeat {
                 let before = (rule.every, rule.end);
@@ -2262,10 +2256,7 @@ impl Db {
         for project in self.projects.values_mut() {
             if !(1..=365).contains(&project.review_interval_days) {
                 project.review_interval_days = project.review_interval_days.clamp(1, 365);
-                repaired.push(format!(
-                    "clamped review interval on project {}",
-                    project.id
-                ));
+                repaired.push(format!("clamped review interval on project {}", project.id));
             }
         }
         if !(1..=365).contains(&self.settings.default_review_days) {
@@ -2273,10 +2264,16 @@ impl Db {
             repaired.push("clamped default review days".to_string());
         }
         for (label, value) in [
-            ("show completed days", &mut self.settings.show_completed_days),
+            (
+                "show completed days",
+                &mut self.settings.show_completed_days,
+            ),
             ("changed days", &mut self.settings.changed_days),
             ("due soon days", &mut self.settings.due_soon_days),
-            ("trash retention days", &mut self.settings.trash_retention_days),
+            (
+                "trash retention days",
+                &mut self.settings.trash_retention_days,
+            ),
         ] {
             if *value > 3650 {
                 *value = 3650;
@@ -2324,7 +2321,10 @@ impl Db {
         for perspective in self.perspectives.values_mut() {
             if perspective.filter.depth() > 64 {
                 perspective.filter = crate::model::FilterNode::All(Vec::new());
-                repaired.push(format!("reset over-deep filter on perspective {}", perspective.id));
+                repaired.push(format!(
+                    "reset over-deep filter on perspective {}",
+                    perspective.id
+                ));
             }
         }
         for project in self.projects.values_mut() {
@@ -2474,9 +2474,7 @@ impl Db {
         let mut ordered_tags: HashSet<TagId> = HashSet::new();
         let mut roots = std::mem::take(&mut self.tag_roots);
         roots.retain(|id| {
-            self.tags
-                .get(id)
-                .is_some_and(|tag| tag.parent.is_none())
+            self.tags.get(id).is_some_and(|tag| tag.parent.is_none())
                 && ordered_tags.insert(id.clone())
         });
         self.tag_roots = roots;

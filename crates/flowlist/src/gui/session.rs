@@ -569,9 +569,13 @@ pub struct Session {
     /// Keep the theme family but take light/dark from the OS.
     #[serde(default)]
     pub follow_system: Option<bool>,
-    /// Alternate Dock icon, e.g. `plane`. Absent means Origami F.
+    /// Dock icon shape, e.g. `plane`. Absent means Origami F.
     #[serde(default)]
     pub app_icon: Option<String>,
+    /// Dock icon colour: absent or `theme` follows the app; otherwise a
+    /// manual palette slug such as `ink` or `slate`.
+    #[serde(default)]
+    pub app_icon_color: Option<String>,
     /// Show the macOS close, minimise and zoom buttons over the header.
     /// Absent means visible, including for sessions written before the
     /// setting existed.
@@ -846,10 +850,7 @@ mod tests {
             restored.view_options["flagged"].priority.as_deref(),
             Some("high")
         );
-        assert_eq!(
-            restored.view_options["flagged"].layout,
-            RowLayout::Columns
-        );
+        assert_eq!(restored.view_options["flagged"].layout, RowLayout::Columns);
         assert_eq!(restored.view_options["flagged"].density, Density::Compact);
         assert_eq!(
             restored.view_options["flagged"].hidden_fields,
@@ -863,10 +864,7 @@ mod tests {
             restored.view_options["flagged"].column_widths["project"],
             120.0
         );
-        assert_eq!(
-            restored.view_options["flagged"].column_width_basis,
-            720.0
-        );
+        assert_eq!(restored.view_options["flagged"].column_width_basis, 720.0);
         assert_eq!(
             restored.view_options["flagged"].pinned_columns,
             BTreeSet::from(["project".to_string()])
@@ -1027,5 +1025,4 @@ mod tests {
         assert!(legacy.sidebar_expanded.is_empty());
         assert!(legacy.sidebar_collapsed.is_empty());
     }
-
 }

@@ -66,7 +66,10 @@ fn an_eml_file_becomes_a_task_with_its_attachment() {
     let (_dir, paths) = library();
     let message = paths.root.join("message.eml");
     std::fs::write(&message, MESSAGE).unwrap();
-    run(&paths.root, &["import", message.to_str().unwrap(), "--json"]);
+    run(
+        &paths.root,
+        &["import", message.to_str().unwrap(), "--json"],
+    );
 
     let tasks = tasks(&paths.root);
     assert_eq!(tasks.len(), 1);

@@ -545,12 +545,8 @@ impl Icon {
             Icon::Shovel => {
                 r#"<path d="M2 22v-5l5-5 5 5-5 5z" /> <path d="M9.5 14.5 16 8" /> <path d="m17 2 5 5-.5.5a3.53 3.53 0 0 1-5 0s0 0 0 0a3.53 3.53 0 0 1 0-5L17 2" />"#
             }
-            Icon::Disc => {
-                r#"<circle cx="12" cy="12" r="10" /> <circle cx="12" cy="12" r="2" />"#
-            }
-            Icon::Square => {
-                r#"<rect width="18" height="18" x="3" y="3" rx="2" />"#
-            }
+            Icon::Disc => r#"<circle cx="12" cy="12" r="10" /> <circle cx="12" cy="12" r="2" />"#,
+            Icon::Square => r#"<rect width="18" height="18" x="3" y="3" rx="2" />"#,
             Icon::ChartLine => {
                 r#"<path d="M3 3v16a2 2 0 0 0 2 2h16" /> <path d="m19 9-5 5-4-4-3 3" />"#
             }
@@ -587,15 +583,11 @@ impl Icon {
             Icon::Won => {
                 r#"<path d="m5 5 3 14 4-9 4 9 3-14"/><path d="M4 10h16"/><path d="M4 14h16"/>"#
             }
-            Icon::Ruble => {
-                r#"<path d="M6 11h8a4 4 0 0 0 0-8H9v18"/><path d="M6 15h8"/>"#
-            }
+            Icon::Ruble => r#"<path d="M6 11h8a4 4 0 0 0 0-8H9v18"/><path d="M6 15h8"/>"#,
             Icon::Bitcoin => {
                 r#"<path d="M11.767 19.089c4.924.868 6.14-6.025 1.216-6.894m-1.216 6.894L5.86 18.047m5.908 1.042-.347 1.97m1.563-8.864c4.924.869 6.14-6.025 1.215-6.893m-1.215 6.893-3.94-.694m5.155-6.2L8.29 4.26m5.908 1.042.348-1.97M7.48 20.364l3.126-17.727"/>"#
             }
-            Icon::Franc => {
-                r#"<path d="M10 21V3h8"/><path d="M6 16h9"/><path d="M10 9.5h7"/>"#
-            }
+            Icon::Franc => r#"<path d="M10 21V3h8"/><path d="M6 16h9"/><path d="M10 9.5h7"/>"#,
             Icon::Lira => {
                 r#"<path d="M15 4 5 9"/><path d="m15 8.5-10 5"/><path d="M18 12a9 9 0 0 1-9 9V3"/>"#
             }

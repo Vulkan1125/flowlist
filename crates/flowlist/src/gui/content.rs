@@ -7,8 +7,8 @@ use std::rc::Rc;
 use chrono::{Datelike, Duration, NaiveDate};
 use gpui::{
     Animation, AnimationExt, AnyElement, Context, CursorStyle, DragMoveEvent, IntoElement,
-    MouseButton, ScrollDelta, SharedString, TextAlign, TextRun, Window, div, ease_out_quint,
-    font, prelude::*, px,
+    MouseButton, ScrollDelta, SharedString, TextAlign, TextRun, Window, div, ease_out_quint, font,
+    prelude::*, px,
 };
 
 use flowlist_core::archive::{ArchiveDb, ArchivedProject, ArchivedTask};
@@ -186,10 +186,7 @@ fn wanted_width(
 }
 
 /// The content floor for one column, capped at the maximum.
-pub(super) fn requirement_for<'a>(
-    requirements: &'a BTreeMap<String, f32>,
-    id: &'a str,
-) -> f32 {
+pub(super) fn requirement_for<'a>(requirements: &'a BTreeMap<String, f32>, id: &'a str) -> f32 {
     requirements
         .get(id)
         .copied()
@@ -252,10 +249,7 @@ pub(super) fn effective_column_ids<'a>(
         if minimum <= usable {
             break;
         }
-        let Some(index) = ids
-            .iter()
-            .rposition(|id| !pinned.contains(*id))
-        else {
+        let Some(index) = ids.iter().rposition(|id| !pinned.contains(*id)) else {
             break;
         };
         ids.remove(index);
@@ -405,9 +399,7 @@ impl FlowlistApp {
         for (key, boxes) in tasks.iter() {
             rows.push((boxes[1], boxes[3], sections.get(key).cloned().flatten()));
         }
-        rows.sort_by(|a, b| {
-            a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal)
-        });
+        rows.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
         if rows.is_empty() {
             return None;
         }
@@ -561,7 +553,6 @@ impl FlowlistApp {
             });
         }
 
-
         if let View::Project(id) = self.view.clone() {
             column = column.child(self.render_project_banner(&id, cx));
         }
@@ -605,8 +596,7 @@ impl FlowlistApp {
                         let keep = this
                             .update(cx, |this, cx| {
                                 let visible = this.content_scroll_shown_at.is_some_and(|at| {
-                                    at.elapsed()
-                                        < std::time::Duration::from_millis(1200)
+                                    at.elapsed() < std::time::Duration::from_millis(1200)
                                 });
                                 if !visible {
                                     this.content_scroll_timer = false;
@@ -641,7 +631,9 @@ impl FlowlistApp {
             View::Builtin(BuiltinPerspective::Archive) => {
                 self.render_archive(cx).into_any_element()
             }
-            _ => self.render_groups(&groups, &requirements, cx).into_any_element(),
+            _ => self
+                .render_groups(&groups, &requirements, cx)
+                .into_any_element(),
         };
         list = list.child(body);
 
@@ -818,9 +810,7 @@ impl FlowlistApp {
             if task.completed || task.is_trashed() || !self.focus_allows_task(id) {
                 continue;
             }
-            if !self.locked_notify_tasks
-                && flowlist_core::lock::task_is_locked(db, id)
-            {
+            if !self.locked_notify_tasks && flowlist_core::lock::task_is_locked(db, id) {
                 continue;
             }
             if let Some(project_id) = &task.project {
@@ -836,7 +826,10 @@ impl FlowlistApp {
                     dates.push(db.effective_planned(id).map(|stamp| stamp.local_date()));
                 }
                 if self.forecast_latest_start {
-                    dates.push(db.effective_latest_start(id).map(|stamp| stamp.local_date()));
+                    dates.push(
+                        db.effective_latest_start(id)
+                            .map(|stamp| stamp.local_date()),
+                    );
                 }
             }
             for date in dates.into_iter().flatten() {
@@ -870,8 +863,7 @@ impl FlowlistApp {
             if !project.status.is_open() || !self.focus_allows_project(&project.id) {
                 continue;
             }
-            if !self.locked_notify_tasks
-                && flowlist_core::lock::project_is_locked(db, &project.id)
+            if !self.locked_notify_tasks && flowlist_core::lock::project_is_locked(db, &project.id)
             {
                 continue;
             }
@@ -2779,9 +2771,7 @@ impl FlowlistApp {
                         .when(selected, |this| {
                             this.child(icons::icon(Icon::Check, 11.0, theme.accent))
                         })
-                        .on_click(
-                            cx.listener(move |this, _, _, cx| this.choose_sort(option, cx)),
-                        ),
+                        .on_click(cx.listener(move |this, _, _, cx| this.choose_sort(option, cx))),
                 );
             }
             if pair.len() == 1 {
@@ -2863,9 +2853,7 @@ impl FlowlistApp {
                 } else {
                     item.cursor_pointer()
                         .hover(|style| style.bg(theme.hover))
-                        .on_click(
-                            cx.listener(move |this, _, _, cx| this.choose_group(option, cx)),
-                        )
+                        .on_click(cx.listener(move |this, _, _, cx| this.choose_group(option, cx)))
                 };
                 row = row.child(item);
             }
@@ -2906,63 +2894,45 @@ impl FlowlistApp {
         }
         menu = menu
             .child(section("Layout"))
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .px_2()
-                    .pb_1()
-                    .children([session::RowLayout::Fluid, session::RowLayout::Columns].map(
-                        |layout| {
-                            let active = self.layout == layout;
-                            let slug = layout.slug();
-                            let key = format!("mode:{slug}");
-                            let sink = boxes.clone();
-                            div()
-                                .flex_1()
-                                .on_children_prepainted(move |bounds, _, _| {
-                                    if let Some(bounds) = bounds.first() {
-                                        sink.borrow_mut()
-                                            .insert(key.clone(), bounds_box(bounds));
-                                    }
-                                })
-                                .id(super::sid(format!("layout-mode:{slug}")))
-                                .child(widgets::toggle_chip(theme, layout_label(layout), active))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.choose_layout(layout, cx)
-                                }))
-                        },
-                    )),
-            )
+            .child(div().flex().gap_2().px_2().pb_1().children(
+                [session::RowLayout::Fluid, session::RowLayout::Columns].map(|layout| {
+                    let active = self.layout == layout;
+                    let slug = layout.slug();
+                    let key = format!("mode:{slug}");
+                    let sink = boxes.clone();
+                    div()
+                        .flex_1()
+                        .on_children_prepainted(move |bounds, _, _| {
+                            if let Some(bounds) = bounds.first() {
+                                sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
+                            }
+                        })
+                        .id(super::sid(format!("layout-mode:{slug}")))
+                        .child(widgets::toggle_chip(theme, layout_label(layout), active))
+                        .on_click(cx.listener(move |this, _, _, cx| this.choose_layout(layout, cx)))
+                }),
+            ))
             .child(section("Density"))
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .px_2()
-                    .pb_2()
-                    .children([session::Density::Comfortable, session::Density::Compact].map(
-                        |density| {
-                            let active = self.density == density;
-                            let slug = density.slug();
-                            let key = format!("density:{slug}");
-                            let sink = boxes.clone();
-                            div()
-                                .flex_1()
-                                .on_children_prepainted(move |bounds, _, _| {
-                                    if let Some(bounds) = bounds.first() {
-                                        sink.borrow_mut()
-                                            .insert(key.clone(), bounds_box(bounds));
-                                    }
-                                })
-                                .id(super::sid(format!("layout-density:{slug}")))
-                                .child(widgets::toggle_chip(theme, density_label(density), active))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.choose_density(density, cx)
-                                }))
-                        },
-                    )),
-            )
+            .child(div().flex().gap_2().px_2().pb_2().children(
+                [session::Density::Comfortable, session::Density::Compact].map(|density| {
+                    let active = self.density == density;
+                    let slug = density.slug();
+                    let key = format!("density:{slug}");
+                    let sink = boxes.clone();
+                    div()
+                        .flex_1()
+                        .on_children_prepainted(move |bounds, _, _| {
+                            if let Some(bounds) = bounds.first() {
+                                sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
+                            }
+                        })
+                        .id(super::sid(format!("layout-density:{slug}")))
+                        .child(widgets::toggle_chip(theme, density_label(density), active))
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.choose_density(density, cx)),
+                        )
+                }),
+            ))
             .child(div().mx_2().h(px(1.)).bg(theme.border_soft));
         let fields = {
             let mut column = div().flex_1().flex().flex_col().gap(px(1.));
@@ -3005,9 +2975,9 @@ impl FlowlistApp {
                 } else {
                     item.cursor_pointer()
                         .hover(|style| style.bg(theme.hover))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.toggle_hidden_field(id, cx)
-                        }))
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.toggle_hidden_field(id, cx)),
+                        )
                 };
                 column = column.child(item);
             }
@@ -3021,8 +2991,7 @@ impl FlowlistApp {
                 let disabled = self.redundant_fields.borrow().contains(id);
                 let visible = self.columns.iter().any(|column| column == id) && !disabled;
                 let pinned = self.pinned_columns.contains(id) && !disabled;
-                let auto_hidden =
-                    visible && !effective_columns.iter().any(|column| *column == id);
+                let auto_hidden = visible && !effective_columns.iter().any(|column| *column == id);
                 let key = format!("column:{id}");
                 let sink = boxes.clone();
                 let pin_key = format!("pin:{id}");
@@ -3408,11 +3377,7 @@ impl FlowlistApp {
                 if payload.project != reorder_project {
                     return;
                 }
-                if this.heading_move_is_noop(
-                    &reorder_project,
-                    &payload.id,
-                    Some(&reorder_before),
-                ) {
+                if this.heading_move_is_noop(&reorder_project, &payload.id, Some(&reorder_before)) {
                     this.content_drop_target = None;
                     cx.notify();
                     return;
@@ -3545,9 +3510,7 @@ impl FlowlistApp {
         let row = match slide {
             Some((offset, seq)) => row
                 .with_animation(
-                    gpui::ElementId::Name(
-                        format!("flip-heading:{}:{}", heading.id, seq).into(),
-                    ),
+                    gpui::ElementId::Name(format!("flip-heading:{}:{}", heading.id, seq).into()),
                     Animation::new(std::time::Duration::from_millis(220))
                         .with_easing(ease_out_quint()),
                     move |element, delta| element.top(px(offset * (1.0 - delta))),
@@ -3614,9 +3577,7 @@ impl FlowlistApp {
         let marker = if active {
             marker
                 .with_animation(
-                    gpui::ElementId::Name(
-                        format!("heading-insert:{marker_key}").into(),
-                    ),
+                    gpui::ElementId::Name(format!("heading-insert:{marker_key}").into()),
                     Animation::new(std::time::Duration::from_millis(120))
                         .with_easing(ease_out_quint()),
                     |element, delta| element.opacity(delta),
@@ -3643,11 +3604,7 @@ impl FlowlistApp {
                 if payload.project != drop_project {
                     return;
                 }
-                if this.heading_move_is_noop(
-                    &drop_project,
-                    &payload.id,
-                    move_before.as_ref(),
-                ) {
+                if this.heading_move_is_noop(&drop_project, &payload.id, move_before.as_ref()) {
                     this.content_drop_target = None;
                     cx.notify();
                     return;
@@ -3694,20 +3651,10 @@ impl FlowlistApp {
                     continue;
                 }
                 if row.depth == 0 && first_root {
-                    list = list.child(self.render_root_drop_zone(
-                        Some(row.id.clone()),
-                        None,
-                        cx,
-                    ));
+                    list = list.child(self.render_root_drop_zone(Some(row.id.clone()), None, cx));
                     first_root = false;
                 }
-                list = list.child(self.render_task_row(
-                    &row,
-                    indented,
-                    None,
-                    requirements,
-                    cx,
-                ));
+                list = list.child(self.render_task_row(&row, indented, None, requirements, cx));
             }
             return list.into_any_element();
         }
@@ -3749,10 +3696,7 @@ impl FlowlistApp {
                     cx,
                 ));
                 list = list.child(self.render_heading_row(project_id, heading, cx));
-                let open = self.is_open(
-                    &heading_state_key(project_id, Some(&heading.id)),
-                    true,
-                );
+                let open = self.is_open(&heading_state_key(project_id, Some(&heading.id)), true);
                 if open {
                     let section = Some(heading_id.clone());
                     let mut first_root = true;
@@ -3990,8 +3934,7 @@ impl FlowlistApp {
                     // A folder or date group: project rows with their matching
                     // actions nested underneath, in project order.
                     let nested_rows = self.expanded_rows(&group.rows);
-                    let project_ids: BTreeSet<ProjectId> =
-                        group.projects.iter().cloned().collect();
+                    let project_ids: BTreeSet<ProjectId> = group.projects.iter().cloned().collect();
                     for project in &group.projects {
                         list = list.child(self.render_forecast_project_row(project, cx));
                         for row in nested_rows
@@ -4001,7 +3944,13 @@ impl FlowlistApp {
                             if self.row_is_hidden(&row.id) {
                                 continue;
                             }
-                            list = list.child(self.render_task_row(row, indented, None, requirements, cx));
+                            list = list.child(self.render_task_row(
+                                row,
+                                indented,
+                                None,
+                                requirements,
+                                cx,
+                            ));
                         }
                     }
                     for row in nested_rows.iter().filter(|row| {
@@ -4012,7 +3961,8 @@ impl FlowlistApp {
                         if self.row_is_hidden(&row.id) {
                             continue;
                         }
-                        list = list.child(self.render_task_row(row, indented, None, requirements, cx));
+                        list =
+                            list.child(self.render_task_row(row, indented, None, requirements, cx));
                     }
                 } else {
                     // Forecast puts a project's own deadline above the day's
@@ -4070,13 +4020,20 @@ impl FlowlistApp {
                                 continue;
                             }
                             if row.depth == 0 && first_root {
-                                list = list.child(
-                                    self.render_root_drop_zone(Some(row.id.clone()), None, cx),
-                                );
+                                list = list.child(self.render_root_drop_zone(
+                                    Some(row.id.clone()),
+                                    None,
+                                    cx,
+                                ));
                                 first_root = false;
                             }
-                            list =
-                                list.child(self.render_task_row(&row, indented, None, requirements, cx));
+                            list = list.child(self.render_task_row(
+                                &row,
+                                indented,
+                                None,
+                                requirements,
+                                cx,
+                            ));
                         }
                     }
                     if group.rows.is_empty()
@@ -4192,34 +4149,31 @@ impl FlowlistApp {
             ))
             .on_drop::<DragTask>(cx.listener(move |this, payload: &DragTask, _, cx| {
                 match section.clone() {
-                    Some(heading) => this.drop_on_root_in_section(
-                        move_before.clone(),
-                        heading,
-                        payload,
-                        cx,
-                    ),
+                    Some(heading) => {
+                        this.drop_on_root_in_section(move_before.clone(), heading, payload, cx)
+                    }
                     None => this.drop_on_root(move_before.clone(), payload, cx),
                 }
             }))
             .into_any_element()
     }
 
-fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool {
-    let Some(project) = db.projects.get(id) else {
-        return false;
-    };
-    if project.name.to_lowercase().contains(needle)
-        || project.notes.to_lowercase().contains(needle)
-        || db.project_path(id).to_lowercase().contains(needle)
-    {
-        return true;
+    fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool {
+        let Some(project) = db.projects.get(id) else {
+            return false;
+        };
+        if project.name.to_lowercase().contains(needle)
+            || project.notes.to_lowercase().contains(needle)
+            || db.project_path(id).to_lowercase().contains(needle)
+        {
+            return true;
+        }
+        db.tasks.values().any(|task| {
+            db.effective_project(&task.id).as_ref() == Some(id)
+                && (task.title.to_lowercase().contains(needle)
+                    || task.notes.to_lowercase().contains(needle))
+        })
     }
-    db.tasks.values().any(|task| {
-        db.effective_project(&task.id).as_ref() == Some(id)
-            && (task.title.to_lowercase().contains(needle)
-                || task.notes.to_lowercase().contains(needle))
-    })
-}
 
     /// Record where an Archive row or its Reopen button painted, so a probe
     /// can open or revive a finished project without pixel guessing.
@@ -4332,12 +4286,15 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
         let mut active_sections = self.archive_sections();
         if !needle.is_empty() {
             for (_, _, projects) in &mut active_sections {
-                projects.retain(|id| Self::active_archive_project_matches(self.store.db(), id, &needle));
+                projects.retain(|id| {
+                    Self::active_archive_project_matches(self.store.db(), id, &needle)
+                });
             }
             active_sections.retain(|(_, _, projects)| !projects.is_empty());
         }
         let (compacted_projects, compacted_tasks) = self.store.archive().db.search(&needle);
-        if active_sections.is_empty() && compacted_projects.is_empty() && compacted_tasks.is_empty() {
+        if active_sections.is_empty() && compacted_projects.is_empty() && compacted_tasks.is_empty()
+        {
             return if needle.is_empty() {
                 self.render_empty("No archived projects", "Archived projects appear here.")
                     .into_any_element()
@@ -4389,13 +4346,16 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
             }
         }
         if !compacted_projects.is_empty() {
-            list = list.child(self.compacted_section_header("Compacted projects", compacted_projects.len()));
+            list = list.child(
+                self.compacted_section_header("Compacted projects", compacted_projects.len()),
+            );
             for entry in &compacted_projects {
                 list = list.child(self.compacted_project_row(entry, cx));
             }
         }
         if !compacted_tasks.is_empty() {
-            list = list.child(self.compacted_section_header("Compacted tasks", compacted_tasks.len()));
+            list =
+                list.child(self.compacted_section_header("Compacted tasks", compacted_tasks.len()));
             for entry in &compacted_tasks {
                 list = list.child(self.compacted_task_row(entry, cx));
             }
@@ -4424,11 +4384,7 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
             .into_any_element()
     }
 
-    fn compacted_project_row(
-        &self,
-        entry: &ArchivedProject,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn compacted_project_row(&self, entry: &ArchivedProject, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let (done, total) = ArchiveDb::project_progress(entry);
         let status = entry.project.status;
@@ -4445,7 +4401,10 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
             .on_children_prepainted(self.archive_probe(row_key))
             .child(
                 div()
-                    .id(super::sid(format!("compacted-project:{}", entry.project.id)))
+                    .id(super::sid(format!(
+                        "compacted-project:{}",
+                        entry.project.id
+                    )))
                     .flex()
                     .items_center()
                     .gap_3()
@@ -4454,7 +4413,11 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
                     .px_3()
                     .py_1()
                     .rounded_md()
-                    .child(widgets::icon_spec(&entry.project.icon, 15.0, theme.text_faint))
+                    .child(widgets::icon_spec(
+                        &entry.project.icon,
+                        15.0,
+                        theme.text_faint,
+                    ))
                     .child(
                         div()
                             .flex_1()
@@ -4533,7 +4496,12 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
                             .text_color(theme.text_faint)
                             .cursor_pointer()
                             .hover(|style| style.text_color(theme.danger).bg(theme.hover))
-                            .flow_tip(self, cx, theme, "Delete from the compacted archive (undoable)")
+                            .flow_tip(
+                                self,
+                                cx,
+                                theme,
+                                "Delete from the compacted archive (undoable)",
+                            )
                             .child("Delete")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
@@ -4655,7 +4623,12 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
                             .text_color(theme.text_faint)
                             .cursor_pointer()
                             .hover(|style| style.text_color(theme.danger).bg(theme.hover))
-                            .flow_tip(self, cx, theme, "Delete from the compacted archive (undoable)")
+                            .flow_tip(
+                                self,
+                                cx,
+                                theme,
+                                "Delete from the compacted archive (undoable)",
+                            )
                             .child("Delete")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
@@ -4759,18 +4732,13 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(status_color)
                             .child(match status {
-                                ProjectStatus::Done => icons::icon(
-                                    Icon::Check,
-                                    11.0,
-                                    theme.success,
-                                )
-                                .into_any_element(),
-                                ProjectStatus::Dropped => icons::icon(
-                                    Icon::Close,
-                                    11.0,
-                                    theme.text_faint,
-                                )
-                                .into_any_element(),
+                                ProjectStatus::Done => {
+                                    icons::icon(Icon::Check, 11.0, theme.success).into_any_element()
+                                }
+                                ProjectStatus::Dropped => {
+                                    icons::icon(Icon::Close, 11.0, theme.text_faint)
+                                        .into_any_element()
+                                }
                                 _ => div().into_any_element(),
                             })
                             .child(status.label()),
@@ -5026,15 +4994,18 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
                 .when(index == 0, |this| this.ml(px(12.)))
                 .flex()
                 .items_center()
-                .when(header_align == flowlist_core::model::ColumnAlign::Left, |this| {
-                    this.justify_start()
-                })
-                .when(header_align == flowlist_core::model::ColumnAlign::Center, |this| {
-                    this.justify_center()
-                })
-                .when(header_align == flowlist_core::model::ColumnAlign::Right, |this| {
-                    this.justify_end()
-                })
+                .when(
+                    header_align == flowlist_core::model::ColumnAlign::Left,
+                    |this| this.justify_start(),
+                )
+                .when(
+                    header_align == flowlist_core::model::ColumnAlign::Center,
+                    |this| this.justify_center(),
+                )
+                .when(
+                    header_align == flowlist_core::model::ColumnAlign::Right,
+                    |this| this.justify_end(),
+                )
                 .text_align(match header_align {
                     flowlist_core::model::ColumnAlign::Left => TextAlign::Left,
                     flowlist_core::model::ColumnAlign::Center => TextAlign::Center,
@@ -5120,8 +5091,7 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
                         return;
                     }
                     let dragged = event.drag(cx).id.clone();
-                    let right =
-                        f32::from(bounds.origin.x + bounds.size.width) - 16.0;
+                    let right = f32::from(bounds.origin.x + bounds.size.width) - 16.0;
                     let left = right - total;
                     let x = f32::from(pointer.x);
                     let target = if x < left {
@@ -5149,13 +5119,11 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
                     }
                 },
             ))
-            .on_drop::<DragColumn>(cx.listener(
-                |this, payload: &DragColumn, _, cx| {
-                    if let Some((target, after)) = this.column_drop_target.clone() {
-                        this.move_column(&payload.id, &target, after, cx);
-                    }
-                },
-            ))
+            .on_drop::<DragColumn>(cx.listener(|this, payload: &DragColumn, _, cx| {
+                if let Some((target, after)) = this.column_drop_target.clone() {
+                    this.move_column(&payload.id, &target, after, cx);
+                }
+            }))
             .child(strip)
             .into_any_element()
     }
@@ -5179,94 +5147,93 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
         let group_key = group.key.clone();
         let header_project = project.clone();
         let overlay_key = open_key.clone();
-        let mut row =
-            div()
-                .relative()
-                .on_children_prepainted(move |bounds, _, _| {
-                    if let Some(bounds) = bounds.first() {
-                        group_boxes.borrow_mut().insert(
-                            group_key.clone(),
-                            [
-                                f32::from(bounds.origin.x),
-                                f32::from(bounds.origin.y),
-                                f32::from(bounds.size.width),
-                                f32::from(bounds.size.height),
-                            ],
-                        );
-                    }
-                })
-                .id(super::sid(format!("group:{}", group.key)))
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_4()
-                .pt_3()
-                .pb_1()
-                .border_b_1()
-                .border_color(theme.border_soft)
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.hover))
-                .child({
-                    let chevron_key = open_key.clone();
-                    // The wrapper leaves the row as the heading target; only
-                    // the small inner square folds the section.
-                    div()
-                        .w(px(16.))
-                        .h(px(20.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(
-                            div()
-                                .id(super::sid(format!("group-toggle:{}", group.key)))
-                                .w(px(10.))
-                                .h(px(10.))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .text_color(theme.text_faint)
-                                .cursor_pointer()
-                                .child(icons::icon(
-                                    if open {
-                                        Icon::ChevronDown
-                                    } else {
-                                        Icon::ChevronRight
-                                    },
-                                    10.0,
-                                    theme.text_faint,
-                                ))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.toggle_group_collapsed(chevron_key.clone(), cx);
-                                })),
-                        )
-                })
-                .child(
-                    div()
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(theme.text_dim)
-                        .child(group.title.clone()),
-                )
-                .child(widgets::count(
-                    theme,
-                    group.rows.len() + group.projects.len() + event_count,
-                ))
-                .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
-                    let Some(project) = header_project.clone() else {
-                        this.toggle_group_collapsed(open_key.clone(), cx);
-                        return;
-                    };
-                    if event.modifiers().platform {
-                        this.open_view(View::Project(project), cx);
-                        return;
-                    }
-                    this.inspector_project = Some(project);
-                    this.selected.clear();
-                    this.anchor = None;
-                    this.show_inspector = true;
-                    this.save_session();
-                    cx.notify();
-                }));
+        let mut row = div()
+            .relative()
+            .on_children_prepainted(move |bounds, _, _| {
+                if let Some(bounds) = bounds.first() {
+                    group_boxes.borrow_mut().insert(
+                        group_key.clone(),
+                        [
+                            f32::from(bounds.origin.x),
+                            f32::from(bounds.origin.y),
+                            f32::from(bounds.size.width),
+                            f32::from(bounds.size.height),
+                        ],
+                    );
+                }
+            })
+            .id(super::sid(format!("group:{}", group.key)))
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_4()
+            .pt_3()
+            .pb_1()
+            .border_b_1()
+            .border_color(theme.border_soft)
+            .cursor_pointer()
+            .hover(|style| style.bg(theme.hover))
+            .child({
+                let chevron_key = open_key.clone();
+                // The wrapper leaves the row as the heading target; only
+                // the small inner square folds the section.
+                div()
+                    .w(px(16.))
+                    .h(px(20.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        div()
+                            .id(super::sid(format!("group-toggle:{}", group.key)))
+                            .w(px(10.))
+                            .h(px(10.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_color(theme.text_faint)
+                            .cursor_pointer()
+                            .child(icons::icon(
+                                if open {
+                                    Icon::ChevronDown
+                                } else {
+                                    Icon::ChevronRight
+                                },
+                                10.0,
+                                theme.text_faint,
+                            ))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.toggle_group_collapsed(chevron_key.clone(), cx);
+                            })),
+                    )
+            })
+            .child(
+                div()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(theme.text_dim)
+                    .child(group.title.clone()),
+            )
+            .child(widgets::count(
+                theme,
+                group.rows.len() + group.projects.len() + event_count,
+            ))
+            .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+                let Some(project) = header_project.clone() else {
+                    this.toggle_group_collapsed(open_key.clone(), cx);
+                    return;
+                };
+                if event.modifiers().platform {
+                    this.open_view(View::Project(project), cx);
+                    return;
+                }
+                this.inspector_project = Some(project);
+                this.selected.clear();
+                this.anchor = None;
+                this.show_inspector = true;
+                this.save_session();
+                cx.notify();
+            }));
         if let Some(project) = project {
             let db = self.store.db();
             if let Some(entity) = db.projects.get(&project) {
@@ -5382,12 +5349,9 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
                 self.column_width_basis,
                 requirements,
             );
-            let budget = (self.content_pane_width()
-                - 56.0
-                - widths.iter().sum::<f32>()
-                - 12.0
-                - 34.0)
-                .max(0.0);
+            let budget =
+                (self.content_pane_width() - 56.0 - widths.iter().sum::<f32>() - 12.0 - 34.0)
+                    .max(0.0);
             elide_title(&task.title, budget)
         } else {
             title.clone()
@@ -5500,9 +5464,7 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
             .flatten()
             .filter(|stamp| stamp.instant() > now());
         let show_repeat = self.fluid_field_visible("repeat");
-        let repeat_meta = show_repeat
-            .then(|| repeat_label(db, &id))
-            .flatten();
+        let repeat_meta = show_repeat.then(|| repeat_label(db, &id)).flatten();
         let title_line = div()
             .flex()
             .items_center()
@@ -5536,10 +5498,9 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
                     right = right.max(f32::from(bounds.origin.x + bounds.size.width));
                     bottom = bottom.max(f32::from(bounds.origin.y + bounds.size.height));
                 }
-                meta_sink.borrow_mut().insert(
-                    meta_probe.clone(),
-                    [left, top, right - left, bottom - top],
-                );
+                meta_sink
+                    .borrow_mut()
+                    .insert(meta_probe.clone(), [left, top, right - left, bottom - top]);
             })
             .flex()
             .flex_wrap()
@@ -5595,7 +5556,11 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
             .when_some(project_meta, |this, project| {
                 this.child(div().text_xs().text_color(theme.text_faint).child(project))
             })
-            .children(tags_meta.into_iter().map(|tag| widgets::tag_chip(theme, tag)))
+            .children(
+                tags_meta
+                    .into_iter()
+                    .map(|tag| widgets::tag_chip(theme, tag)),
+            )
             .when_some(estimate_meta, |this, minutes| {
                 this.child(widgets::chip(
                     theme,
@@ -5863,8 +5828,7 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
             let value_align = self.store.db().settings.column_value_align;
             // A definite title width lets the text ellipsize instead of being
             // clipped mid-word by the next column.
-            let titles_width =
-                (self.content_pane_width() - 56.0 - total - 12.0).max(0.0);
+            let titles_width = (self.content_pane_width() - 56.0 - total - 12.0).max(0.0);
             let leading = leading.w(px(titles_width));
             // A separate flex line keeps the cells tight against each other:
             // reusing `leading` would put its 8px gap between every column.
@@ -5898,15 +5862,18 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
                     .h(px(22.))
                     .flex()
                     .items_center()
-                    .when(value_align == flowlist_core::model::ColumnAlign::Left, |this| {
-                        this.justify_start()
-                    })
-                    .when(value_align == flowlist_core::model::ColumnAlign::Center, |this| {
-                        this.justify_center()
-                    })
-                    .when(value_align == flowlist_core::model::ColumnAlign::Right, |this| {
-                        this.justify_end()
-                    })
+                    .when(
+                        value_align == flowlist_core::model::ColumnAlign::Left,
+                        |this| this.justify_start(),
+                    )
+                    .when(
+                        value_align == flowlist_core::model::ColumnAlign::Center,
+                        |this| this.justify_center(),
+                    )
+                    .when(
+                        value_align == flowlist_core::model::ColumnAlign::Right,
+                        |this| this.justify_end(),
+                    )
                     .text_align(match value_align {
                         flowlist_core::model::ColumnAlign::Left => TextAlign::Left,
                         flowlist_core::model::ColumnAlign::Center => TextAlign::Center,
@@ -5957,8 +5924,7 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
                         let mut content = div()
                             .on_children_prepainted(move |bounds, _, _| {
                                 if let Some(bounds) = bounds.first() {
-                                    sink.borrow_mut()
-                                        .insert(key.clone(), bounds_box(bounds));
+                                    sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
                                 }
                             })
                             .id(super::sid(format!("cell:{id}:due")))
@@ -5970,30 +5936,25 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
                             .h_full()
                             .cursor_pointer()
                             .hover(|style| style.bg(theme.hover))
-                            .on_click(cx.listener(
-                                move |this, event: &gpui::ClickEvent, _, cx| {
-                                    cx.stop_propagation();
-                                    let gpui::ClickEvent::Mouse(mouse) = event else {
-                                        return;
-                                    };
-                                    let position = anchor_boxes
-                                        .borrow()
-                                        .get(&anchor_key)
-                                        .map(|[x, y, width, height]| {
-                                            gpui::point(
-                                                px(x + width / 2.0),
-                                                px(y + height),
-                                            )
-                                        })
-                                        .unwrap_or(mouse.up.position);
-                                    this.open_inline_date(
-                                        cell_id.clone(),
-                                        super::DateField::Due,
-                                        position,
-                                        cx,
-                                    );
-                                },
-                            ));
+                            .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+                                cx.stop_propagation();
+                                let gpui::ClickEvent::Mouse(mouse) = event else {
+                                    return;
+                                };
+                                let position = anchor_boxes
+                                    .borrow()
+                                    .get(&anchor_key)
+                                    .map(|[x, y, width, height]| {
+                                        gpui::point(px(x + width / 2.0), px(y + height))
+                                    })
+                                    .unwrap_or(mouse.up.position);
+                                this.open_inline_date(
+                                    cell_id.clone(),
+                                    super::DateField::Due,
+                                    position,
+                                    cx,
+                                );
+                            }));
                         if let Some(stamp) = due {
                             let label = human_date(&stamp, now());
                             content = content
@@ -6011,8 +5972,7 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
                         let mut content = div()
                             .on_children_prepainted(move |bounds, _, _| {
                                 if let Some(bounds) = bounds.first() {
-                                    sink.borrow_mut()
-                                        .insert(key.clone(), bounds_box(bounds));
+                                    sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
                                 }
                             })
                             .id(super::sid(format!("cell:{id}:defer")))
@@ -6024,30 +5984,25 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
                             .h_full()
                             .cursor_pointer()
                             .hover(|style| style.bg(theme.hover))
-                            .on_click(cx.listener(
-                                move |this, event: &gpui::ClickEvent, _, cx| {
-                                    cx.stop_propagation();
-                                    let gpui::ClickEvent::Mouse(mouse) = event else {
-                                        return;
-                                    };
-                                    let position = anchor_boxes
-                                        .borrow()
-                                        .get(&anchor_key)
-                                        .map(|[x, y, width, height]| {
-                                            gpui::point(
-                                                px(x + width / 2.0),
-                                                px(y + height),
-                                            )
-                                        })
-                                        .unwrap_or(mouse.up.position);
-                                    this.open_inline_date(
-                                        cell_id.clone(),
-                                        super::DateField::Defer,
-                                        position,
-                                        cx,
-                                    );
-                                },
-                            ));
+                            .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+                                cx.stop_propagation();
+                                let gpui::ClickEvent::Mouse(mouse) = event else {
+                                    return;
+                                };
+                                let position = anchor_boxes
+                                    .borrow()
+                                    .get(&anchor_key)
+                                    .map(|[x, y, width, height]| {
+                                        gpui::point(px(x + width / 2.0), px(y + height))
+                                    })
+                                    .unwrap_or(mouse.up.position);
+                                this.open_inline_date(
+                                    cell_id.clone(),
+                                    super::DateField::Defer,
+                                    position,
+                                    cx,
+                                );
+                            }));
                         if let Some(stamp) = defer.filter(|stamp| stamp.instant() > now()) {
                             let label = human_date(&stamp, now());
                             content = content
@@ -6064,8 +6019,7 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
                         let mut content = div()
                             .on_children_prepainted(move |bounds, _, _| {
                                 if let Some(bounds) = bounds.first() {
-                                    sink.borrow_mut()
-                                        .insert(key.clone(), bounds_box(bounds));
+                                    sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
                                 }
                             })
                             .id(super::sid(format!("cell:{id}:planned")))
@@ -6077,30 +6031,25 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
                             .h_full()
                             .cursor_pointer()
                             .hover(|style| style.bg(theme.hover))
-                            .on_click(cx.listener(
-                                move |this, event: &gpui::ClickEvent, _, cx| {
-                                    cx.stop_propagation();
-                                    let gpui::ClickEvent::Mouse(mouse) = event else {
-                                        return;
-                                    };
-                                    let position = anchor_boxes
-                                        .borrow()
-                                        .get(&anchor_key)
-                                        .map(|[x, y, width, height]| {
-                                            gpui::point(
-                                                px(x + width / 2.0),
-                                                px(y + height),
-                                            )
-                                        })
-                                        .unwrap_or(mouse.up.position);
-                                    this.open_inline_date(
-                                        cell_id.clone(),
-                                        super::DateField::Planned,
-                                        position,
-                                        cx,
-                                    );
-                                },
-                            ));
+                            .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+                                cx.stop_propagation();
+                                let gpui::ClickEvent::Mouse(mouse) = event else {
+                                    return;
+                                };
+                                let position = anchor_boxes
+                                    .borrow()
+                                    .get(&anchor_key)
+                                    .map(|[x, y, width, height]| {
+                                        gpui::point(px(x + width / 2.0), px(y + height))
+                                    })
+                                    .unwrap_or(mouse.up.position);
+                                this.open_inline_date(
+                                    cell_id.clone(),
+                                    super::DateField::Planned,
+                                    position,
+                                    cx,
+                                );
+                            }));
                         if let Some(stamp) = planned {
                             let label = human_date(&stamp, now());
                             content = content
@@ -6316,7 +6265,9 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
             .gap_2()
             .min_h(px(if compact { 24. } else { 32. }))
             .w_full()
-            .pl(px(18.0 + if indented { 36.0 } else { 0.0 } + row.depth as f32 * 18.0))
+            .pl(px(18.0
+                + if indented { 36.0 } else { 0.0 }
+                + row.depth as f32 * 18.0))
             .py(px(if compact { 1. } else { 4. }))
             .text_sm()
             .cursor_pointer()
@@ -6396,9 +6347,7 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
         let base = match slide {
             Some((offset, seq)) => base
                 .with_animation(
-                    gpui::ElementId::Name(
-                        format!("flip-task:{}:{}", id, seq).into(),
-                    ),
+                    gpui::ElementId::Name(format!("flip-task:{}:{}", id, seq).into()),
                     Animation::new(std::time::Duration::from_millis(220))
                         .with_easing(ease_out_quint()),
                     move |element, delta| element.top(px(offset * (1.0 - delta))),
@@ -6752,11 +6701,11 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
                         }
                         cx.notify();
                     }))
-                    .on_drop::<DragReviewProject>(
-                        cx.listener(move |this, payload: &DragReviewProject, _, cx| {
+                    .on_drop::<DragReviewProject>(cx.listener(
+                        move |this, payload: &DragReviewProject, _, cx| {
                             this.reschedule_review(payload.id.clone(), date, cx);
-                        }),
-                    )
+                        },
+                    ))
                     .child(
                         div()
                             .flex()
@@ -7275,7 +7224,10 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
                 }
                 (Some((_, name)), _) => format!("{counts} · viewing {name}"),
                 (None, Some(name)) => {
-                    format!("{counts} within {} km of {name}", db.settings.nearby_radius_km)
+                    format!(
+                        "{counts} within {} km of {name}",
+                        db.settings.nearby_radius_km
+                    )
                 }
                 (None, None) => {
                     format!("{counts} within {} km", db.settings.nearby_radius_km)
@@ -7334,27 +7286,23 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
                             .items_center()
                             .gap_2()
                             .when(origin.is_some(), |this| {
-                                this.child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.success)
-                                        .child(if place.distance_km < 0.05 {
-                                            if db.settings.home_tag.as_ref() == Some(&place.tag) {
-                                                "home".to_string()
-                                            } else {
-                                                "here".to_string()
-                                            }
+                                this.child(div().text_xs().text_color(theme.success).child(
+                                    if place.distance_km < 0.05 {
+                                        if db.settings.home_tag.as_ref() == Some(&place.tag) {
+                                            "home".to_string()
                                         } else {
-                                            format!("{:.1} km", place.distance_km)
-                                        }),
-                                )
+                                            "here".to_string()
+                                        }
+                                    } else {
+                                        format!("{:.1} km", place.distance_km)
+                                    },
+                                ))
                             })
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(theme.text)
-                                    .child(format!("{} ({})", place.name, place.tasks.len())),
-                            ),
+                            .child(div().text_sm().text_color(theme.text).child(format!(
+                                "{} ({})",
+                                place.name,
+                                place.tasks.len()
+                            ))),
                     ),
             );
             for id in &place.tasks {
@@ -7376,10 +7324,7 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
         }
 
         let map = self.render_nearby_map(&places, map_center, map_span, map_width, map_height, cx);
-        let search_open = matches!(
-            self.modal,
-            Some(super::modals::Modal::PlaceSearch { .. })
-        );
+        let search_open = matches!(self.modal, Some(super::modals::Modal::PlaceSearch { .. }));
 
         let search_bar = div()
             .id("nearby-search")
@@ -7549,7 +7494,10 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
     ) {
         let state = self.nearby_map.clone();
         let mut current = state.borrow_mut();
-        if current.zoom_settle.is_some_and(|at| at > std::time::Instant::now()) {
+        if current
+            .zoom_settle
+            .is_some_and(|at| at > std::time::Instant::now())
+        {
             return;
         }
         current.zoom_settle = None;
@@ -7637,8 +7585,7 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
                             && key.span_km < 1500.0
                             && key.width * key.height <= 1_000_000.0;
                         if cacheable {
-                            let painted =
-                                current.image.clone().expect("the image was just set");
+                            let painted = current.image.clone().expect("the image was just set");
                             current.cache.retain(|(cached, _)| *cached != key);
                             current.cache.push((key, painted));
                             if current.cache.len() > 3 {
@@ -7713,10 +7660,7 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
             // pixels outside the snapshot. Keep them on the map in All
             // geotags, where the promise is that every place is visible.
             let (x, y) = if self.nearby_all {
-                (
-                    x.clamp(16.0, width - 16.0),
-                    y.clamp(20.0, height - 78.0),
-                )
+                (x.clamp(16.0, width - 16.0), y.clamp(20.0, height - 78.0))
             } else {
                 (x, y)
             };
@@ -7758,25 +7702,27 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
                     ));
                 }),
             )
-            .on_mouse_move(cx.listener(move |this, event: &gpui::MouseMoveEvent, _, cx| {
-                let mut state = this.nearby_map.borrow_mut();
-                let Some((start_x, start_y, origin_x, origin_y)) = state.drag_start else {
-                    return;
-                };
-                if state.image.is_none() {
-                    return;
-                }
-                let dx = f32::from(event.position.x) - start_x;
-                let dy = f32::from(event.position.y) - start_y;
-                let next = (
-                    (origin_x + dx).clamp(width - display_w, 0.0),
-                    (origin_y + dy).clamp(height - display_h, 0.0),
-                );
-                if state.offset != Some(next) {
-                    state.offset = Some(next);
-                    cx.notify();
-                }
-            }))
+            .on_mouse_move(
+                cx.listener(move |this, event: &gpui::MouseMoveEvent, _, cx| {
+                    let mut state = this.nearby_map.borrow_mut();
+                    let Some((start_x, start_y, origin_x, origin_y)) = state.drag_start else {
+                        return;
+                    };
+                    if state.image.is_none() {
+                        return;
+                    }
+                    let dx = f32::from(event.position.x) - start_x;
+                    let dy = f32::from(event.position.y) - start_y;
+                    let next = (
+                        (origin_x + dx).clamp(width - display_w, 0.0),
+                        (origin_y + dy).clamp(height - display_h, 0.0),
+                    );
+                    if state.offset != Some(next) {
+                        state.offset = Some(next);
+                        cx.notify();
+                    }
+                }),
+            )
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {
@@ -7831,36 +7777,44 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
             let pin_sink = self.nearby_pin_boxes.clone();
             let pin_key = format!("{}", place.tag);
             let pin = div()
-                    .id(super::sid(format!("nearby-pin:{}", place.tag)))
-                    .w(px(28.))
-                    .h(px(28.))
-                    .rounded_full()
-                    .border_2()
-                    .border_color(if is_selected { theme.text } else { theme.border })
-                    .bg(if is_selected { theme.accent } else { theme.raised })
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_xs()
-                    .text_color(if is_selected { theme.bg } else { theme.text })
-                    .cursor_pointer()
-                    .flow_tip(
-                        self,
-                        cx,
-                        theme,
-                        format!(
-                            "{} · {} nearby task{}",
-                            place.name,
-                            count,
-                            if count == 1 { "" } else { "s" }
-                        ),
-                    )
-                    .child(count.to_string())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.nearby_tag = Some(tag.clone());
-                        this.nearby_center = Some(location);
-                        cx.notify();
-                    }));
+                .id(super::sid(format!("nearby-pin:{}", place.tag)))
+                .w(px(28.))
+                .h(px(28.))
+                .rounded_full()
+                .border_2()
+                .border_color(if is_selected {
+                    theme.text
+                } else {
+                    theme.border
+                })
+                .bg(if is_selected {
+                    theme.accent
+                } else {
+                    theme.raised
+                })
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_xs()
+                .text_color(if is_selected { theme.bg } else { theme.text })
+                .cursor_pointer()
+                .flow_tip(
+                    self,
+                    cx,
+                    theme,
+                    format!(
+                        "{} · {} nearby task{}",
+                        place.name,
+                        count,
+                        if count == 1 { "" } else { "s" }
+                    ),
+                )
+                .child(count.to_string())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.nearby_tag = Some(tag.clone());
+                    this.nearby_center = Some(location);
+                    cx.notify();
+                }));
             map = map.child(
                 div()
                     .absolute()
@@ -7964,30 +7918,32 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
                             }
                         })
                         .child(
-                    div()
-                        .id("nearby-zoom-in")
-                        .px_2()
-                        .py_1()
-                        .rounded_md()
-                        .bg(theme.raised)
-                        .border_1()
-                        .border_color(theme.border)
-                        .text_xs()
-                        .text_color(theme.text)
-                        .cursor_pointer()
-                        .flow_tip(self, cx, theme, "Zoom in")
-                        .child("+")
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            {
-                                let mut map = zoom_in.borrow_mut();
-                                map.zoom = (map.zoom * 0.5).max(0.125);
-                                map.zoom_settle = Some(
-                                    std::time::Instant::now() + std::time::Duration::from_millis(300),
-                                );
-                            }
-                            schedule_zoom_settle(cx);
-                        })),
-                )})
+                            div()
+                                .id("nearby-zoom-in")
+                                .px_2()
+                                .py_1()
+                                .rounded_md()
+                                .bg(theme.raised)
+                                .border_1()
+                                .border_color(theme.border)
+                                .text_xs()
+                                .text_color(theme.text)
+                                .cursor_pointer()
+                                .flow_tip(self, cx, theme, "Zoom in")
+                                .child("+")
+                                .on_click(cx.listener(move |_, _, _, cx| {
+                                    {
+                                        let mut map = zoom_in.borrow_mut();
+                                        map.zoom = (map.zoom * 0.5).max(0.125);
+                                        map.zoom_settle = Some(
+                                            std::time::Instant::now()
+                                                + std::time::Duration::from_millis(300),
+                                        );
+                                    }
+                                    schedule_zoom_settle(cx);
+                                })),
+                        )
+                })
                 .child({
                     let sink = self.nearby_action_boxes.clone();
                     div()
@@ -8005,30 +7961,32 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
                             }
                         })
                         .child(
-                    div()
-                        .id("nearby-zoom-out")
-                        .px_2()
-                        .py_1()
-                        .rounded_md()
-                        .bg(theme.raised)
-                        .border_1()
-                        .border_color(theme.border)
-                        .text_xs()
-                        .text_color(theme.text)
-                        .cursor_pointer()
-                        .flow_tip(self, cx, theme, "Zoom out")
-                        .child("−")
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            {
-                                let mut map = zoom_out.borrow_mut();
-                                map.zoom = (map.zoom * 2.0).min(8.0);
-                                map.zoom_settle = Some(
-                                    std::time::Instant::now() + std::time::Duration::from_millis(300),
-                                );
-                            }
-                            schedule_zoom_settle(cx);
-                        })),
-                )}),
+                            div()
+                                .id("nearby-zoom-out")
+                                .px_2()
+                                .py_1()
+                                .rounded_md()
+                                .bg(theme.raised)
+                                .border_1()
+                                .border_color(theme.border)
+                                .text_xs()
+                                .text_color(theme.text)
+                                .cursor_pointer()
+                                .flow_tip(self, cx, theme, "Zoom out")
+                                .child("−")
+                                .on_click(cx.listener(move |_, _, _, cx| {
+                                    {
+                                        let mut map = zoom_out.borrow_mut();
+                                        map.zoom = (map.zoom * 2.0).min(8.0);
+                                        map.zoom_settle = Some(
+                                            std::time::Instant::now()
+                                                + std::time::Duration::from_millis(300),
+                                        );
+                                    }
+                                    schedule_zoom_settle(cx);
+                                })),
+                        )
+                }),
         );
         map = map.child(
             div()
@@ -8086,7 +8044,6 @@ fn active_archive_project_matches(db: &Db, id: &ProjectId, needle: &str) -> bool
             )
             .into_any_element()
     }
-
 }
 
 /// Let a burst of zoom clicks settle into one snapshot request.
@@ -8166,13 +8123,8 @@ fn fit_spans(locations: &[Geo], width: f32, height: f32) -> Option<(f64, f64)> {
 fn places_fit(locations: &[Geo]) -> Option<(Geo, f64)> {
     let bounds = place_bounds(locations)?;
     let lat_km = bounds.lat_span * 110.57;
-    let lon_km = bounds.lon_span
-        * 111.32
-        * bounds.center.lat.to_radians().cos().max(0.05);
-    Some((
-        bounds.center,
-        (lat_km.max(lon_km) * 1.35).max(2.0),
-    ))
+    let lon_km = bounds.lon_span * 111.32 * bounds.center.lat.to_radians().cos().max(0.05);
+    Some((bounds.center, (lat_km.max(lon_km) * 1.35).max(2.0)))
 }
 
 /// Cap the preload margin once a snapshot gets large. Zooming back into a
@@ -8190,20 +8142,12 @@ fn snapshot_overscan(area: f32, base: f32) -> f32 {
 
 /// Diameter of the map view: fit the pins, never exceed the radius setting,
 /// then apply the zoom control.
-fn nearby_span(
-    center: Geo,
-    places: &[query::NearbyPlace],
-    radius_km: f64,
-    zoom: f32,
-) -> f64 {
+fn nearby_span(center: Geo, places: &[query::NearbyPlace], radius_km: f64, zoom: f32) -> f64 {
     let farthest = places
         .iter()
         .map(|place| center.distance_km(place.location))
         .fold(0.0_f64, f64::max);
-    (farthest * 2.6)
-        .max(1.0)
-        .min(radius_km * 2.0)
-        * zoom.max(0.125) as f64
+    (farthest * 2.6).max(1.0).min(radius_km * 2.0) * zoom.max(0.125) as f64
 }
 
 /// A cheap identity for the pins the map should show.
@@ -8319,11 +8263,7 @@ fn calendar_day_number(
 }
 
 /// The geometry shared by the Forecast and Review calendar pills.
-fn calendar_pill(
-    theme: super::theme::Theme,
-    bg: gpui::Hsla,
-    text: gpui::Hsla,
-) -> gpui::Div {
+fn calendar_pill(theme: super::theme::Theme, bg: gpui::Hsla, text: gpui::Hsla) -> gpui::Div {
     div()
         .flex()
         .items_center()
@@ -8590,7 +8530,13 @@ mod tests {
         // Turning on every column still fits; the whole set scales rather
         // than pushing the title off screen.
         let all: Vec<&str> = COLUMN_FIELDS.iter().map(|(id, _)| *id).collect();
-        let widths = column_widths(694.0, &all, &BTreeMap::new(), 0.0, &static_column_requirements());
+        let widths = column_widths(
+            694.0,
+            &all,
+            &BTreeMap::new(),
+            0.0,
+            &static_column_requirements(),
+        );
         assert_eq!(widths.len(), all.len());
         assert!(widths.iter().all(|width| *width > 0.0));
         assert!(widths.iter().sum::<f32>() <= 694.0 - 56.0 - 190.0 + 0.01);
@@ -8607,7 +8553,16 @@ mod tests {
         assert!(widths.iter().sum::<f32>() <= 74.0 + 0.01);
 
         // No columns means the title gets the whole line.
-        assert!(column_widths(694.0, &[], &BTreeMap::new(), 0.0, &static_column_requirements()).is_empty());
+        assert!(
+            column_widths(
+                694.0,
+                &[],
+                &BTreeMap::new(),
+                0.0,
+                &static_column_requirements()
+            )
+            .is_empty()
+        );
     }
 
     #[test]
@@ -8637,21 +8592,49 @@ mod tests {
             .map(|id| id.to_string())
             .collect();
         let none = BTreeSet::new();
-        let wide = effective_column_ids(&columns, &BTreeSet::new(), &none, 1254.0, &static_column_requirements(), &BTreeMap::new());
+        let wide = effective_column_ids(
+            &columns,
+            &BTreeSet::new(),
+            &none,
+            1254.0,
+            &static_column_requirements(),
+            &BTreeMap::new(),
+        );
         assert_eq!(wide.len(), 6);
-        let narrow = effective_column_ids(&columns, &BTreeSet::new(), &none, 694.0, &static_column_requirements(), &BTreeMap::new());
+        let narrow = effective_column_ids(
+            &columns,
+            &BTreeSet::new(),
+            &none,
+            694.0,
+            &static_column_requirements(),
+            &BTreeMap::new(),
+        );
         assert!(narrow.contains(&"due"), "{narrow:?}");
         assert!(narrow.contains(&"flag"), "{narrow:?}");
         assert!(!narrow.contains(&"defer"), "{narrow:?}");
         assert!(!narrow.contains(&"checklist"), "{narrow:?}");
 
         let pinned = BTreeSet::from(["tags".to_string(), "due".to_string()]);
-        let narrow = effective_column_ids(&columns, &BTreeSet::new(), &pinned, 694.0, &static_column_requirements(), &BTreeMap::new());
+        let narrow = effective_column_ids(
+            &columns,
+            &BTreeSet::new(),
+            &pinned,
+            694.0,
+            &static_column_requirements(),
+            &BTreeMap::new(),
+        );
         assert!(narrow.contains(&"tags"), "{narrow:?}");
         assert!(narrow.contains(&"due"), "{narrow:?}");
         assert!(narrow.len() < 6, "{narrow:?}");
         // Widening brings the dropped column back.
-        let wide = effective_column_ids(&columns, &BTreeSet::new(), &pinned, 1254.0, &static_column_requirements(), &BTreeMap::new());
+        let wide = effective_column_ids(
+            &columns,
+            &BTreeSet::new(),
+            &pinned,
+            1254.0,
+            &static_column_requirements(),
+            &BTreeMap::new(),
+        );
         assert_eq!(wide.len(), 6);
     }
 
@@ -8665,14 +8648,32 @@ mod tests {
         }
         // A narrow pane shrinks the painted set without touching the saved
         // pixels.
-        let narrow = column_widths(740.0, &ids, &overrides, 448.0, &static_column_requirements());
+        let narrow = column_widths(
+            740.0,
+            &ids,
+            &overrides,
+            448.0,
+            &static_column_requirements(),
+        );
         assert!(narrow.iter().sum::<f32>() <= 494.0 + 0.01);
         assert!(narrow.iter().all(|width| *width > 0.0));
         // With room again, every column is exactly where the user left it,
         // whatever basis the pane changes recorded.
-        let wide = column_widths(1014.0, &ids, &overrides, 448.0, &static_column_requirements());
+        let wide = column_widths(
+            1014.0,
+            &ids,
+            &overrides,
+            448.0,
+            &static_column_requirements(),
+        );
         assert_eq!(wide, saved);
-        let back = column_widths(1014.0, &ids, &overrides, 694.0, &static_column_requirements());
+        let back = column_widths(
+            1014.0,
+            &ids,
+            &overrides,
+            694.0,
+            &static_column_requirements(),
+        );
         assert_eq!(back, saved);
     }
 
@@ -8697,30 +8698,58 @@ mod tests {
 
     #[test]
     fn a_column_that_would_clip_is_dropped_even_when_it_is_first() {
-        let columns: Vec<String> = ["tags", "due", "flag"].iter().map(|id| id.to_string()).collect();
+        let columns: Vec<String> = ["tags", "due", "flag"]
+            .iter()
+            .map(|id| id.to_string())
+            .collect();
         let pinned = BTreeSet::from(["due".to_string(), "flag".to_string()]);
         // Tags needs 300px of real text; the pane can seat Due and Flag but
         // not Tags, so the unpinned first column goes instead of clipping.
         let mut requirements = static_column_requirements();
         requirements.insert("tags".to_string(), 300.0);
-        let ids = effective_column_ids(&columns, &BTreeSet::new(), &pinned, 694.0, &requirements, &BTreeMap::new());
+        let ids = effective_column_ids(
+            &columns,
+            &BTreeSet::new(),
+            &pinned,
+            694.0,
+            &requirements,
+            &BTreeMap::new(),
+        );
         assert_eq!(ids, ["due", "flag"]);
         // Pinned columns are never dropped, even when they have to be tight.
-        let pinned_all = BTreeSet::from(["tags".to_string(), "due".to_string(), "flag".to_string()]);
-        let ids = effective_column_ids(&columns, &BTreeSet::new(), &pinned_all, 400.0, &requirements, &BTreeMap::new());
+        let pinned_all =
+            BTreeSet::from(["tags".to_string(), "due".to_string(), "flag".to_string()]);
+        let ids = effective_column_ids(
+            &columns,
+            &BTreeSet::new(),
+            &pinned_all,
+            400.0,
+            &requirements,
+            &BTreeMap::new(),
+        );
         assert_eq!(ids.len(), 3);
     }
 
     #[test]
     fn a_hand_narrowed_column_stays_visible() {
-        let columns: Vec<String> = ["tags", "due", "flag"].iter().map(|id| id.to_string()).collect();
+        let columns: Vec<String> = ["tags", "due", "flag"]
+            .iter()
+            .map(|id| id.to_string())
+            .collect();
         let pinned = BTreeSet::from(["due".to_string(), "flag".to_string()]);
         let mut requirements = static_column_requirements();
         requirements.insert("tags".to_string(), 300.0);
         // The user narrowed Tags by hand, so its floor is that width, not the
         // 300px the text would like. It stays and ellipsizes.
         let overrides = BTreeMap::from([("tags".to_string(), 120.0)]);
-        let ids = effective_column_ids(&columns, &BTreeSet::new(), &pinned, 694.0, &requirements, &overrides);
+        let ids = effective_column_ids(
+            &columns,
+            &BTreeSet::new(),
+            &pinned,
+            694.0,
+            &requirements,
+            &overrides,
+        );
         assert!(ids.contains(&"tags"), "{ids:?}");
     }
 
@@ -8927,7 +8956,10 @@ mod tests {
         };
         let places = [seattle, guntur];
         let (lat, lon) = fit_spans(&places, 982.0, 1234.0).unwrap();
-        assert!(lon > 200.0 && lon < 230.0, "short arc across the Pacific: {lon}");
+        assert!(
+            lon > 200.0 && lon < 230.0,
+            "short arc across the Pacific: {lon}"
+        );
         assert!(lat <= 165.0, "height stays inside the map's limit: {lat}");
         let (center, span) = places_fit(&places).unwrap();
         assert!((center.lon - 159.05).abs() < 0.1, "{}", center.lon);
@@ -8970,7 +9002,13 @@ mod tests {
         assert_eq!(view_count_label(false, 3, None, false, None), "3 tasks");
         assert_eq!(view_count_label(false, 0, None, false, None), "No tasks");
         assert_eq!(view_count_label(false, 5, None, true, None), "5 items");
-        assert_eq!(view_count_label(false, 0, None, false, Some(2)), "2 completed");
-        assert_eq!(view_count_label(true, 2, Some(day), false, None), "2 projects");
+        assert_eq!(
+            view_count_label(false, 0, None, false, Some(2)),
+            "2 completed"
+        );
+        assert_eq!(
+            view_count_label(true, 2, Some(day), false, None),
+            "2 projects"
+        );
     }
 }

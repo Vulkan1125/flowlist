@@ -407,7 +407,10 @@ pub struct ListArgs {
     /// Columns for the table or tsv output: a comma list, or `default`,
     /// `minimal`, `all`. Read from FLOWLIST_TABLE_COLUMNS when omitted.
     /// `--columns help` prints the available names.
-    #[arg(long, long_help = "Columns for the table or tsv output, in paint order: id, task, project, tags, due, defer, planned, est, priority, flag. Presets: default, minimal, all. `task` is required. `--columns help` lists them; FLOWLIST_TABLE_COLUMNS supplies a default. Passing --columns implies --format table.")]
+    #[arg(
+        long,
+        long_help = "Columns for the table or tsv output, in paint order: id, task, project, tags, due, defer, planned, est, priority, flag. Presets: default, minimal, all. `task` is required. `--columns help` lists them; FLOWLIST_TABLE_COLUMNS supplies a default. Passing --columns implies --format table."
+    )]
     pub columns: Option<String>,
     /// low | medium | high.
     #[arg(long)]
@@ -1187,8 +1190,7 @@ fn panic_message<'a>(info: &'a std::panic::PanicHookInfo<'a>) -> &'a str {
 
 fn is_broken_pipe_message(message: &str) -> bool {
     message.contains("failed printing to stdout")
-        && (message.contains("os error 232")
-            || message.to_ascii_lowercase().contains("pipe"))
+        && (message.contains("os error 232") || message.to_ascii_lowercase().contains("pipe"))
 }
 
 /// A writer that returns ERROR_BROKEN_PIPE directly reaches the anyhow path
@@ -1220,9 +1222,7 @@ fn enable_ansi() {
         for handle in [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
             let handle = GetStdHandle(handle);
             let mut mode = 0;
-            if !handle.is_null()
-                && handle as isize != -1
-                && GetConsoleMode(handle, &mut mode) != 0
+            if !handle.is_null() && handle as isize != -1 && GetConsoleMode(handle, &mut mode) != 0
             {
                 let _ = SetConsoleMode(handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
             }
@@ -1498,8 +1498,8 @@ fn print_serve_status(paths: &DataPaths, paint: &Paint) -> Result<()> {
 }
 
 fn cmd_uninstall_cli(paint: &Paint) -> Result<()> {
-    let removed = crate::cli_install::remove()
-        .map_err(|error| runtime_error(anyhow!("{error}")))?;
+    let removed =
+        crate::cli_install::remove().map_err(|error| runtime_error(anyhow!("{error}")))?;
     if removed.is_empty() {
         inform!("{}", paint.dim("No flowlist command was installed."));
     } else {
@@ -1592,22 +1592,25 @@ fn cmd_unlock(cli: &Cli, args: UnlockArgs, paint: &Paint) -> Result<()> {
     if !store.has_vault() {
         bail!("No locked folders or projects are set up.");
     }
-    if args.recovery && store.vault().is_some_and(|vault| vault.recovery_wrapped_key.is_none()) {
+    if args.recovery
+        && store
+            .vault()
+            .is_some_and(|vault| vault.recovery_wrapped_key.is_none())
+    {
         bail!("This library has no recovery key.");
     }
     let secret = if args.recovery {
-        rpassword::prompt_password("Recovery key: ")
-            .context("could not read the recovery key")?
+        rpassword::prompt_password("Recovery key: ").context("could not read the recovery key")?
     } else {
-        rpassword::prompt_password("Passphrase: ")
-            .context("could not read the passphrase")?
+        rpassword::prompt_password("Passphrase: ").context("could not read the passphrase")?
     };
     let clean = |error: flowlist_core::Error| {
         let text = error.to_string();
-        anyhow!(text
-            .strip_prefix("Invalid operation: ")
-            .unwrap_or(&text)
-            .to_string())
+        anyhow!(
+            text.strip_prefix("Invalid operation: ")
+                .unwrap_or(&text)
+                .to_string()
+        )
     };
     let outcome = if args.recovery {
         store.unlock_recovery(&secret).map_err(clean)?
@@ -1697,7 +1700,10 @@ fn cmd_lock(cli: &Cli, args: LockArgs, paint: &Paint) -> Result<()> {
     }
     crate::secrets::clear_cli_session(&paths.root);
     if cli.json {
-        inform!("{}", serde_json::to_string_pretty(&json!({"locked": true}))?);
+        inform!(
+            "{}",
+            serde_json::to_string_pretty(&json!({"locked": true}))?
+        );
     } else {
         inform!("{}", paint.green("Locked."));
     }
@@ -1800,7 +1806,8 @@ fn cmd_add(cli: &Cli, args: AddArgs, paint: &Paint) -> Result<()> {
             task.custom_notifications.push(stamp);
         }
     }
-    task.custom_notifications.sort_by_key(|stamp| stamp.instant());
+    task.custom_notifications
+        .sort_by_key(|stamp| stamp.instant());
     if args.fullscreen {
         task.fullscreen_reminder = true;
     }
@@ -1831,11 +1838,17 @@ fn cmd_add(cli: &Cli, args: AddArgs, paint: &Paint) -> Result<()> {
 
 /// One task's text from a pipe; a tree there is a `paste`, not an `add`.
 fn one_line(text: &str) -> Result<String> {
-    let lines: Vec<&str> = text.lines().filter(|line| !line.trim().is_empty()).collect();
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .collect();
     if lines.len() > 1 {
         bail!("that is an outline; use `flowlist paste` for a tree of tasks");
     }
-    Ok(lines.first().map(|line| line.trim().to_string()).unwrap_or_default())
+    Ok(lines
+        .first()
+        .map(|line| line.trim().to_string())
+        .unwrap_or_default())
 }
 
 fn cmd_paste(cli: &Cli, args: PasteArgs, paint: &Paint) -> Result<()> {
@@ -2119,7 +2132,10 @@ fn cmd_list(cli: &Cli, args: ListArgs, paint: &Paint) -> Result<()> {
     if args.count {
         let count: usize = groups.iter().map(|group| group.rows.len()).sum();
         if cli.json {
-            println!("{}", serde_json::to_string_pretty(&json!({"count": count}))?);
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({"count": count}))?
+            );
         } else {
             println!("{count}");
         }
@@ -2460,10 +2476,7 @@ fn task_detail_text(
 
     if !task.attachments.is_empty() || all {
         lines.push(String::new());
-        lines.push(paint.bold(&format!(
-            "Attachments ({})",
-            task.attachments.len()
-        )));
+        lines.push(paint.bold(&format!("Attachments ({})", task.attachments.len())));
         if task.attachments.is_empty() {
             lines.push(format!("  {}", paint.dim("—")));
         } else {
@@ -2804,10 +2817,7 @@ fn print_table(
                         .collect::<Vec<_>>()
                         .join(" "),
                     due: task.due.map(|due| due.label(at)).unwrap_or_default(),
-                    defer: task
-                        .defer
-                        .map(|stamp| stamp.label(at))
-                        .unwrap_or_default(),
+                    defer: task.defer.map(|stamp| stamp.label(at)).unwrap_or_default(),
                     planned: task
                         .planned
                         .map(|stamp| stamp.label(at))
@@ -2820,7 +2830,11 @@ fn print_table(
                         .priority
                         .map(|value| value.label().to_string())
                         .unwrap_or_default(),
-                    flag: if task.flagged { "!".to_string() } else { String::new() },
+                    flag: if task.flagged {
+                        "!".to_string()
+                    } else {
+                        String::new()
+                    },
                 })
             })
             .collect();
@@ -2881,9 +2895,8 @@ fn print_table(
             value.to_string()
         }
     };
-    let border = |left: &str, mid: &str, right: &str| {
-        grid_border(&column_widths, left, mid, right, &bar)
-    };
+    let border =
+        |left: &str, mid: &str, right: &str| grid_border(&column_widths, left, mid, right, &bar);
     let header: Vec<String> = widths
         .iter()
         .map(|(column, width)| {
@@ -3029,9 +3042,10 @@ fn print_tsv(db: &Db, groups: &[Group], columns: &[TableColumn]) {
                     TableColumn::Defer => {
                         task.defer.map(|stamp| stamp.label(at)).unwrap_or_default()
                     }
-                    TableColumn::Planned => {
-                        task.planned.map(|stamp| stamp.label(at)).unwrap_or_default()
-                    }
+                    TableColumn::Planned => task
+                        .planned
+                        .map(|stamp| stamp.label(at))
+                        .unwrap_or_default(),
                     TableColumn::Estimate => task
                         .estimate_min
                         .map(flowlist_core::time::format_duration)
@@ -3041,7 +3055,11 @@ fn print_tsv(db: &Db, groups: &[Group], columns: &[TableColumn]) {
                         .map(|value| value.label().to_string())
                         .unwrap_or_default(),
                     TableColumn::Flag => {
-                        if task.flagged { "!".to_string() } else { String::new() }
+                        if task.flagged {
+                            "!".to_string()
+                        } else {
+                            String::new()
+                        }
                     }
                 })
                 .collect();
@@ -3051,12 +3069,7 @@ fn print_tsv(db: &Db, groups: &[Group], columns: &[TableColumn]) {
 }
 
 /// Group headings with their counts; one blank line between groups.
-fn print_text_groups(
-    db: &Db,
-    groups: &[Group],
-    at: chrono::DateTime<Utc>,
-    paint: &Paint,
-) -> bool {
+fn print_text_groups(db: &Db, groups: &[Group], at: chrono::DateTime<Utc>, paint: &Paint) -> bool {
     let mut printed = false;
     for group in groups {
         if group.rows.is_empty() {
@@ -3299,7 +3312,10 @@ fn cmd_edit(cli: &Cli, args: EditArgs, paint: &Paint) -> Result<()> {
         };
         for value in &args.custom_notifications {
             let stamp = parse_stamp(value, reference)?;
-            if !custom.iter().any(|existing| existing.instant() == stamp.instant()) {
+            if !custom
+                .iter()
+                .any(|existing| existing.instant() == stamp.instant())
+            {
                 custom.push(stamp);
             }
         }
@@ -3923,9 +3939,9 @@ fn cmd_completions(args: CompletionsArgs, paint: &Paint) -> Result<()> {
         }
         (true, Some(shell)) => install_completions(shell, paint),
         (true, None) => install_completions(detected_shell()?, paint),
-        (false, None) => bail!(
-            "pass a shell, or --install to detect it (bash, elvish, fish, powershell, zsh)"
-        ),
+        (false, None) => {
+            bail!("pass a shell, or --install to detect it (bash, elvish, fish, powershell, zsh)")
+        }
     }
 }
 
@@ -3966,9 +3982,9 @@ fn detected_shell() -> Result<clap_complete::Shell> {
         "fish" => Ok(Shell::Fish),
         "pwsh" | "powershell" => Ok(Shell::PowerShell),
         "zsh" => Ok(Shell::Zsh),
-        _ => bail!(
-            "could not tell your shell from $SHELL; try `flowlist completions zsh --install`"
-        ),
+        _ => {
+            bail!("could not tell your shell from $SHELL; try `flowlist completions zsh --install`")
+        }
     }
 }
 
@@ -3987,13 +4003,19 @@ fn install_completions(shell: clap_complete::Shell, paint: &Paint) -> Result<()>
         }
     }
     let path = match shell {
-        Shell::Fish => config_home()?.join("fish").join("completions").join("flowlist.fish"),
+        Shell::Fish => config_home()?
+            .join("fish")
+            .join("completions")
+            .join("flowlist.fish"),
         Shell::Bash => data_home()?
             .join("bash-completion")
             .join("completions")
             .join("flowlist"),
         Shell::Zsh => home_dir()?.join(".zfunc").join("_flowlist"),
-        Shell::Elvish => config_home()?.join("elvish").join("lib").join("flowlist.elv"),
+        Shell::Elvish => config_home()?
+            .join("elvish")
+            .join("lib")
+            .join("flowlist.elv"),
         _ => unreachable!("handled above"),
     };
     if let Some(parent) = path.parent() {
@@ -4002,8 +4024,7 @@ fn install_completions(shell: clap_complete::Shell, paint: &Paint) -> Result<()>
     }
     let mut script = Vec::new();
     clap_complete::generate(shell, &mut Cli::command(), "flowlist", &mut script);
-    std::fs::write(&path, script)
-        .with_context(|| format!("could not write {}", path.display()))?;
+    std::fs::write(&path, script).with_context(|| format!("could not write {}", path.display()))?;
     inform!("{} {}", paint.green("Wrote"), path.display());
     match shell {
         Shell::Fish => inform!("{}", paint.dim("Open a new shell to use it.")),
@@ -4127,8 +4148,11 @@ fn agenda_groups(db: &Db, at: chrono::DateTime<Utc>, available: bool) -> Vec<Gro
         },
         SortBy::Due,
     );
-    let shown: std::collections::HashSet<&TaskId> =
-        overdue.iter().chain(due_today.iter()).map(|row| &row.id).collect();
+    let shown: std::collections::HashSet<&TaskId> = overdue
+        .iter()
+        .chain(due_today.iter())
+        .map(|row| &row.id)
+        .collect();
     let planned_today: Vec<_> = rows(
         Condition::Planned {
             window: DueWindow::Today,
@@ -4199,7 +4223,13 @@ fn cmd_agenda(cli: &Cli, args: AgendaArgs, paint: &Paint) -> Result<()> {
         return Ok(());
     }
     if format == ListFormat::Table {
-        print_table(db, &groups, at, paint, &columns_from(args.columns.as_deref())?);
+        print_table(
+            db,
+            &groups,
+            at,
+            paint,
+            &columns_from(args.columns.as_deref())?,
+        );
         return Ok(());
     }
     if format == ListFormat::Tsv {
@@ -4800,7 +4830,10 @@ fn cmd_project(cli: &Cli, args: ProjectArgs, paint: &Paint) -> Result<()> {
                 };
                 for value in &args.custom_notifications {
                     let stamp = parse_stamp(value, reference)?;
-                    if !custom.iter().any(|existing| existing.instant() == stamp.instant()) {
+                    if !custom
+                        .iter()
+                        .any(|existing| existing.instant() == stamp.instant())
+                    {
                         custom.push(stamp);
                     }
                 }
@@ -4910,11 +4943,7 @@ fn cmd_folder(cli: &Cli, args: FolderArgs, paint: &Paint) -> Result<()> {
                 .db()
                 .projects
                 .values()
-                .filter(|project| {
-                    store
-                        .db()
-                        .project_is_in_folder(&project.id, &folder, true)
-                })
+                .filter(|project| store.db().project_is_in_folder(&project.id, &folder, true))
                 .map(|project| project.id.clone())
                 .collect();
             let archived = !undo;
@@ -5219,9 +5248,7 @@ fn parse_month(spec: &str) -> Result<(i32, u32)> {
     let (year, month) = spec
         .split_once('-')
         .ok_or_else(|| anyhow!("month must be YYYY-MM"))?;
-    let year: i32 = year
-        .parse()
-        .map_err(|_| anyhow!("month must be YYYY-MM"))?;
+    let year: i32 = year.parse().map_err(|_| anyhow!("month must be YYYY-MM"))?;
     let month: u32 = month
         .parse()
         .map_err(|_| anyhow!("month must be YYYY-MM"))?;
@@ -5252,8 +5279,8 @@ fn cmd_calendar(cli: &Cli, args: CalendarArgs, paint: &Paint) -> Result<()> {
         args.months.unwrap_or(4),
         args.months.is_none(),
     );
-    let start = NaiveDate::from_ymd_opt(year, month, 1)
-        .ok_or_else(|| anyhow!("month must be YYYY-MM"))?;
+    let start =
+        NaiveDate::from_ymd_opt(year, month, 1).ok_or_else(|| anyhow!("month must be YYYY-MM"))?;
     let project = match &args.project {
         Some(path) => Some(
             db.find_project_by_path(path)
@@ -5456,7 +5483,11 @@ fn print_stats_table(
         ("Completed today".to_string(), counts.completed_today, false),
         ("Active projects".to_string(), counts.active_projects, false),
         ("On hold".to_string(), counts.on_hold_projects, false),
-        ("Due for review".to_string(), counts.projects_due_review, false),
+        (
+            "Due for review".to_string(),
+            counts.projects_due_review,
+            false,
+        ),
         ("Tags".to_string(), counts.tags, false),
         ("Folders".to_string(), counts.folders, false),
     ];
@@ -5536,7 +5567,11 @@ fn print_stats_table(
             } else {
                 (count * bar_width + max / 2) / max
             };
-            let shown = if *chart && *count > 0 { shown.max(1) } else { 0 };
+            let shown = if *chart && *count > 0 {
+                shown.max(1)
+            } else {
+                0
+            };
             let glyph = if unicode { "█" } else { "#" };
             let cell = format!("{:<bar_width$}", glyph.repeat(shown));
             cells.push(paint.cyan(&cell));
@@ -5586,8 +5621,12 @@ fn settings_patch_from_pairs(db: &Db, values: &[String]) -> Result<SettingsPatch
         let key = key.trim().to_lowercase();
         let value = raw.trim();
         match key.as_str() {
-            "default_review_days" => patch.default_review_days = Some(parse_setting_u32(value, &key)?),
-            "show_completed_days" => patch.show_completed_days = Some(parse_setting_u32(value, &key)?),
+            "default_review_days" => {
+                patch.default_review_days = Some(parse_setting_u32(value, &key)?)
+            }
+            "show_completed_days" => {
+                patch.show_completed_days = Some(parse_setting_u32(value, &key)?)
+            }
             "changed_days" => patch.changed_days = Some(parse_setting_u32(value, &key)?),
             "due_soon_days" => patch.due_soon_days = Some(parse_setting_u32(value, &key)?),
             "trash_retention_days" => {
@@ -5595,14 +5634,16 @@ fn settings_patch_from_pairs(db: &Db, values: &[String]) -> Result<SettingsPatch
             }
             "column_header_align" | "header_align" => {
                 patch.column_header_align = Some(
-                    flowlist_core::model::ColumnAlign::from_slug(value)
-                        .ok_or_else(|| anyhow!("column_header_align must be left, center or right"))?,
+                    flowlist_core::model::ColumnAlign::from_slug(value).ok_or_else(|| {
+                        anyhow!("column_header_align must be left, center or right")
+                    })?,
                 )
             }
             "column_value_align" | "value_align" => {
                 patch.column_value_align = Some(
-                    flowlist_core::model::ColumnAlign::from_slug(value)
-                        .ok_or_else(|| anyhow!("column_value_align must be left, center or right"))?,
+                    flowlist_core::model::ColumnAlign::from_slug(value).ok_or_else(|| {
+                        anyhow!("column_value_align must be left, center or right")
+                    })?,
                 )
             }
             "week_starts_on" => {
@@ -5623,8 +5664,9 @@ fn settings_patch_from_pairs(db: &Db, values: &[String]) -> Result<SettingsPatch
             }
             "nearby_map_provider" => {
                 patch.nearby_map_provider = Some(
-                    flowlist_core::model::MapProvider::from_slug(value)
-                        .ok_or_else(|| anyhow!("nearby_map_provider must be apple, maptiler or mapbox"))?,
+                    flowlist_core::model::MapProvider::from_slug(value).ok_or_else(|| {
+                        anyhow!("nearby_map_provider must be apple, maptiler or mapbox")
+                    })?,
                 )
             }
             "default_due_time" => patch.default_due_time = Some(parse_setting_time(value, &key)?),
@@ -5807,10 +5849,15 @@ fn cmd_import(cli: &Cli, args: ImportArgs, paint: &Paint) -> Result<()> {
     };
     let outcome = if format == "json" {
         let file = export::from_json_file(&text)?;
-        let has_archive = file.archive.as_ref().is_some_and(|archive| !archive.is_empty());
+        let has_archive = file
+            .archive
+            .as_ref()
+            .is_some_and(|archive| !archive.is_empty());
         if file.vault.is_some() || has_archive {
             if mode == flowlist_core::command::ImportMode::Merge {
-                bail!("Importing a vaulted library or compacted archive in merge mode is not supported; use replace.");
+                bail!(
+                    "Importing a vaulted library or compacted archive in merge mode is not supported; use replace."
+                );
             }
             store.import_data_file(file)?
         } else {
@@ -5895,11 +5942,14 @@ fn cmd_doctor(cli: &Cli, args: DoctorArgs, paint: &Paint) -> Result<()> {
     );
     inform!(
         "  Tasks           {} total, {} open, {} completed",
-        counts.total_tasks, counts.open_tasks, counts.completed_tasks
+        counts.total_tasks,
+        counts.open_tasks,
+        counts.completed_tasks
     );
     inform!(
         "  Projects        {} active, {} on hold",
-        counts.active_projects, counts.on_hold_projects
+        counts.active_projects,
+        counts.on_hold_projects
     );
     inform!(
         "  History         {} state(s), undo {}",
@@ -5973,7 +6023,9 @@ fn locked_spec_match(db: &Db, spec: &str) -> bool {
     !spec.is_empty()
         && db.locked.iter().any(|container| match container {
             ContainerId::Folder(id) => id.as_str().starts_with(spec) || id.as_str().ends_with(spec),
-            ContainerId::Project(id) => id.as_str().starts_with(spec) || id.as_str().ends_with(spec),
+            ContainerId::Project(id) => {
+                id.as_str().starts_with(spec) || id.as_str().ends_with(spec)
+            }
         })
 }
 

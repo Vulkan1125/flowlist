@@ -26,7 +26,8 @@ pub fn from_json_file(text: &str) -> Result<DataFile> {
             .map_err(|error| Error::Import(format!("could not read library JSON: {error}")))?;
         DataFile::new(db)
     };
-    file.db.validate()
+    file.db
+        .validate()
         .map_err(|error| Error::Import(format!("imported library is invalid: {error}")))?;
     Ok(file)
 }

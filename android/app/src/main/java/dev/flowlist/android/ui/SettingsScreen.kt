@@ -124,8 +124,15 @@ import dev.flowlist.android.notify.DeviceLocation
 import dev.flowlist.android.notify.NearbyReminders
 import dev.flowlist.android.data.UpdateChecker
 import dev.flowlist.android.data.UpdateInfo
-import dev.flowlist.android.icon.AppIcon
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.toArgb
 import dev.flowlist.android.icon.AppIcons
+import dev.flowlist.android.icon.IconColor
+import dev.flowlist.android.icon.IconSelection
+import dev.flowlist.android.icon.IconShape
+import dev.flowlist.android.icon.IconThemes
+import dev.flowlist.android.icon.IconTone
 import dev.flowlist.android.notify.DueNotifications
 import dev.flowlist.android.notify.ItemNotifications
 import dev.flowlist.android.notify.TaskReminders
@@ -503,7 +510,14 @@ private fun AppearanceSettings(
     val colors = flow
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var appIcon by remember { mutableStateOf(AppIcons.current(context)) }
+    val darkAppearance = theme.isDark()
+    val accentArgb = colors.accent.toArgb()
+    val autoTone = remember(theme, darkAppearance, accentArgb) {
+        IconThemes.autoTone(theme, darkAppearance, accentArgb)
+    }
+    val initialSelection = remember { AppIcons.currentSelection(context) }
+    var iconShape by remember { mutableStateOf(initialSelection.shape) }
+    var iconColor by remember { mutableStateOf(initialSelection.color) }
     var wallpaperTarget by remember { mutableStateOf("shared") }
     val wallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -788,58 +802,86 @@ private fun AppearanceSettings(
     }
     Spacer(modifier = Modifier.height(14.dp))
     SettingsCard("App icon") {
+        val previewTone = iconColor.tone ?: autoTone
+        val activeFamily = if (darkAppearance) theme.darkFamily else theme.family
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            AppIcon.entries.chunked(4).forEach { rowIcons ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    rowIcons.forEach { icon ->
-                        val selected = appIcon == icon
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .border(
-                                        if (selected) 2.5.dp else 1.dp,
-                                        if (selected) colors.accent else colors.hairline,
-                                        RoundedCornerShape(16.dp),
-                                    )
-                                    .clickable {
-                                        AppIcons.apply(context, icon)
-                                        appIcon = icon
-                                        scope.launch {
-                                            WidgetUpdater.refresh(context.applicationContext)
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center,
+            Text(
+                text = "SHAPE",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.faint,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                IconShape.entries.chunked(4).forEach { rowShapes ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        rowShapes.forEach { shape ->
+                            IconPickerItem(
+                                label = shape.label,
+                                selected = iconShape == shape,
+                                onClick = {
+                                    val selection = IconSelection(shape, iconColor)
+                                    AppIcons.apply(context, selection, autoTone)
+                                    iconShape = shape
+                                    scope.launch {
+                                        WidgetUpdater.refresh(context.applicationContext)
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
                             ) {
-                                Image(
-                                    painter = painterResource(icon.previewResId),
-                                    contentDescription = "${icon.label} icon",
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clip(RoundedCornerShape(16.dp)),
-                                )
+                                IconTilePreview(shape = shape, tone = previewTone, size = 54.dp)
                             }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = icon.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (selected) colors.ink else colors.faint,
-                                textAlign = TextAlign.Center,
-                                maxLines = 2,
-                            )
                         }
+                        repeat(4 - rowShapes.size) { Spacer(modifier = Modifier.weight(1f)) }
                     }
-                    repeat(4 - rowIcons.size) { Spacer(modifier = Modifier.weight(1f)) }
                 }
             }
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "COLOUR",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.faint,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                IconColor.entries.chunked(4).forEach { rowColors ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        rowColors.forEach { color ->
+                            val tone = color.tone ?: autoTone
+                            IconPickerItem(
+                                label = color.label,
+                                selected = iconColor == color,
+                                onClick = {
+                                    val selection = IconSelection(iconShape, color)
+                                    AppIcons.apply(context, selection, autoTone)
+                                    iconColor = color
+                                    scope.launch {
+                                        WidgetUpdater.refresh(context.applicationContext)
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                IconTilePreview(shape = iconShape, tone = tone, size = 46.dp)
+                            }
+                        }
+                        repeat(4 - rowColors.size) { Spacer(modifier = Modifier.weight(1f)) }
+                    }
+                }
+            }
+            Text(
+                text = if (iconColor == IconColor.Theme) {
+                    "Following ${activeFamily.label} · ${if (darkAppearance) "Dark" else "Light"}"
+                } else {
+                    "Manual · ${iconColor.label}"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.faint,
+            )
         }
     }
 }
@@ -2976,6 +3018,78 @@ private fun lastSync(state: AppState): String {
             val time = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
                 .format(DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()))
             "Synced at $time"
+        }
+    }
+}
+
+@Composable
+private fun IconPickerItem(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    preview: @Composable () -> Unit,
+) {
+    val colors = flow
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(16.dp))
+                .border(
+                    if (selected) 2.5.dp else 1.dp,
+                    if (selected) colors.accent else colors.hairline,
+                    RoundedCornerShape(16.dp),
+                )
+                .clickable(onClick = onClick)
+                .padding(3.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            preview()
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (selected) colors.ink else colors.faint,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+        )
+    }
+}
+
+@Composable
+private fun IconTilePreview(
+    shape: IconShape,
+    tone: IconTone,
+    size: androidx.compose.ui.unit.Dp,
+) {
+    val context = LocalContext.current
+    val resId = remember(shape, tone) {
+        AppIcons.foregroundResId(context, shape, tone)
+    }
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(15.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(tone.bgTop), Color(tone.bgBottom)),
+                ),
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (resId != 0) {
+            Image(
+                painter = painterResource(resId),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .scale(1.12f),
+            )
         }
     }
 }

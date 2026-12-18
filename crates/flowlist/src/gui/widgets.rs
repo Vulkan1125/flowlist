@@ -106,7 +106,19 @@ pub fn text_field_with_trailer(
     focused: bool,
     trailer: f32,
 ) -> impl IntoElement {
-    text_field_inner(theme, buffer, placeholder, focused, trailer, None, true, false, None, false, false)
+    text_field_inner(
+        theme,
+        buffer,
+        placeholder,
+        focused,
+        trailer,
+        None,
+        true,
+        false,
+        None,
+        false,
+        false,
+    )
 }
 
 /// A roomier field for sheet forms: taller, softer corners, a leading icon
@@ -345,7 +357,11 @@ fn text_field_inner(
             this.child(icons::icon(
                 icon,
                 15.0,
-                if focused { theme.accent } else { theme.text_dim },
+                if focused {
+                    theme.accent
+                } else {
+                    theme.text_dim
+                },
             ))
         })
         .text_sm()
@@ -616,8 +632,7 @@ fn text_area_inner(
             None,
         )
     } else {
-        let styled = StyledText::new(text.clone())
-            .with_default_highlights(&text_style, highlights);
+        let styled = StyledText::new(text.clone()).with_default_highlights(&text_style, highlights);
         let layout = styled.layout().clone();
         (styled.into_any_element(), Some(layout))
     };

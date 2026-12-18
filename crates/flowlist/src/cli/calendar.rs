@@ -231,15 +231,16 @@ fn marker_index(marker: Marker) -> usize {
     }
 }
 
-fn month_block(view: &View, month: NaiveDate, block_width: usize, seen: &mut [bool; 5]) -> Vec<String> {
+fn month_block(
+    view: &View,
+    month: NaiveDate,
+    block_width: usize,
+    seen: &mut [bool; 5],
+) -> Vec<String> {
     let title = format!("{} {}", month.format("%B"), month.year());
     let mut lines = Vec::new();
     let pad = block_width.saturating_sub(title.chars().count()) / 2;
-    lines.push(format!(
-        "{}{}",
-        " ".repeat(pad),
-        view.paint.bold(&title)
-    ));
+    lines.push(format!("{}{}", " ".repeat(pad), view.paint.bold(&title)));
     lines.push(String::new());
     if view.weeks {
         lines.push(format!("   {}", weekday_header(view.week_start)));
@@ -249,7 +250,11 @@ fn month_block(view: &View, month: NaiveDate, block_width: usize, seen: &mut [bo
     for week in month_weeks(month.year(), month.month(), view.week_start) {
         let mut line = String::new();
         if view.weeks {
-            line.push_str(&view.paint.dim(&format!("{:>2} ", week[0].iso_week().week())));
+            line.push_str(
+                &view
+                    .paint
+                    .dim(&format!("{:>2} ", week[0].iso_week().week())),
+            );
         }
         for date in week {
             if date.month() != month.month() || date.year() != month.year() {
@@ -316,8 +321,14 @@ mod tests {
     #[test]
     fn february_starts_and_ends_inside_its_weeks() {
         let weeks = month_weeks(2028, 2, monday());
-        assert_eq!(weeks.first().unwrap()[0], NaiveDate::from_ymd_opt(2028, 1, 31).unwrap());
-        assert_eq!(weeks.last().unwrap()[1], NaiveDate::from_ymd_opt(2028, 2, 29).unwrap());
+        assert_eq!(
+            weeks.first().unwrap()[0],
+            NaiveDate::from_ymd_opt(2028, 1, 31).unwrap()
+        );
+        assert_eq!(
+            weeks.last().unwrap()[1],
+            NaiveDate::from_ymd_opt(2028, 2, 29).unwrap()
+        );
         assert_eq!(weeks.len(), 5, "leap February needs five Monday weeks");
     }
 
@@ -347,15 +358,29 @@ mod tests {
     #[test]
     fn markers_follow_precedence() {
         let today = NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
-        let overdue = DayCounts { overdue: 2, due: 0, planned: 0 };
-        let due = DayCounts { overdue: 0, due: 1, planned: 1 };
-        let planned = DayCounts { overdue: 0, due: 0, planned: 1 };
+        let overdue = DayCounts {
+            overdue: 2,
+            due: 0,
+            planned: 0,
+        };
+        let due = DayCounts {
+            overdue: 0,
+            due: 1,
+            planned: 1,
+        };
+        let planned = DayCounts {
+            overdue: 0,
+            due: 0,
+            planned: 1,
+        };
+        assert_eq!(marker_for(today, today, 7, overdue), Some(Marker::Today));
         assert_eq!(
-            marker_for(today, today, 7, overdue),
-            Some(Marker::Today)
-        );
-        assert_eq!(
-            marker_for(NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(), today, 7, overdue),
+            marker_for(
+                NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
+                today,
+                7,
+                overdue
+            ),
             Some(Marker::Overdue)
         );
         assert_eq!(
@@ -363,11 +388,21 @@ mod tests {
             Some(Marker::DueSoon)
         );
         assert_eq!(
-            marker_for(NaiveDate::from_ymd_opt(2026, 12, 20).unwrap(), today, 7, due),
+            marker_for(
+                NaiveDate::from_ymd_opt(2026, 12, 20).unwrap(),
+                today,
+                7,
+                due
+            ),
             Some(Marker::Due)
         );
         assert_eq!(
-            marker_for(NaiveDate::from_ymd_opt(2026, 12, 20).unwrap(), today, 7, planned),
+            marker_for(
+                NaiveDate::from_ymd_opt(2026, 12, 20).unwrap(),
+                today,
+                7,
+                planned
+            ),
             Some(Marker::Planned)
         );
     }

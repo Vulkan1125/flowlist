@@ -170,9 +170,11 @@ pub fn run_projects(
     // Actions that belong to a matched project move under that project. The
     // rest keep the view's normal action grouping.
     let project_set: BTreeSet<ProjectId> = projects.iter().cloned().collect();
-    let (nested, rest): (Vec<TaskRow>, Vec<TaskRow>) = rows
-        .into_iter()
-        .partition(|row| row.project.as_ref().is_some_and(|project| project_set.contains(project)));
+    let (nested, rest): (Vec<TaskRow>, Vec<TaskRow>) = rows.into_iter().partition(|row| {
+        row.project
+            .as_ref()
+            .is_some_and(|project| project_set.contains(project))
+    });
 
     let context = ProjectGroupContext::new(db, at);
     let mut groups: Vec<Group> = Vec::new();
@@ -405,8 +407,8 @@ pub fn view(db: &Db, which: BuiltinPerspective, at: DateTime<Utc>) -> Vec<Group>
             let mut groups = run(db, &filter, SortBy::Due, GroupBy::None, false, at);
             for group in &mut groups {
                 group
-                .rows
-                .retain(|row| !db.fullscreen_reminder_stamps(&row.id).is_empty());
+                    .rows
+                    .retain(|row| !db.fullscreen_reminder_stamps(&row.id).is_empty());
             }
             groups.retain(|group| !group.rows.is_empty());
             groups
@@ -519,9 +521,7 @@ pub fn today(db: &Db, include_past: bool, at: DateTime<Utc>) -> Vec<Group> {
             Some(_) => {}
             // A task deferred until today (or earlier) has come due even
             // without a deadline, so it belongs in the day's list.
-            None if defer.is_some_and(|stamp| stamp.local_date() <= today) => {
-                deferred.push(id)
-            }
+            None if defer.is_some_and(|stamp| stamp.local_date() <= today) => deferred.push(id),
             None => {}
         }
     }
@@ -621,7 +621,8 @@ pub fn tasks_on_date(
             if task.completed || task.is_trashed() || !db.task_project_is_open(id) {
                 return false;
             }
-            db.effective_due(id).is_some_and(|stamp| stamp.local_date() == date)
+            db.effective_due(id)
+                .is_some_and(|stamp| stamp.local_date() == date)
                 || (!due_only
                     && (db
                         .effective_defer(id)
@@ -675,13 +676,11 @@ pub fn forecast_past(
         .tasks
         .values()
         .filter(|task| {
-            if task.completed
-                || task.is_trashed()
-                || !db.task_project_is_open(&task.id)
-            {
+            if task.completed || task.is_trashed() || !db.task_project_is_open(&task.id) {
                 return false;
             }
-            db.effective_due(&task.id).is_some_and(|stamp| stamp.local_date() < today)
+            db.effective_due(&task.id)
+                .is_some_and(|stamp| stamp.local_date() < today)
                 || (!due_only
                     && show_planned
                     && db
@@ -722,7 +721,8 @@ pub fn forecast_future(
                     _ => return false,
                 }
             }
-            db.effective_due(&task.id).is_some_and(|stamp| stamp.local_date() > after)
+            db.effective_due(&task.id)
+                .is_some_and(|stamp| stamp.local_date() > after)
                 || (!due_only
                     && (db
                         .effective_defer(&task.id)
@@ -763,7 +763,9 @@ pub fn projects_on_date(
         .filter(|project| {
             project.due.is_some_and(|stamp| stamp.local_date() == date)
                 || (!due_only
-                    && (project.defer.is_some_and(|stamp| stamp.local_date() == date)
+                    && (project
+                        .defer
+                        .is_some_and(|stamp| stamp.local_date() == date)
                         || (show_planned
                             && project
                                 .planned
@@ -815,7 +817,9 @@ pub fn forecast_future_projects(
         .filter(|project| {
             project.due.is_some_and(|stamp| stamp.local_date() > after)
                 || (!due_only
-                    && (project.defer.is_some_and(|stamp| stamp.local_date() > after)
+                    && (project
+                        .defer
+                        .is_some_and(|stamp| stamp.local_date() > after)
                         || (show_planned
                             && project
                                 .planned
@@ -855,34 +859,31 @@ fn forecast_groups(
     let horizon = today + Duration::days(7);
     let month_horizon = today + Duration::days(30);
     let mut groups = Vec::new();
-    let mut push = |key: &str,
-                    title: &str,
-                    position: i64,
-                    ids: &[TaskId],
-                    projects: &[ProjectId]| {
-        if ids.is_empty() && projects.is_empty() {
-            return;
-        }
-        let mut ordered = ids.to_vec();
-        // A day's project rows sit above its tasks. Put tasks that belong to
-        // one of those projects first, so the nearest task is not mistaken for
-        // a child of the project above it.
-        if !projects.is_empty() {
-            ordered.sort_by_key(|id| {
-                !db.tasks
-                    .get(id)
-                    .and_then(|task| task.project.as_ref())
-                    .is_some_and(|project| projects.contains(project))
+    let mut push =
+        |key: &str, title: &str, position: i64, ids: &[TaskId], projects: &[ProjectId]| {
+            if ids.is_empty() && projects.is_empty() {
+                return;
+            }
+            let mut ordered = ids.to_vec();
+            // A day's project rows sit above its tasks. Put tasks that belong to
+            // one of those projects first, so the nearest task is not mistaken for
+            // a child of the project above it.
+            if !projects.is_empty() {
+                ordered.sort_by_key(|id| {
+                    !db.tasks
+                        .get(id)
+                        .and_then(|task| task.project.as_ref())
+                        .is_some_and(|project| projects.contains(project))
+                });
+            }
+            groups.push(Group {
+                projects: projects.to_vec(),
+                key: key.to_string(),
+                title: title.to_string(),
+                position,
+                rows: rows_for(db, &ordered, at),
             });
-        }
-        groups.push(Group {
-            projects: projects.to_vec(),
-            key: key.to_string(),
-            title: title.to_string(),
-            position,
-            rows: rows_for(db, &ordered, at),
-        });
-    };
+        };
 
     let mut project_past = Vec::new();
     let mut project_deferred_today = Vec::new();
@@ -960,13 +961,7 @@ fn forecast_groups(
         past.extend(data.past_planned.iter().cloned());
         dedupe(&mut past);
     }
-    push(
-        "forecast:flagged",
-        "Flagged",
-        -6,
-        &data.flagged,
-        &[],
-    );
+    push("forecast:flagged", "Flagged", -6, &data.flagged, &[]);
     let tag_title = db
         .settings
         .forecast_tag
@@ -1119,13 +1114,15 @@ pub fn nearby_places_from(
         let Some(location) = db.tags.get(&hit.via_tag).and_then(|tag| tag.location) else {
             continue;
         };
-        let place = places.entry(hit.via_tag.clone()).or_insert_with(|| NearbyPlace {
-            tag: hit.via_tag.clone(),
-            name: db.tag_path(&hit.via_tag),
-            location,
-            distance_km: hit.distance_km,
-            tasks: Vec::new(),
-        });
+        let place = places
+            .entry(hit.via_tag.clone())
+            .or_insert_with(|| NearbyPlace {
+                tag: hit.via_tag.clone(),
+                name: db.tag_path(&hit.via_tag),
+                location,
+                distance_km: hit.distance_km,
+                tasks: Vec::new(),
+            });
         place.tasks.push(hit.task);
     }
     let mut places: Vec<NearbyPlace> = places.into_values().collect();
@@ -1156,8 +1153,13 @@ pub fn located_places(
             let Some(location) = db.tags.get(tag_id).and_then(|tag| tag.location) else {
                 continue;
             };
-            let distance = origin.map(|origin| origin.distance_km(location)).unwrap_or(0.0);
-            if best.as_ref().is_none_or(|(_, _, current)| distance < *current) {
+            let distance = origin
+                .map(|origin| origin.distance_km(location))
+                .unwrap_or(0.0);
+            if best
+                .as_ref()
+                .is_none_or(|(_, _, current)| distance < *current)
+            {
                 best = Some((tag_id.clone(), location, distance));
             }
         }
@@ -1197,11 +1199,7 @@ pub fn nearby(db: &Db, at: DateTime<Utc>) -> Vec<NearbyHit> {
     }
 }
 
-pub fn nearby_from(
-    db: &Db,
-    current: crate::model::tag::Geo,
-    at: DateTime<Utc>,
-) -> Vec<NearbyHit> {
+pub fn nearby_from(db: &Db, current: crate::model::tag::Geo, at: DateTime<Utc>) -> Vec<NearbyHit> {
     let radius = db.settings.nearby_radius_km.max(0.1);
     let mut hits: Vec<NearbyHit> = Vec::new();
     for task in db.tasks.values() {
@@ -1390,7 +1388,10 @@ impl<'a> GroupContext<'a> {
                 ),
             },
             GroupBy::CompletedDate => {
-                match task.completed_at.or_else(|| task.completed.then_some(task.modified_at)) {
+                match task
+                    .completed_at
+                    .or_else(|| task.completed.then_some(task.modified_at))
+                {
                     Some(at) => {
                         let date = crate::time::local_date(at);
                         (
@@ -1446,24 +1447,18 @@ impl<'a> GroupContext<'a> {
                     (crate::time::local_date(self.at) - date).num_days(),
                 )
             }
-            GroupBy::NextReview => {
-                match row
-                    .project
-                    .as_ref()
-                    .and_then(|id| db.projects.get(id))
-                {
-                    Some(project) => (
-                        format!("review:{}", project.next_review.format("%Y-%m-%d")),
-                        project.next_review.format("%Y-%m-%d").to_string(),
-                        (project.next_review - crate::time::local_date(self.at)).num_days(),
-                    ),
-                    None => (
-                        "review:none".to_string(),
-                        "No Project".to_string(),
-                        i64::MAX,
-                    ),
-                }
-            }
+            GroupBy::NextReview => match row.project.as_ref().and_then(|id| db.projects.get(id)) {
+                Some(project) => (
+                    format!("review:{}", project.next_review.format("%Y-%m-%d")),
+                    project.next_review.format("%Y-%m-%d").to_string(),
+                    (project.next_review - crate::time::local_date(self.at)).num_days(),
+                ),
+                None => (
+                    "review:none".to_string(),
+                    "No Project".to_string(),
+                    i64::MAX,
+                ),
+            },
             GroupBy::TagsCombined => {
                 let candidates: Vec<TagId> =
                     perspective::effective_tags(db, task).into_iter().collect();
@@ -1546,10 +1541,7 @@ impl<'a> ProjectGroupContext<'a> {
                 Some(folder) => (
                     format!("folder:{folder}"),
                     self.db.folder_path(folder),
-                    self.folders
-                        .get(folder)
-                        .copied()
-                        .unwrap_or(i64::MAX - 1),
+                    self.folders.get(folder).copied().unwrap_or(i64::MAX - 1),
                 ),
                 None => (
                     "no-folder".to_string(),

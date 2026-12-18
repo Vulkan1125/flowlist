@@ -349,8 +349,8 @@ mod unix {
 mod windows {
     use super::*;
     use winreg::RegKey;
-    use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_EXPAND_SZ, REG_SZ};
     use winreg::RegValue;
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_EXPAND_SZ, REG_SZ};
 
     const EXE_NAME: &str = "flowlist.exe";
     const PATH_KEY: &str = "Environment";
@@ -449,7 +449,11 @@ mod windows {
         let (current, value_type) = match environment.get_raw_value(PATH_VALUE) {
             Ok(value) => (
                 decode_utf16(&value.bytes),
-                if value.vtype == REG_SZ { REG_SZ } else { REG_EXPAND_SZ },
+                if value.vtype == REG_SZ {
+                    REG_SZ
+                } else {
+                    REG_EXPAND_SZ
+                },
             ),
             Err(_) => (String::new(), REG_EXPAND_SZ),
         };
@@ -493,7 +497,11 @@ mod windows {
                 PATH_VALUE,
                 &RegValue {
                     bytes: encode_utf16(&new),
-                    vtype: if value.vtype == REG_SZ { REG_SZ } else { REG_EXPAND_SZ },
+                    vtype: if value.vtype == REG_SZ {
+                        REG_SZ
+                    } else {
+                        REG_EXPAND_SZ
+                    },
                 },
             )
             .map_err(|error| format!("Could not update the user PATH: {error}"))?;
@@ -502,10 +510,8 @@ mod windows {
     }
 
     fn path_has_dir(dir: &Path) -> bool {
-        path_contains(
-            &env::var("PATH").unwrap_or_default(),
-            dir,
-        ) || path_contains(&user_path(), dir)
+        path_contains(&env::var("PATH").unwrap_or_default(), dir)
+            || path_contains(&user_path(), dir)
     }
 
     fn user_path() -> String {
@@ -557,8 +563,8 @@ mod windows {
         let parameter: Vec<u16> = "Environment\0".encode_utf16().collect();
         unsafe {
             let _ = SendMessageTimeoutW(
-                0xffff,           // HWND_BROADCAST
-                0x001A,           // WM_SETTINGCHANGE
+                0xffff, // HWND_BROADCAST
+                0x001A, // WM_SETTINGCHANGE
                 0,
                 parameter.as_ptr() as isize,
                 0x0002, // SMTO_ABORTIFHUNG

@@ -166,18 +166,23 @@ instead of leaving a toggle that silently does nothing.
 scripts/make-icon.sh
 ```
 
-![Eight Flowlist icon designs: Origami F (default), Paper Plane, Paper Stack, Paper Folio, Cascade, Folded Check Ink, Folded Check Paper and Refined Checklist](images/icon-designs.png)
+![Flowlist icon system: eight shapes and eight palettes as independent choices](images/icon-designs.png)
 
-The icons are drawn with Core Graphics by `scripts/make-icon.swift` in eight
-art-directed designs: `origami_f` (default), `plane`, `stack`, `folio`,
-`cascade`, `folded_ink`, `folded_paper` and `checklist`. The script writes all
-eight `assets/icons/Flowlist-<design>.png` full icons for macOS Dock choices,
-their 432 px Android adaptive foregrounds
-(`android/app/src/main/res/drawable-xxxhdpi/ic_launcher_foreground_<design>.png`),
-and 192 px preview thumbnails for the Android Settings picker. It scales
-Origami F into an `.iconset` with `sips` and packs it with `iconutil` for the
-bundle `.icns`/`.png`. This needs macOS with the Swift toolchain; the
-checked-in `.icns` keeps Linux and CI builds working without it.
+The icons are drawn with Core Graphics by `scripts/make-icon.swift` as
+**8 shapes × 8 palettes**: shapes `origami_f` (default), `plane`, `stack`,
+`fan` (Paper Fan), `folio`, `cascade`, `folded` and `checklist`; palettes
+`paper`, `ink`, `terracotta`, `slate`, `sage`, `amber`, `plum` and `graphite`.
+The script writes the 64 transparent 512 px macOS parts under
+`assets/icons/parts/` (plus 8 background plates), the 64 Android adaptive
+foregrounds
+(`android/app/src/main/res/drawable-xxxhdpi/ic_launcher_foreground_<shape>_<palette>.png`),
+and the default Origami F + Paper master into an `.iconset` with `sips`,
+packed with `iconutil` for the bundle `.icns`/`.png`. Users choose Shape and
+Colour separately; `Theme` maps the app's family/appearance/accent to the
+nearest palette. macOS composites the chosen Dock icon at runtime, while
+Android uses the 64 generated adaptive-icon aliases behind the two selectors.
+This needs macOS with the Swift toolchain; the checked-in `.icns` keeps Linux
+and CI builds working without it.
 
 ## Build without GPUI
 

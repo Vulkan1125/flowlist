@@ -13,8 +13,8 @@ use crate::ids::{
 };
 use crate::model::{
     ChecklistItem, DefaultNotification, Folder, Geo, IconSpec, Perspective, Priority, Project,
-    ProjectHeading, ProjectKind, ProjectStatus, RepeatEnd, RepeatMode, RepeatRule, Tag,
-    TagStatus, Task, TaskAlert, increment_repeat_title,
+    ProjectHeading, ProjectKind, ProjectStatus, RepeatEnd, RepeatMode, RepeatRule, Tag, TagStatus,
+    Task, TaskAlert, increment_repeat_title,
 };
 use crate::time::{Stamp, local_date, now};
 
@@ -985,8 +985,8 @@ impl Command {
                 let mut moved: Option<(Option<ProjectId>, Option<TaskId>)> = None;
                 let dates_changed =
                     patch.due.is_some() || patch.defer.is_some() || patch.planned.is_some();
-                let fullscreen_touched = patch.fullscreen_notifications.is_some()
-                    || patch.fullscreen_reminder.is_some();
+                let fullscreen_touched =
+                    patch.fullscreen_notifications.is_some() || patch.fullscreen_reminder.is_some();
                 {
                     let task = db.task_mut(&id)?;
                     if let Some(title) = patch.title {
@@ -1552,10 +1552,7 @@ impl Command {
                 }
                 outcome.affected.extend(ids.iter().map(|id| id.to_string()));
                 db.touch();
-                outcome.message = Some(format!(
-                    "Moved {} to a heading",
-                    task_count(ids.len())
-                ));
+                outcome.message = Some(format!("Moved {} to a heading", task_count(ids.len())));
             }
             Command::MoveTasksAdjusted { ids, placement } => {
                 let conflicts = date_conflicts_for_move(db, &ids, &placement);
@@ -1845,9 +1842,7 @@ impl Command {
                         // Changing the cadence moves the next review with it
                         // unless the caller also supplied an explicit date.
                         if patch.next_review.is_none() {
-                            let base = project
-                                .last_reviewed
-                                .unwrap_or_else(|| local_date(at));
+                            let base = project.last_reviewed.unwrap_or_else(|| local_date(at));
                             project.next_review = base
                                 .checked_add_signed(chrono::Duration::days(
                                     project.review_interval_days as i64,
@@ -2025,10 +2020,11 @@ impl Command {
                 });
             }
             Command::DeleteProject { id } => {
-                if db.locked.contains(&crate::ids::ContainerId::Project(id.clone())) {
-                    return Err(Error::invalid(
-                        "Unlock this project before deleting it",
-                    ));
+                if db
+                    .locked
+                    .contains(&crate::ids::ContainerId::Project(id.clone()))
+                {
+                    return Err(Error::invalid("Unlock this project before deleting it"));
                 }
                 let name = db.project(&id)?.name.clone();
                 let trashed = trash_project(db, &id, at);

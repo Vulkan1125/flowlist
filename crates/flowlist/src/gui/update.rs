@@ -84,7 +84,12 @@ impl FlowlistApp {
                         })),
                 ),
         );
-        div().flex().flex_col().gap_3().child(support).into_any_element()
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(support)
+            .into_any_element()
     }
 
     pub(super) fn render_about_settings(&self, cx: &mut Context<Self>) -> AnyElement {

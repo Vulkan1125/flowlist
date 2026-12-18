@@ -179,10 +179,7 @@ pub struct JournalEntry {
 pub fn append_journal(paths: &DataPaths, entry: &JournalEntry) -> Result<()> {
     paths.ensure()?;
     let path = paths.journal();
-    let mut file = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)?;
+    let mut file = OpenOptions::new().create(true).append(true).open(&path)?;
     writeln!(file, "{}", serde_json::to_string(entry)?)?;
     file.sync_data()?;
     drop(file);
@@ -215,9 +212,12 @@ pub fn journal_since(paths: &DataPaths, revision: u64) -> Vec<JournalEntry> {
                 .flatten()
                 .map(|entry| entry.path())
                 .filter(|entry| {
-                    entry.file_name().and_then(|name| name.to_str()).is_some_and(
-                        |name| name.starts_with("journal-") && name.ends_with(".jsonl"),
-                    )
+                    entry
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .is_some_and(|name| {
+                            name.starts_with("journal-") && name.ends_with(".jsonl")
+                        })
                 })
                 .collect();
             sidecars.sort_by(|a, b| b.cmp(a));
@@ -233,9 +233,8 @@ pub fn journal_since(paths: &DataPaths, revision: u64) -> Vec<JournalEntry> {
 }
 
 pub fn load_data(paths: &DataPaths) -> Result<(DataFile, Option<String>)> {
-    let (value, warning) = atomic::read_with_backup_validated::<serde_json::Value, _>(
-        &paths.data(),
-        |value| {
+    let (value, warning) =
+        atomic::read_with_backup_validated::<serde_json::Value, _>(&paths.data(), |value| {
             // A bare pre-release database has `tasks`; a normal data file has
             // `db` plus its envelope. `{}` or `{"db":{}}` must not be taken as
             // a valid empty library when a real snapshot exists. The document
@@ -246,8 +245,7 @@ pub fn load_data(paths: &DataPaths) -> Result<(DataFile, Option<String>)> {
                         || value.get("schema_version").is_some()
                         || value.get("updated_at").is_some()));
             shaped && migrate::prepare(value.clone()).is_ok()
-        },
-    )?;
+        })?;
     let file = migrate::prepare(value)?;
     Ok((file, warning))
 }

@@ -203,11 +203,10 @@ fn strip_markdown_images(text: &str) -> String {
     while let Some(start) = rest.find("![") {
         out.push_str(&rest[..start]);
         let after = &rest[start + 2..];
-        let Some(close) = after.find("](").and_then(|index| {
-            after[index + 2..]
-                .find(')')
-                .map(|end| index + 2 + end + 1)
-        }) else {
+        let Some(close) = after
+            .find("](")
+            .and_then(|index| after[index + 2..].find(')').map(|end| index + 2 + end + 1))
+        else {
             out.push_str(&rest[start..]);
             return out;
         };
@@ -290,8 +289,7 @@ fn is_image_url(url: &str) -> bool {
         .unwrap_or(url)
         .to_ascii_lowercase();
     [
-        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".tif", ".tiff", ".heic",
-        ".avif",
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".tif", ".tiff", ".heic", ".avif",
     ]
     .iter()
     .any(|suffix| path.ends_with(suffix))

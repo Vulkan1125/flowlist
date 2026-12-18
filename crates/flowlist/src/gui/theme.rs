@@ -1130,7 +1130,8 @@ mod tests {
         let mist = Theme::new(ThemeKind::Mist, Appearance::Dark);
         assert_eq!(hsla_hex(mist.accent), "#7DD3C7");
         // A saved Plain accent must never leak into Mist's own identity.
-        let with_plain_accent = Theme::with_accent(ThemeKind::Mist, Appearance::Dark, Some(0x2545C6));
+        let with_plain_accent =
+            Theme::with_accent(ThemeKind::Mist, Appearance::Dark, Some(0x2545C6));
         assert_eq!(hsla_hex(with_plain_accent.accent), "#7DD3C7");
         assert_eq!(hsla_hex(with_plain_accent.selection), "#7DD3C7");
         let midnight = Theme::new(ThemeKind::Midnight, Appearance::Dark);
@@ -1159,7 +1160,10 @@ mod tests {
                 let theme = Theme::new(kind, appearance).solidified();
                 assert_eq!(theme.glass.a, 1.0, "{kind:?}/{appearance:?} glass");
                 assert_eq!(theme.glass_top.a, 1.0, "{kind:?}/{appearance:?} glass_top");
-                assert_eq!(theme.glass_bottom.a, 1.0, "{kind:?}/{appearance:?} glass_bottom");
+                assert_eq!(
+                    theme.glass_bottom.a, 1.0,
+                    "{kind:?}/{appearance:?} glass_bottom"
+                );
                 assert_eq!(theme.field.a, 1.0, "{kind:?}/{appearance:?} field");
             }
         }
@@ -1180,7 +1184,10 @@ mod tests {
     fn priority_signals_are_vivid_across_families() {
         let light = Theme::new(ThemeKind::Paper, Appearance::Light);
         assert_eq!(priority_color(light, Priority::High), rgb(0xDC4C3E).into());
-        assert_eq!(priority_color(light, Priority::Medium), rgb(0xC69214).into());
+        assert_eq!(
+            priority_color(light, Priority::Medium),
+            rgb(0xC69214).into()
+        );
         let dark = Theme::new(ThemeKind::Paper, Appearance::Dark);
         assert_eq!(priority_color(dark, Priority::High), rgb(0xFF7066).into());
         assert_eq!(priority_color(dark, Priority::Medium), rgb(0xFACC15).into());

@@ -333,9 +333,7 @@ impl TagStatusFilter {
             TagStatusFilter::OnHold => "on hold",
             TagStatusFilter::Dropped => "dropped",
             TagStatusFilter::ActiveWithAvailableActions => "active with available actions",
-            TagStatusFilter::ActiveWithNoAvailableActions => {
-                "active with no available actions"
-            }
+            TagStatusFilter::ActiveWithNoAvailableActions => "active with no available actions",
         }
     }
 }
@@ -780,9 +778,9 @@ impl FilterNode {
     /// Whether the tree contains a rule that can actually narrow the library.
     pub fn has_conditions(&self) -> bool {
         match self {
-            FilterNode::All(nodes)
-            | FilterNode::Any(nodes)
-            | FilterNode::None(nodes) => nodes.iter().any(FilterNode::has_conditions),
+            FilterNode::All(nodes) | FilterNode::Any(nodes) | FilterNode::None(nodes) => {
+                nodes.iter().any(FilterNode::has_conditions)
+            }
             FilterNode::Not(node) | FilterNode::Disabled(node) => node.has_conditions(),
             FilterNode::Condition(_) => true,
             FilterNode::Comment(_) => false,
@@ -806,7 +804,10 @@ impl FilterNode {
                         for child in inner {
                             child.collect_conditions(&mut negative);
                         }
-                        if negative.iter().any(|condition| positive.contains(condition)) {
+                        if negative
+                            .iter()
+                            .any(|condition| positive.contains(condition))
+                        {
                             return true;
                         }
                     }
@@ -815,9 +816,7 @@ impl FilterNode {
             }
             FilterNode::None(nodes) => nodes.iter().any(FilterNode::has_none_conflict),
             FilterNode::Not(node) => node.has_none_conflict(),
-            FilterNode::Condition(_)
-            | FilterNode::Comment(_)
-            | FilterNode::Disabled(_) => false,
+            FilterNode::Condition(_) | FilterNode::Comment(_) | FilterNode::Disabled(_) => false,
         }
     }
 

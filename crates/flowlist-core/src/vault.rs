@@ -190,7 +190,10 @@ fn default_version() -> u8 {
 impl Vault {
     /// Create a fresh vault key wrapped by `passphrase`, plus an optional
     /// one-time recovery key. The payload starts empty.
-    pub fn setup(passphrase: &str, with_recovery: bool) -> Result<(Self, VaultKey, Option<String>)> {
+    pub fn setup(
+        passphrase: &str,
+        with_recovery: bool,
+    ) -> Result<(Self, VaultKey, Option<String>)> {
         Self::setup_with_kdf(passphrase, with_recovery, KdfParams::new()?)
     }
 
@@ -224,7 +227,10 @@ impl Vault {
     }
 
     #[cfg(test)]
-    pub fn setup_fast(passphrase: &str, with_recovery: bool) -> Result<(Self, VaultKey, Option<String>)> {
+    pub fn setup_fast(
+        passphrase: &str,
+        with_recovery: bool,
+    ) -> Result<(Self, VaultKey, Option<String>)> {
         Self::setup_with_kdf(passphrase, with_recovery, KdfParams::fast()?)
     }
 
@@ -255,7 +261,13 @@ impl Vault {
         let (nonce, ciphertext) = bytes.split_at(NONCE_LEN);
         let cipher = XChaCha20Poly1305::new((&wrapping_key.0[..]).into());
         let plain = cipher
-            .decrypt(XNonce::from_slice(nonce), Payload { msg: ciphertext, aad })
+            .decrypt(
+                XNonce::from_slice(nonce),
+                Payload {
+                    msg: ciphertext,
+                    aad,
+                },
+            )
             .map_err(|_| Error::invalid("The passphrase or recovery key is not correct"))?;
         let array: [u8; KEY_LEN] = plain
             .as_slice()
@@ -444,7 +456,9 @@ fn base32_decode(text: &str) -> Option<Vec<u8>> {
     let mut buffer: u32 = 0;
     let mut bits = 0;
     for ch in text.chars() {
-        let index = BASE32_ALPHABET.iter().position(|byte| *byte as char == ch)? as u32;
+        let index = BASE32_ALPHABET
+            .iter()
+            .position(|byte| *byte as char == ch)? as u32;
         buffer = (buffer << 5) | index;
         bits += 5;
         if bits >= 8 {
@@ -470,9 +484,10 @@ mod tests {
         let (mut vault, key, recovery) = Vault::setup_fast("correct horse", true).unwrap();
         let recovery = recovery.expect("recovery key");
         let mut payload = VaultPayload::default();
-        payload
-            .folders
-            .insert(FolderId::from("01AAAAAAAAAAAAAAAAAAAAAAAA"), Folder::new("Private"));
+        payload.folders.insert(
+            FolderId::from("01AAAAAAAAAAAAAAAAAAAAAAAA"),
+            Folder::new("Private"),
+        );
         vault.encrypt_payload(&key, &payload).unwrap();
         assert!(vault.ciphertext.len() > 20);
 
@@ -481,7 +496,11 @@ mod tests {
         assert_eq!(vault.decrypt_payload(&unlocked).unwrap(), payload);
 
         assert!(vault.unlock_passphrase("wrong horse").is_err());
-        assert!(vault.decrypt_payload(&VaultKey::from_bytes([9u8; KEY_LEN])).is_err());
+        assert!(
+            vault
+                .decrypt_payload(&VaultKey::from_bytes([9u8; KEY_LEN]))
+                .is_err()
+        );
 
         let via_recovery = vault.unlock_recovery(&recovery).unwrap();
         assert_eq!(via_recovery.expose(), key.expose());
@@ -491,14 +510,22 @@ mod tests {
     fn tampering_fails_and_rewrap_keeps_payload() {
         let (mut vault, key, _) = Vault::setup_fast("first passphrase", true).unwrap();
         let mut payload = VaultPayload::default();
-        payload
-            .projects
-            .insert(ProjectId::from("01BBBBBBBBBBBBBBBBBBBBBBBB"), Project::new("Secret"));
+        payload.projects.insert(
+            ProjectId::from("01BBBBBBBBBBBBBBBBBBBBBBBB"),
+            Project::new("Secret"),
+        );
         vault.encrypt_payload(&key, &payload).unwrap();
         let before = vault.decrypt_payload(&key).unwrap();
 
         let mut tampered = vault.clone();
-        tampered.ciphertext.replace_range(0..1, if vault.ciphertext.starts_with('A') { "B" } else { "A" });
+        tampered.ciphertext.replace_range(
+            0..1,
+            if vault.ciphertext.starts_with('A') {
+                "B"
+            } else {
+                "A"
+            },
+        );
         assert!(tampered.decrypt_payload(&key).is_err());
 
         vault.rewrap_passphrase(&key, "new passphrase").unwrap();

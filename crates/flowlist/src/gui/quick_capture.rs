@@ -33,10 +33,10 @@ use gpui::{
     WindowBounds, WindowKind, WindowOptions, div, font, prelude::*, px, size,
 };
 
-use super::command_modifier;
-use super::platform_keys;
 use super::FlowlistApp;
+use super::command_modifier;
 use super::icons::{self, Icon};
+use super::platform_keys;
 use super::session::Session;
 use super::text::TextBuffer;
 use super::theme::{Appearance, Theme, ThemeKind};
@@ -804,9 +804,8 @@ pub fn show(
             ..Default::default()
         },
         move |window, cx| {
-            let view = cx.new(|cx| {
-                QuickCapture::new(store, theme, previous_app, close_after_paste, cx)
-            });
+            let view =
+                cx.new(|cx| QuickCapture::new(store, theme, previous_app, close_after_paste, cx));
             let handle = view.read(cx).focus_handle.clone();
             window.focus(&handle);
             // A global shortcut fires while another app owns the menu bar.

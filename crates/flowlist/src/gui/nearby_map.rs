@@ -228,8 +228,7 @@ fn start_apple(
             stringWithUTF8String: appearance_name.as_ptr()
         ];
         if !name.is_null() {
-            let appearance: *mut Object =
-                msg_send![class!(NSAppearance), appearanceNamed: name];
+            let appearance: *mut Object = msg_send![class!(NSAppearance), appearanceNamed: name];
             if !appearance.is_null() {
                 let _: () = msg_send![options, setAppearance: appearance];
             }
@@ -422,7 +421,12 @@ fn static_url(
     }
 }
 
-fn static_dimensions(provider: NearbyProvider, width: f32, height: f32, overscan: f32) -> (u32, u32) {
+fn static_dimensions(
+    provider: NearbyProvider,
+    width: f32,
+    height: f32,
+    overscan: f32,
+) -> (u32, u32) {
     let max = match provider {
         NearbyProvider::Mapbox => 1280.0,
         _ => 2048.0,
@@ -435,7 +439,10 @@ fn static_dimensions(provider: NearbyProvider, width: f32, height: f32, overscan
         w *= scale;
         h *= scale;
     }
-    (w.round().clamp(1.0, max) as u32, h.round().clamp(1.0, max) as u32)
+    (
+        w.round().clamp(1.0, max) as u32,
+        h.round().clamp(1.0, max) as u32,
+    )
 }
 
 fn agent() -> ureq::Agent {
@@ -461,7 +468,10 @@ pub(super) fn validate_key(provider: NearbyProvider, key: &str) -> Result<(), St
     };
     let result = agent()
         .get(&url)
-        .set("User-Agent", "Flowlist (+https://github.com/Vulkan1125/flowlist)")
+        .set(
+            "User-Agent",
+            "Flowlist (+https://github.com/Vulkan1125/flowlist)",
+        )
         .call();
     match result {
         Ok(response)
@@ -478,9 +488,7 @@ pub(super) fn validate_key(provider: NearbyProvider, key: &str) -> Result<(), St
         Err(ureq::Error::Status(429, _)) => {
             Err("The provider rate-limited this key. Try again shortly.".to_string())
         }
-        Err(ureq::Error::Status(code, _)) => {
-            Err(format!("The provider returned HTTP {code}."))
-        }
+        Err(ureq::Error::Status(code, _)) => Err(format!("The provider returned HTTP {code}.")),
         Err(_) => Err("Could not reach the provider. Check the connection.".to_string()),
     }
 }
@@ -511,7 +519,10 @@ fn start_static(
         };
         let result = match agent()
             .get(&url)
-            .set("User-Agent", "Flowlist (+https://github.com/Vulkan1125/flowlist)")
+            .set(
+                "User-Agent",
+                "Flowlist (+https://github.com/Vulkan1125/flowlist)",
+            )
             .call()
         {
             Ok(response)
@@ -730,36 +741,13 @@ mod tests {
             east: 10.0,
             north: 5.0,
         };
-        let maptiler = static_url(
-            NearbyProvider::MapTiler,
-            bounds,
-            640,
-            480,
-            true,
-            "a b&c",
-        )
-        .unwrap();
+        let maptiler =
+            static_url(NearbyProvider::MapTiler, bounds, 640, 480, true, "a b&c").unwrap();
         assert!(maptiler.starts_with("https://api.maptiler.com/maps/streets-v4/static/-10.000000,-5.000000,10.000000,5.000000/640x480.png?key="));
         assert!(maptiler.ends_with("a%20b%26c"));
-        let mapbox = static_url(
-            NearbyProvider::Mapbox,
-            bounds,
-            640,
-            480,
-            true,
-            "token",
-        )
-        .unwrap();
+        let mapbox = static_url(NearbyProvider::Mapbox, bounds, 640, 480, true, "token").unwrap();
         assert!(mapbox.contains("/styles/v1/mapbox/dark-v11/static/"));
-        let daytime = static_url(
-            NearbyProvider::Mapbox,
-            bounds,
-            640,
-            480,
-            false,
-            "token",
-        )
-        .unwrap();
+        let daytime = static_url(NearbyProvider::Mapbox, bounds, 640, 480, false, "token").unwrap();
         assert!(daytime.contains("/styles/v1/mapbox/streets-v12/static/"));
         assert!(static_url(NearbyProvider::Apple, bounds, 640, 480, false, "x").is_none());
     }

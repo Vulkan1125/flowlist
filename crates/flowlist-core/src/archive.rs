@@ -457,7 +457,11 @@ pub fn compact(
     if moved_projects > 0 {
         parts.push(format!(
             "{moved_projects} archived {}",
-            if moved_projects == 1 { "project" } else { "projects" }
+            if moved_projects == 1 {
+                "project"
+            } else {
+                "projects"
+            }
         ));
     }
     if moved_tasks > 0 {
@@ -594,7 +598,10 @@ pub fn delete(
     let message = if parts.is_empty() {
         "Nothing to delete from the compacted archive".to_string()
     } else {
-        format!("Permanently deleted {} from the compacted archive", parts.join(" and "))
+        format!(
+            "Permanently deleted {} from the compacted archive",
+            parts.join(" and ")
+        )
     };
     Ok(Outcome {
         label: "Delete from the compacted archive".to_string(),
@@ -619,7 +626,9 @@ fn restore_project(
 
     let folder = match project.folder.clone() {
         Some(folder) if db.folders.contains_key(&folder) => Some(folder),
-        _ if !entry.folder_path.trim().is_empty() => Some(db.ensure_folder_path(&entry.folder_path)?),
+        _ if !entry.folder_path.trim().is_empty() => {
+            Some(db.ensure_folder_path(&entry.folder_path)?)
+        }
         _ => None,
     };
     project.folder = folder.clone();

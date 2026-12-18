@@ -161,8 +161,7 @@ fn powershell_install_writes_a_dot_sourced_snippet() {
     assert!(output.status.success(), "{output:?}");
     let script = local.join("Flowlist/completions/flowlist.ps1");
     assert!(text_at(&script).to_lowercase().contains("flowlist"));
-    let profile = profile_root
-        .join("Documents/PowerShell/Microsoft.PowerShell_profile.ps1");
+    let profile = profile_root.join("Documents/PowerShell/Microsoft.PowerShell_profile.ps1");
     assert!(text_at(&profile).contains("$env:LOCALAPPDATA"));
     assert!(text_at(&profile).contains("flowlist.ps1"));
 }

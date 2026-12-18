@@ -38,7 +38,9 @@ fn core() -> &'static Mutex<Option<CoreState>> {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Request {
-    Open { path: String },
+    Open {
+        path: String,
+    },
     Snapshot,
     Ops {
         #[serde(default)]
@@ -669,7 +671,11 @@ mod tests {
     fn export_and_import_move_a_library_between_phones() {
         let _guard = TEST_LOCK.lock().unwrap();
         let source_dir = tempfile::tempdir().unwrap();
-        let source_root = source_dir.path().join("source").to_string_lossy().to_string();
+        let source_root = source_dir
+            .path()
+            .join("source")
+            .to_string_lossy()
+            .to_string();
         let _ = call(json!({ "op": "open", "path": source_root }));
         let created = call(json!({
             "op": "ops",
@@ -679,10 +685,17 @@ mod tests {
         assert_eq!(created["results"][0]["ok"], true);
         let exported = call(json!({ "op": "export" }));
         assert_eq!(exported["ok"], true);
-        let data = exported["data"].as_str().expect("exported JSON").to_string();
+        let data = exported["data"]
+            .as_str()
+            .expect("exported JSON")
+            .to_string();
 
         let target_dir = tempfile::tempdir().unwrap();
-        let target_root = target_dir.path().join("target").to_string_lossy().to_string();
+        let target_root = target_dir
+            .path()
+            .join("target")
+            .to_string_lossy()
+            .to_string();
         let _ = call(json!({ "op": "open", "path": target_root }));
         let imported = call(json!({ "op": "import", "text": data }));
         assert_eq!(imported["db"]["tasks"][task_id()]["title"], "Move me");
@@ -724,7 +737,11 @@ mod tests {
     fn taskpaper_export_and_import_round_trip() {
         let _guard = TEST_LOCK.lock().unwrap();
         let source_dir = tempfile::tempdir().unwrap();
-        let source_root = source_dir.path().join("source").to_string_lossy().to_string();
+        let source_root = source_dir
+            .path()
+            .join("source")
+            .to_string_lossy()
+            .to_string();
         let _ = call(json!({ "op": "open", "path": source_root }));
         let created = call(json!({
             "op": "ops",
@@ -739,7 +756,11 @@ mod tests {
         assert!(data.contains("Draft launch brief"), "{data}");
 
         let target_dir = tempfile::tempdir().unwrap();
-        let target_root = target_dir.path().join("target").to_string_lossy().to_string();
+        let target_root = target_dir
+            .path()
+            .join("target")
+            .to_string_lossy()
+            .to_string();
         let _ = call(json!({ "op": "open", "path": target_root }));
         let imported = call(json!({
             "op": "import",
@@ -916,13 +937,23 @@ mod tests {
         assert_eq!(committed["vault"]["exists"], true);
         assert_eq!(committed["vault"]["unlocked"], false);
         assert_eq!(committed["vault"]["locked"].as_array().unwrap().len(), 1);
-        assert!(!committed["db"]["projects"].as_object().unwrap().contains_key(&project_id));
+        assert!(
+            !committed["db"]["projects"]
+                .as_object()
+                .unwrap()
+                .contains_key(&project_id)
+        );
 
         let wrong = call(json!({ "op": "unlock", "passphrase": "nope" }));
         assert!(wrong.get("error").is_some(), "{wrong}");
         let unlocked = call(json!({ "op": "unlock", "passphrase": "correct horse battery" }));
         assert_eq!(unlocked["vault"]["unlocked"], true);
-        assert!(unlocked["db"]["projects"].as_object().unwrap().contains_key(&project_id));
+        assert!(
+            unlocked["db"]["projects"]
+                .as_object()
+                .unwrap()
+                .contains_key(&project_id)
+        );
 
         let locked_again = call(json!({ "op": "lock_now" }));
         assert_eq!(locked_again["vault"]["unlocked"], false);
@@ -987,7 +1018,10 @@ mod tests {
             }],
             "snapshot": true
         }));
-        assert_eq!(project_created["results"][0]["ok"], true, "{project_created}");
+        assert_eq!(
+            project_created["results"][0]["ok"], true,
+            "{project_created}"
+        );
         let project_id = project_created["db"]["projects"]
             .as_object()
             .unwrap()
@@ -1005,8 +1039,18 @@ mod tests {
         assert_eq!(committed["vault"]["locked"][0]["kind"], "project");
         assert_eq!(committed["vault"]["locked"][0]["parent"], folder_id);
         // The unlocked folder stays in the tree; the project is a placeholder.
-        assert!(committed["db"]["folders"].as_object().unwrap().contains_key(&folder_id));
-        assert!(!committed["db"]["projects"].as_object().unwrap().contains_key(&project_id));
+        assert!(
+            committed["db"]["folders"]
+                .as_object()
+                .unwrap()
+                .contains_key(&folder_id)
+        );
+        assert!(
+            !committed["db"]["projects"]
+                .as_object()
+                .unwrap()
+                .contains_key(&project_id)
+        );
     }
 
     #[test]
@@ -1050,5 +1094,4 @@ mod tests {
         let exported = call(json!({ "op": "db" }));
         assert!(exported["db"].is_object());
     }
-
 }

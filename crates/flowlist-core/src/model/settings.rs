@@ -386,8 +386,16 @@ mod tests {
         assert_eq!(ColumnAlign::from_slug("centre"), Some(ColumnAlign::Center));
         assert_eq!(ColumnAlign::from_slug("RIGHT"), Some(ColumnAlign::Right));
         let json = serde_json::to_string(&settings).unwrap();
-        assert!(json.contains("\"column_header_align\":\"center\""), "{json}");
-        assert!(serde_json::from_str::<Settings>("{}").unwrap().column_value_align == ColumnAlign::Center);
+        assert!(
+            json.contains("\"column_header_align\":\"center\""),
+            "{json}"
+        );
+        assert!(
+            serde_json::from_str::<Settings>("{}")
+                .unwrap()
+                .column_value_align
+                == ColumnAlign::Center
+        );
     }
 
     #[test]

@@ -65,9 +65,18 @@ mod tests {
 
     #[test]
     fn extracts_hosts() {
-        assert_eq!(host("https://github.com/zed-industries/zed"), Some("github.com".into()));
-        assert_eq!(host("http://user@example.com:8080/a?b#c"), Some("example.com".into()));
-        assert_eq!(host("https://www.wikipedia.org"), Some("www.wikipedia.org".into()));
+        assert_eq!(
+            host("https://github.com/zed-industries/zed"),
+            Some("github.com".into())
+        );
+        assert_eq!(
+            host("http://user@example.com:8080/a?b#c"),
+            Some("example.com".into())
+        );
+        assert_eq!(
+            host("https://www.wikipedia.org"),
+            Some("www.wikipedia.org".into())
+        );
         assert_eq!(host("not a link"), None);
     }
 

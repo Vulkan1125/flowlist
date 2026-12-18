@@ -114,9 +114,7 @@ impl Reminder {
             let _ = app.update(cx, |app, _| app.reminder_closed());
         }
         window.remove_window();
-        if restore_previous
-            && let Some(pid) = self.previous_app.take()
-        {
+        if restore_previous && let Some(pid) = self.previous_app.take() {
             super::quick_capture::restore_app(pid);
         }
     }
@@ -173,7 +171,10 @@ impl Reminder {
     /// without leaving the full-screen view.
     fn cycle_snooze(&mut self, cx: &mut Context<Self>) {
         const CHOICES: [u32; 3] = [15, 30, 60];
-        let next = match CHOICES.iter().position(|minutes| *minutes == self.snooze_minutes) {
+        let next = match CHOICES
+            .iter()
+            .position(|minutes| *minutes == self.snooze_minutes)
+        {
             Some(index) => CHOICES[(index + 1) % CHOICES.len()],
             None => CHOICES[0],
         };
@@ -215,14 +216,10 @@ impl Reminder {
 
     /// Remove reminders dismissed on the other device. If the current card is
     /// gone, show the next one, and close the window when none remain.
-    fn dismiss_ids(
-        &mut self,
-        ids: &BTreeSet<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn dismiss_ids(&mut self, ids: &BTreeSet<String>, window: &mut Window, cx: &mut Context<Self>) {
         let before = self.tasks.len();
-        self.tasks.retain(|task| !ids.contains(&task.id.to_string()));
+        self.tasks
+            .retain(|task| !ids.contains(&task.id.to_string()));
         if self.tasks.len() == before {
             return;
         }
@@ -236,12 +233,7 @@ impl Reminder {
         cx.notify();
     }
 
-    fn on_key_down(
-        &mut self,
-        event: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let command = event.keystroke.modifiers.platform;
         match event.keystroke.key.as_str() {
             "escape" => self.dismiss(window, cx),
@@ -292,17 +284,19 @@ impl Reminder {
             .child(icons::icon(
                 icon,
                 17.0,
-                if primary { theme.raised } else { theme.text_dim },
+                if primary {
+                    theme.raised
+                } else {
+                    theme.text_dim
+                },
             ))
             .child(label)
-            .on_click(cx.listener(move |this, _, window, cx| {
-                match id {
-                    "reminder-complete" => this.complete(window, cx),
-                    "reminder-snooze" => this.snooze(window, cx),
-                    "reminder-view" => this.view_all(window, cx),
-                    "reminder-open" => this.open(window, cx),
-                    _ => this.dismiss(window, cx),
-                }
+            .on_click(cx.listener(move |this, _, window, cx| match id {
+                "reminder-complete" => this.complete(window, cx),
+                "reminder-snooze" => this.snooze(window, cx),
+                "reminder-view" => this.view_all(window, cx),
+                "reminder-open" => this.open(window, cx),
+                _ => this.dismiss(window, cx),
             }))
     }
 }
@@ -533,9 +527,9 @@ pub fn show(
     let display = cx
         .primary_display()
         .or_else(|| cx.displays().into_iter().next());
-    let bounds = display.map(|display| display.bounds()).unwrap_or_else(|| {
-        Bounds::new(point(px(0.), px(0.)), size(px(1280.), px(800.)))
-    });
+    let bounds = display
+        .map(|display| display.bounds())
+        .unwrap_or_else(|| Bounds::new(point(px(0.), px(0.)), size(px(1280.), px(800.))));
     cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),

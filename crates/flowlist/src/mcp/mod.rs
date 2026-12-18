@@ -311,7 +311,9 @@ impl Server {
                     .custom_notifications
                     .push(parse_stamp(text, reference)?);
             }
-            new_task.custom_notifications.sort_by_key(|stamp| stamp.instant());
+            new_task
+                .custom_notifications
+                .sort_by_key(|stamp| stamp.instant());
         }
         if let Some(repeat) = repeat_patch(args, reference)? {
             new_task.repeat = repeat;
@@ -551,14 +553,12 @@ impl Server {
         if projects_days.is_none() && tasks_days.is_none() {
             bail!("provide projects_days or tasks_days with at least one rule");
         }
-        let plan = flowlist_core::archive_rules::plan(
-            self.store.db(),
-            now(),
-            projects_days,
-            tasks_days,
-        );
+        let plan =
+            flowlist_core::archive_rules::plan(self.store.db(), now(), projects_days, tasks_days);
         if plan.is_empty() {
-            return Ok(json!({"message": "Nothing to compact right now", "projects": 0, "tasks": 0}));
+            return Ok(
+                json!({"message": "Nothing to compact right now", "projects": 0, "tasks": 0}),
+            );
         }
         let project_count = plan.projects.len();
         let task_count = plan.tasks.len();
@@ -1035,8 +1035,7 @@ impl Server {
         if let Some(icon) = string_arg(args, "icon")? {
             project.icon = parse_project_icon(&icon)?;
         }
-        project.fullscreen_reminder =
-            bool_arg(args, "fullscreen_reminder")?.unwrap_or(false);
+        project.fullscreen_reminder = bool_arg(args, "fullscreen_reminder")?.unwrap_or(false);
         project.attachments = string_array(args, "attachments")?;
         let outcome = self.store.execute(CoreCommand::CreateProject(project))?;
         let created = outcome.created.first().cloned().unwrap_or_default();
@@ -1488,9 +1487,7 @@ impl Server {
         let format = string_arg(args, "format")?.unwrap_or_else(|| "json".to_string());
         let content = match format.to_lowercase().as_str() {
             "json" => self.store.export_json()?,
-            "taskpaper" | "tp" => {
-                taskpaper::export(&self.store.sealed_data()?.db)
-            }
+            "taskpaper" | "tp" => taskpaper::export(&self.store.sealed_data()?.db),
             other => bail!("unknown export format: {other}"),
         };
         Ok(json!({"format": format, "content": content}))
@@ -1517,17 +1514,20 @@ impl Server {
         };
         let outcome = if resolved == "json" {
             let file = export::from_json_file(&data)?;
-            let has_archive = file.archive.as_ref().is_some_and(|archive| !archive.is_empty());
+            let has_archive = file
+                .archive
+                .as_ref()
+                .is_some_and(|archive| !archive.is_empty());
             if file.vault.is_some() || has_archive {
                 if mode == ImportMode::Merge {
-                    bail!("Importing a vaulted library or compacted archive in merge mode is not supported; use replace.");
+                    bail!(
+                        "Importing a vaulted library or compacted archive in merge mode is not supported; use replace."
+                    );
                 }
                 self.store.import_data_file(file)?
             } else {
-                self.store.execute(CoreCommand::Import {
-                    db: file.db,
-                    mode,
-                })?
+                self.store
+                    .execute(CoreCommand::Import { db: file.db, mode })?
             }
         } else if resolved == "taskpaper" || resolved == "tp" {
             let db = taskpaper::import(&data)?;
@@ -1898,25 +1898,37 @@ fn tool_definitions() -> Vec<Value> {
         tool(
             "list_archive",
             "List and search compacted archived projects and completed tasks. Use compact_archive to move old resolved items in, restore_archive to bring them back, and delete_archive to remove them permanently.",
-            schema(json!({"query": s("Optional text to filter titles, notes, project paths and tags")}), &[]),
+            schema(
+                json!({"query": s("Optional text to filter titles, notes, project paths and tags")}),
+                &[],
+            ),
         ),
         tool(
             "compact_archive",
             "Move archived projects and/or completed tasks older than N days into the compacted archive (undoable).",
-            schema(json!({
-                "projects_days": n("Compact archived projects older than this many days"),
-                "tasks_days": n("Compact completed tasks older than this many days"),
-            }), &[]),
+            schema(
+                json!({
+                    "projects_days": n("Compact archived projects older than this many days"),
+                    "tasks_days": n("Compact completed tasks older than this many days"),
+                }),
+                &[],
+            ),
         ),
         tool(
             "restore_archive",
             "Restore compacted projects or completed tasks to the active library.",
-            schema(json!({"ids": arr("Compacted project or task ids or prefixes")}), &["ids"]),
+            schema(
+                json!({"ids": arr("Compacted project or task ids or prefixes")}),
+                &["ids"],
+            ),
         ),
         tool(
             "delete_archive",
             "Permanently delete compacted projects or completed tasks.",
-            schema(json!({"ids": arr("Compacted project or task ids or prefixes")}), &["ids"]),
+            schema(
+                json!({"ids": arr("Compacted project or task ids or prefixes")}),
+                &["ids"],
+            ),
         ),
         tool(
             "move_task",
@@ -2283,7 +2295,10 @@ fn tool_definitions() -> Vec<Value> {
         tool(
             "delete_perspective",
             "Delete a saved perspective.",
-            schema(json!({"id": s("Perspective id, short id or name")}), &["id"]),
+            schema(
+                json!({"id": s("Perspective id, short id or name")}),
+                &["id"],
+            ),
         ),
         tool(
             "get_settings",
@@ -2483,8 +2498,7 @@ fn estimate_patch(args: &Value) -> Result<Option<Option<u32>>> {
             let value = number
                 .as_u64()
                 .ok_or_else(|| anyhow!("estimate_min must be a whole number of minutes"))?;
-            let value = u32::try_from(value)
-                .map_err(|_| anyhow!("estimate_min is too large"))?;
+            let value = u32::try_from(value).map_err(|_| anyhow!("estimate_min is too large"))?;
             if value == 0 {
                 bail!("estimate_min must be greater than zero");
             }
@@ -2577,8 +2591,9 @@ fn apply_perspective_args(perspective: &mut Perspective, args: &Value) -> Result
     if let Some(filter) = args.get("filter") {
         perspective.filter = match filter {
             Value::Null => FilterNode::All(Vec::new()),
-            Value::String(value) => serde_json::from_str(value)
-                .context("filter must be a JSON filter tree")?,
+            Value::String(value) => {
+                serde_json::from_str(value).context("filter must be a JSON filter tree")?
+            }
             value => serde_json::from_value(value.clone())
                 .context("filter must be a JSON filter tree")?,
         };
@@ -2625,10 +2640,7 @@ fn settings_patch(args: &Value, db: &Db) -> Result<SettingsPatch> {
     patch.changed_days = optional_u32(args, "changed_days")?;
     patch.due_soon_days = optional_u32(args, "due_soon_days")?;
     patch.trash_retention_days = optional_u32(args, "trash_retention_days")?;
-    for (key, target) in [
-        ("column_header_align", 0),
-        ("column_value_align", 1),
-    ] {
+    for (key, target) in [("column_header_align", 0), ("column_value_align", 1)] {
         if let Some(value) = args.get(key) {
             let text = value
                 .as_str()
@@ -2690,7 +2702,10 @@ fn settings_patch(args: &Value, db: &Db) -> Result<SettingsPatch> {
         }
         patch.nearby_radius_km = Some(radius);
     }
-    if let Some(value) = args.get("nearby_map_provider").filter(|value| !value.is_null()) {
+    if let Some(value) = args
+        .get("nearby_map_provider")
+        .filter(|value| !value.is_null())
+    {
         let slug = value
             .as_str()
             .ok_or_else(|| anyhow!("nearby_map_provider must be a string"))?;
@@ -2709,17 +2724,13 @@ fn settings_patch(args: &Value, db: &Db) -> Result<SettingsPatch> {
     patch.forecast_flagged = bool_arg(args, "forecast_flagged")?;
     patch.default_defer_notification = bool_arg(args, "default_defer_notification")?;
     patch.default_planned_notification = bool_arg(args, "default_planned_notification")?;
-    patch.default_latest_start_notification =
-        bool_arg(args, "default_latest_start_notification")?;
+    patch.default_latest_start_notification = bool_arg(args, "default_latest_start_notification")?;
     patch.default_due_notification = bool_arg(args, "default_due_notification")?;
     patch.auto_archive_closed_projects = bool_arg(args, "auto_archive_closed_projects")?;
     Ok(patch)
 }
 
-fn optional_time_arg(
-    args: &Value,
-    key: &str,
-) -> Result<Option<Option<chrono::NaiveTime>>> {
+fn optional_time_arg(args: &Value, key: &str) -> Result<Option<Option<chrono::NaiveTime>>> {
     match args.get(key) {
         None => Ok(None),
         Some(Value::Null) => Ok(Some(None)),
@@ -2985,9 +2996,7 @@ mod tests {
     #[test]
     fn archive_tools_hide_and_restore_projects() {
         let (_dir, mut server) = server();
-        server
-            .tool_create_folder(&json!({"path": "Work"}))
-            .unwrap();
+        server.tool_create_folder(&json!({"path": "Work"})).unwrap();
         let alpha = server
             .tool_create_project(&json!({"name": "Alpha", "folder": "Work"}))
             .unwrap();
@@ -3055,13 +3064,17 @@ mod tests {
         assert_eq!(updated["description"], "Flagged work");
 
         let listed = server.tool_list_perspectives(&json!({})).unwrap();
-        assert!(listed["perspectives"].as_array().unwrap().iter().any(|p| p["id"] == id));
+        assert!(
+            listed["perspectives"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p["id"] == id)
+        );
 
         server.tool_delete_perspective(&json!({"id": id})).unwrap();
         assert!(
-            !server
-                .tool_list_perspectives(&json!({}))
-                .unwrap()["perspectives"]
+            !server.tool_list_perspectives(&json!({})).unwrap()["perspectives"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -3072,7 +3085,9 @@ mod tests {
     #[test]
     fn tag_and_folder_management_tools_work() {
         let (_dir, mut server) = server();
-        let tag = server.tool_create_tag(&json!({"path": "area/alpha"})).unwrap();
+        let tag = server
+            .tool_create_tag(&json!({"path": "area/alpha"}))
+            .unwrap();
         let tag_id = tag["id"].as_str().unwrap().to_string();
         let renamed = server
             .tool_update_tag(&json!({"id": tag_id, "name": "beta", "status": "blocked"}))
@@ -3081,7 +3096,9 @@ mod tests {
         assert_eq!(renamed["status_key"], "blocked");
 
         server.tool_create_folder(&json!({"path": "Work"})).unwrap();
-        server.tool_create_folder(&json!({"path": "Work/Client"})).unwrap();
+        server
+            .tool_create_folder(&json!({"path": "Work/Client"}))
+            .unwrap();
         let renamed = server
             .tool_rename_folder(&json!({"id": "Work/Client", "name": "Client2"}))
             .unwrap();
@@ -3090,11 +3107,11 @@ mod tests {
             .tool_move_folder(&json!({"id": "Work/Client2", "parent": "none"}))
             .unwrap();
         assert_eq!(moved["path"], "Client2");
-        server.tool_delete_folder(&json!({"id": "Client2"})).unwrap();
+        server
+            .tool_delete_folder(&json!({"id": "Client2"}))
+            .unwrap();
         assert!(
-            !server
-                .tool_list_folders(&json!({}))
-                .unwrap()["folders"]
+            !server.tool_list_folders(&json!({})).unwrap()["folders"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -3160,5 +3177,4 @@ mod tests {
             .unwrap();
         assert!(filtered.to_string().contains("groups"));
     }
-
 }
