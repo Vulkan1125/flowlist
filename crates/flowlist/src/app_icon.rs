@@ -7,12 +7,12 @@
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AppIcon {
-    #[default]
     Blue,
     Red,
     Green,
     Orange,
     Purple,
+    #[default]
     Graphite,
 }
 
@@ -55,12 +55,12 @@ impl AppIcon {
     /// The swatch colour shown in Settings, matching the tile's mid tone.
     pub fn color(self) -> u32 {
         match self {
-            AppIcon::Blue => 0x3D8CD6,
-            AppIcon::Red => 0xDC4C3E,
-            AppIcon::Green => 0x2E8B57,
-            AppIcon::Orange => 0xE07A2F,
-            AppIcon::Purple => 0x7B5CC7,
-            AppIcon::Graphite => 0x3E3E42,
+            AppIcon::Blue => 0x4B7EAF,
+            AppIcon::Red => 0xCC5D49,
+            AppIcon::Green => 0x508564,
+            AppIcon::Orange => 0xCC7E3F,
+            AppIcon::Purple => 0x7661A8,
+            AppIcon::Graphite => 0x2F2823,
         }
     }
 

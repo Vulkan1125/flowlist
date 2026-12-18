@@ -99,6 +99,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -113,6 +114,7 @@ import dev.flowlist.android.data.PhoneCalendar
 import dev.flowlist.android.data.PhoneCalendarStore
 import dev.flowlist.android.data.AppState
 import dev.flowlist.android.data.SettingsDto
+import dev.flowlist.android.R
 import dev.flowlist.android.data.PerspectiveDto
 import dev.flowlist.android.data.SidebarDto
 import dev.flowlist.android.data.TagDto
@@ -805,7 +807,12 @@ private fun AppearanceSettings(
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.Checklist, "${icon.label} icon", tint = Color.White, modifier = Modifier.size(22.dp))
+                    Icon(
+                        painter = painterResource(R.drawable.ic_launcher_foreground),
+                        contentDescription = "${icon.label} icon",
+                        tint = Color(0xFFF7F0E4),
+                        modifier = Modifier.size(26.dp),
+                    )
                 }
             }
         }

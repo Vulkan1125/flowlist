@@ -1,18 +1,88 @@
-// Draw the Flowlist app icon at 1024×1024.
+// Draw the Flowlist app icon at 1024×1024 (or the 432 px Android adaptive
+// foreground when asked for `foreground`).
 //
-// Usage: swift scripts/make-icon.swift <output.png>
+// Usage:
+//   swift scripts/make-icon.swift <output.png> [ink|red|blue|green|orange|purple|graphite|foreground]
 //
-// The glyph is deliberately simple: a blue field, three checklist rows and
-// check marks. Everything is drawn with Core Graphics so the script has no
-// dependency beyond the macOS SDK.
+// The mark is one flowing checklist: a checkmark sweeps into the first list
+// line, with a bullet and a second flowing line beneath it. The signature ink
+// tile uses warm paper strokes and a coral bullet; the five colour plates use
+// paper strokes and a paper bullet so the artwork reads on every background.
+// Everything is drawn with Core Graphics so the script has no dependency
+// beyond the macOS SDK.
 
 import CoreGraphics
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
+struct Palette {
+    let top: (CGFloat, CGFloat, CGFloat)
+    let bottom: (CGFloat, CGFloat, CGFloat)
+    let paper: (CGFloat, CGFloat, CGFloat)
+    let accent: (CGFloat, CGFloat, CGFloat)
+    let glow: CGFloat
+}
+
+let paper: (CGFloat, CGFloat, CGFloat) = (0.969, 0.941, 0.894)
+let coral: (CGFloat, CGFloat, CGFloat) = (0.925, 0.404, 0.310)
+
+let palettes: [String: Palette] = [
+    "ink": Palette(
+        top: (0.184, 0.157, 0.137),
+        bottom: (0.094, 0.082, 0.073),
+        paper: paper,
+        accent: coral,
+        glow: 0.10
+    ),
+    "red": Palette(
+        top: (0.800, 0.365, 0.286),
+        bottom: (0.706, 0.286, 0.216),
+        paper: paper,
+        accent: paper,
+        glow: 0.06
+    ),
+    "blue": Palette(
+        top: (0.294, 0.494, 0.686),
+        bottom: (0.231, 0.408, 0.573),
+        paper: paper,
+        accent: paper,
+        glow: 0.06
+    ),
+    "green": Palette(
+        top: (0.314, 0.522, 0.392),
+        bottom: (0.243, 0.424, 0.318),
+        paper: paper,
+        accent: paper,
+        glow: 0.06
+    ),
+    "orange": Palette(
+        top: (0.800, 0.494, 0.247),
+        bottom: (0.714, 0.408, 0.180),
+        paper: paper,
+        accent: paper,
+        glow: 0.06
+    ),
+    "purple": Palette(
+        top: (0.463, 0.380, 0.659),
+        bottom: (0.376, 0.298, 0.553),
+        paper: paper,
+        accent: paper,
+        glow: 0.06
+    ),
+]
+
 let output = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "icon.png"
-let side = 1024
+let requested = CommandLine.arguments.count > 2 ? CommandLine.arguments[2].lowercased() : "ink"
+let variant = requested == "graphite" ? "ink" : requested
+let isForeground = variant == "foreground"
+
+guard isForeground || palettes[variant] != nil else {
+    fputs("unknown icon variant \(requested)\n", stderr)
+    exit(2)
+}
+
+let side = isForeground ? 432 : 1024
 let space = CGColorSpaceCreateDeviceRGB()
 guard
     let context = CGContext(
@@ -31,72 +101,137 @@ else {
 context.setAllowsAntialiasing(true)
 context.setShouldAntialias(true)
 
-// Rounded field with a soft vertical gradient.
-let field = CGRect(x: 72, y: 72, width: 880, height: 880)
-let rounded = CGPath(
-    roundedRect: field,
-    cornerWidth: 200,
-    cornerHeight: 200,
-    transform: nil
-)
-context.saveGState()
-context.addPath(rounded)
-context.clip()
-let gradient = CGGradient(
-    colorsSpace: space,
-    colors: [
-        CGColor(red: 0.24, green: 0.51, blue: 0.80, alpha: 1),
-        CGColor(red: 0.13, green: 0.35, blue: 0.62, alpha: 1),
-    ] as CFArray,
-    locations: [0, 1]
-)!
-context.drawLinearGradient(
-    gradient,
-    start: CGPoint(x: 512, y: 952),
-    end: CGPoint(x: 512, y: 72),
-    options: []
-)
-context.restoreGState()
+func color(_ value: (CGFloat, CGFloat, CGFloat), _ alpha: CGFloat = 1) -> CGColor {
+    CGColor(red: value.0, green: value.1, blue: value.2, alpha: alpha)
+}
 
-// Three checklist rows.
-for index in 0..<3 {
-    let y = 700 - CGFloat(index) * 170
-    let center = CGPoint(x: 300, y: y)
+/// Master artwork coordinates use a top-left origin inside a 1024 px square.
+func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+    if isForeground {
+        // Fit the glyph inside Android's 66 dp adaptive-icon safe circle: the
+        // full master canvas maps to 108 dp, scaled 0.90 and centred.
+        let scale = (CGFloat(side) / 1024.0) * 0.90
+        return CGPoint(
+            x: CGFloat(side) / 2.0 + (x - 512.0) * scale,
+            y: CGFloat(side) / 2.0 - (y - 512.0) * scale
+        )
+    }
+    return CGPoint(x: x, y: CGFloat(side) - y)
+}
 
-    // Ring.
-    context.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.9))
-    context.setLineWidth(26)
-    context.addArc(
-        center: center,
-        radius: 62,
-        startAngle: 0,
-        endAngle: .pi * 2,
-        clockwise: false
-    )
-    context.strokePath()
+if isForeground {
+    // Transparent layer for Android's adaptive icon; the launcher supplies
+    // the colour plate behind it.
+    context.setStrokeColor(color(paper))
+    context.setFillColor(color(paper))
+} else {
+    let palette = palettes[variant]!
 
-    // Check mark.
-    context.setLineWidth(28)
-    context.setLineCap(.round)
-    context.setLineJoin(.round)
-    context.move(to: CGPoint(x: center.x - 32, y: center.y - 2))
-    context.addLine(to: CGPoint(x: center.x - 8, y: center.y - 28))
-    context.addLine(to: CGPoint(x: center.x + 38, y: center.y + 22))
-    context.strokePath()
-
-    // Label bar; rows shorten slightly so the icon reads as a list.
-    let width: CGFloat = index == 2 ? 300 : 340
-    let bar = CGRect(x: 420, y: y - 27, width: width, height: 54)
-    let barPath = CGPath(
-        roundedRect: bar,
-        cornerWidth: 27,
-        cornerHeight: 27,
+    // Rounded plate with a quiet vertical wash and a soft paper light.
+    let field = CGRect(x: 72, y: 72, width: 880, height: 880)
+    let rounded = CGPath(
+        roundedRect: field,
+        cornerWidth: 200,
+        cornerHeight: 200,
         transform: nil
     )
-    context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.92))
-    context.addPath(barPath)
-    context.fillPath()
+    context.saveGState()
+    context.addPath(rounded)
+    context.clip()
+    let gradient = CGGradient(
+        colorsSpace: space,
+        colors: [color(palette.top), color(palette.bottom)] as CFArray,
+        locations: [0, 1]
+    )!
+    context.drawLinearGradient(
+        gradient,
+        start: P(512, 72),
+        end: P(512, 952),
+        options: []
+    )
+    let glow = CGGradient(
+        colorsSpace: space,
+        colors: [color(palette.paper, palette.glow), color(palette.paper, 0)] as CFArray,
+        locations: [0, 1]
+    )!
+    context.drawRadialGradient(
+        glow,
+        startCenter: P(300, 230),
+        startRadius: 0,
+        endCenter: P(300, 230),
+        endRadius: 560,
+        options: []
+    )
+    context.restoreGState()
+    context.addPath(rounded)
+    context.setStrokeColor(CGColor(red: 1, green: 0.95, blue: 0.88, alpha: 0.07))
+    context.setLineWidth(6)
+    context.strokePath()
+
+    context.setStrokeColor(color(palette.paper))
+    context.setFillColor(color(palette.accent))
 }
+
+let scale = isForeground ? (CGFloat(side) / 1024.0) * 0.90 : 1.0
+let dx: CGFloat = -28
+let dy: CGFloat = 8
+let row2dy: CGFloat = 22
+
+// Check mark sweeping up into the first flowing list line.
+context.setLineWidth(90 * scale)
+context.setLineCap(.round)
+context.setLineJoin(.round)
+let flow = CGMutablePath()
+flow.move(to: P(304 + dx, 374 + dy))
+flow.addCurve(
+    to: P(414 + dx, 512 + dy),
+    control1: P(328 + dx, 434 + dy),
+    control2: P(372 + dx, 486 + dy)
+)
+flow.addCurve(
+    to: P(592 + dx, 350 + dy),
+    control1: P(466 + dx, 452 + dy),
+    control2: P(526 + dx, 360 + dy)
+)
+flow.addCurve(
+    to: P(778 + dx, 366 + dy),
+    control1: P(656 + dx, 340 + dy),
+    control2: P(730 + dx, 336 + dy)
+)
+context.addPath(flow)
+context.strokePath()
+
+if isForeground {
+    // Keep the bullet a knock-out of the foreground layer's single colour so
+    // it stays legible on all six Android colour plates.
+    context.setFillColor(color(paper))
+}
+let dotCenter = P(312 + dx, 622 + dy + row2dy)
+let dotRadius = 46 * scale
+context.fillEllipse(
+    in: CGRect(
+        x: dotCenter.x - dotRadius,
+        y: dotCenter.y - dotRadius,
+        width: dotRadius * 2,
+        height: dotRadius * 2
+    )
+)
+
+// Second list item: a gently flowing line after the bullet.
+let row = CGMutablePath()
+row.move(to: P(452 + dx, 620 + dy + row2dy))
+row.addCurve(
+    to: P(612 + dx, 610 + dy + row2dy),
+    control1: P(510 + dx, 598 + dy + row2dy),
+    control2: P(560 + dx, 594 + dy + row2dy)
+)
+row.addCurve(
+    to: P(772 + dx, 590 + dy + row2dy),
+    control1: P(670 + dx, 624 + dy + row2dy),
+    control2: P(734 + dx, 628 + dy + row2dy)
+)
+context.addPath(row)
+context.strokePath()
 
 guard let image = context.makeImage() else {
     fatalError("could not render the icon")

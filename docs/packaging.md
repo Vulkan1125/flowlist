@@ -166,10 +166,14 @@ instead of leaving a toggle that silently does nothing.
 scripts/make-icon.sh
 ```
 
-The icon is drawn with Core Graphics by `scripts/make-icon.swift`, then scaled
-into an `.iconset` with `sips` and packed with `iconutil`. This needs macOS with
-the Swift toolchain; the checked-in `.icns` keeps Linux and CI builds working
-without it.
+The icon is drawn with Core Graphics by `scripts/make-icon.swift`: a flowing
+checkmark/list ribbon on the signature warm ink tile. The script also writes
+the six coloured `assets/icons/Flowlist-<colour>.png` plates (red, blue, green,
+orange, purple, graphite) and the 432 px Android adaptive foreground
+(`android/app/src/main/res/drawable-xxxhdpi/ic_launcher_foreground.png`), then
+scales the ink artwork into an `.iconset` with `sips` and packs it with
+`iconutil`. This needs macOS with the Swift toolchain; the checked-in `.icns`
+keeps Linux and CI builds working without it.
 
 ## Build without GPUI
 
@@ -233,10 +237,11 @@ Regenerate the icon after changing the artwork:
 scripts/make-windows-icon.sh
 ```
 
-It trims the transparent macOS canvas around the artwork, scales the result to
-96% of a 1024 px canvas (Windows tiles expect a smaller margin than macOS
+It trims the transparent macOS canvas around the ink artwork, scales the result
+to 96% of a 1024 px canvas (Windows tiles expect a smaller margin than macOS
 icons), then uses `sips` to make 16–256 px frames and packs them as
-PNG-compressed entries in `assets/icons/Flowlist.ico`.
+PNG-compressed entries in `assets/icons/Flowlist.ico`. Run it after
+`scripts/make-icon.sh` whenever the icon artwork changes.
 
 CI publishes `flowlist-windows-x64-release` and `flowlist-windows-arm64-release`
 from the `windows-latest` and `windows-11-arm` runners.

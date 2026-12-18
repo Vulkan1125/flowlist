@@ -11,12 +11,12 @@ enum class AppIcon(
     val alias: String,
     val color: Long,
 ) {
-    Red("red", "Red", ".IconRed", 0xFFDC4C3E),
-    Blue("blue", "Blue", ".IconBlue", 0xFF3D8CD6),
-    Green("green", "Green", ".IconGreen", 0xFF2E8B57),
-    Orange("orange", "Orange", ".IconOrange", 0xFFE07A2F),
-    Purple("purple", "Purple", ".IconPurple", 0xFF7B5CC7),
-    Graphite("graphite", "Graphite", ".IconGraphite", 0xFF3E3E42);
+    Red("red", "Red", ".IconRed", 0xFFCC5D49),
+    Blue("blue", "Blue", ".IconBlue", 0xFF4B7EAF),
+    Green("green", "Green", ".IconGreen", 0xFF508564),
+    Orange("orange", "Orange", ".IconOrange", 0xFFCC7E3F),
+    Purple("purple", "Purple", ".IconPurple", 0xFF7661A8),
+    Graphite("graphite", "Graphite", ".IconGraphite", 0xFF4A4643);
 
     val resId: Int
         get() = when (this) {

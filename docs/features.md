@@ -634,7 +634,9 @@ working domain and GUI. This page tracks what is implemented and verified.
 
 - [x] `scripts/package.sh` builds `dist/Flowlist.app` with an icon,
       validated `Info.plist` and an ad-hoc signature
-- [x] `scripts/make-icon.sh` draws and packs the app icon
+- [x] `scripts/make-icon.sh` draws the flowing one-line checklist icon and
+      packs the macOS `.icns`, six Dock colour plates and Android adaptive
+      foreground; `scripts/make-windows-icon.sh` packs the Windows `.ico`
 - [x] `scripts/perf-check.sh` generates large libraries and times the CLI
       query paths
 - [x] Cross-process tests spawn the real binary and verify reload in both

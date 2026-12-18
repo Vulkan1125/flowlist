@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### App icon
+
+- **Flowing one-line checklist icon.** Replaced the three-row checklist and
+  glossy gradients with a single flowing checkmark-to-list ribbon on a warm
+  deep-ink tile with a coral bullet for Finder/macOS, Windows and the default
+  Mac Dock icon. The six colour plates (red, blue, green, orange, purple,
+  graphite) use a quieter muted palette with the new paper glyph, the Android
+  adaptive foreground is redrawn inside the safe zone, and the Appearance app
+  icon swatches show the new mark. Regenerate with `scripts/make-icon.sh` and
+  `scripts/make-windows-icon.sh`.
+
 ### Dates and time zones
 
 - **Per-date time zones.** Every due, defer, planned, reminder and custom
