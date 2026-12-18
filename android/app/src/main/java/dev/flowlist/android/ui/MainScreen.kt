@@ -57,6 +57,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -177,6 +178,7 @@ import dev.flowlist.android.data.taggedTaskCount
 import dev.flowlist.android.data.priorityGroups
 import dev.flowlist.android.data.FolderDto
 import dev.flowlist.android.data.PerspectiveDto
+import dev.flowlist.android.data.LockedContainerDto
 import dev.flowlist.android.data.ProjectDto
 import dev.flowlist.android.data.ProjectHeadingDto
 import dev.flowlist.android.data.Repository
@@ -1571,6 +1573,7 @@ fun MainScreen(
                     onEditFolder = { folderEditor = FolderEditorTarget(it, it.parent) },
                     onLockProject = { item -> lockItem("project", item.id, item.name) },
                     onLockFolder = { item -> lockItem("folder", item.id, item.name) },
+                    hideLockedItems = preferences.hideLockedItems,
                     onDeleteFolder = { item ->
                         confirm = ConfirmRequest(
                             title = "Delete folder?",
@@ -4805,6 +4808,7 @@ private fun HeadingPromptDialog(
 private sealed interface BrowseEntry {
     data class Folder(val folder: FolderDto, val depth: Int) : BrowseEntry
     data class Project(val project: ProjectDto, val depth: Int) : BrowseEntry
+    data class Locked(val item: LockedContainerDto, val depth: Int) : BrowseEntry
 }
 
 @Composable
@@ -4820,13 +4824,22 @@ private fun BrowseList(
     onLockProject: (ProjectDto) -> Unit,
     onLockFolder: (FolderDto) -> Unit,
     onDeleteFolder: (FolderDto) -> Unit,
+    hideLockedItems: Boolean = false,
 ) {
     val colors = flow
     val db = snapshot?.db
     val projects = db?.projects?.values.orEmpty()
     val folders = db?.folders?.values.orEmpty()
+    val vault = snapshot?.vault
+    val lockedPlaceholders = if (
+        vault != null && vault.exists && !vault.unlocked && !hideLockedItems
+    ) {
+        vault.locked
+    } else {
+        emptyList()
+    }
     var expandedFolders by remember { mutableStateOf<Set<String>>(emptySet()) }
-    val entries = remember(snapshot, expandedFolders) {
+    val entries = remember(snapshot, expandedFolders, hideLockedItems) {
         val open = projects
             .filter { !it.archived && (it.status == "active" || it.status == "on_hold") }
             .sortedBy { it.name.lowercase() }
@@ -4843,6 +4856,10 @@ private fun BrowseList(
                     rows += collect(folder.id, depth + 1)
                 }
             }
+            lockedPlaceholders
+                .filter { it.parent == folderId }
+                .sortedBy { (it.name ?: "").lowercase() }
+                .forEach { rows += BrowseEntry.Locked(it, depth) }
             return rows
         }
         collect(null, 0)
@@ -5015,6 +5032,59 @@ private fun BrowseList(
                                             },
                                         )
                                     }
+                                }
+                            }
+                        }
+                    }
+
+                    is BrowseEntry.Locked -> {
+                        val label = if (entry.item.kind == "folder") "Locked folder" else "Locked project"
+                        val savedName = entry.item.name?.takeIf { it.isNotBlank() }
+                        val title = savedName ?: label
+                        val detail = if (savedName != null) label else "Unlock in Settings → Privacy"
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = (entry.depth * 14).dp),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(FlowSmallCardShape)
+                                    .background(colors.card)
+                                    .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(13.dp))
+                                        .background(colors.field),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Lock,
+                                        contentDescription = label,
+                                        tint = colors.faint,
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(11.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = title,
+                                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.W600),
+                                        color = colors.ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = detail,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.faint,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                         }

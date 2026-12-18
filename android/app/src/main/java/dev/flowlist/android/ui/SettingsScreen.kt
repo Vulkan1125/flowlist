@@ -319,6 +319,10 @@ fun SettingsScreen(
                         },
                         onGetKey = onVaultGetKey,
                         onUnlockWithKey = onVaultUnlockWithKey,
+                        hideLockedItems = preferences.hideLockedItems,
+                        onHideLockedItemsChange = { hidden ->
+                            onPreferencesChange(preferences.copy(hideLockedItems = hidden))
+                        },
                     )
                     SettingsSection.About -> AboutSettings(state)
                 }
@@ -2107,6 +2111,8 @@ private fun VaultSettings(
     onBiometricChange: (Boolean) -> Unit,
     onGetKey: suspend () -> String?,
     onUnlockWithKey: suspend (String) -> String?,
+    hideLockedItems: Boolean,
+    onHideLockedItemsChange: (Boolean) -> Unit,
 ) {
     val colors = flow
     val context = LocalContext.current
@@ -2165,13 +2171,19 @@ private fun VaultSettings(
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = if (vault.unlocked) {
-                    "Hidden items are decrypted for this session."
+                    "Locked items stay open while Flowlist is in use and lock when you leave the app."
                 } else {
-                    "Locked items are hidden and encrypted until you unlock the library."
+                    "Locked items are encrypted until you unlock the vault."
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.faint,
             )
+            Spacer(modifier = Modifier.height(4.dp))
+            ToggleRow(
+                title = "Hide locked folders and projects",
+                detail = "Off leaves a locked placeholder where each item sits in Library",
+                checked = hideLockedItems,
+            ) { hidden -> onHideLockedItemsChange(hidden) }
         }
         Spacer(modifier = Modifier.height(14.dp))
         if (!vault.unlocked) {

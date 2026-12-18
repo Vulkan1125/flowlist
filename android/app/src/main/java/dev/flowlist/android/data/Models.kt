@@ -34,6 +34,8 @@ data class LockedContainerDto(
     val kind: String = "",
     val id: String = "",
     val name: String? = null,
+    /// Folder id when the locked folder/project sits inside an unlocked folder.
+    val parent: String? = null,
 )
 
 data class VaultResult(

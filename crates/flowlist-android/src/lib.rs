@@ -140,16 +140,29 @@ fn history_json(store: &Store) -> Value {
     })
 }
 
+fn locked_parent(db: &Db, id: &str) -> Option<String> {
+    for folder in db.folders.values() {
+        let matches = folder.child_order.iter().any(|child| match child {
+            ContainerId::Folder(folder) => folder.as_str() == id,
+            ContainerId::Project(project) => project.as_str() == id,
+        });
+        if matches {
+            return Some(folder.id.to_string());
+        }
+    }
+    None
+}
+
 fn vault_json(store: &Store) -> Value {
-    let locked: Vec<Value> = store
-        .data()
-        .db
+    let db = &store.data().db;
+    let locked: Vec<Value> = db
         .locked
         .iter()
         .map(|container| match container {
             ContainerId::Folder(id) => json!({
                 "kind": "folder",
                 "id": id.to_string(),
+                "parent": locked_parent(db, id.as_str()),
                 "name": store
                     .vault()
                     .and_then(|vault| vault.public_names.get(id.as_str()))
@@ -158,6 +171,7 @@ fn vault_json(store: &Store) -> Value {
             ContainerId::Project(id) => json!({
                 "kind": "project",
                 "id": id.to_string(),
+                "parent": locked_parent(db, id.as_str()),
                 "name": store
                     .vault()
                     .and_then(|vault| vault.public_names.get(id.as_str()))
@@ -917,6 +931,82 @@ mod tests {
         let removed = call(json!({ "op": "remove_lock" }));
         assert_eq!(removed["vault"]["exists"], false);
         assert_eq!(removed["vault"]["locked"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn locked_placeholders_report_their_folder_parent() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_string_lossy().to_string();
+        let _ = call(json!({ "op": "open", "path": root }));
+        let folder_created = call(json!({
+            "op": "ops",
+            "ops": [{
+                "id": "op-folder",
+                "command": {
+                    "create_folder": { "name": "Work", "parent": null, "position": "end" }
+                }
+            }],
+            "snapshot": true
+        }));
+        assert_eq!(folder_created["results"][0]["ok"], true, "{folder_created}");
+        let folder_id = folder_created["db"]["folders"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .next()
+            .unwrap()
+            .clone();
+        let project_created = call(json!({
+            "op": "ops",
+            "ops": [{
+                "id": "op-project",
+                "command": {
+                    "create_project": {
+                        "name": "Tax records",
+                        "notes": "",
+                        "folder": folder_id,
+                        "tags": [],
+                        "due": null,
+                        "defer": null,
+                        "planned": null,
+                        "review_interval_days": null,
+                        "next_review": null,
+                        "sequential": false,
+                        "kind": "parallel",
+                        "complete_with_last_action": true,
+                        "icon": "project",
+                        "attachments": [],
+                        "fullscreen_reminder": false,
+                        "alerts": [],
+                        "removed_notifications": [],
+                        "custom_notifications": [],
+                        "position": "end"
+                    }
+                }
+            }],
+            "snapshot": true
+        }));
+        assert_eq!(project_created["results"][0]["ok"], true, "{project_created}");
+        let project_id = project_created["db"]["projects"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .next()
+            .unwrap()
+            .clone();
+        let _ = call(json!({
+            "op": "prepare_lock",
+            "kind": "project",
+            "id": project_id,
+            "passphrase": "correct horse battery"
+        }));
+        let committed = call(json!({ "op": "commit_lock" }));
+        assert_eq!(committed["vault"]["locked"][0]["kind"], "project");
+        assert_eq!(committed["vault"]["locked"][0]["parent"], folder_id);
+        // The unlocked folder stays in the tree; the project is a placeholder.
+        assert!(committed["db"]["folders"].as_object().unwrap().contains_key(&folder_id));
+        assert!(!committed["db"]["projects"].as_object().unwrap().contains_key(&project_id));
     }
 
     #[test]

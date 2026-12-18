@@ -90,6 +90,8 @@ data class AppPreferences(
     val noteColors: Boolean = true,
     /// Allow unlocking the vault with fingerprint or face.
     val biometricUnlock: Boolean = false,
+    /// Hide locked folders/projects instead of keeping placeholder rows.
+    val hideLockedItems: Boolean = false,
     /// Phone-appropriate row layout: compact density and per-field metadata toggles.
     val compactRowDensity: Boolean = false,
     val showRowProject: Boolean = true,
@@ -220,6 +222,7 @@ class PreferencesStore(context: Context) {
             noteTextSize = prefs.getInt("note_text_size", 15).coerceIn(12, 22),
             noteColors = prefs.getBoolean("note_colors", true),
             biometricUnlock = prefs.getBoolean("biometric_unlock", false),
+            hideLockedItems = prefs.getBoolean("hide_locked_items", false),
             compactRowDensity = prefs.getBoolean("compact_row_density", false),
             showRowProject = prefs.getBoolean("show_row_project", true),
             showRowDates = prefs.getBoolean("show_row_dates", true),
@@ -287,6 +290,7 @@ class PreferencesStore(context: Context) {
             .putInt("note_text_size", value.noteTextSize.coerceIn(12, 22))
             .putBoolean("note_colors", value.noteColors)
             .putBoolean("biometric_unlock", value.biometricUnlock)
+            .putBoolean("hide_locked_items", value.hideLockedItems)
             .putBoolean("compact_row_density", value.compactRowDensity)
             .putBoolean("show_row_project", value.showRowProject)
             .putBoolean("show_row_dates", value.showRowDates)
