@@ -502,15 +502,19 @@ working domain and GUI. This page tracks what is implemented and verified.
       across continents; a zoom burst waits for one snapshot, painted views are
       cached, and fast snapshots earn a wider preload margin. No location
       permission is requested; the location stays manual.
-- [x] Android Nearby schematic map: an offline Compose map sits above the
-      distance-ranked list with pan/pinch zoom, +/− and Recenter controls,
-      distance rings and a dashed radius boundary, the phone/library origin dot,
-      one tappable pin per located tag with a task-count badge, and All places
-      to fit every located tag. Tapping a pin selects and scrolls to its row;
+- [x] Android Nearby schematic map: an offline Compose map sits under a
+      place-search bar and above the distance-ranked list, with pan/pinch zoom,
+      +/− and Recenter controls, distance rings and a dashed radius boundary,
+      the phone/library origin dot, one tappable pin per located tag with a
+      task-count badge, and All places to fit every located tag. Opening Nearby
+      asks for foreground location; the header shows the source with **Use my
+      location** / **Update** actions, and a searched place can be used
+      temporarily as the origin. The search sheet uses Android's place lookup
+      plus saved geotagged tags. Tapping a pin selects and scrolls to its row;
       Full map expands the map edge to edge with a Show list toggle and a
-      selected-tag card, and Back returns to the list. It needs no API key,
-      billing, network request or new permission, and uses the existing
-      foreground location or library location.
+      selected-tag card, and Back returns to the list. The map needs no API
+      key, billing or network request; if location is denied, it falls back to
+      the library location with clear status.
 - [x] Nearby map provider: Settings → Nearby chooses Apple Maps (built in,
       no key) or a keyed provider (MapTiler, Mapbox). A keyed provider's API
       key is masked while typing, validated with the provider before saving,

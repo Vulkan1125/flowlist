@@ -1352,9 +1352,9 @@ private fun libraryFieldColors() = androidx.compose.material3.OutlinedTextFieldD
     unfocusedPlaceholderColor = flow.faint,
 )
 
-private data class PlaceSuggestion(val name: String, val lat: Double, val lon: Double)
+internal data class PlaceSuggestion(val name: String, val lat: Double, val lon: Double)
 
-private suspend fun geocodePlaces(context: Context, query: String): List<PlaceSuggestion> =
+internal suspend fun geocodePlaces(context: Context, query: String): List<PlaceSuggestion> =
     withContext(Dispatchers.IO) {
         if (!Geocoder.isPresent()) return@withContext emptyList()
         runCatching {

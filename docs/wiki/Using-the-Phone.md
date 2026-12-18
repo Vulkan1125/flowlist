@@ -313,15 +313,25 @@ Review, Completed, Archive, Trash, Tags, Priorities, Changed and Attachments
 open as full pages, not modal sheets. Back returns to the previous perspective.
 Inside Tags, Back first returns to the tag list, then leaves Tags.
 
-**Nearby** opens with an offline schematic map above the distance-ranked tag
-list. It uses your phone's foreground location when allowed, or the library
-location otherwise; no API key, billing or network is involved. The map shows
-distance rings (and the dashed nearby radius), an origin dot, and one pin per
-located tag with its task-count badge. Pinch or drag to pan and zoom, or use
-the −, + and Recenter buttons. Tapping a pin selects the tag and scrolls its
-row into view; **All places** drops the radius and fits every located tag,
-**Full map** expands the map with **Show list** to return, and Back in full
-map returns to the list first.
+**Nearby** opens with a place-search bar and an offline schematic map above
+the distance-ranked tag list. It asks for foreground location on open and uses
+your phone's position when allowed, otherwise the library location; the header
+shows which source is active with **Use my location** / **Update** actions.
+The map itself uses no API key, billing or network. It shows distance rings
+(and the dashed nearby radius), an origin dot, and one pin per located tag
+with its task-count badge. Pinch or drag to pan and zoom, or use the −, + and
+Recenter buttons. Tapping a pin selects the tag and scrolls its row into view;
+**All places** drops the radius and fits every located tag, **Full map**
+expands the map with **Show list** to return, and Back in full map returns to
+the list first.
+
+Tap **Search for a place or address** to search with Android's place lookup or
+pick a saved geotagged tag. Choosing a result temporarily centres Nearby on
+that place (shown in the search bar and as **Using searched place**); clear it
+with the × or return to your phone location with **Use my location**. If
+location access is denied, Nearby says it is using the library location and
+offers **Allow location** and **Show all places** when nothing is within the
+radius.
 
 In **Trash**, swipe right to restore a task and left to delete it permanently;
 the delete swipe still asks before purging. Settings → Tasks → **Trash swipes**

@@ -1,4 +1,24 @@
 package dev.flowlist.android.ui
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.delay
 
 import android.graphics.Paint
 import androidx.compose.foundation.BorderStroke
@@ -361,7 +381,11 @@ internal fun NearbySchematicMap(
                 max(originPoint.y, h - originPoint.y).toDouble(),
             ).toFloat() + 2f
             // Distance rings around the origin, labelled where they stay on-screen.
-            rings.forEach { km ->
+            // Work from the outer ring in and skip labels that would crowd the
+            // previous label when zoomed in tightly.
+            var lastLabelRadius = Float.POSITIVE_INFINITY
+            val minLabelGap = 56.dp.toPx()
+            rings.asReversed().forEach { km ->
                 val radius = (km * pxPerKm).toFloat()
                 if (radius.isFinite() && radius > 4.dp.toPx() && radius < maxCorner) {
                     drawCircle(
@@ -370,22 +394,25 @@ internal fun NearbySchematicMap(
                         center = originOffset,
                         style = Stroke(width = 1.dp.toPx()),
                     )
-                    val candidates = listOf(
-                        Offset(originPoint.x + radius + 4.dp.toPx(), originPoint.y - 3.dp.toPx()),
-                        Offset(originPoint.x, originPoint.y + radius + 12.dp.toPx()),
-                        Offset(originPoint.x - radius - 4.dp.toPx(), originPoint.y - 3.dp.toPx()),
-                        Offset(originPoint.x, originPoint.y - radius - 3.dp.toPx()),
-                    )
-                    val label = formatRingDistance(km)
-                    val textWidth = labelPaint.measureText(label)
-                    val spot = candidates.firstOrNull { point ->
-                        point.x >= 8.dp.toPx() &&
-                            point.x + textWidth <= w - 8.dp.toPx() &&
-                            point.y >= 18.dp.toPx() &&
-                            point.y <= h - 8.dp.toPx()
-                    }
-                    if (spot != null) {
-                        drawContext.canvas.nativeCanvas.drawText(label, spot.x, spot.y, labelPaint)
+                    if (radius <= lastLabelRadius - minLabelGap) {
+                        val candidates = listOf(
+                            Offset(originPoint.x + radius + 4.dp.toPx(), originPoint.y - 3.dp.toPx()),
+                            Offset(originPoint.x, originPoint.y + radius + 12.dp.toPx()),
+                            Offset(originPoint.x - radius - 4.dp.toPx(), originPoint.y - 3.dp.toPx()),
+                            Offset(originPoint.x, originPoint.y - radius - 3.dp.toPx()),
+                        )
+                        val label = formatRingDistance(km)
+                        val textWidth = labelPaint.measureText(label)
+                        val spot = candidates.firstOrNull { point ->
+                            point.x >= 8.dp.toPx() &&
+                                point.x + textWidth <= w - 8.dp.toPx() &&
+                                point.y >= 18.dp.toPx() &&
+                                point.y <= h - 8.dp.toPx()
+                        }
+                        if (spot != null) {
+                            drawContext.canvas.nativeCanvas.drawText(label, spot.x, spot.y, labelPaint)
+                            lastLabelRadius = radius
+                        }
                     }
                 }
             }
@@ -712,3 +739,290 @@ private fun MapIconButton(
     }
 }
 
+
+
+@Composable
+internal fun NearbyPlaceSearchBar(
+    activeName: String?,
+    onClick: () -> Unit,
+    onClear: () -> Unit,
+) {
+    val colors = flow
+    Surface(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = colors.card,
+        border = BorderStroke(1.dp, colors.hairline),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 13.dp, end = 5.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = colors.faint,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(9.dp))
+            Text(
+                text = activeName ?: "Search for a place or address",
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (activeName != null) colors.ink else colors.faint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (activeName != null) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onClear)
+                        .semantics { contentDescription = "Clear searched place" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = null,
+                        tint = colors.faint,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun NearbyPlaceSearchSheet(
+    savedPlaces: List<Pair<String, GeoDto>>,
+    onSelect: (GeoDto, String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = flow
+    val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<PlaceSuggestion>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+    var attemptedQuery by remember { mutableStateOf<String?>(null) }
+    val trimmedQuery = query.trim()
+
+    LaunchedEffect(query) {
+        if (trimmedQuery.length < 2) {
+            results = emptyList()
+            searching = false
+            attemptedQuery = null
+            return@LaunchedEffect
+        }
+        delay(450)
+        searching = true
+        val found = geocodePlaces(context, trimmedQuery)
+        results = found
+        attemptedQuery = trimmedQuery
+        searching = false
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheet,
+        containerColor = colors.sheet,
+        shape = FlowSheetShape,
+        dragHandle = { SheetHandle() },
+        modifier = Modifier.flowSheetInsets(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 540.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Text(
+                text = "Find a place",
+                style = MaterialTheme.typography.headlineMedium,
+                color = colors.ink,
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = "View Nearby around a city, address or saved place.",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.faint,
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("City, address or place", color = colors.faint) },
+                singleLine = true,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = colors.faint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                trailingIcon = {
+                    when {
+                        searching -> CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = colors.accent,
+                        )
+                        query.isNotEmpty() -> Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .clickable { query = "" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear place search",
+                                tint = colors.faint,
+                                modifier = Modifier.size(17.dp),
+                            )
+                        }
+                    }
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = colors.accent,
+                    unfocusedBorderColor = Color.Transparent,
+                    focusedContainerColor = colors.field,
+                    unfocusedContainerColor = colors.field,
+                    cursorColor = colors.accent,
+                    focusedTextColor = colors.ink,
+                    unfocusedTextColor = colors.ink,
+                    focusedPlaceholderColor = colors.faint,
+                    unfocusedPlaceholderColor = colors.faint,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            if (trimmedQuery.length >= 2) {
+                Spacer(modifier = Modifier.height(10.dp))
+                when {
+                    searching -> Row(
+                        modifier = Modifier.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = colors.accent,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Searching…",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.faint,
+                        )
+                    }
+                    attemptedQuery == trimmedQuery && results.isEmpty() -> Text(
+                        text = "No places found. Try a nearby town, a full address or a saved place below.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.faint,
+                        modifier = Modifier.padding(vertical = 6.dp),
+                    )
+                    results.isNotEmpty() -> Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(colors.field),
+                    ) {
+                        results.forEachIndexed { index, place ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSelect(GeoDto(place.lat, place.lon), place.name) }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Place,
+                                    contentDescription = null,
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = place.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.ink,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "%.5f, %.5f".format(Locale.getDefault(), place.lat, place.lon),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.faint,
+                                    )
+                                }
+                            }
+                            if (index != results.lastIndex) {
+                                Hairline(Modifier.padding(start = 39.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (savedPlaces.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = "SAVED PLACES",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.faint,
+                    letterSpacing = 0.7.sp,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    savedPlaces.forEach { (name, geo) ->
+                        Surface(
+                            onClick = { onSelect(geo, name) },
+                            shape = CircleShape,
+                            color = colors.field,
+                            border = BorderStroke(1.dp, colors.hairline),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Place,
+                                    contentDescription = null,
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "#${name.substringAfterLast(" / ")}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.ink,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

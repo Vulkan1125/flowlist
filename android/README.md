@@ -152,11 +152,14 @@ The core builder also reads `ANDROID_NDK_HOME`, `ANDROID_HOME` or
 - Full task editing (title, notes, dates, project, priority, flag, estimate,
   tags and repeat rules), a Forecast calendar, a home-screen widget and due
   reminders.
-- **Nearby schematic map:** an offline Compose map above the distance-ranked
-  list — pan/pinch zoom, ± and Recenter, distance rings and radius boundary,
-  phone/library origin dot, tappable tag pins with task counts, All places,
-  Full map/Show list and list selection sync. No API key, billing, network
-  calls or extra permission.
+- **Nearby schematic map:** a place-search bar and offline Compose map above
+  the distance-ranked list — pan/pinch zoom, ± and Recenter, distance rings and
+  radius boundary, phone/library origin dot, tappable tag pins with task counts,
+  All places, Full map/Show list and list selection sync. Nearby asks for
+  foreground location on open, shows the active source with **Use my
+  location** / **Update**, and can use a searched place instead. The map uses
+  no API key, billing or network; place search uses Android's geocoder like
+  tag geotagging.
 - Full-screen reminders draw over another app: complete, dismiss or snooze from
   the card, optionally pausing media. Tasks due together merge into one card.
 - Per-item notifications cover Defer, Planned, Latest Start, Due, relative

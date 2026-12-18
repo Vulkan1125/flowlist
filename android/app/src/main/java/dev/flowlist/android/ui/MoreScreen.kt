@@ -73,6 +73,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -96,6 +98,7 @@ import dev.flowlist.android.data.Db
 import dev.flowlist.android.data.GeoDto
 import dev.flowlist.android.data.ProjectDto
 import dev.flowlist.android.data.TagDto
+import dev.flowlist.android.data.tagPath
 import dev.flowlist.android.data.TaskView
 import dev.flowlist.android.data.archivedProjects
 import dev.flowlist.android.data.attachmentTasks
@@ -1203,117 +1206,102 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var deviceLocation by remember { mutableStateOf<GeoDto?>(null) }
-    val locationPermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions(),
-    ) { grants ->
-        if (grants.values.any { it }) {
-            scope.launch { deviceLocation = DeviceLocation.current(context) }
-        }
-    }
-    LaunchedEffect(Unit) {
-        if (DeviceLocation.hasForeground(context)) {
-            deviceLocation = DeviceLocation.current(context)
-        }
-    }
-    val origin = deviceLocation ?: db.settings.currentLocation
-    if (origin == null) {
-        val hasPermission = DeviceLocation.hasForeground(context)
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                SpotEmptyState(
-                    title = if (hasPermission) "Finding your location…" else "Location needed",
-                    body = if (hasPermission) {
-                        "Your tagged places will appear once the phone finds you."
-                    } else {
-                        "Allow location access or set the library location in Settings → Nearby."
-                    },
-                    art = { NearbyIllustration() },
-                )
-                TextButton(
-                    onClick = {
-                        if (hasPermission) {
-                            scope.launch { deviceLocation = DeviceLocation.current(context) }
-                        } else {
-                            locationPermission.launch(
-                                arrayOf(
-                                    Manifest.permission.ACCESS_FINE_LOCATION,
-                                    Manifest.permission.ACCESS_COARSE_LOCATION,
-                                ),
-                            )
-                        }
-                    },
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        text = if (hasPermission) "Try again" else "Use my location",
-                        color = colors.accent,
-                    )
-                }
-            }
-        }
-        return
-    }
-
-    val radius = db.settings.nearbyRadiusKm
+    var searchedPlace by remember { mutableStateOf<Pair<GeoDto, String>?>(null) }
+    var showPlaceSearch by remember { mutableStateOf(false) }
+    var locationDenied by remember { mutableStateOf(false) }
+    var permissionAsked by remember { mutableStateOf(false) }
     var allPlaces by remember { mutableStateOf(false) }
     var fullMap by remember { mutableStateOf(false) }
     var selectedTagId by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
+
+    val locationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        if (grants.values.any { it }) {
+            locationDenied = false
+            scope.launch {
+                var fix = DeviceLocation.current(context)
+                if (fix == null) {
+                    kotlinx.coroutines.delay(700)
+                    fix = DeviceLocation.current(context)
+                }
+                if (fix != null) deviceLocation = fix
+            }
+        } else {
+            locationDenied = true
+        }
+    }
+    fun refreshPhoneLocation() {
+        scope.launch {
+            var fix = DeviceLocation.current(context)
+            if (fix == null) {
+                kotlinx.coroutines.delay(700)
+                fix = DeviceLocation.current(context)
+            }
+            if (fix != null) {
+                deviceLocation = fix
+                locationDenied = false
+            }
+        }
+    }
+    fun usePhoneLocation() {
+        if (DeviceLocation.hasForeground(context)) {
+            refreshPhoneLocation()
+        } else {
+            locationPermission.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ),
+            )
+        }
+    }
+    LaunchedEffect(Unit) {
+        if (DeviceLocation.hasForeground(context)) {
+            refreshPhoneLocation()
+        } else if (!permissionAsked) {
+            permissionAsked = true
+            locationPermission.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ),
+            )
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (DeviceLocation.hasForeground(context)) {
+            refreshPhoneLocation()
+        }
+    }
     BackHandler(enabled = fullMap) { fullMap = false }
 
-    val located = db.tags.values
-        .mapNotNull { tag ->
-            tag.location?.let { place -> tag to distanceKm(origin, place) }
-        }
-        .sortedBy { (_, km) -> km }
+    val savedPlaces = db.tags.values
+        .filter { it.location != null }
+        .sortedBy { it.name.lowercase() }
+        .map { (db.tagPath(it.id) ?: it.name) to it.location!! }
+    val searchedName = searchedPlace?.second
+    val origin = searchedPlace?.first ?: deviceLocation ?: db.settings.currentLocation
+    val radius = db.settings.nearbyRadiusKm
+    val located = if (origin == null) {
+        emptyList()
+    } else {
+        db.tags.values
+            .mapNotNull { tag ->
+                tag.location?.let { place -> tag to distanceKm(origin, place) }
+            }
+            .sortedBy { (_, km) -> km }
+    }
     val nearby = located.filter { (_, km) -> km <= radius }
     val shown = if (allPlaces) located else nearby
     val places = shown.map { (tag, km) ->
         NearbyMapPlace(tag = tag, distanceKm = km, taskCount = db.tagUsageCount(tag.id))
     }
-    LaunchedEffect(places.map { it.tag.id }, allPlaces) {
+    LaunchedEffect(origin, places.map { it.tag.id }, allPlaces) {
         if (places.none { it.tag.id == selectedTagId }) selectedTagId = null
     }
-    if (places.isEmpty()) {
-        val hasAnyLocated = located.isNotEmpty()
-        val title = if (allPlaces || !hasAnyLocated) "Nothing nearby" else "Nothing nearby"
-        val body = when {
-            allPlaces || !hasAnyLocated ->
-                "Geotag a tag to place it on Nearby."
-            else ->
-                "No tagged places within ${radius.toInt()} km."
-        }
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                SpotEmptyState(
-                    title = title,
-                    body = body,
-                    art = { NearbyIllustration() },
-                )
-                if (!allPlaces && hasAnyLocated) {
-                    TextButton(
-                        onClick = { allPlaces = true },
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
-                    ) {
-                        Text("Show all places", color = colors.accent)
-                    }
-                }
-            }
-        }
-        return
-    }
+    val hasPermission = DeviceLocation.hasForeground(context)
 
     fun selectPlace(tag: TagDto) {
         selectedTagId = tag.id
@@ -1325,127 +1313,256 @@ private fun NearbyList(db: Db, onOpenTag: (TagDto) -> Unit) {
         }
     }
 
-    if (fullMap) {
-        NearbySchematicMap(
-            origin = origin,
-            places = places,
-            radiusKm = radius,
-            allPlaces = allPlaces,
-            onAllPlacesChange = { allPlaces = it },
-            selectedTagId = selectedTagId,
-            onSelect = { selectPlace(it) },
-            onOpen = onOpenTag,
-            fullMap = true,
-            onFullMapChange = { fullMap = it },
-            modifier = Modifier.fillMaxSize(),
-            rounded = false,
-        )
-        return
-    }
-
     Column(modifier = Modifier.fillMaxSize()) {
-        NearbySchematicMap(
-            origin = origin,
-            places = places,
-            radiusKm = radius,
-            allPlaces = allPlaces,
-            onAllPlacesChange = { allPlaces = it },
-            selectedTagId = selectedTagId,
-            onSelect = { selectPlace(it) },
-            onOpen = onOpenTag,
-            fullMap = false,
-            onFullMapChange = { fullMap = it },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(236.dp)
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            rounded = true,
+        NearbyPlaceSearchBar(
+            activeName = searchedName,
+            onClick = { showPlaceSearch = true },
+            onClear = {
+                searchedPlace = null
+                selectedTagId = null
+            },
         )
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(bottom = 20.dp),
-        ) {
-            item(key = "nearby-header") {
-                Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
-                    Text(
-                        text = if (allPlaces) "ALL PLACES" else "WITHIN ${radius.toInt()} KM",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.faint,
-                    )
-                    Text(
-                        text = if (deviceLocation != null) {
-                            "Using your phone's location"
+
+        if (origin == null) {
+            Box(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    SpotEmptyState(
+                        title = if (hasPermission) "Finding your location…" else "Location needed",
+                        body = if (hasPermission) {
+                            "Your tagged places will appear once the phone finds you."
                         } else {
-                            "Using the library location"
+                            "Allow location access, search for a place above, or set the library location in Settings → Nearby."
                         },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.faint,
-                        modifier = Modifier.padding(top = 2.dp),
+                        art = { NearbyIllustration() },
                     )
+                    TextButton(
+                        onClick = { usePhoneLocation() },
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = if (hasPermission) {
+                                "Try again"
+                            } else if (locationDenied) {
+                                "Allow location"
+                            } else {
+                                "Use my location"
+                            },
+                            color = colors.accent,
+                        )
+                    }
                 }
             }
-            items(places, key = { it.tag.id }) { place ->
-                val tag = place.tag
-                val selected = tag.id == selectedTagId
-                val shape = FlowSmallCardShape
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 2.dp)
-                        .clip(shape)
-                        .background(if (selected) colors.accent.copy(alpha = 0.10f) else colors.card)
-                        .then(
-                            if (selected) {
-                                Modifier.border(1.dp, colors.accent.copy(alpha = 0.55f), shape)
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .clickable {
-                            selectedTagId = tag.id
-                            onOpenTag(tag)
-                        }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+        } else if (places.isEmpty()) {
+            val body = when {
+                located.isEmpty() || allPlaces ->
+                    "Geotag a tag to place it on Nearby."
+                searchedName != null ->
+                    "No tagged places within ${radius.toInt()} km of $searchedName."
+                deviceLocation != null ->
+                    "No tagged places within ${radius.toInt()} km of your phone."
+                else ->
+                    "No tagged places within ${radius.toInt()} km of the library location."
+            }
+            Box(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(13.dp))
-                            .background(colors.accent.copy(alpha = 0.12f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Tag,
-                            contentDescription = null,
-                            tint = colors.accent,
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "#${tag.name}",
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                            color = colors.ink,
-                        )
-                        Text(
-                            text = "${formatNearbyDistance(place.distanceKm)} away · ${place.taskCount} task${if (place.taskCount == 1) "" else "s"}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.faint,
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.Outlined.ChevronRight,
-                        contentDescription = null,
-                        tint = colors.faint,
-                        modifier = Modifier.size(20.dp),
+                    SpotEmptyState(
+                        title = if (located.isEmpty() || allPlaces) {
+                            "No tagged places yet"
+                        } else {
+                            "Nothing nearby"
+                        },
+                        body = body,
+                        art = { NearbyIllustration() },
                     )
+                    if (!allPlaces && located.isNotEmpty()) {
+                        TextButton(
+                            onClick = { allPlaces = true },
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+                        ) {
+                            Text("Show all places", color = colors.accent)
+                        }
+                    }
+                    if (deviceLocation == null && !hasPermission) {
+                        TextButton(
+                            onClick = { usePhoneLocation() },
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+                        ) {
+                            Text("Use my location", color = colors.accent)
+                        }
+                    }
+                }
+            }
+        } else if (fullMap) {
+            NearbySchematicMap(
+                origin = origin,
+                places = places,
+                radiusKm = radius,
+                allPlaces = allPlaces,
+                onAllPlacesChange = { allPlaces = it },
+                selectedTagId = selectedTagId,
+                onSelect = { selectPlace(it) },
+                onOpen = onOpenTag,
+                fullMap = true,
+                onFullMapChange = { fullMap = it },
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                rounded = false,
+            )
+        } else {
+            NearbySchematicMap(
+                origin = origin,
+                places = places,
+                radiusKm = radius,
+                allPlaces = allPlaces,
+                onAllPlacesChange = { allPlaces = it },
+                selectedTagId = selectedTagId,
+                onSelect = { selectPlace(it) },
+                onOpen = onOpenTag,
+                fullMap = false,
+                onFullMapChange = { fullMap = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(232.dp)
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                rounded = true,
+            )
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(bottom = 20.dp),
+            ) {
+                item(key = "nearby-header") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (allPlaces) "ALL PLACES" else "WITHIN ${radius.toInt()} KM",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.faint,
+                            )
+                            Text(
+                                text = when {
+                                    searchedPlace != null -> "Using searched place"
+                                    deviceLocation != null -> "Using your phone's location"
+                                    locationDenied -> "Using library location · location denied"
+                                    else -> "Using the library location"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.faint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                searchedPlace = null
+                                selectedTagId = null
+                                usePhoneLocation()
+                            },
+                        ) {
+                            Text(
+                                text = if (searchedPlace == null && deviceLocation != null) {
+                                    "Update"
+                                } else {
+                                    "Use my location"
+                                },
+                                color = colors.accent,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
+                }
+                items(places, key = { it.tag.id }) { place ->
+                    val tag = place.tag
+                    val selected = tag.id == selectedTagId
+                    val shape = FlowSmallCardShape
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 2.dp)
+                            .clip(shape)
+                            .background(if (selected) colors.accent.copy(alpha = 0.10f) else colors.card)
+                            .then(
+                                if (selected) {
+                                    Modifier.border(1.dp, colors.accent.copy(alpha = 0.55f), shape)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .clickable {
+                                selectedTagId = tag.id
+                                onOpenTag(tag)
+                            }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(colors.accent.copy(alpha = 0.12f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Tag,
+                                contentDescription = null,
+                                tint = colors.accent,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "#${tag.name}",
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                color = colors.ink,
+                            )
+                            Text(
+                                text = "${formatNearbyDistance(place.distanceKm)} away · ${place.taskCount} task${if (place.taskCount == 1) "" else "s"}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.faint,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Outlined.ChevronRight,
+                            contentDescription = null,
+                            tint = colors.faint,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
         }
+    }
+
+    if (showPlaceSearch) {
+        NearbyPlaceSearchSheet(
+            savedPlaces = savedPlaces,
+            onSelect = { geo, name ->
+                searchedPlace = geo to name
+                selectedTagId = null
+                allPlaces = false
+                showPlaceSearch = false
+            },
+            onDismiss = { showPlaceSearch = false },
+        )
     }
 }
 

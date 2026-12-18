@@ -41,12 +41,15 @@
   arrival reminders. The privacy policy is published at
   <https://vulkan1125.github.io/flowlist/privacy/> and linked from Settings →
   About → Privacy.
-- **Offline Nearby schematic map.** Nearby now has a Compose map above the
-  distance-ranked list: pan/pinch zoom, ± and Recenter buttons, distance rings
-  and dashed radius boundary, phone/library origin marker, tappable located-tag
-  pins with task counts, selection sync with the list, All places, Full
-  map/Show list with a selected-tag card, and Back returning to the list. No
-  Google Maps API key, billing, network request or extra permission is needed.
+- **Offline Nearby schematic map.** Nearby now has a place-search bar and a
+  Compose map above the distance-ranked list: pan/pinch zoom, ± and Recenter
+  buttons, distance rings and dashed radius boundary, phone/library origin
+  marker, tappable located-tag pins with task counts, selection sync with the
+  list, All places, Full map/Show list with a selected-tag card, and Back
+  returning to the list. Nearby requests foreground location on open, shows the
+  active source with Use my location / Update actions, and can search Android's
+  place lookup or saved geotags to view Nearby around another place. The map
+  needs no Google Maps API key, billing or network request.
 
 ## 0.14.6
 
