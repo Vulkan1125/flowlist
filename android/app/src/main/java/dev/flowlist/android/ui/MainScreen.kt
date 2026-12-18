@@ -1627,6 +1627,8 @@ fun MainScreen(
                     onVaultLockNow = { repository.lockVaultNow() },
                     onVaultRemoveLock = { repository.removeVaultLock() },
                     onVaultSetup = { vaultSetupOpen = true },
+                    onVaultGetKey = { repository.vaultKeyForBiometric() },
+                    onVaultUnlockWithKey = { key -> repository.unlockVaultWithKey(key) },
                 )
             }
         }

@@ -1804,6 +1804,15 @@ class Repository(context: Context) {
     suspend fun unlockVaultRecovery(code: String): String? =
         applyVaultChange { localApi.unlockRecovery(code) }
 
+    suspend fun unlockVaultWithKey(key: String): String? =
+        applyVaultChange { localApi.unlockWithKey(key) }
+
+    /// The active vault key while this session is unlocked, for wrapping with
+    /// the Android Keystore biometric key. Never persisted in plain text.
+    suspend fun vaultKeyForBiometric(): String? = mutex.withLock {
+        runCatching { localApi.vaultKey() }.getOrNull()
+    }
+
     suspend fun lockVaultNow(): String? = applyVaultChange { localApi.lockNow() }
 
     suspend fun removeVaultLock(): String? = applyVaultChange { localApi.removeLock() }

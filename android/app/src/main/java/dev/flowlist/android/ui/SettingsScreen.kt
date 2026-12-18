@@ -107,6 +107,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.flowlist.android.data.VaultInfoDto
+import dev.flowlist.android.data.VaultBiometric
 import dev.flowlist.android.data.AppPreferences
 import dev.flowlist.android.data.PhoneCalendar
 import dev.flowlist.android.data.PhoneCalendarStore
@@ -173,6 +174,8 @@ fun SettingsScreen(
     onVaultLockNow: suspend () -> String?,
     onVaultRemoveLock: suspend () -> String?,
     onVaultSetup: () -> Unit,
+    onVaultGetKey: suspend () -> String?,
+    onVaultUnlockWithKey: suspend (String) -> String?,
 ) {
     val context = LocalContext.current
     val current = SettingsSection.entries.firstOrNull { it.name == section }
@@ -310,6 +313,12 @@ fun SettingsScreen(
                         onLockNow = onVaultLockNow,
                         onRemoveLock = onVaultRemoveLock,
                         onSetup = onVaultSetup,
+                        biometricEnabled = preferences.biometricUnlock,
+                        onBiometricChange = { enabled ->
+                            onPreferencesChange(preferences.copy(biometricUnlock = enabled))
+                        },
+                        onGetKey = onVaultGetKey,
+                        onUnlockWithKey = onVaultUnlockWithKey,
                     )
                     SettingsSection.About -> AboutSettings(state)
                 }
@@ -2094,9 +2103,16 @@ private fun VaultSettings(
     onLockNow: suspend () -> String?,
     onRemoveLock: suspend () -> String?,
     onSetup: () -> Unit,
+    biometricEnabled: Boolean,
+    onBiometricChange: (Boolean) -> Unit,
+    onGetKey: suspend () -> String?,
+    onUnlockWithKey: suspend (String) -> String?,
 ) {
     val colors = flow
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val biometricAvailable = remember { VaultBiometric.isAvailable(context) }
+    var biometricSaved by remember { mutableStateOf(VaultBiometric.hasSavedKey(context)) }
     var secret by remember { mutableStateOf("") }
     var useRecovery by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -2160,6 +2176,36 @@ private fun VaultSettings(
         Spacer(modifier = Modifier.height(14.dp))
         if (!vault.unlocked) {
             SettingsCard("Unlock") {
+                if (biometricEnabled && biometricSaved && biometricAvailable) {
+                    Button(
+                        onClick = {
+                            message = null
+                            VaultBiometric.unlock(
+                                context = context,
+                                onKey = { key ->
+                                    scope.launch {
+                                        busy = true
+                                        val error = onUnlockWithKey(key)
+                                        busy = false
+                                        if (error == null) {
+                                            secret = ""
+                                            message = null
+                                        } else {
+                                            message = error
+                                        }
+                                    }
+                                },
+                                onError = { error -> message = error },
+                            )
+                        },
+                        enabled = !busy,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.accent,
+                            contentColor = colors.onAccent,
+                        ),
+                    ) { Text("Unlock with biometrics") }
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
                 OutlinedTextField(
                     value = secret,
                     onValueChange = { secret = it; message = null },
@@ -2227,6 +2273,55 @@ private fun VaultSettings(
                     color = colors.faint,
                     lineHeight = 18.sp,
                 )
+                Spacer(modifier = Modifier.height(6.dp))
+                if (biometricAvailable) {
+                    ToggleRow(
+                        title = "Biometric unlock",
+                        detail = if (biometricEnabled && biometricSaved) {
+                            "Unlock next time with fingerprint or face"
+                        } else {
+                            "Save the vault key behind fingerprint or face"
+                        },
+                        checked = biometricEnabled && biometricSaved,
+                    ) { enabled ->
+                        if (!enabled) {
+                            VaultBiometric.clear(context)
+                            biometricSaved = false
+                            onBiometricChange(false)
+                            message = "Biometric unlock is off."
+                        } else {
+                            scope.launch {
+                                val key = onGetKey()
+                                if (key == null) {
+                                    biometricSaved = false
+                                    onBiometricChange(false)
+                                    message = "Unlock with your passphrase before turning on biometric unlock."
+                                    return@launch
+                                }
+                                busy = true
+                                VaultBiometric.save(
+                                    context = context,
+                                    vaultKeyBase64 = key,
+                                ) { ok, error ->
+                                    busy = false
+                                    biometricSaved = ok
+                                    onBiometricChange(ok)
+                                    message = if (ok) {
+                                        "Biometric unlock is on."
+                                    } else {
+                                        error ?: "Could not turn on biometric unlock."
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "Set a screen lock and enroll a fingerprint or face to use biometric unlock.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.faint,
+                    )
+                }
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Button(

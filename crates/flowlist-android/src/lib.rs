@@ -96,9 +96,13 @@ enum Request {
     Unlock {
         passphrase: String,
     },
+    UnlockWithKey {
+        key: String,
+    },
     UnlockRecovery {
         recovery: String,
     },
+    VaultKey,
     LockNow,
     RemoveLock,
     Replace {
@@ -488,9 +492,22 @@ fn handle(request: Request) -> Result<Value, String> {
             state.store.unlock(&passphrase).map_err(error_text)?;
             Ok(snapshot_json(&state.store))
         }),
+        Request::UnlockWithKey { key } => with_state(|state| {
+            let key = flowlist_core::vault::VaultKey::from_base64(&key).map_err(error_text)?;
+            state.store.unlock_with_key(&key).map_err(error_text)?;
+            Ok(snapshot_json(&state.store))
+        }),
         Request::UnlockRecovery { recovery } => with_state(|state| {
             state.store.unlock_recovery(&recovery).map_err(error_text)?;
             Ok(snapshot_json(&state.store))
+        }),
+        Request::VaultKey => with_state(|state| {
+            let key = state
+                .store
+                .vault_key()
+                .map(|key| key.to_base64())
+                .ok_or_else(|| "Unlock the vault first.".to_string())?;
+            Ok(json!({ "key": key }))
         }),
         Request::LockNow => with_state(|state| {
             state.store.lock_now().map_err(error_text)?;

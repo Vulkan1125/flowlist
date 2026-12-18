@@ -172,6 +172,19 @@ class LocalApi(val root: String) {
         }))
     }
 
+    suspend fun unlockWithKey(key: String): Snapshot = withContext(Dispatchers.IO) {
+        json.decodeFromString(call(buildJsonObject {
+            put("op", "unlock_with_key")
+            put("key", key)
+        }))
+    }
+
+    suspend fun vaultKey(): String = withContext(Dispatchers.IO) {
+        val value = json.parseToJsonElement(call(buildJsonObject { put("op", "vault_key") })).jsonObject
+        value["key"]?.jsonPrimitive?.contentOrNull
+            ?: throw ApiException("Unlock the vault first.")
+    }
+
     suspend fun unlockRecovery(recovery: String): Snapshot = withContext(Dispatchers.IO) {
         json.decodeFromString(call(buildJsonObject {
             put("op", "unlock_recovery")
