@@ -1,16 +1,7 @@
 package dev.flowlist.android.ui
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
-import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
-import android.os.Handler
-import android.os.Looper
-import android.view.PixelCopy
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -20,23 +11,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Colorize
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,24 +31,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 
 /**
- * Mac-style freeform accent picker: a saturation/brightness square, a hue
- * strip and an eyedropper that samples a screenshot of the app window (so it
- * needs no screen-capture permission).
+ * Mac-style freeform accent picker: a saturation/brightness square and a hue
+ * strip. The phone skips the desktop's screen-sampling eyedropper; presets,
+ * the wallpaper accent and these two controls cover it without another
+ * permission or dialog.
  */
 @Composable
 fun CustomAccentPicker(
@@ -75,8 +50,6 @@ fun CustomAccentPicker(
     onAccentChange: (Int) -> Unit,
 ) {
     val colors = flow
-    val context = LocalContext.current
-    val view = LocalView.current
     val initialArgb = accent.toArgb()
     val initialHsv = remember(initialArgb) {
         FloatArray(3).also { AndroidColor.colorToHSV(initialArgb, it) }
@@ -87,8 +60,6 @@ fun CustomAccentPicker(
     var lastPicked by remember { mutableStateOf(initialArgb) }
     var svSize by remember { mutableStateOf(IntSize.Zero) }
     var hueWidth by remember { mutableFloatStateOf(1f) }
-    var proof by remember { mutableStateOf<Bitmap?>(null) }
-    var notice by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(initialArgb) {
         if (initialArgb != lastPicked) {
@@ -127,16 +98,6 @@ fun CustomAccentPicker(
         saturation = s
         brightness = v
         apply(h = h, s = s, v = v)
-    }
-
-    fun pick(argb: Int) {
-        val opaque = argb or 0xFF000000.toInt()
-        val hsv = FloatArray(3).also { AndroidColor.colorToHSV(opaque, it) }
-        hue = hsv[0] / 360f
-        saturation = hsv[1]
-        brightness = hsv[2]
-        lastPicked = opaque
-        onAccentChange(opaque)
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -200,7 +161,7 @@ fun CustomAccentPicker(
                 Color(AndroidColor.HSVToColor(floatArrayOf(h, 1f, 1f)))
             }
             drawRect(Brush.horizontalGradient(stops))
-            val x = hue.clampToHue() * size.width
+            val x = hue.coerceIn(0f, 0.9999f) * size.width
             drawLine(
                 color = Color.Black.copy(alpha = 0.35f),
                 start = Offset(x, 0f),
@@ -239,64 +200,6 @@ fun CustomAccentPicker(
                     color = colors.faint,
                 )
             }
-            Surface(
-                onClick = {
-                    notice = null
-                    val activity = context.findActivity()
-                    val window = activity?.window
-                    val content = window?.decorView ?: view.rootView
-                    if (window == null || content.width <= 0 || content.height <= 0) {
-                        notice = "Could not sample the screen."
-                    } else {
-                        val bitmap = Bitmap.createBitmap(
-                            content.width,
-                            content.height,
-                            Bitmap.Config.ARGB_8888,
-                        )
-                        runCatching {
-                            PixelCopy.request(
-                                window,
-                                bitmap,
-                                { result ->
-                                    if (result == PixelCopy.SUCCESS) {
-                                        proof = bitmap
-                                    } else {
-                                        notice = "Could not sample the screen."
-                                    }
-                                },
-                                Handler(Looper.getMainLooper()),
-                            )
-                        }.onFailure { notice = "Could not sample the screen." }
-                    }
-                },
-                shape = CircleShape,
-                color = colors.field,
-                contentColor = colors.ink,
-                border = BorderStroke(1.dp, colors.hairline.copy(alpha = 0.85f)),
-                tonalElevation = 0.dp,
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Colorize,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Eyedropper",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.ink,
-                    )
-                }
-            }
-        }
-        notice?.let {
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(it, style = MaterialTheme.typography.labelSmall, color = colors.faint)
         }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
@@ -305,93 +208,4 @@ fun CustomAccentPicker(
             color = colors.faint,
         )
     }
-
-    proof?.let { bitmap ->
-        EyedropperDialog(
-            bitmap = bitmap,
-            onPick = { argb ->
-                pick(argb)
-                proof = null
-            },
-            onDismiss = { proof = null },
-        )
-    }
-}
-
-private fun Float.clampToHue(): Float = coerceIn(0f, 0.9999f)
-
-@Composable
-private fun EyedropperDialog(
-    bitmap: Bitmap,
-    onPick: (Int) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val colors = flow
-    var boxSize by remember { mutableStateOf(IntSize.Zero) }
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = colors.background) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .padding(12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = "Tap a color to sample",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.ink,
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .onSizeChanged { boxSize = it }
-                        .pointerInput(bitmap) {
-                            detectTapGestures { offset ->
-                                if (boxSize.width > 0 && boxSize.height > 0) {
-                                    val scale = minOf(
-                                        boxSize.width / bitmap.width.toFloat(),
-                                        boxSize.height / bitmap.height.toFloat(),
-                                    )
-                                    val drawWidth = bitmap.width * scale
-                                    val drawHeight = bitmap.height * scale
-                                    val left = (boxSize.width - drawWidth) / 2f
-                                    val top = (boxSize.height - drawHeight) / 2f
-                                    val x = offset.x - left
-                                    val y = offset.y - top
-                                    if (x >= 0f && x < drawWidth && y >= 0f && y < drawHeight) {
-                                        val px = (x / scale).toInt().coerceIn(0, bitmap.width - 1)
-                                        val py = (y / scale).toInt().coerceIn(0, bitmap.height - 1)
-                                        onPick(bitmap.getPixel(px, py))
-                                    }
-                                }
-                            }
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Image(
-                        bitmap = bitmap.asImageBitmap(),
-                        contentDescription = "Screen preview to sample a color",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                TextButton(onClick = onDismiss) {
-                    Text("Cancel", color = colors.accent)
-                }
-            }
-        }
-    }
-}
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
 }
