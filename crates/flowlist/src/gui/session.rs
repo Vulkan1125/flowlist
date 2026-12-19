@@ -94,6 +94,9 @@ impl ReportRef {
     }
 
     pub fn from_key(db: &Db, key: &str) -> Option<Self> {
+        if !db.settings.sidebar.show_reports {
+            return None;
+        }
         let rest = key.strip_prefix("report:")?;
         if let Some(slug) = rest.strip_prefix("builtin:") {
             return BuiltinReport::from_slug(slug).map(ReportRef::Builtin);

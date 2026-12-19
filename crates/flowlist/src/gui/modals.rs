@@ -14431,6 +14431,45 @@ impl FlowlistApp {
                 ..
             })
         );
+        let reports_enabled = matches!(
+            &self.modal,
+            Some(Modal::Settings { sidebar, .. }) if sidebar.show_reports
+        );
+        let enable_reports_row = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .gap_0p5()
+                    .child(div().text_sm().child("Enable reports"))
+                    .child(
+                        div()
+                            .text_xs()
+                            .whitespace_normal()
+                            .text_color(theme.text_faint)
+                            .child(
+                                "Show Summary, History, Burndown and saved reports in the sidebar.",
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .on_children_prepainted(self.theme_probe("enable-reports-toggle".to_string()))
+                    .id("enable-reports-toggle")
+                    .child(widgets::switch(theme, reports_enabled))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(Modal::Settings { sidebar, .. }) = &mut this.modal {
+                            sidebar.show_reports = !sidebar.show_reports;
+                        }
+                        cx.notify();
+                    })),
+            );
         let hide_empty_row = div()
             .flex()
             .items_center()
@@ -14471,13 +14510,15 @@ impl FlowlistApp {
             "Visibility and counts",
             Some(
                 "Open one heading at a time. Tick Hide to take a row out of the rail, and \
-                 Hide count to quiet its badge. Inbox, Today and Trash always stay.",
+                 Hide count to quiet its badge. Inbox, Today and Trash always stay. Reports \
+                 stay off until Enable reports is switched on.",
             ),
             div()
                 .w_full()
                 .flex()
                 .flex_col()
                 .gap_2()
+                .child(enable_reports_row)
                 .child(hide_empty_row)
                 .child(widgets::divider(theme))
                 .child(

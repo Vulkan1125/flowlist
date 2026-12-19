@@ -110,6 +110,7 @@ data class SidebarDto(
     @SerialName("show_priorities") val showPriorities: Boolean = true,
     @SerialName("show_library") val showLibrary: Boolean = true,
     @SerialName("show_saved") val showSaved: Boolean = true,
+    @SerialName("show_reports") val showReports: Boolean = false,
     @SerialName("show_tags") val showTags: Boolean = true,
     @SerialName("counts_perspectives") val countsPerspectives: Boolean = false,
     @SerialName("counts_priorities") val countsPriorities: Boolean = false,

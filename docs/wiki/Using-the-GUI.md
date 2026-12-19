@@ -511,8 +511,10 @@ titles itself **Search** and ranks the closest matches first.
   `--icon 🏃`). A shipped **Running tasks** view lists started work that is
   not due yet. It can be edited or deleted like any other saved view. Folding SAVED
   hides every saved view, pinned or not.
-  Below SAVED, **REPORTS** lists the built-in **Summary**, **History** and
-  **Burndown** views first, then saved report definitions sorted by name.
+  Reports are off by default. Turn on **Enable reports** in **Settings →
+  Sidebar** to show the **REPORTS** section below SAVED; it lists the built-in
+  **Summary**, **History** and **Burndown** views first, then saved report
+  definitions sorted by name.
   Opening one shows a report page in a centered column: report chips for
   switching views (hover a chip for its description), a plain-language lead
   paragraph, period metadata, a rule-bounded key-figures line, numbered flat
@@ -610,7 +612,7 @@ eight sections on the left (`⌘1`…`⌘8` jump between them):
   notes stay out of the card.
   **Use separate backgrounds for light and dark modes** reveals a second
   picker; otherwise one photo covers both.
-- **Sidebar** — a collapsible matrix of every rail item with **Hide** and **Hide count** boxes, indented under their heading. Every heading starts collapsed and opening one closes the rest. A ticked box hides the row and strikes its name through; hiding a row also greys out its count box, since a count on a hidden row makes no sense. Inbox, Today and Trash always stay and have no Hide box at all. Saved perspectives show their open count only when it is non-zero; empty ones leave the slot blank. **Hide empty custom views** drops a saved view from the rail while its filter matches nothing and brings it back as soon as a task does.
+- **Sidebar** — a collapsible matrix of every rail item with **Hide** and **Hide count** boxes, indented under their heading. Every heading starts collapsed and opening one closes the rest. A ticked box hides the row and strikes its name through; hiding a row also greys out its count box, since a count on a hidden row makes no sense. Inbox, Today and Trash always stay and have no Hide box at all. Saved perspectives show their open count only when it is non-zero; empty ones leave the slot blank. **Hide empty custom views** drops a saved view from the rail while its filter matches nothing and brings it back as soon as a task does. **Enable reports** stays off by default and adds the REPORTS section (built-in and saved reports) to the sidebar when switched on.
 - **Workflow** — Vim mode, auto archive, the Focus banner, legacy subtasks and
   the review/changed/completed windows.
 - **Nearby** — the radius used by the Nearby view.

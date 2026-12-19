@@ -184,7 +184,8 @@ working domain and GUI. This page tracks what is implemented and verified.
       `--periods`, table/text/CSV/JSON, text bars), counting created,
       completed, reopened, trashed, restored, deleted and open tasks
 - [x] Named saved reports (`flowlist report add|edit|list|remove|run`) stored
-      with the library, GUI **REPORTS** sidebar section with built-in and saved
+      with the library, GUI **REPORTS** sidebar section (off by default, enabled
+      with **Settings → Sidebar → Enable reports**) with built-in and saved
       reports plus switching chips and tooltips, flat report pages with lead
       summaries, key-figures rules, numbered chart figures (status donut,
       stacked workload bars, area charts, throughput bars), hover tooltips,

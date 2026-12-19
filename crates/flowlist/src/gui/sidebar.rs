@@ -280,7 +280,7 @@ impl FlowlistApp {
                 out.push(target);
             }
         }
-        if self.is_open("section:reports", true) {
+        if options.show_reports && self.is_open("section:reports", true) {
             for builtin in BuiltinReport::ALL {
                 out.push(SidebarTarget::Report(ReportRef::Builtin(builtin)));
             }
@@ -1550,19 +1550,21 @@ impl FlowlistApp {
             }
         }
 
-        let report_entries: Vec<ReportRef> = BuiltinReport::ALL
-            .into_iter()
-            .map(ReportRef::Builtin)
-            .chain(
-                ordered_reports(self.store.db())
-                    .into_iter()
-                    .map(|report| ReportRef::Saved(report.id.clone())),
-            )
-            .collect();
-        lower = lower.child(self.sidebar_section("reports", self.strings().reports, cx));
-        if self.is_open("section:reports", true) {
-            for report in report_entries {
-                lower = lower.child(self.report_row(report, cx));
+        if self.store.db().settings.sidebar.show_reports {
+            let report_entries: Vec<ReportRef> = BuiltinReport::ALL
+                .into_iter()
+                .map(ReportRef::Builtin)
+                .chain(
+                    ordered_reports(self.store.db())
+                        .into_iter()
+                        .map(|report| ReportRef::Saved(report.id.clone())),
+                )
+                .collect();
+            lower = lower.child(self.sidebar_section("reports", self.strings().reports, cx));
+            if self.is_open("section:reports", true) {
+                for report in report_entries {
+                    lower = lower.child(self.report_row(report, cx));
+                }
             }
         }
 

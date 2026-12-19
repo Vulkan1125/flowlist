@@ -3580,27 +3580,29 @@ impl FlowlistApp {
                 rank: 1,
             });
         }
-        for builtin in session::BuiltinReport::ALL {
-            entries.push(QuickOpenEntry {
-                label: builtin.label().to_string(),
-                detail: "Report".to_string(),
-                icon: reports::report_kind_icon(&builtin.kind()),
-                action: QuickOpenAction::Open(sidebar::SidebarTarget::Report(
-                    session::ReportRef::Builtin(builtin),
-                )),
-                rank: 1,
-            });
-        }
-        for report in reports::ordered_reports(db) {
-            entries.push(QuickOpenEntry {
-                label: report.name.clone(),
-                detail: "Saved report".to_string(),
-                icon: reports::report_kind_icon(&report.kind),
-                action: QuickOpenAction::Open(sidebar::SidebarTarget::Report(
-                    session::ReportRef::Saved(report.id.clone()),
-                )),
-                rank: 1,
-            });
+        if db.settings.sidebar.show_reports {
+            for builtin in session::BuiltinReport::ALL {
+                entries.push(QuickOpenEntry {
+                    label: builtin.label().to_string(),
+                    detail: "Report".to_string(),
+                    icon: reports::report_kind_icon(&builtin.kind()),
+                    action: QuickOpenAction::Open(sidebar::SidebarTarget::Report(
+                        session::ReportRef::Builtin(builtin),
+                    )),
+                    rank: 1,
+                });
+            }
+            for report in reports::ordered_reports(db) {
+                entries.push(QuickOpenEntry {
+                    label: report.name.clone(),
+                    detail: "Saved report".to_string(),
+                    icon: reports::report_kind_icon(&report.kind),
+                    action: QuickOpenAction::Open(sidebar::SidebarTarget::Report(
+                        session::ReportRef::Saved(report.id.clone()),
+                    )),
+                    rank: 1,
+                });
+            }
         }
         if !self.focus_targets.is_empty() {
             entries.push(QuickOpenEntry {
@@ -9365,6 +9367,7 @@ impl FlowlistApp {
                     )
                 };
                 let previous_map_provider = self.store.db().settings.nearby_map_provider;
+                let reports_enabled = sidebar.show_reports;
                 self.execute(Command::UpdateSettings(SettingsPatch {
                     default_review_days: Some(review),
                     show_completed_days: Some(completed),
@@ -9389,6 +9392,13 @@ impl FlowlistApp {
                 }));
                 if previous_map_provider != *map_provider {
                     self.invalidate_nearby_map();
+                }
+                if !reports_enabled && matches!(self.view, View::Report(_)) {
+                    self.view = View::Builtin(BuiltinPerspective::Inbox);
+                    self.selected.clear();
+                    self.anchor = None;
+                    self.inspector_project = None;
+                    self.save_session();
                 }
                 if let Err(error) = self.store.sweep_trash() {
                     self.toast = Some(format!("Could not empty expired trash: {error}"));
@@ -12582,8 +12592,10 @@ fn view_exists(db: &Db, view: &View) -> bool {
         View::Tag(id) => db.tags.contains_key(id),
         View::Custom(id) => db.perspectives.contains_key(id),
         View::Priority(_) => true,
-        View::Report(session::ReportRef::Builtin(_)) => true,
-        View::Report(session::ReportRef::Saved(id)) => db.reports.contains_key(id),
+        View::Report(session::ReportRef::Builtin(_)) => db.settings.sidebar.show_reports,
+        View::Report(session::ReportRef::Saved(id)) => {
+            db.settings.sidebar.show_reports && db.reports.contains_key(id)
+        }
     }
 }
 

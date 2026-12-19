@@ -213,6 +213,9 @@ pub struct SidebarOptions {
     pub show_library: bool,
     #[serde(default = "default_true")]
     pub show_saved: bool,
+    /// Reports stay off until enabled in Settings → Sidebar.
+    #[serde(default)]
+    pub show_reports: bool,
     #[serde(default = "default_true")]
     pub show_tags: bool,
     #[serde(default)]
@@ -285,6 +288,7 @@ impl Default for SidebarOptions {
             show_priorities: true,
             show_library: true,
             show_saved: true,
+            show_reports: false,
             show_tags: true,
             counts_perspectives: false,
             counts_priorities: false,
@@ -456,5 +460,17 @@ mod tests {
         assert!(back.is_hidden("project:abc"));
         assert!(back.is_hidden("tag:home"));
         assert!(!back.is_hidden("project:other"));
+    }
+    #[test]
+    fn reports_sidebar_section_defaults_off_and_round_trips() {
+        let sidebar = SidebarOptions::default();
+        assert!(!sidebar.show_reports);
+        let mut enabled = sidebar.clone();
+        enabled.show_reports = true;
+        let json = serde_json::to_string(&enabled).expect("serialize");
+        let back: SidebarOptions = serde_json::from_str(&json).expect("deserialize");
+        assert!(back.show_reports);
+        let old: SidebarOptions = serde_json::from_str("{\"show_saved\":true}").expect("old JSON");
+        assert!(!old.show_reports);
     }
 }

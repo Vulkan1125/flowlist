@@ -41,7 +41,8 @@
 - **Named reports, Reports section and MCP report tools.** Saved `ReportDef`
   definitions now live with the library (`data.json`) with `flowlist report
   add|edit|list|remove|run` for summary, list, history and burndown reports.
-  The Mac sidebar gains a **REPORTS** section with built-in Summary, History and
+  The Mac sidebar gains a **REPORTS** section (off by default; enable it with
+  **Settings → Sidebar → Enable reports**) with built-in Summary, History and
   Burndown views followed by saved reports; each report is a flat, centered
   report page with switchable chips/tooltips, a plain-language lead, period
   metadata, a key-figures rule, numbered figures (status donut, stacked
