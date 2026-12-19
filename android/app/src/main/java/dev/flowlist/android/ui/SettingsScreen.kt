@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Numbers
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -148,6 +149,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val PRIVACY_POLICY_URL = "https://vulkan1125.github.io/flowlist/privacy/"
+private const val SPONSORS_URL = "https://github.com/sponsors/Vulkan1125"
+private const val ISSUES_URL = "https://github.com/Vulkan1125/flowlist/issues"
+private const val WIKI_URL = "https://github.com/Vulkan1125/flowlist/wiki"
 
 enum class SettingsSection(val label: String, val icon: ImageVector) {
     Appearance("Appearance", Icons.Outlined.Palette),
@@ -158,6 +162,7 @@ enum class SettingsSection(val label: String, val icon: ImageVector) {
     Calendar("Calendar", Icons.Rounded.CalendarMonth),
     Connection("Connection", Icons.Rounded.PhoneAndroid),
     Privacy("Privacy", Icons.Outlined.Lock),
+    Support("Support", Icons.Rounded.Favorite),
     About("About", Icons.Outlined.Info),
 }
 
@@ -337,6 +342,7 @@ fun SettingsScreen(
                             onPreferencesChange(preferences.copy(hideLockedItems = hidden))
                         },
                     )
+                    SettingsSection.Support -> SupportSettings()
                     SettingsSection.About -> AboutSettings(state)
                 }
             }
@@ -494,6 +500,7 @@ private fun summary(
             else -> "Unlocked"
         }
     } ?: "No locked items"
+    SettingsSection.Support -> "Sponsor Flowlist on GitHub"
     SettingsSection.About -> "Version ${dev.flowlist.android.BuildConfig.VERSION_NAME}"
 }
 
@@ -2594,6 +2601,62 @@ private fun ConnectionSettings(
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(lastSync(state), style = MaterialTheme.typography.labelSmall, color = colors.faint)
+    }
+}
+
+@Composable
+private fun SupportSettings() {
+    val colors = flow
+    val context = LocalContext.current
+    SettingsCard("Support Flowlist") {
+        Text(
+            text = "Flowlist is free and open source.",
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.ink,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "If it saves you time, you can support ongoing development through GitHub Sponsors.",
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.faint,
+            lineHeight = 18.sp,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Button(
+            onClick = {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SPONSORS_URL)))
+            },
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colors.accent,
+                contentColor = colors.onAccent,
+            ),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Favorite,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Sponsor on GitHub")
+        }
+    }
+    Spacer(modifier = Modifier.height(14.dp))
+    SettingsCard("Get help") {
+        Text(
+            text = "Questions, bug reports and feature requests are welcome on GitHub.",
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.faint,
+            lineHeight = 18.sp,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick = {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ISSUES_URL)))
+            }) { Text("Report an issue", color = colors.accent) }
+            TextButton(onClick = {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(WIKI_URL)))
+            }) { Text("Wiki", color = colors.accent) }
+        }
     }
 }
 

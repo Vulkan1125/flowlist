@@ -55,6 +55,9 @@
 
 ### Android
 
+- **Support tile in Settings.** Settings now has a **Support** tile beside
+  Privacy and About. It opens a Support Flowlist card with a **Sponsor on
+  GitHub** button, plus a Get help card linking GitHub issues and the wiki.
 - **Vault setup and biometrics.** Settings → Privacy can set up the vault before
   locking any item, fingerprint/face can unlock it through Android Keystore, the
   unlocked session stays open while the app is in the foreground and locks when

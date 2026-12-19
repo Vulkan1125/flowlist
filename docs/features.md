@@ -502,6 +502,9 @@ working domain and GUI. This page tracks what is implemented and verified.
       across continents; a zoom burst waits for one snapshot, painted views are
       cached, and fast snapshots earn a wider preload margin. No location
       permission is requested; the location stays manual.
+- [x] Android Settings support: a Support tile beside Privacy and About opens
+      a Support Flowlist page with GitHub Sponsors plus a Get help card for
+      reporting issues and opening the wiki.
 - [x] Android Nearby map: the default street map uses MapLibre with keyless
       OpenFreeMap tiles (© OpenStreetMap · OpenFreeMap; light style or the
       OpenFreeMap dark style matching the app appearance) and no Google Maps
