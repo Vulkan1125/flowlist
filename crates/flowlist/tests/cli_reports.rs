@@ -366,3 +366,223 @@ fn history_buckets_events_by_local_calendar_day() {
         .collect();
     assert_eq!(opens, vec![0, 2, 1, 2, 0]);
 }
+
+#[test]
+fn saved_reports_crud_run_and_survive_export() {
+    let (_dir, root) = library();
+    seed(&root);
+
+    let summary = json(
+        &root,
+        &[
+            "report",
+            "add",
+            "Open today",
+            "--kind",
+            "summary",
+            "--by",
+            "project",
+            "--filter",
+            "+TODAY",
+            "--description",
+            "Only today's work",
+            "--json",
+        ],
+    );
+    let summary_id = summary["id"].as_str().unwrap().to_string();
+    assert_eq!(summary["kind"]["type"], "summary");
+    assert_eq!(summary["kind"]["by"], "project");
+
+    let list = json(
+        &root,
+        &[
+            "report",
+            "add",
+            "Today list",
+            "--kind",
+            "list",
+            "--filter",
+            "+TODAY",
+            "--group",
+            "none",
+            "--sort",
+            "priority",
+            "--columns",
+            "task,project,due,priority",
+            "--json",
+        ],
+    );
+    assert_eq!(list["kind"]["type"], "list");
+    assert_eq!(list["kind"]["columns"][0], "task");
+    let list_id = list["id"].as_str().unwrap().to_string();
+
+    json(
+        &root,
+        &[
+            "report",
+            "add",
+            "Weekly activity",
+            "--kind",
+            "history",
+            "--by",
+            "week",
+            "--periods",
+            "4",
+            "--json",
+        ],
+    );
+    json(
+        &root,
+        &[
+            "report",
+            "add",
+            "Daily remaining",
+            "--kind",
+            "burndown",
+            "--by",
+            "day",
+            "--periods",
+            "3",
+            "--json",
+        ],
+    );
+
+    // Saved definitions are listed by name and can be run by name or id.
+    let listed = json(&root, &["report", "list", "--json"]);
+    let names: Vec<&str> = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|report| report["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        vec![
+            "Daily remaining",
+            "Open today",
+            "Today list",
+            "Weekly activity"
+        ]
+    );
+
+    let ran_summary = json(&root, &["report", "run", "Open today", "--format", "json"]);
+    assert_eq!(ran_summary["by"], "project");
+    let rows = ran_summary["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|row| row["open"] == 1));
+
+    let short_id = &summary_id[summary_id.len() - 8..];
+    let ran_by_id = json(&root, &["report", "run", short_id, "--format", "json"]);
+    assert_eq!(ran_by_id["rows"], ran_summary["rows"]);
+
+    let ran_list = json(
+        &root,
+        &[
+            "report",
+            "run",
+            "Today list",
+            "--format",
+            "json",
+            "--limit",
+            "1",
+        ],
+    );
+    assert_eq!(ran_list["columns"][0], "task");
+    assert_eq!(ran_list["count"], 1);
+
+    let ran_history = json(
+        &root,
+        &["report", "run", "Weekly activity", "--format", "json"],
+    );
+    assert_eq!(ran_history["by"], "week");
+    assert_eq!(ran_history["periods"], 4);
+    assert_eq!(ran_history["points"].as_array().unwrap().len(), 4);
+
+    let burndown_csv = stdout(&ok(
+        &root,
+        &["report", "run", "Daily remaining", "--format", "csv"],
+    ));
+    assert!(
+        burndown_csv.starts_with("start,end,open,created,completed,"),
+        "{burndown_csv}"
+    );
+    assert_eq!(burndown_csv.lines().count(), 4);
+
+    // Editing keeps untouched fields; filters and kind fields can be replaced.
+    let edited = json(
+        &root,
+        &[
+            "report",
+            "edit",
+            &list_id,
+            "--name",
+            "Overdue list",
+            "--filter",
+            "+OVERDUE",
+            "--show-completed",
+            "--description",
+            "Late work",
+            "--json",
+        ],
+    );
+    assert_eq!(edited["name"], "Overdue list");
+    assert_eq!(edited["description"], "Late work");
+    assert_eq!(edited["kind"]["show_completed"], true);
+    assert_eq!(edited["kind"]["group_by"], "none");
+    assert_eq!(edited["kind"]["columns"][0], "task");
+    let ran_overdue = json(
+        &root,
+        &["report", "run", "Overdue list", "--format", "json"],
+    );
+    assert_eq!(ran_overdue["count"], 1);
+
+    // Names are unique regardless of case.
+    let duplicate = run(&root, &["report", "add", "open today"]);
+    assert!(!duplicate.status.success());
+
+    // Removing a report forgets it and running it again fails.
+    let removed = json(&root, &["report", "remove", "Weekly activity", "--json"]);
+    assert_eq!(removed["name"], "Weekly activity");
+    assert!(
+        !run(&root, &["report", "run", "Weekly activity"])
+            .status
+            .success()
+    );
+    assert_eq!(
+        json(&root, &["report", "list", "--json"])
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+
+    // Reports travel with the library through export and import.
+    let exported = root.parent().unwrap().join("export.json");
+    ok(
+        &root,
+        &[
+            "export",
+            "--format",
+            "json",
+            "-o",
+            exported.to_str().unwrap(),
+        ],
+    );
+    let (_other_dir, other) = library();
+    ok(
+        &other,
+        &[
+            "import",
+            exported.to_str().unwrap(),
+            "--format",
+            "json",
+            "-q",
+        ],
+    );
+    let reimported = json(&other, &["report", "list", "--json"]);
+    assert_eq!(
+        reimported.as_array().unwrap().len(),
+        3,
+        "reports should round-trip through JSON export/import"
+    );
+}

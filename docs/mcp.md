@@ -157,6 +157,8 @@ unchecked.
 | `create_perspective` | create a saved view from a JSON filter tree |
 | `update_perspective` | rename, filter, regroup, sort, pin or change its icon |
 | `delete_perspective` | delete a saved view |
+| `list_reports` | saved report definitions (summary, list, history or burndown) |
+| `run_report` | run a saved report by name or id; returns summary rows, history/burndown points or grouped list tasks (`limit` truncates rows) |
 | `get_settings` | read library-wide settings |
 | `update_settings` | change review, Nearby map provider/radius, trash, Forecast, notification, archive and column-alignment defaults |
 

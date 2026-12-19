@@ -237,6 +237,8 @@ impl Server {
             "rename_folder" => self.tool_rename_folder(args),
             "move_folder" => self.tool_move_folder(args),
             "delete_folder" => self.tool_delete_folder(args),
+            "list_reports" => self.tool_list_reports(args),
+            "run_report" => self.tool_run_report(args),
             "list_perspectives" => self.tool_list_perspectives(args),
             "create_perspective" => self.tool_create_perspective(args),
             "update_perspective" => self.tool_update_perspective(args),
@@ -1482,6 +1484,116 @@ impl Server {
 
     // --------------------------------------------------------- perspectives
 
+    fn tool_list_reports(&mut self, _args: &Value) -> Result<Value> {
+        self.store.refresh()?;
+        let db = self.store.db();
+        let mut reports: Vec<&flowlist_core::model::ReportDef> = db.reports.values().collect();
+        reports.sort_by(|left, right| {
+            left.name
+                .to_lowercase()
+                .cmp(&right.name.to_lowercase())
+                .then_with(|| left.name.cmp(&right.name))
+        });
+        let values: Vec<Value> = reports
+            .iter()
+            .map(|report| serde_json::to_value(report).unwrap_or(Value::Null))
+            .collect();
+        Ok(json!({"reports": values}))
+    }
+
+    fn tool_run_report(&mut self, args: &Value) -> Result<Value> {
+        use flowlist_core::model::ReportKind;
+        self.store.refresh()?;
+        let id = self
+            .store
+            .db()
+            .resolve_report(&require_string(args, "name")?)?;
+        let report = self.store.db().reports[&id].clone();
+        let at = now();
+        let db = self.store.db();
+        match &report.kind {
+            ReportKind::Summary { by } => {
+                let rows = query::report::summary(db, at, *by, &report.filter, None);
+                let values: Vec<Value> = rows
+                    .iter()
+                    .map(|row| {
+                        json!({
+                            "name": row.name,
+                            "open": row.open,
+                            "overdue": row.overdue,
+                            "due_today": row.due_today,
+                            "completed": row.completed,
+                            "avg_urgency": row.avg_urgency,
+                        })
+                    })
+                    .collect();
+                Ok(json!({
+                    "kind": "summary",
+                    "name": report.name,
+                    "by": by.slug(),
+                    "rows": values,
+                }))
+            }
+            ReportKind::History { by, periods } | ReportKind::Burndown { by, periods } => {
+                let burndown = matches!(report.kind, ReportKind::Burndown { .. });
+                let points = query::report::history(db, self.store.ledger(), at, *by, *periods);
+                let values: Vec<Value> = points
+                    .iter()
+                    .map(|point| {
+                        json!({
+                            "start": point.start.to_string(),
+                            "end": point.end.to_string(),
+                            "created": point.created,
+                            "completed": point.completed,
+                            "reopened": point.reopened,
+                            "trashed": point.trashed,
+                            "restored": point.restored,
+                            "deleted": point.deleted,
+                            "open": point.open,
+                        })
+                    })
+                    .collect();
+                Ok(json!({
+                    "kind": if burndown { "burndown" } else { "history" },
+                    "name": report.name,
+                    "by": by.slug(),
+                    "points": values,
+                }))
+            }
+            ReportKind::List {
+                group_by,
+                sort,
+                show_completed,
+                columns,
+            } => {
+                let mut groups =
+                    query::run(db, &report.filter, *sort, *group_by, *show_completed, at);
+                if let Some(limit) = args.get("limit").and_then(Value::as_u64) {
+                    let mut remaining = limit as usize;
+                    groups = groups
+                        .into_iter()
+                        .filter_map(|mut group| {
+                            if remaining == 0 {
+                                return None;
+                            }
+                            group.rows.truncate(remaining);
+                            remaining -= group.rows.len();
+                            (!group.rows.is_empty()).then_some(group)
+                        })
+                        .collect();
+                }
+                let value = render::groups_value(db, &groups);
+                Ok(json!({
+                    "kind": "list",
+                    "name": report.name,
+                    "columns": columns,
+                    "groups": value["groups"],
+                    "count": value["count"],
+                }))
+            }
+        }
+    }
+
     fn tool_list_perspectives(&mut self, _args: &Value) -> Result<Value> {
         self.store.refresh()?;
         let db = self.store.db();
@@ -2404,6 +2516,22 @@ fn tool_definitions() -> Vec<Value> {
             schema(json!({"id": s("Folder id, prefix or path")}), &["id"]),
         ),
         tool(
+            "list_reports",
+            "List saved report definitions (summary, list, history or burndown).",
+            schema(json!({}), &[]),
+        ),
+        tool(
+            "run_report",
+            "Run a saved report by name or id. Summary reports return rows; history/burndown return time-series points with open counts; list reports return grouped tasks.",
+            schema(
+                json!({
+                    "name": s("Saved report name or id"),
+                    "limit": n("Optional row limit for list reports"),
+                }),
+                &["name"],
+            ),
+        ),
+        tool(
             "list_perspectives",
             "List custom saved perspectives with their filter, grouping, sort and presentation.",
             schema(json!({}), &[]),
@@ -3194,6 +3322,109 @@ mod tests {
         assert_eq!(folder["projects"].as_array().unwrap().len(), 2);
         assert!(!server.store.db().projects[&beta_key].is_archived());
     }
+    #[test]
+    fn report_tools_list_and_run_saved_reports() {
+        let (_dir, mut server) = server();
+        server
+            .tool_add_task(&json!({"title": "Open item", "due": "today"}))
+            .unwrap();
+        let done = server
+            .tool_add_task(&json!({"title": "Done item"}))
+            .unwrap();
+        let done_id = done["id"].as_str().unwrap().to_string();
+        let done_id = server.store.db().resolve_task(&done_id).unwrap();
+        server
+            .store
+            .execute(CoreCommand::CompleteTasks {
+                ids: vec![done_id],
+                completed: true,
+            })
+            .unwrap();
+
+        let summary = flowlist_core::model::ReportDef {
+            id: flowlist_core::ids::ReportId::new(),
+            name: "Open by project".to_string(),
+            description: "Open work".to_string(),
+            kind: flowlist_core::model::ReportKind::Summary {
+                by: flowlist_core::model::SummaryBy::Project,
+            },
+            filter: flowlist_core::model::FilterNode::All(Vec::new()),
+        };
+        let summary_id = summary.id.to_string();
+        server
+            .store
+            .execute(CoreCommand::SaveReport { report: summary })
+            .unwrap();
+        let list = flowlist_core::model::ReportDef {
+            id: flowlist_core::ids::ReportId::new(),
+            name: "Open list".to_string(),
+            description: String::new(),
+            kind: flowlist_core::model::ReportKind::List {
+                group_by: flowlist_core::model::GroupBy::None,
+                sort: flowlist_core::model::SortBy::Priority,
+                show_completed: false,
+                columns: vec!["task".to_string(), "due".to_string()],
+            },
+            filter: flowlist_core::model::FilterNode::All(Vec::new()),
+        };
+        server
+            .store
+            .execute(CoreCommand::SaveReport { report: list })
+            .unwrap();
+        let history = flowlist_core::model::ReportDef {
+            id: flowlist_core::ids::ReportId::new(),
+            name: "Weekly activity".to_string(),
+            description: String::new(),
+            kind: flowlist_core::model::ReportKind::History {
+                by: flowlist_core::model::ReportPeriod::Week,
+                periods: 2,
+            },
+            filter: flowlist_core::model::FilterNode::All(Vec::new()),
+        };
+        server
+            .store
+            .execute(CoreCommand::SaveReport { report: history })
+            .unwrap();
+
+        let listed = server.tool_list_reports(&json!({})).unwrap();
+        let reports = listed["reports"].as_array().unwrap();
+        assert_eq!(reports.len(), 3);
+        assert_eq!(reports[0]["name"], "Open by project");
+        assert_eq!(reports[0]["id"], summary_id);
+
+        let ran_summary = server
+            .tool_run_report(&json!({"name": "Open by project"}))
+            .unwrap();
+        assert_eq!(ran_summary["kind"], "summary");
+        assert_eq!(ran_summary["by"], "project");
+        let rows = ran_summary["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["name"], "Inbox");
+        assert_eq!(rows[0]["open"], 1);
+        assert_eq!(rows[0]["completed"], 1);
+
+        let ran_list = server
+            .tool_run_report(&json!({"name": "Open list", "limit": 1}))
+            .unwrap();
+        assert_eq!(ran_list["kind"], "list");
+        assert_eq!(ran_list["columns"][1], "due");
+        assert_eq!(ran_list["count"], 1);
+        assert_eq!(ran_list["groups"][0]["tasks"][0]["title"], "Open item");
+
+        let ran_history = server
+            .tool_run_report(&json!({"name": "Weekly activity"}))
+            .unwrap();
+        assert_eq!(ran_history["kind"], "history");
+        assert_eq!(ran_history["by"], "week");
+        assert_eq!(ran_history["points"].as_array().unwrap().len(), 2);
+
+        assert!(
+            server
+                .tool_run_report(&json!({"name": "No such report"}))
+                .is_err()
+        );
+    }
+
     #[test]
     fn perspective_tools_round_trip() {
         let (_dir, mut server) = server();

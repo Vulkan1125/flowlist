@@ -298,6 +298,24 @@ deleted and end-of-bucket open counts; `burndown` prints the open count with a
 text bar. Defaults: 14 days, 8 weeks, 6 months or 3 years. `--json` returns
 `points` with `start`, `end`, and those counts; `--format csv` writes the same.
 
+### `report`
+
+```sh
+flowlist report add <NAME> [--kind summary|list|history|burndown] [--by ...] [--periods N] [--filter EXPR] [--group GROUP] [--sort SORT] [--columns LIST] [--show-completed] [--description TEXT]
+flowlist report edit <REPORT> [same fields] [--hide-completed]
+flowlist report list
+flowlist report remove <REPORT>
+flowlist report run <REPORT> [--format text|table|tsv|csv|json] [--limit N]
+```
+
+Save named read-only reports with the library so the CLI, GUI **REPORTS**
+section and MCP see the same definitions. Kinds are `summary` (group by
+project, folder or tag), `list` (filter, sort, grouping, columns and
+completed), `history` and `burndown` (day/week/month/year buckets). Reports are
+unique by name (ignoring case) and can be run by name or short id. Definitions
+travel in `data.json` and JSON exports; `report list --json` returns them as an
+array.
+
 ### `show`
 
 ```sh

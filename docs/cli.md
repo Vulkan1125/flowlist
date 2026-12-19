@@ -289,6 +289,35 @@ fields. Libraries created before the ledger fall back to bootstrapping events
 from each task's existing created/completed/trashed timestamps until the next
 mutation saves the ledger.
 
+### `report`
+
+```sh
+flowlist report add <NAME> [--kind summary|list|history|burndown]
+                    [--by project|folder|tag|day|week|month|year]
+                    [--periods N] [--filter EXPR] [--group GROUP] [--sort SORT]
+                    [--columns LIST] [--show-completed] [--description TEXT]
+flowlist report edit <REPORT> [same fields] [--hide-completed]
+flowlist report list
+flowlist report remove <REPORT>
+flowlist report run <REPORT> [--format text|table|tsv|csv|json] [--limit N]
+```
+
+Saved reports are read-only definitions stored with the library in `data.json`
+(so they travel with JSON export/import and backups), just like saved
+perspectives. The default kind is `summary` grouped by project. `--by` chooses
+the grouping for a summary (`project`, `folder`, `tag`) or the bucket period
+for history/burndown (`day`, `week`, `month`, `year`); `--periods` defaults by
+period (14 days, 8 weeks, 6 months, 3 years). `--group`, `--sort`, `--columns`
+and `--show-completed` configure list reports; `--filter` accepts the same
+filter expression as `list` and applies to summary and list reports. `edit` keeps fields it does not receive and
+changes kind while preserving compatible settings. Names are unique ignoring
+case and reports resolve by name, short id or id prefix. `add`/`edit`/`list`/
+`remove --json` emit the definition(s); `run --format json` emits the same
+stable shapes as `summary`/`history`/`burndown`, and for list reports adds
+`kind`, `name` and `columns` to `groups`/`count`. Running a saved report is
+also available in the GUI **REPORTS** section and over MCP with
+`list_reports` and `run_report`.
+
 ### `next`, `ready` and `timesheet`
 
 ```sh

@@ -48,6 +48,9 @@ pub struct Db {
     pub tags: TagMap,
     #[serde(default)]
     pub perspectives: PerspectiveMap,
+    /// Named read-only report definitions, saved with the library.
+    #[serde(default)]
+    pub reports: std::collections::BTreeMap<crate::ids::ReportId, crate::model::ReportDef>,
     /// Projects and folders at the top level of the library.
     #[serde(default)]
     pub root: Vec<ContainerId>,
@@ -133,6 +136,7 @@ impl Db {
             folders: BTreeMap::new(),
             tags: BTreeMap::new(),
             perspectives: BTreeMap::new(),
+            reports: BTreeMap::new(),
             root: Vec::new(),
             tag_roots: Vec::new(),
             inbox_order: Vec::new(),
@@ -277,6 +281,32 @@ impl Db {
             self.perspectives.keys().map(|id| id.as_str()),
         )
         .map(PerspectiveId::from)
+    }
+
+    /// Resolve a saved report by id/prefix or by case-insensitive name.
+    pub fn resolve_report(&self, spec: &str) -> Result<crate::ids::ReportId> {
+        if let Ok(id) = Self::resolve_ids(
+            spec,
+            crate::ids::ReportId::label(),
+            self.reports.keys().map(|id| id.as_str()),
+        ) {
+            return Ok(crate::ids::ReportId::from(id));
+        }
+        let needle = spec.trim().to_lowercase();
+        let matches: Vec<crate::ids::ReportId> = self
+            .reports
+            .values()
+            .filter(|report| report.name.to_lowercase() == needle)
+            .map(|report| report.id.clone())
+            .collect();
+        match matches.len() {
+            0 => Err(Error::not_found("report", spec.to_string())),
+            1 => Ok(matches.into_iter().next().unwrap()),
+            count => Err(Error::Ambiguous {
+                prefix: spec.to_string(),
+                matches: count,
+            }),
+        }
     }
 
     pub fn resolve_container(&self, prefix: &str) -> Result<ContainerId> {

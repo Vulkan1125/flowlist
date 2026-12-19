@@ -9,13 +9,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::db::{ContainerPosition, DateConflict, Db, OrderKey, Position};
 use crate::error::{Error, Result};
 use crate::ids::{
-    AnnotationId, ChecklistId, ContainerId, FolderId, HeadingId, PerspectiveId, ProjectId, TagId,
-    TaskId,
+    AnnotationId, ChecklistId, ContainerId, FolderId, HeadingId, PerspectiveId, ProjectId,
+    ReportId, TagId, TaskId,
 };
 use crate::model::{
     Annotation, ChecklistItem, DefaultNotification, Folder, Geo, IconSpec, Perspective, Priority,
-    Project, ProjectHeading, ProjectKind, ProjectStatus, RepeatEnd, RepeatMode, RepeatRule, Tag,
-    TagStatus, Task, TaskAlert, UdaDef, UdaType, increment_repeat_title, uda::normalize_uda_name,
+    Project, ProjectHeading, ProjectKind, ProjectStatus, RepeatEnd, RepeatMode, RepeatRule,
+    ReportDef, Tag, TagStatus, Task, TaskAlert, UdaDef, UdaType, increment_repeat_title,
+    uda::normalize_uda_name,
 };
 use crate::time::{Stamp, local_date, now};
 
@@ -630,6 +631,13 @@ pub enum Command {
     DeletePerspective {
         id: PerspectiveId,
     },
+    /// Create or replace a named report definition.
+    SaveReport {
+        report: ReportDef,
+    },
+    DeleteReport {
+        id: ReportId,
+    },
     /// Append a timestamped annotation to each task.
     AnnotateTasks {
         ids: Vec<TaskId>,
@@ -1167,6 +1175,11 @@ impl Command {
                 if *prepend { "Prepend to" } else { "Append to" },
                 task_count(ids.len())
             ),
+            Command::SaveReport { report } => format!("Save report “{}”", report.name),
+            Command::DeleteReport { id } => db
+                .and_then(|db| db.reports.get(id))
+                .map(|report| format!("Delete report “{}”", report.name))
+                .unwrap_or_else(|| "Delete report".to_string()),
             Command::DefineUda { definition } => {
                 format!("Define UDA “{}”", definition.name)
             }
@@ -3113,6 +3126,37 @@ impl Command {
                     task_count(changed)
                 ));
                 db.touch();
+            }
+            Command::SaveReport { report } => {
+                let name = report.name.trim().to_string();
+                if name.is_empty() {
+                    return Err(Error::invalid("report name cannot be empty"));
+                }
+                if db
+                    .reports
+                    .values()
+                    .any(|other| other.id != report.id && other.name.eq_ignore_ascii_case(&name))
+                {
+                    return Err(Error::invalid(format!(
+                        "a report named “{name}” already exists"
+                    )));
+                }
+                let mut report = report;
+                report.name = name;
+                let id = report.id.clone();
+                let label = report.name.clone();
+                db.reports.insert(id.clone(), report);
+                db.touch();
+                outcome.affected.push(id.to_string());
+                outcome.message = Some(format!("Saved report “{label}”"));
+            }
+            Command::DeleteReport { id } => {
+                let Some(report) = db.reports.remove(&id) else {
+                    return Err(Error::invalid("report not found"));
+                };
+                db.touch();
+                outcome.affected.push(id.to_string());
+                outcome.message = Some(format!("Deleted report “{}”", report.name));
             }
             Command::DefineUda { definition } => {
                 let definition = normalize_uda_def(definition, at)?;

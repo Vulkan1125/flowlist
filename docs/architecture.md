@@ -124,6 +124,11 @@ without a daemon.
 - `query/sort.rs` supports manual order, due, defer, name, flag, estimate,
   created and completed.
 - `query/regroup` powers ad-hoc grouping in the GUI (`--group` in the CLI).
+- `query/report.rs` evaluates read-only summary reports (project/folder/tag open,
+  overdue, due-today, completed-in-window and average urgency counts) and
+  replays the task lifecycle ledger into history/burndown buckets. Saved
+  `ReportDef` definitions live in `Db::reports` and are shared by CLI, GUI and
+  MCP; `Command::SaveReport` / `DeleteReport` are ordinary undoable commands.
 
 Filters are hand-written serde types so the JSON shape stays stable across
 versions and can be authored from the CLI or MCP.

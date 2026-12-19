@@ -188,6 +188,8 @@ per-command file (add the printed script to $PROFILE).")]
     History(PeriodReportArgs),
     /// Remaining open tasks at the end of each day, week, month or year.
     Burndown(PeriodReportArgs),
+    /// Save and run named reports.
+    Report(ReportArgs),
     /// Read or change library-wide settings.
     Settings(SettingsArgs),
     /// Export the library as JSON or TaskPaper.
@@ -359,6 +361,106 @@ pub struct StatsArgs {
     /// Use # instead of block characters.
     #[arg(long)]
     pub ascii: bool,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct ReportArgs {
+    #[command(subcommand)]
+    pub command: ReportCommand,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum ReportCommand {
+    /// Save a named report definition.
+    Add(ReportAddArgs),
+    /// Change a saved report.
+    Edit(ReportEditArgs),
+    /// List saved reports.
+    #[command(alias = "ls")]
+    List,
+    /// Delete a saved report.
+    Remove(ReportRemoveArgs),
+    /// Run a saved report.
+    #[command(alias = "show")]
+    Run(ReportRunArgs),
+}
+
+#[derive(Args, Debug, Clone, Default)]
+pub struct ReportAddArgs {
+    #[arg(value_name = "NAME")]
+    pub name: String,
+    /// summary | list | history | burndown.
+    #[arg(long, default_value = "summary")]
+    pub kind: String,
+    /// For summary: project|folder|tag. For history/burndown: day|week|month|year.
+    #[arg(long)]
+    pub by: Option<String>,
+    /// Buckets for history/burndown (defaults by period).
+    #[arg(long)]
+    pub periods: Option<usize>,
+    /// Filter expression applied by summary/list reports.
+    #[arg(long, value_name = "EXPR", allow_hyphen_values = true)]
+    pub filter: Option<String>,
+    /// Grouping for a list report.
+    #[arg(long)]
+    pub group: Option<String>,
+    /// Sort order for a list report.
+    #[arg(long)]
+    pub sort: Option<String>,
+    /// Columns for a list report, e.g. task,due,priority.
+    #[arg(long)]
+    pub columns: Option<String>,
+    /// Include completed tasks in a list report.
+    #[arg(long)]
+    pub show_completed: bool,
+    #[arg(long)]
+    pub description: Option<String>,
+}
+
+#[derive(Args, Debug, Clone, Default)]
+pub struct ReportEditArgs {
+    #[arg(value_name = "REPORT")]
+    pub report: String,
+    #[arg(long)]
+    pub name: Option<String>,
+    #[arg(long)]
+    pub description: Option<String>,
+    #[arg(long)]
+    pub kind: Option<String>,
+    #[arg(long)]
+    pub by: Option<String>,
+    #[arg(long)]
+    pub periods: Option<usize>,
+    #[arg(long, value_name = "EXPR", allow_hyphen_values = true)]
+    pub filter: Option<String>,
+    #[arg(long)]
+    pub group: Option<String>,
+    #[arg(long)]
+    pub sort: Option<String>,
+    #[arg(long)]
+    pub columns: Option<String>,
+    #[arg(long)]
+    pub show_completed: bool,
+    #[arg(long)]
+    pub hide_completed: bool,
+}
+
+#[derive(Args, Debug, Clone, Default)]
+pub struct ReportRemoveArgs {
+    #[arg(value_name = "REPORT")]
+    pub report: String,
+}
+
+#[derive(Args, Debug, Clone, Default)]
+pub struct ReportRunArgs {
+    #[arg(value_name = "REPORT")]
+    pub report: String,
+    /// Output shape: text | table | csv | json.
+    #[arg(long)]
+    pub format: Option<String>,
+    /// Maximum rows for a list report.
+    #[arg(long)]
+    pub limit: Option<usize>,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -1573,6 +1675,7 @@ fn try_run() -> Result<()> {
         CliCommand::Summary(args) => cmd_summary(&cli, args, &paint),
         CliCommand::History(args) => cmd_period_report(&cli, args, false, &paint),
         CliCommand::Burndown(args) => cmd_period_report(&cli, args, true, &paint),
+        CliCommand::Report(args) => cmd_report(&cli, args, &paint),
         CliCommand::Settings(args) => cmd_settings(&cli, args, &paint),
         CliCommand::Export(args) => cmd_export(&cli, args),
         CliCommand::Import(args) => cmd_import(&cli, args, &paint),
@@ -3061,6 +3164,23 @@ impl TableColumn {
             TableColumn::Flag => "FLAG".to_string(),
             TableColumn::Urgency => "URG".to_string(),
             TableColumn::Uda(name) => name.to_uppercase(),
+        }
+    }
+
+    fn slug(&self) -> String {
+        match self {
+            TableColumn::Id => "id".to_string(),
+            TableColumn::Task => "task".to_string(),
+            TableColumn::Project => "project".to_string(),
+            TableColumn::Tags => "tags".to_string(),
+            TableColumn::Due => "due".to_string(),
+            TableColumn::Defer => "defer".to_string(),
+            TableColumn::Planned => "planned".to_string(),
+            TableColumn::Estimate => "estimate".to_string(),
+            TableColumn::Priority => "priority".to_string(),
+            TableColumn::Flag => "flag".to_string(),
+            TableColumn::Urgency => "urgency".to_string(),
+            TableColumn::Uda(name) => format!("uda:{name}"),
         }
     }
 
@@ -6340,28 +6460,15 @@ fn period_label(
     }
 }
 
-fn cmd_period_report(
+fn print_period_points(
     cli: &Cli,
-    args: PeriodReportArgs,
-    burndown: bool,
     paint: &Paint,
+    period: query::report::ReportPeriod,
+    periods: usize,
+    burndown: bool,
+    points: &[query::report::HistoryPoint],
+    format: &str,
 ) -> Result<()> {
-    let mut store = open_store(cli)?;
-    store.refresh()?;
-    let at = now();
-    let period = query::report::ReportPeriod::from_slug(&args.by)
-        .ok_or_else(|| anyhow!("--by must be day, week, month or year"))?;
-    let periods = args
-        .periods
-        .unwrap_or_else(|| period.default_periods())
-        .clamp(1, 520);
-    let points = query::report::history(store.db(), store.ledger(), at, period, periods);
-    let format = args
-        .format
-        .as_deref()
-        .unwrap_or("text")
-        .trim()
-        .to_ascii_lowercase();
     if cli.json || format == "json" {
         let values: Vec<serde_json::Value> = points
             .iter()
@@ -6383,20 +6490,20 @@ fn cmd_period_report(
             "{}",
             serde_json::to_string_pretty(&json!({
                 "by": period.slug(),
-                "periods": points.len(),
+                "periods": periods,
                 "points": values,
             }))?
         );
         return Ok(());
     }
-    match format.as_str() {
+    match format {
         "csv" => {
             if burndown {
                 println!("start,end,open,created,completed,reopened,trashed,restored,deleted");
             } else {
                 println!("start,end,created,completed,reopened,trashed,restored,deleted,open");
             }
-            for point in &points {
+            for point in points {
                 if burndown {
                     println!(
                         "{},{},{},{},{},{},{},{},{}",
@@ -6464,21 +6571,18 @@ fn cmd_period_report(
                     );
                 }
             } else {
-                let headers = [
-                    "CREATED", "DONE", "REOPENED", "TRASHED", "RESTORED", "DELETED", "OPEN",
-                ];
                 println!(
                     "{}",
                     paint.bold(&format!(
                         "{:<label_width$}  {:>7}  {:>5}  {:>8}  {:>7}  {:>8}  {:>7}  {:>5}",
                         "PERIOD",
-                        headers[0],
-                        headers[1],
-                        headers[2],
-                        headers[3],
-                        headers[4],
-                        headers[5],
-                        headers[6]
+                        "CREATED",
+                        "DONE",
+                        "REOPENED",
+                        "TRASHED",
+                        "RESTORED",
+                        "DELETED",
+                        "OPEN"
                     ))
                 );
                 for (point, label) in points.iter().zip(labels.iter()) {
@@ -6501,26 +6605,40 @@ fn cmd_period_report(
     Ok(())
 }
 
-fn cmd_summary(cli: &Cli, args: SummaryArgs, paint: &Paint) -> Result<()> {
+fn cmd_period_report(
+    cli: &Cli,
+    args: PeriodReportArgs,
+    burndown: bool,
+    paint: &Paint,
+) -> Result<()> {
     let mut store = open_store(cli)?;
     store.refresh()?;
-    let db = store.db();
     let at = now();
-    let by = query::report::SummaryBy::from_slug(&args.by)
-        .ok_or_else(|| anyhow!("--by must be project, folder or tag"))?;
-    let filter = match &args.filter {
-        Some(expression) => parse_filter_expr(db, expression)?,
-        None => FilterNode::All(Vec::new()),
-    };
-    let rows = query::report::summary(db, at, by, &filter, args.days);
+    let period = query::report::ReportPeriod::from_slug(&args.by)
+        .ok_or_else(|| anyhow!("--by must be day, week, month or year"))?;
+    let periods = args
+        .periods
+        .unwrap_or_else(|| period.default_periods())
+        .clamp(1, 520);
+    let points = query::report::history(store.db(), store.ledger(), at, period, periods);
     let format = args
         .format
         .as_deref()
         .unwrap_or("text")
         .trim()
         .to_ascii_lowercase();
-    let json_output = cli.json || format == "json";
-    if json_output {
+    print_period_points(cli, paint, period, periods, burndown, &points, &format)
+}
+
+fn print_summary_rows(
+    cli: &Cli,
+    paint: &Paint,
+    by: query::report::SummaryBy,
+    days: u32,
+    rows: &[query::report::SummaryRow],
+    format: &str,
+) -> Result<()> {
+    if cli.json || format == "json" {
         let values: Vec<serde_json::Value> = rows
             .iter()
             .map(|row| {
@@ -6538,13 +6656,13 @@ fn cmd_summary(cli: &Cli, args: SummaryArgs, paint: &Paint) -> Result<()> {
             "{}",
             serde_json::to_string_pretty(&json!({
                 "by": by.slug(),
-                "days": args.days.unwrap_or(db.settings.show_completed_days.max(1)),
+                "days": days,
                 "rows": values,
             }))?
         );
         return Ok(());
     }
-    match format.as_str() {
+    match format {
         "text" | "table" => {
             let headers = ["NAME", "OPEN", "OVERDUE", "TODAY", "DONE", "AVG URG"];
             let name_width = rows
@@ -6553,43 +6671,25 @@ fn cmd_summary(cli: &Cli, args: SummaryArgs, paint: &Paint) -> Result<()> {
                 .max()
                 .unwrap_or(0)
                 .max(display_width(headers[0]));
-
+            let heading = format!(
+                "{:<name_width$}  {:>5}  {:>7}  {:>5}  {:>5}  {:>7}",
+                headers[0],
+                headers[1],
+                headers[2],
+                headers[3],
+                headers[4],
+                headers[5],
+                name_width = name_width
+            );
+            println!("{}", paint.bold(&heading));
             if format == "table" {
-                let line = format!(
-                    "{}",
-                    paint.bold(&format!(
-                        "{:<name_width$}  {:>5}  {:>7}  {:>5}  {:>5}  {:>7}",
-                        headers[0],
-                        headers[1],
-                        headers[2],
-                        headers[3],
-                        headers[4],
-                        headers[5],
-                        name_width = name_width
-                    ))
-                );
-                println!("{line}");
                 println!("{}", paint.dim(&"-".repeat(name_width + 39)));
-            } else {
-                println!(
-                    "{}",
-                    paint.bold(&format!(
-                        "{:<name_width$}  {:>5}  {:>7}  {:>5}  {:>5}  {:>7}",
-                        headers[0],
-                        headers[1],
-                        headers[2],
-                        headers[3],
-                        headers[4],
-                        headers[5],
-                        name_width = name_width
-                    ))
-                );
             }
             if rows.is_empty() {
                 println!("{}", paint.dim("No tasks."));
                 return Ok(());
             }
-            for row in &rows {
+            for row in rows {
                 let urgency = row
                     .avg_urgency
                     .map(|value| format!("{value:.2}"))
@@ -6617,7 +6717,7 @@ fn cmd_summary(cli: &Cli, args: SummaryArgs, paint: &Paint) -> Result<()> {
         }
         "csv" => {
             println!("name,open,overdue,due_today,completed,avg_urgency");
-            for row in &rows {
+            for row in rows {
                 let urgency = row
                     .avg_urgency
                     .map(|value| format!("{value:.2}"))
@@ -6633,7 +6733,385 @@ fn cmd_summary(cli: &Cli, args: SummaryArgs, paint: &Paint) -> Result<()> {
                 );
             }
         }
-        other => bail!("unknown summary format: {other} (text, table, csv or json)"),
+        other => bail!("unknown format: {other} (text, table, csv or json)"),
+    }
+    Ok(())
+}
+
+fn cmd_summary(cli: &Cli, args: SummaryArgs, paint: &Paint) -> Result<()> {
+    let mut store = open_store(cli)?;
+    store.refresh()?;
+    let db = store.db();
+    let at = now();
+    let by = query::report::SummaryBy::from_slug(&args.by)
+        .ok_or_else(|| anyhow!("--by must be project, folder or tag"))?;
+    let filter = match &args.filter {
+        Some(expression) => parse_filter_expr(db, expression)?,
+        None => FilterNode::All(Vec::new()),
+    };
+    let rows = query::report::summary(db, at, by, &filter, args.days);
+    let days = args.days.unwrap_or(db.settings.show_completed_days.max(1));
+    let format = args
+        .format
+        .as_deref()
+        .unwrap_or("text")
+        .trim()
+        .to_ascii_lowercase();
+    print_summary_rows(cli, paint, by, days, &rows, &format)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_report_kind(
+    kind: &str,
+    by: Option<&str>,
+    periods: Option<usize>,
+    group: Option<&str>,
+    sort: Option<&str>,
+    columns: Option<&str>,
+    show_completed: bool,
+) -> Result<flowlist_core::model::ReportKind> {
+    use flowlist_core::model::{ReportKind, ReportPeriod, SummaryBy};
+    match kind.trim().to_ascii_lowercase().as_str() {
+        "summary" => {
+            let by = match by {
+                Some(value) => SummaryBy::from_slug(value).ok_or_else(|| {
+                    anyhow!("--by for a summary report must be project, folder or tag")
+                })?,
+                None => SummaryBy::Project,
+            };
+            Ok(ReportKind::Summary { by })
+        }
+        "list" => {
+            let group_by = match group {
+                Some(value) => parse_group(value)?,
+                None => GroupBy::Project,
+            };
+            let sort = match sort {
+                Some(value) => parse_sort(value)?,
+                None => SortBy::Manual,
+            };
+            let column_list: Vec<String> = match columns {
+                Some(spec) => parse_columns(spec)?.iter().map(TableColumn::slug).collect(),
+                None => Vec::new(),
+            };
+            Ok(ReportKind::List {
+                group_by,
+                sort,
+                show_completed,
+                columns: column_list,
+            })
+        }
+        "history" | "burndown" => {
+            let period = match by {
+                Some(value) => ReportPeriod::from_slug(value).ok_or_else(|| {
+                    anyhow!("--by for history/burndown must be day, week, month or year")
+                })?,
+                None => ReportPeriod::Week,
+            };
+            let periods = periods
+                .unwrap_or_else(|| period.default_periods())
+                .clamp(1, 520);
+            if kind.trim().eq_ignore_ascii_case("history") {
+                Ok(ReportKind::History {
+                    by: period,
+                    periods,
+                })
+            } else {
+                Ok(ReportKind::Burndown {
+                    by: period,
+                    periods,
+                })
+            }
+        }
+        other => bail!("unknown report kind: {other} (summary, list, history or burndown)"),
+    }
+}
+
+fn limit_groups(groups: Vec<Group>, limit: Option<usize>) -> Vec<Group> {
+    let Some(limit) = limit else {
+        return groups;
+    };
+    let mut remaining = limit;
+    groups
+        .into_iter()
+        .filter_map(|mut group| {
+            if remaining == 0 {
+                return None;
+            }
+            group.rows.truncate(remaining);
+            remaining -= group.rows.len();
+            (!group.rows.is_empty()).then_some(group)
+        })
+        .collect()
+}
+
+fn cmd_report(cli: &Cli, args: ReportArgs, paint: &Paint) -> Result<()> {
+    use flowlist_core::model::{ReportDef, ReportKind};
+
+    let mut store = open_store(cli)?;
+    match args.command {
+        ReportCommand::Add(args) => {
+            let mut report = ReportDef::new(args.name);
+            report.description = args.description.unwrap_or_default();
+            report.kind = build_report_kind(
+                &args.kind,
+                args.by.as_deref(),
+                args.periods,
+                args.group.as_deref(),
+                args.sort.as_deref(),
+                args.columns.as_deref(),
+                args.show_completed,
+            )?;
+            if let Some(expression) = &args.filter {
+                report.filter = parse_filter_expr(store.db(), expression)?;
+            }
+            let outcome = store.execute(CoreCommand::SaveReport { report })?;
+            let id = store
+                .db()
+                .resolve_report(outcome.affected.first().map(String::as_str).unwrap_or(""))?;
+            let saved = store.db().reports[&id].clone();
+            if cli.json {
+                inform!("{}", serde_json::to_string_pretty(&saved)?);
+            } else {
+                inform!(
+                    "{} {}  {}  {}",
+                    paint.green("Saved report"),
+                    paint.cyan(id.short()),
+                    saved.name,
+                    paint.dim(saved.kind.slug())
+                );
+            }
+        }
+        ReportCommand::Edit(args) => {
+            let id = store.db().resolve_report(&args.report)?;
+            let mut report = store.db().reports[&id].clone();
+            if let Some(name) = args.name {
+                report.name = name;
+            }
+            if let Some(description) = args.description {
+                report.description = description;
+            }
+            let kind_touched = args.kind.is_some()
+                || args.by.is_some()
+                || args.periods.is_some()
+                || args.group.is_some()
+                || args.sort.is_some()
+                || args.columns.is_some()
+                || args.show_completed
+                || args.hide_completed;
+            if kind_touched {
+                let kind_slug = args
+                    .kind
+                    .clone()
+                    .unwrap_or_else(|| report.kind.slug().to_string());
+                let (cur_by, cur_periods, cur_group, cur_sort, cur_columns, cur_show) =
+                    match &report.kind {
+                        ReportKind::Summary { by } => {
+                            (Some(by.slug().to_string()), None, None, None, None, false)
+                        }
+                        ReportKind::List {
+                            group_by,
+                            sort,
+                            show_completed,
+                            columns,
+                        } => (
+                            None,
+                            None,
+                            Some(group_by.slug().to_string()),
+                            Some(sort.slug().to_string()),
+                            Some(columns.join(",")),
+                            *show_completed,
+                        ),
+                        ReportKind::History { by, periods }
+                        | ReportKind::Burndown { by, periods } => (
+                            Some(by.slug().to_string()),
+                            Some(*periods),
+                            None,
+                            None,
+                            None,
+                            false,
+                        ),
+                    };
+                let summary_same = kind_slug.eq_ignore_ascii_case("summary")
+                    && matches!(report.kind, ReportKind::Summary { .. });
+                let period_same = matches!(
+                    kind_slug.to_ascii_lowercase().as_str(),
+                    "history" | "burndown"
+                ) && matches!(
+                    report.kind,
+                    ReportKind::History { .. } | ReportKind::Burndown { .. }
+                );
+                let list_same = kind_slug.eq_ignore_ascii_case("list")
+                    && matches!(report.kind, ReportKind::List { .. });
+                let by = args.by.clone().or_else(|| {
+                    if summary_same || period_same {
+                        cur_by
+                    } else {
+                        None
+                    }
+                });
+                let periods = args
+                    .periods
+                    .or_else(|| if period_same { cur_periods } else { None });
+                let group = args
+                    .group
+                    .clone()
+                    .or_else(|| if list_same { cur_group } else { None });
+                let sort = args
+                    .sort
+                    .clone()
+                    .or_else(|| if list_same { cur_sort } else { None });
+                let columns = args
+                    .columns
+                    .clone()
+                    .or_else(|| if list_same { cur_columns } else { None });
+                let show_completed = if args.hide_completed {
+                    false
+                } else if args.show_completed {
+                    true
+                } else if list_same {
+                    cur_show
+                } else {
+                    false
+                };
+                report.kind = build_report_kind(
+                    &kind_slug,
+                    by.as_deref(),
+                    periods,
+                    group.as_deref(),
+                    sort.as_deref(),
+                    columns.as_deref(),
+                    show_completed,
+                )?;
+            }
+            if let Some(expression) = &args.filter {
+                report.filter = parse_filter_expr(store.db(), expression)?;
+            }
+            store.execute(CoreCommand::SaveReport { report })?;
+            let saved = store.db().reports[&id].clone();
+            if cli.json {
+                inform!("{}", serde_json::to_string_pretty(&saved)?);
+            } else {
+                inform!(
+                    "{} {}  {}  {}",
+                    paint.green("Updated report"),
+                    paint.cyan(id.short()),
+                    saved.name,
+                    paint.dim(saved.kind.slug())
+                );
+            }
+        }
+        ReportCommand::List => {
+            store.refresh()?;
+            let db = store.db();
+            let mut reports: Vec<&ReportDef> = db.reports.values().collect();
+            reports.sort_by(|left, right| {
+                left.name
+                    .to_lowercase()
+                    .cmp(&right.name.to_lowercase())
+                    .then_with(|| left.name.cmp(&right.name))
+            });
+            if cli.json {
+                inform!("{}", serde_json::to_string_pretty(&json!(reports))?);
+            } else if reports.is_empty() {
+                inform!("{}", paint.dim("No saved reports."));
+            } else {
+                for report in reports {
+                    let detail = if report.description.is_empty() {
+                        String::new()
+                    } else {
+                        format!("  {}", paint.dim(&report.description))
+                    };
+                    inform!(
+                        "{}  {}  {}{}",
+                        paint.cyan(report.id.short()),
+                        report.name,
+                        paint.dim(report.kind.slug()),
+                        detail
+                    );
+                }
+            }
+        }
+        ReportCommand::Remove(args) => {
+            let id = store.db().resolve_report(&args.report)?;
+            let name = store.db().reports[&id].name.clone();
+            store.execute(CoreCommand::DeleteReport { id: id.clone() })?;
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &json!({"deleted": id.to_string(), "name": name})
+                    )?
+                );
+            } else {
+                inform!("{} {}", paint.red("Deleted report"), name);
+            }
+        }
+        ReportCommand::Run(args) => {
+            store.refresh()?;
+            let id = store.db().resolve_report(&args.report)?;
+            let report = store.db().reports[&id].clone();
+            let db = store.db();
+            let at = now();
+            let format = args
+                .format
+                .as_deref()
+                .unwrap_or("text")
+                .trim()
+                .to_ascii_lowercase();
+            match &report.kind {
+                ReportKind::Summary { by } => {
+                    let rows = query::report::summary(db, at, *by, &report.filter, None);
+                    let days = db.settings.show_completed_days.max(1);
+                    return print_summary_rows(cli, paint, *by, days, &rows, &format);
+                }
+                ReportKind::History { by, periods } => {
+                    let points = query::report::history(db, store.ledger(), at, *by, *periods);
+                    return print_period_points(cli, paint, *by, *periods, false, &points, &format);
+                }
+                ReportKind::Burndown { by, periods } => {
+                    let points = query::report::history(db, store.ledger(), at, *by, *periods);
+                    return print_period_points(cli, paint, *by, *periods, true, &points, &format);
+                }
+                ReportKind::List {
+                    group_by,
+                    sort,
+                    show_completed,
+                    columns,
+                } => {
+                    let groups =
+                        query::run(db, &report.filter, *sort, *group_by, *show_completed, at);
+                    let groups = limit_groups(groups, args.limit);
+                    let column_spec = if columns.is_empty() {
+                        None
+                    } else {
+                        Some(columns.join(","))
+                    };
+                    let selected_columns = columns_from(column_spec.as_deref())?;
+                    if cli.json || format == "json" {
+                        let mut value = render::groups_value(db, &groups);
+                        if let Some(object) = value.as_object_mut() {
+                            object.insert("kind".into(), json!("list"));
+                            object.insert("name".into(), json!(report.name));
+                            object.insert("columns".into(), json!(columns));
+                        }
+                        inform!("{}", serde_json::to_string_pretty(&value)?);
+                        return Ok(());
+                    }
+                    match format.as_str() {
+                        "table" => print_table(db, &groups, at, paint, &selected_columns),
+                        "tsv" => print_tsv(db, &groups, &selected_columns),
+                        "csv" => print_csv(db, &groups, &selected_columns),
+                        "text" => {
+                            if !print_text_groups(db, &groups, at, paint) {
+                                println!("{}", paint.dim("No tasks."));
+                            }
+                        }
+                        other => bail!("unknown format: {other} (text, table, tsv, csv or json)"),
+                    }
+                }
+            }
+        }
     }
     Ok(())
 }

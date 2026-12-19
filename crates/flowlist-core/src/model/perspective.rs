@@ -115,6 +115,12 @@ pub enum GroupBy {
     Estimate,
 }
 
+impl Default for GroupBy {
+    fn default() -> Self {
+        GroupBy::Project
+    }
+}
+
 impl GroupBy {
     pub fn slug(self) -> &'static str {
         match self {

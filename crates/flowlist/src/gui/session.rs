@@ -6,11 +6,101 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use flowlist_core::db::Db;
-use flowlist_core::ids::{FolderId, PerspectiveId, ProjectId, TagId, TaskId};
-use flowlist_core::model::{BuiltinPerspective, Priority};
+use flowlist_core::ids::{FolderId, PerspectiveId, ProjectId, ReportId, TagId, TaskId};
+use flowlist_core::model::{
+    BuiltinPerspective, FilterNode, Priority, ReportKind, ReportPeriod, SummaryBy,
+};
 
 use super::i18n::Language;
 use super::theme::{Appearance, ThemeKind, parse_hex};
+
+/// A read-only report offered by the app without saving a definition.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BuiltinReport {
+    Summary,
+    History,
+    Burndown,
+}
+
+impl BuiltinReport {
+    pub const ALL: [BuiltinReport; 3] = [
+        BuiltinReport::Summary,
+        BuiltinReport::History,
+        BuiltinReport::Burndown,
+    ];
+
+    pub fn slug(self) -> &'static str {
+        match self {
+            BuiltinReport::Summary => "summary",
+            BuiltinReport::History => "history",
+            BuiltinReport::Burndown => "burndown",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            BuiltinReport::Summary => "Summary",
+            BuiltinReport::History => "History",
+            BuiltinReport::Burndown => "Burndown",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            BuiltinReport::Summary => "Open, overdue and completed tasks by project.",
+            BuiltinReport::History => "Created, completed and open tasks by week.",
+            BuiltinReport::Burndown => "Open tasks left at the end of each week.",
+        }
+    }
+
+    pub fn kind(self) -> ReportKind {
+        match self {
+            BuiltinReport::Summary => ReportKind::Summary {
+                by: SummaryBy::Project,
+            },
+            BuiltinReport::History => ReportKind::History {
+                by: ReportPeriod::Week,
+                periods: 8,
+            },
+            BuiltinReport::Burndown => ReportKind::Burndown {
+                by: ReportPeriod::Week,
+                periods: 8,
+            },
+        }
+    }
+
+    pub fn filter(self) -> FilterNode {
+        FilterNode::All(Vec::new())
+    }
+
+    pub fn from_slug(slug: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|report| report.slug() == slug)
+    }
+}
+
+/// Which report a view is showing: one of the built-ins or a saved definition.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReportRef {
+    Builtin(BuiltinReport),
+    Saved(ReportId),
+}
+
+impl ReportRef {
+    pub fn key(&self) -> String {
+        match self {
+            ReportRef::Builtin(report) => format!("report:builtin:{}", report.slug()),
+            ReportRef::Saved(id) => format!("report:{id}"),
+        }
+    }
+
+    pub fn from_key(db: &Db, key: &str) -> Option<Self> {
+        let rest = key.strip_prefix("report:")?;
+        if let Some(slug) = rest.strip_prefix("builtin:") {
+            return BuiltinReport::from_slug(slug).map(ReportRef::Builtin);
+        }
+        db.resolve_report(rest).ok().map(ReportRef::Saved)
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum View {
@@ -20,6 +110,7 @@ pub enum View {
     Tag(TagId),
     Custom(PerspectiveId),
     Priority(Priority),
+    Report(ReportRef),
 }
 
 impl View {
@@ -31,6 +122,7 @@ impl View {
             View::Tag(id) => format!("tag:{id}"),
             View::Custom(id) => format!("custom:{id}"),
             View::Priority(priority) => format!("priority:{}", priority.slug()),
+            View::Report(report) => report.key(),
         }
     }
 
@@ -45,6 +137,7 @@ impl View {
             "tag" => db.resolve_tag(id).ok().map(View::Tag),
             "custom" => db.resolve_perspective(id).ok().map(View::Custom),
             "priority" => Priority::from_slug(id).map(View::Priority),
+            "report" => ReportRef::from_key(db, key).map(View::Report),
             _ => None,
         }
     }
@@ -73,6 +166,12 @@ impl View {
                 .map(|perspective| perspective.name.clone())
                 .unwrap_or_else(|| "Perspective".to_string()),
             View::Priority(priority) => format!("{} priority", priority.label()),
+            View::Report(ReportRef::Builtin(report)) => report.label().to_string(),
+            View::Report(ReportRef::Saved(id)) => db
+                .reports
+                .get(id)
+                .map(|report| report.name.clone())
+                .unwrap_or_else(|| "Report".to_string()),
         }
     }
 
@@ -97,6 +196,7 @@ impl View {
             View::Tag(_) => "",
             View::Custom(_) => "",
             View::Priority(_) => "",
+            View::Report(_) => "",
         }
     }
 
@@ -111,7 +211,7 @@ impl View {
                     | BuiltinPerspective::Review
                     | BuiltinPerspective::Nearby
             )
-        )
+        ) && !matches!(self, View::Report(_))
     }
 
     pub fn shows_capture(&self) -> bool {

@@ -24,6 +24,7 @@ mod place_search;
 mod preview;
 mod quick_capture;
 mod reminder;
+mod reports;
 mod richtext;
 mod screen_picker;
 mod session;
@@ -3274,6 +3275,18 @@ impl FlowlistApp {
                 Some(perspective) => query::custom(db, perspective, at),
                 None => Vec::new(),
             },
+            View::Report(_) => match self.resolved_report() {
+                Some(report) => match report.kind {
+                    flowlist_core::model::ReportKind::List {
+                        group_by,
+                        sort,
+                        show_completed,
+                        ..
+                    } => query::run(db, &report.filter, sort, group_by, show_completed, at),
+                    _ => Vec::new(),
+                },
+                None => Vec::new(),
+            },
         };
 
         if let Some(sort) = self.sort {
@@ -3553,6 +3566,28 @@ impl FlowlistApp {
                 icon: Icon::Perspective,
                 action: QuickOpenAction::Open(sidebar::SidebarTarget::Custom(
                     perspective.id.clone(),
+                )),
+                rank: 1,
+            });
+        }
+        for builtin in session::BuiltinReport::ALL {
+            entries.push(QuickOpenEntry {
+                label: builtin.label().to_string(),
+                detail: "Report".to_string(),
+                icon: reports::report_kind_icon(&builtin.kind()),
+                action: QuickOpenAction::Open(sidebar::SidebarTarget::Report(
+                    session::ReportRef::Builtin(builtin),
+                )),
+                rank: 1,
+            });
+        }
+        for report in reports::ordered_reports(db) {
+            entries.push(QuickOpenEntry {
+                label: report.name.clone(),
+                detail: "Saved report".to_string(),
+                icon: reports::report_kind_icon(&report.kind),
+                action: QuickOpenAction::Open(sidebar::SidebarTarget::Report(
+                    session::ReportRef::Saved(report.id.clone()),
                 )),
                 rank: 1,
             });
@@ -3964,8 +3999,19 @@ impl FlowlistApp {
     /// navigation uses this so stepping back does not push a new entry.
     fn apply_view(&mut self, view: View) {
         self.remember_view_options();
+        let key = view.key();
+        let saved_options = self.view_options.contains_key(&key);
         self.view = view;
         self.restore_view_options();
+        if !saved_options
+            && let View::Report(session::ReportRef::Saved(id)) = &self.view
+            && let Some(report) = self.store.db().reports.get(id)
+            && let flowlist_core::model::ReportKind::List { columns, .. } = &report.kind
+            && !columns.is_empty()
+        {
+            self.columns = columns.clone();
+        }
+        self.scroll.set_offset(point(px(0.), px(0.)));
         self.selected.clear();
         self.anchor = None;
         self.inspector_project = None;
@@ -4024,6 +4070,11 @@ impl FlowlistApp {
                 if !description.is_empty() {
                     return description.to_string();
                 }
+            }
+        }
+        if matches!(self.view, View::Report(_)) {
+            if let Some(report) = self.resolved_report() {
+                return report.description;
             }
         }
         self.view.subtitle().to_string()
@@ -5068,7 +5119,9 @@ impl FlowlistApp {
                 cx.notify();
                 return;
             }
-            sidebar::SidebarTarget::Builtin(_) | sidebar::SidebarTarget::Priority(_) => {
+            sidebar::SidebarTarget::Builtin(_)
+            | sidebar::SidebarTarget::Priority(_)
+            | sidebar::SidebarTarget::Report(_) => {
                 self.toast = Some("This sidebar row cannot be deleted".to_string());
                 cx.notify();
                 return;
@@ -8011,7 +8064,7 @@ impl FlowlistApp {
             View::Folder(id) => Some(modals::EntityRef::Folder(id.clone())),
             View::Tag(id) => Some(modals::EntityRef::Tag(id.clone())),
             View::Custom(id) => Some(modals::EntityRef::Perspective(id.clone())),
-            View::Builtin(_) | View::Priority(_) => None,
+            View::Builtin(_) | View::Priority(_) | View::Report(_) => None,
         }
     }
 
@@ -11752,7 +11805,9 @@ impl FlowlistApp {
                 }
                 return;
             }
-            sidebar::SidebarTarget::Builtin(_) | sidebar::SidebarTarget::Priority(_) => {
+            sidebar::SidebarTarget::Builtin(_)
+            | sidebar::SidebarTarget::Priority(_)
+            | sidebar::SidebarTarget::Report(_) => {
                 self.toast = Some("This sidebar row cannot be renamed".to_string());
                 cx.notify();
                 return;
@@ -12515,6 +12570,8 @@ fn view_exists(db: &Db, view: &View) -> bool {
         View::Tag(id) => db.tags.contains_key(id),
         View::Custom(id) => db.perspectives.contains_key(id),
         View::Priority(_) => true,
+        View::Report(session::ReportRef::Builtin(_)) => true,
+        View::Report(session::ReportRef::Saved(id)) => db.reports.contains_key(id),
     }
 }
 
@@ -13140,6 +13197,11 @@ impl FlowlistApp {
             "vault": vault_state,
             "nearby_key": nearby_key,
             "view": self.view.key(),
+            "report": self.resolved_report().map(|report| serde_json::json!({
+                "name": report.name,
+                "description": report.description,
+                "kind": report.kind.slug(),
+            })),
             "focus_targets": self
                 .focus_targets
                 .iter()

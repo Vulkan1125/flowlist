@@ -511,6 +511,14 @@ titles itself **Search** and ranks the closest matches first.
   `--icon 🏃`). A shipped **Running tasks** view lists started work that is
   not due yet. It can be edited or deleted like any other saved view. Folding SAVED
   hides every saved view, pinned or not.
+  Below SAVED, **REPORTS** lists the built-in **Summary**, **History** and
+  **Burndown** views first, then saved report definitions sorted by name.
+  Opening one shows its own page with a row of report chips for switching
+  between reports (hover a chip for its description): summary tables, history
+  tables, burndown bars or task-list reports. Saved reports are created with
+  `flowlist report add` or MCP and appear here at the next refresh; right-click
+  a saved report to Open or Delete it. Definitions live with the library and
+  travel with exports and backups.
   The Mac editor covers project, folder, tag, tags-combined, due, defer,
   planned, completed, dropped, added, changed, next-review, flagged and
   estimate grouping, and manual, due, defer, planned, name, priority, flagged,

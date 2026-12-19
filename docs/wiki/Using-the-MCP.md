@@ -136,6 +136,13 @@ Checklist steps are not tasks and never appear as tasks in a list.
 | `list_folders` | Folders and their project counts. |
 | `create_folder` | Create a folder, including nested paths. |
 
+### Reports
+
+| Tool | What it does |
+| --- | --- |
+| `list_reports` | Saved report definitions: `summary`, `list`, `history` or `burndown`, with their filter and settings. |
+| `run_report` | Run a saved report by name or id. Summary reports return `rows`; history and burndown return time-series `points`; list reports return grouped tasks, `count`, and accepted `columns`, with optional `limit`. |
+
 ### Review, search and history
 
 | Tool | What it does |

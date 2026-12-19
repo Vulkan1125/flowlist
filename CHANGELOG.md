@@ -38,6 +38,15 @@
 
 ### macOS, CLI and MCP
 
+- **Named reports, Reports section and MCP report tools.** Saved `ReportDef`
+  definitions now live with the library (`data.json`) with `flowlist report
+  add|edit|list|remove|run` for summary, list, history and burndown reports.
+  The Mac sidebar gains a **REPORTS** section with built-in Summary, History and
+  Burndown views followed by saved reports; each report view shows switchable
+  chips with tooltips, summary/history tables, burndown bars and task-list
+  layouts. MCP adds `list_reports` and `run_report`, saved definitions travel
+  through JSON export/import and backups, and the Android model preserves them
+  unchanged.
 - **History, burndown and the task event ledger.** Every mutation now appends
   `created`/`completed`/`reopened`/`trashed`/`restored`/`deleted` events to
   `ledger.json` in the same locked transaction as `data.json` (undo/redo add
@@ -49,8 +58,8 @@
   project, folder or tag with overdue, due-today, completed-in-window and
   average urgency columns; supports `--filter`, `--days`, text/table/CSV and
   JSON. `list --format csv` (and `summary --format csv`) emits RFC 4180 CSV
-  with the requested columns. Reports work continues with the event ledger and
-  history/burndown reports (`docs/reports-plan.md`, Flowlist / Reports tasks).
+  with the requested columns. Remaining reports extras are tracked in
+  `docs/reports-plan.md` and the Flowlist / Reports tasks.
 - **Taskwarrior-style CLI: filters, annotations, dependencies, urgency, UDAs
   and hooks.** Added `--filter` expressions (`and`/`or`/`xor`/`not`, regex,
   modifiers, virtual tags such as `+TODAY`/`+READY`/`+BLOCKED`) shared with

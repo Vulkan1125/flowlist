@@ -537,11 +537,14 @@ impl FlowlistApp {
                         .collect();
                     this.import_email_paths(files, cx);
                 },
-            ))
-            .child(self.render_content_header(&groups, window, cx))
-            .when(self.view.shows_capture(), |this| {
-                this.child(self.render_capture_bar(cx))
-            });
+            ));
+        if !matches!(self.view, View::Report(_)) {
+            column = column
+                .child(self.render_content_header(&groups, window, cx))
+                .when(self.view.shows_capture(), |this| {
+                    this.child(self.render_capture_bar(cx))
+                });
+        }
 
         if matches!(self.view, View::Builtin(BuiltinPerspective::Forecast))
             && self.forecast_calendar_open
@@ -572,12 +575,14 @@ impl FlowlistApp {
         // The Columns header lives outside the scroll area so it stays put
         // while a long list moves underneath it. It only appears when the
         // body really paints task rows.
-        let task_rows = !matches!(
-            self.view,
-            View::Builtin(BuiltinPerspective::Review)
-                | View::Builtin(BuiltinPerspective::Nearby)
-                | View::Builtin(BuiltinPerspective::Archive)
-        ) && groups.iter().any(|group| !group.rows.is_empty());
+        let task_rows = !matches!(self.view, View::Report(_))
+            && !matches!(
+                self.view,
+                View::Builtin(BuiltinPerspective::Review)
+                    | View::Builtin(BuiltinPerspective::Nearby)
+                    | View::Builtin(BuiltinPerspective::Archive)
+            )
+            && groups.iter().any(|group| !group.rows.is_empty());
         if self.layout == session::RowLayout::Columns && task_rows {
             column = column.child(self.render_column_header(&requirements, cx));
         }
@@ -612,6 +617,10 @@ impl FlowlistApp {
                 })
                 .detach();
             }
+        }
+
+        if matches!(self.view, View::Report(_)) {
+            return column.child(self.render_report_view(&groups, &requirements, cx));
         }
 
         let mut list = div()
@@ -716,7 +725,11 @@ impl FlowlistApp {
 
     /// A macOS-style overlay bar for the task list. It appears after any
     /// scroll, jumps on a track click and drags by its thumb, then retires.
-    fn content_scrollbar(&self, theme: super::theme::Theme, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn content_scrollbar(
+        &self,
+        theme: super::theme::Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         const THUMB_WIDTH: f32 = 6.0;
         const TRACK_WIDTH: f32 = 12.0;
         const MIN_THUMB: f32 = 24.0;
@@ -3744,7 +3757,7 @@ impl FlowlistApp {
         list.into_any_element()
     }
 
-    fn render_groups(
+    pub(super) fn render_groups(
         &self,
         groups: &[Group],
         requirements: &BTreeMap<String, f32>,
@@ -4944,7 +4957,7 @@ impl FlowlistApp {
     /// column widths and are the drag handles for reordering. While a header
     /// is dragged, the hovered cell shows which side of it will receive the
     /// column.
-    fn render_column_header(
+    pub(super) fn render_column_header(
         &self,
         requirements: &BTreeMap<String, f32>,
         cx: &mut Context<Self>,

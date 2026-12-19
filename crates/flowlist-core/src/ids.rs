@@ -86,6 +86,7 @@ id_type!(PerspectiveId, "perspective");
 id_type!(ChecklistId, "checklist item");
 id_type!(HeadingId, "heading");
 id_type!(AnnotationId, "annotation");
+id_type!(ReportId, "report");
 
 /// A node that can live inside a folder or at the root of the library.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

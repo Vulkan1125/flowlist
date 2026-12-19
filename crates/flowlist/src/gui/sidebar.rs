@@ -16,6 +16,8 @@ use flowlist_core::time::now;
 use super::drag::{DragFolder, DragProject, DragTask};
 use super::icons::{self, Icon};
 use super::modals;
+use super::reports::{kind_description, ordered_reports, report_kind_icon};
+use super::session::{BuiltinReport, ReportRef};
 use super::widgets::TipExt;
 use super::{FlowlistApp, FocusArea, FocusTarget, View, widgets};
 
@@ -23,6 +25,7 @@ use super::{FlowlistApp, FocusArea, FocusTarget, View, widgets};
 pub(super) enum SidebarTarget {
     Builtin(BuiltinPerspective),
     Custom(PerspectiveId),
+    Report(ReportRef),
     Folder(FolderId),
     Project(ProjectId),
     Tag(TagId),
@@ -36,6 +39,7 @@ impl SidebarTarget {
         match self {
             SidebarTarget::Builtin(perspective) => format!("builtin:{}", perspective.slug()),
             SidebarTarget::Custom(id) => format!("custom:{id}"),
+            SidebarTarget::Report(report) => report.key(),
             SidebarTarget::Folder(id) => format!("folder:{id}"),
             SidebarTarget::Project(id) => format!("project:{id}"),
             SidebarTarget::Tag(id) => format!("tag:{id}"),
@@ -276,6 +280,14 @@ impl FlowlistApp {
                 out.push(target);
             }
         }
+        if self.is_open("section:reports", true) {
+            for builtin in BuiltinReport::ALL {
+                out.push(SidebarTarget::Report(ReportRef::Builtin(builtin)));
+            }
+            for report in ordered_reports(db) {
+                out.push(SidebarTarget::Report(ReportRef::Saved(report.id.clone())));
+            }
+        }
         if self.is_open("section:library", true) {
             self.container_targets(None, &mut out);
         }
@@ -345,6 +357,7 @@ impl FlowlistApp {
             View::Tag(id) => SidebarTarget::Tag(id.clone()),
             View::Custom(id) => SidebarTarget::Custom(id.clone()),
             View::Priority(priority) => SidebarTarget::Priority(*priority),
+            View::Report(report) => SidebarTarget::Report(report.clone()),
         };
         let key = target.key();
         if SidebarOptions::can_hide(&key) && self.store.db().settings.sidebar.is_hidden(&key) {
@@ -419,6 +432,7 @@ impl FlowlistApp {
         let view = match &target {
             SidebarTarget::Builtin(perspective) => View::Builtin(*perspective),
             SidebarTarget::Custom(id) => View::Custom(id.clone()),
+            SidebarTarget::Report(report) => View::Report(report.clone()),
             SidebarTarget::Folder(id) => View::Folder(id.clone()),
             SidebarTarget::Project(id) => View::Project(id.clone()),
             SidebarTarget::Tag(id) => View::Tag(id.clone()),
@@ -863,6 +877,52 @@ impl FlowlistApp {
                                     id: delete_id.clone(),
                                 },
                                 View::Custom(delete_id.clone()),
+                                cx,
+                            )
+                        },
+                    ));
+                }
+                SidebarTarget::Report(ReportRef::Builtin(builtin)) => {
+                    let open_target = SidebarTarget::Report(ReportRef::Builtin(builtin));
+                    items.push(self.sidebar_menu_item(
+                        "menu-open-view".to_string(),
+                        format!("Open {}", builtin.label()),
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| this.sidebar_activate(open_target.clone(), cx),
+                    ));
+                }
+                SidebarTarget::Report(ReportRef::Saved(id)) => {
+                    let open_target = SidebarTarget::Report(ReportRef::Saved(id.clone()));
+                    let delete_id = id.clone();
+                    let name = db
+                        .reports
+                        .get(&id)
+                        .map(|report| report.name.clone())
+                        .unwrap_or_else(|| "report".to_string());
+                    items.push(self.sidebar_menu_item(
+                        "menu-open-view".to_string(),
+                        format!("Open “{name}”"),
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| this.sidebar_activate(open_target.clone(), cx),
+                    ));
+                    items.push(self.sidebar_menu_divider());
+                    items.push(self.sidebar_menu_item(
+                        "menu-delete-report".to_string(),
+                        "Delete report",
+                        true,
+                        false,
+                        cx,
+                        move |this, cx| {
+                            let view = View::Report(ReportRef::Saved(delete_id.clone()));
+                            this.delete_sidebar_entity(
+                                flowlist_core::command::Command::DeleteReport {
+                                    id: delete_id.clone(),
+                                },
+                                view,
                                 cx,
                             )
                         },
@@ -1490,6 +1550,22 @@ impl FlowlistApp {
             }
         }
 
+        let report_entries: Vec<ReportRef> = BuiltinReport::ALL
+            .into_iter()
+            .map(ReportRef::Builtin)
+            .chain(
+                ordered_reports(self.store.db())
+                    .into_iter()
+                    .map(|report| ReportRef::Saved(report.id.clone())),
+            )
+            .collect();
+        lower = lower.child(self.sidebar_section("reports", self.strings().reports, cx));
+        if self.is_open("section:reports", true) {
+            for report in report_entries {
+                lower = lower.child(self.report_row(report, cx));
+            }
+        }
+
         // Dropping a project on the heading takes it out of its folder.
         let library_rows = self.store.db().flatten_containers();
         let library_empty = library_rows.is_empty();
@@ -1639,6 +1715,7 @@ impl FlowlistApp {
             let strings = self.strings();
             let measured: Vec<(&'static str, f32)> = [
                 ("saved", strings.saved),
+                ("reports", strings.reports),
                 ("library", strings.library),
                 ("tags", strings.tags),
             ]
@@ -1940,6 +2017,81 @@ impl FlowlistApp {
                 this.sidebar_activate(SidebarTarget::Priority(priority), cx)
             }));
         self.row_box(format!("priority:{}", priority.slug()), row)
+    }
+
+    fn report_row(&self, report: ReportRef, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let db = self.store.db();
+        let active = self.view == View::Report(report.clone());
+        let cursor = self.sidebar_cursor_is(&SidebarTarget::Report(report.clone()));
+        let (name, description, icon) = match &report {
+            ReportRef::Builtin(builtin) => (
+                builtin.label().to_string(),
+                builtin.description().to_string(),
+                report_kind_icon(&builtin.kind()),
+            ),
+            ReportRef::Saved(id) => match db.reports.get(id) {
+                Some(saved) => {
+                    let description = if saved.description.trim().is_empty() {
+                        kind_description(&saved.kind)
+                    } else {
+                        saved.description.clone()
+                    };
+                    (
+                        saved.name.clone(),
+                        description,
+                        report_kind_icon(&saved.kind),
+                    )
+                }
+                None => ("Report".to_string(), "Report".to_string(), Icon::ChartLine),
+            },
+        };
+        let icon_color = if active { theme.accent } else { theme.text_dim };
+        let target = SidebarTarget::Report(report.clone());
+        let click_target = target.clone();
+        let row_id = format!("sidebar-{}", target.key());
+        let row_key = target.key();
+        let row = div()
+            .id(super::sid(row_id))
+            .flex()
+            .items_center()
+            .gap_2()
+            .h(px(28.))
+            .mx_2()
+            .px_2()
+            .rounded_md()
+            .bg(if active { theme.selection } else { theme.clear })
+            .when(cursor, |this| this.bg(theme.hover))
+            .text_color(if active { theme.accent } else { theme.text_dim })
+            .cursor_pointer()
+            .hover(|style| style.bg(theme.hover))
+            .flow_tip(self, cx, theme, description)
+            .child(
+                div()
+                    .w(px(18.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icons::icon(icon, 14.0, icon_color)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .child(name),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
+                    this.open_sidebar_menu(target.clone(), event.position, cx)
+                }),
+            )
+            .on_click(
+                cx.listener(move |this, _, _, cx| this.sidebar_activate(click_target.clone(), cx)),
+            );
+        self.row_box(row_key, row)
     }
 
     fn custom_perspective_row(

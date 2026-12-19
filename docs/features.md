@@ -183,6 +183,10 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] `history` and `burndown` reports (`--by day|week|month|year`,
       `--periods`, table/text/CSV/JSON, text bars), counting created,
       completed, reopened, trashed, restored, deleted and open tasks
+- [x] Named saved reports (`flowlist report add|edit|list|remove|run`) stored
+      with the library, GUI **REPORTS** sidebar section with built-in and saved
+      reports plus switching chips and tooltips, and MCP `list_reports` /
+      `run_report`; definitions travel through JSON export/import
 - [x] Timestamped annotations (`annotate`, `denotate`, search, JSON, `show`)
 - [x] `duplicate`/`dup`, `append`, `prepend`, `add --completed`/`--log`
 - [x] Active work: `start`, `stop`, `list --active`, `timesheet`

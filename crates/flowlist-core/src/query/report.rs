@@ -10,43 +10,10 @@ use crate::db::Db;
 use crate::ids::TagId;
 use crate::ledger::{LedgerEvent, LedgerEventKind, LedgerFile};
 use crate::model::{FilterNode, Task};
+pub use crate::model::{ReportPeriod, SummaryBy};
 use crate::query::perspective;
 use crate::time::local_date;
 use crate::urgency;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SummaryBy {
-    Project,
-    Folder,
-    Tag,
-}
-
-impl SummaryBy {
-    pub fn slug(self) -> &'static str {
-        match self {
-            SummaryBy::Project => "project",
-            SummaryBy::Folder => "folder",
-            SummaryBy::Tag => "tag",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            SummaryBy::Project => "Project",
-            SummaryBy::Folder => "Folder",
-            SummaryBy::Tag => "Tag",
-        }
-    }
-
-    pub fn from_slug(value: &str) -> Option<Self> {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "project" | "projects" | "proj" => Some(SummaryBy::Project),
-            "folder" | "folders" => Some(SummaryBy::Folder),
-            "tag" | "tags" => Some(SummaryBy::Tag),
-            _ => None,
-        }
-    }
-}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SummaryRow {
@@ -186,53 +153,6 @@ fn group_keys(db: &Db, task: &Task, by: SummaryBy) -> Vec<String> {
             } else {
                 tags.into_iter().map(|id| db.tag_path(&id)).collect()
             }
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ReportPeriod {
-    Day,
-    Week,
-    Month,
-    Year,
-}
-
-impl ReportPeriod {
-    pub fn slug(self) -> &'static str {
-        match self {
-            ReportPeriod::Day => "day",
-            ReportPeriod::Week => "week",
-            ReportPeriod::Month => "month",
-            ReportPeriod::Year => "year",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            ReportPeriod::Day => "Day",
-            ReportPeriod::Week => "Week",
-            ReportPeriod::Month => "Month",
-            ReportPeriod::Year => "Year",
-        }
-    }
-
-    pub fn from_slug(value: &str) -> Option<Self> {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "day" | "daily" | "days" => Some(ReportPeriod::Day),
-            "week" | "weekly" | "weeks" => Some(ReportPeriod::Week),
-            "month" | "monthly" | "months" => Some(ReportPeriod::Month),
-            "year" | "yearly" | "annual" | "annually" | "years" => Some(ReportPeriod::Year),
-            _ => None,
-        }
-    }
-
-    pub fn default_periods(self) -> usize {
-        match self {
-            ReportPeriod::Day => 14,
-            ReportPeriod::Week => 8,
-            ReportPeriod::Month => 6,
-            ReportPeriod::Year => 3,
         }
     }
 }

@@ -7,6 +7,7 @@ pub mod icon;
 pub mod perspective;
 pub mod project;
 pub mod repeat;
+pub mod report;
 pub mod settings;
 pub mod tag;
 pub mod task;
@@ -25,6 +26,7 @@ pub use repeat::{
     RepeatEnd, RepeatMode, RepeatOutcome, RepeatPattern, RepeatRule, RepeatSchedule,
     increment_repeat_title,
 };
+pub use report::{ReportDef, ReportKind, ReportPeriod, SummaryBy};
 pub use settings::{ColumnAlign, MapProvider, Settings, SidebarOptions};
 pub use tag::{Geo, Tag, TagStatus};
 pub use task::ChecklistItem;

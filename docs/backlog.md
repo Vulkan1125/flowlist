@@ -1059,9 +1059,11 @@ Follow-up from the Android ↔ Mac gap audit. Priorities for the next pass:
       text/table/CSV/JSON, text bars) replaying the ledger.
 - [ ] **Ledger rollup compaction.** Keep recent raw events and merge older
       periods into daily totals without breaking open-state replay.
-- [ ] **Named custom reports, GUI Reports section and MCP report tools (R3).**
-      `ReportDef` persistence, `flowlist report add|list|run`, sidebar Reports,
-      `list_reports`/`run_report`; see `docs/reports-plan.md`.
+- [x] **Named custom reports, GUI Reports section and MCP report tools (R3).**
+      `ReportDef` persistence in the library (`summary`, `list`, `history`,
+      `burndown`), `flowlist report add|edit|list|remove|run`, sidebar REPORTS
+      section with built-in and saved views, switching chips/tooltips,
+      `list_reports`/`run_report`, export/import and Android pass-through.
 - [ ] Contexts/aliases/custom report config and a multi-replica sync backend
       (TaskChampion-style sync server/storage); deliberately outside this pass.
 

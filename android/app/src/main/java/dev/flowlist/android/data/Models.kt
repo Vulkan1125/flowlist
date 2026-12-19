@@ -61,6 +61,8 @@ data class Db(
     val folders: Map<String, FolderDto> = emptyMap(),
     val tags: Map<String, TagDto> = emptyMap(),
     val perspectives: Map<String, PerspectiveDto> = emptyMap(),
+    /// Saved report definitions, passed through unchanged.
+    val reports: Map<String, JsonElement> = emptyMap(),
     @SerialName("inbox_order") val inboxOrder: List<String> = emptyList(),
     val root: List<JsonElement> = emptyList(),
     val settings: SettingsDto = SettingsDto(),
