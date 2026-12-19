@@ -42,9 +42,11 @@
   definitions now live with the library (`data.json`) with `flowlist report
   add|edit|list|remove|run` for summary, list, history and burndown reports.
   The Mac sidebar gains a **REPORTS** section with built-in Summary, History and
-  Burndown views followed by saved reports; each report view shows switchable
-  chips with tooltips, summary/history tables, burndown bars and task-list
-  layouts. MCP adds `list_reports` and `run_report`, saved definitions travel
+  Burndown views followed by saved reports; each report view is a chart-led
+  page with switchable chips/tooltips, softly tinted headline figures, a
+  status donut, stacked workload bars, smooth gradient area charts for task
+  flow and open work, rounded throughput bars, and detailed data tables or task
+  lists underneath. MCP adds `list_reports` and `run_report`, saved definitions travel
   through JSON export/import and backups, and the Android model preserves them
   unchanged.
 - **History, burndown and the task event ledger.** Every mutation now appends

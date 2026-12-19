@@ -7,6 +7,7 @@
 mod background;
 mod blur;
 mod calendar;
+mod charts;
 mod content;
 mod drag;
 mod emoji;

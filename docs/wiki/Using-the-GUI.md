@@ -513,9 +513,12 @@ titles itself **Search** and ranks the closest matches first.
   hides every saved view, pinned or not.
   Below SAVED, **REPORTS** lists the built-in **Summary**, **History** and
   **Burndown** views first, then saved report definitions sorted by name.
-  Opening one shows its own page with a row of report chips for switching
-  between reports (hover a chip for its description): summary tables, history
-  tables, burndown bars or task-list reports. Saved reports are created with
+  Opening one shows a chart-led report page with a row of report chips for
+  switching between reports (hover a chip for its description): headline
+  figures with soft colour washes, a status donut, stacked workload bars,
+  smooth gradient area charts for created/completed and open-task trends,
+  rounded bar charts for per-period throughput, and a detailed data table or
+  task list below. Saved reports are created with
   `flowlist report add` or MCP and appear here at the next refresh; right-click
   a saved report to Open or Delete it. Definitions live with the library and
   travel with exports and backups.
