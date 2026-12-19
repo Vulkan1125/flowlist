@@ -185,9 +185,11 @@ working domain and GUI. This page tracks what is implemented and verified.
       completed, reopened, trashed, restored, deleted and open tasks
 - [x] Named saved reports (`flowlist report add|edit|list|remove|run`) stored
       with the library, GUI **REPORTS** sidebar section with built-in and saved
-      reports plus switching chips and tooltips, chart-led report pages (KPI
-      cards, status donut, stacked workload bars, gradient area and bar charts)
-      with data tables below, and MCP `list_reports` / `run_report`;
+      reports plus switching chips and tooltips, flat report pages with lead
+      summaries, key-figures rules, numbered chart figures (status donut,
+      stacked workload bars, area charts, throughput bars), hover tooltips,
+      clickable series legends and group drill-down, a centered max-width
+      column, and data tables below; MCP `list_reports` / `run_report`;
       definitions travel through JSON export/import
 - [x] Timestamped annotations (`annotate`, `denotate`, search, JSON, `show`)
 - [x] `duplicate`/`dup`, `append`, `prepend`, `add --completed`/`--log`

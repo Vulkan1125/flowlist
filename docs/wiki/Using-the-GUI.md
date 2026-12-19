@@ -513,12 +513,16 @@ titles itself **Search** and ranks the closest matches first.
   hides every saved view, pinned or not.
   Below SAVED, **REPORTS** lists the built-in **Summary**, **History** and
   **Burndown** views first, then saved report definitions sorted by name.
-  Opening one shows a chart-led report page with a row of report chips for
-  switching between reports (hover a chip for its description): headline
-  figures with soft colour washes, a status donut, stacked workload bars,
-  smooth gradient area charts for created/completed and open-task trends,
-  rounded bar charts for per-period throughput, and a detailed data table or
-  task list below. Saved reports are created with
+  Opening one shows a report page in a centered column: report chips for
+  switching views (hover a chip for its description), a plain-language lead
+  paragraph, period metadata, a rule-bounded key-figures line, numbered flat
+  figure panels (status donut, stacked workload bars, area charts for task
+  flow and open work, and throughput bars) and a full data table or task list
+  below. Reports are interactive: hover chart columns or bars for exact
+  bucket values, click a history legend swatch to show or hide a series, and
+  click workload or group bars to open that project, folder, tag or saved
+  view. Reports stay readable in wide or full-screen windows because the
+  report column stays centered with a maximum width. Saved reports are created with
   `flowlist report add` or MCP and appear here at the next refresh; right-click
   a saved report to Open or Delete it. Definitions live with the library and
   travel with exports and backups.

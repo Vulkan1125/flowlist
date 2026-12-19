@@ -7,9 +7,10 @@ including undo/redo corrective events and pre-ledger bootstrap),
 `flowlist history` and `flowlist burndown` are implemented. Named `ReportDef`
 definitions (`summary`, `list`, `history`, `burndown`) persist in the library
 with `flowlist report add|edit|list|remove|run`, the GUI **REPORTS** sidebar
-section with chart-led pages (status donut, stacked workload bars, gradient
-area charts and throughput bars) and MCP `list_reports`/`run_report`. Raw
-events are still retained;
+section with flat report pages (lead summary, key-figures rule, numbered
+figures: status donut, stacked workload bars, interactive area charts and
+throughput bars) and MCP `list_reports`/`run_report`. Raw events are still
+retained;
 ledger rollup compaction and the R4 extras (per-task journal history, timesheet
 sessions, forecast/review charts) remain.
 

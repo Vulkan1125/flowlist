@@ -1000,6 +1000,8 @@ pub struct FlowlistApp {
     /// stepping back instead of bringing the app down.
     view_history: Vec<String>,
     view_history_index: usize,
+    /// Report chart series the reader has toggled off in this session.
+    report_hidden_series: BTreeSet<String>,
     /// The sidebar row under the pointer while a project is being dragged, so
     /// that row can highlight and the test state can report the drop target.
     /// A project drag owns the sidebar highlight only while it is live.
@@ -1833,6 +1835,7 @@ impl FlowlistApp {
             sidebar_count_values: Rc::new(RefCell::new(BTreeMap::new())),
             view_history: vec![initial_view],
             view_history_index: 0,
+            report_hidden_series: BTreeSet::new(),
             sidebar_drag_target: None,
             content_drop_target: None,
             task_section_hover: None,

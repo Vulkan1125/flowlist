@@ -1,6 +1,6 @@
 //! Read-only report views: built-in summary, history and burndown plus saved
 //! report definitions. Reports are evaluated from the same core query helpers
-//! as the CLI and MCP tools, then drawn as chart-led dashboard pages.
+//! as the CLI and MCP tools, then presented as flat, chart-led report pages.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -10,7 +10,9 @@ use gpui::{
 };
 
 use flowlist_core::db::Db;
-use flowlist_core::model::{FilterNode, Priority, ReportDef, ReportKind, ReportPeriod, SummaryBy};
+use flowlist_core::model::{
+    BuiltinPerspective, FilterNode, Priority, ReportDef, ReportKind, ReportPeriod, SummaryBy,
+};
 use flowlist_core::query::report::{HistoryPoint, SummaryRow};
 use flowlist_core::query::{self, Group};
 use flowlist_core::time::{local_date, now};
@@ -112,12 +114,33 @@ fn fraction(part: usize, max: usize) -> DefiniteLength {
     }
 }
 
+fn plural(count: usize, one: &str, many: &str) -> String {
+    if count == 1 {
+        one.to_string()
+    } else {
+        many.to_string()
+    }
+}
+
 fn period_label(period: ReportPeriod, start: chrono::NaiveDate, end: chrono::NaiveDate) -> String {
     match period {
         ReportPeriod::Day => start.to_string(),
         ReportPeriod::Week => format!("{} – {}", start.format("%d %b"), end.format("%d %b")),
         ReportPeriod::Month => start.format("%Y-%m").to_string(),
         ReportPeriod::Year => start.format("%Y").to_string(),
+    }
+}
+
+fn full_period_label(period: ReportPeriod, point: &HistoryPoint) -> String {
+    match period {
+        ReportPeriod::Day => point.start.format("%d %b %Y").to_string(),
+        ReportPeriod::Week => format!(
+            "{} – {}",
+            point.start.format("%d %b"),
+            point.end.format("%d %b %Y")
+        ),
+        ReportPeriod::Month => point.start.format("%b %Y").to_string(),
+        ReportPeriod::Year => point.start.format("%Y").to_string(),
     }
 }
 
@@ -173,41 +196,6 @@ fn signed(delta: i64) -> String {
     }
 }
 
-fn stat_row(theme: Theme, cards: Vec<AnyElement>) -> AnyElement {
-    let mut row = div().flex().flex_wrap().gap_3().w_full();
-    for card in cards {
-        row = row.child(card);
-    }
-    let _ = theme;
-    row.into_any_element()
-}
-
-fn section_heading(theme: Theme, label: &str, detail: Option<String>) -> AnyElement {
-    div()
-        .flex()
-        .items_end()
-        .justify_between()
-        .gap_3()
-        .w_full()
-        .pt_1()
-        .child(
-            div()
-                .text_xs()
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(theme.text_faint)
-                .child(label.to_string()),
-        )
-        .when(detail.is_some(), |this| {
-            this.child(
-                div()
-                    .text_xs()
-                    .text_color(theme.text_faint)
-                    .child(detail.unwrap_or_default()),
-            )
-        })
-        .into_any_element()
-}
-
 fn status_segments(
     theme: Theme,
     overdue: usize,
@@ -223,127 +211,166 @@ fn status_segments(
     ]
 }
 
-fn status_legend(theme: Theme, segments: &[(String, usize, Hsla)]) -> AnyElement {
-    let total: usize = segments.iter().map(|(_, value, _)| *value).sum();
-    let mut list = div().flex().flex_col().gap_2().w_full();
-    for (label, value, color) in segments {
-        let percent = if total > 0 {
-            format!("{:.0}%", *value as f32 / total as f32 * 100.0)
-        } else {
-            "—".to_string()
-        };
-        list = list.child(
+fn static_legend(theme: Theme, legend: &[(String, Hsla)]) -> AnyElement {
+    let mut row = div()
+        .flex()
+        .items_center()
+        .flex_wrap()
+        .gap_3()
+        .justify_end();
+    for (label, color) in legend {
+        row = row.child(
             div()
                 .flex()
                 .items_center()
-                .gap_2()
-                .w_full()
-                .child(div().size(px(9.)).rounded_full().bg(*color).flex_shrink_0())
+                .gap_1p5()
+                .child(div().size(px(8.)).rounded_full().bg(*color))
                 .child(
                     div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_sm()
+                        .text_xs()
                         .text_color(theme.text_dim)
                         .child(label.clone()),
+                ),
+        );
+    }
+    row.into_any_element()
+}
+
+fn report_lead(theme: Theme, text: String) -> AnyElement {
+    div()
+        .w_full()
+        .text_base()
+        .line_height(px(23.))
+        .text_color(theme.text_dim)
+        .child(text)
+        .into_any_element()
+}
+
+fn report_meta(theme: Theme, text: String) -> AnyElement {
+    div()
+        .w_full()
+        .text_xs()
+        .text_color(theme.text_faint)
+        .child(text)
+        .into_any_element()
+}
+
+fn figures_line(theme: Theme, figures: &[(&str, String, Hsla)]) -> AnyElement {
+    let mut row = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x(px(26.))
+        .gap_y(px(6.))
+        .w_full()
+        .py_3()
+        .border_t_1()
+        .border_b_1()
+        .border_color(theme.border_soft);
+    for (label, value, color) in figures {
+        row = row.child(
+            div()
+                .flex()
+                .items_baseline()
+                .gap_2()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(theme.text_faint)
+                        .child((*label).to_string()),
+                )
+                .child(
+                    div()
+                        .text_size(px(20.))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(*color)
+                        .child(value.clone()),
+                ),
+        );
+    }
+    row.into_any_element()
+}
+
+fn figure_panel(
+    theme: Theme,
+    number: &str,
+    title: &str,
+    caption: &str,
+    right: Option<AnyElement>,
+    body: AnyElement,
+) -> AnyElement {
+    let heading = div()
+        .flex()
+        .items_start()
+        .justify_between()
+        .gap_4()
+        .px_4()
+        .pt_4()
+        .pb_3()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_0p5()
+                .min_w(px(0.))
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(theme.accent)
+                        .child(format!("FIGURE {number}")),
                 )
                 .child(
                     div()
                         .text_sm()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(theme.text)
-                        .child(value.to_string()),
+                        .child(title.to_string()),
                 )
-                .child(
-                    div()
-                        .w(px(40.))
-                        .flex()
-                        .justify_end()
-                        .text_xs()
-                        .text_color(theme.text_faint)
-                        .child(percent),
-                ),
-        );
-    }
-    list.into_any_element()
+                .when(!caption.is_empty(), |this| {
+                    this.child(
+                        div()
+                            .text_xs()
+                            .line_height(px(18.))
+                            .text_color(theme.text_dim)
+                            .child(caption.to_string()),
+                    )
+                }),
+        )
+        .when_some(right, |this, right| this.child(right));
+    charts::card(theme)
+        .child(heading)
+        .child(body)
+        .into_any_element()
 }
 
-fn status_card(
-    theme: Theme,
-    title: &str,
-    subtitle: &str,
-    center_value: String,
-    center_label: &'static str,
-    segments: &[(String, usize, Hsla)],
-    insight: String,
-    insight_color: Hsla,
-) -> AnyElement {
-    let total: usize = segments.iter().map(|(_, value, _)| *value).sum();
-    let donut = charts::donut_chart(theme, segments, center_value, center_label, 210.0);
-    let right = div()
+fn section_heading(theme: Theme, label: &str, detail: Option<String>) -> AnyElement {
+    div()
         .flex()
-        .flex_col()
-        .gap_4()
-        .flex_1()
-        .min_w(px(200.))
-        .child(status_legend(theme, segments))
-        .when(total > 0 && !insight.is_empty(), |this| {
+        .items_end()
+        .justify_between()
+        .gap_3()
+        .w_full()
+        .pt_2()
+        .pb_2()
+        .border_b_1()
+        .border_color(theme.border_soft)
+        .child(
+            div()
+                .text_xs()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(theme.text_dim)
+                .child(label.to_string()),
+        )
+        .when(detail.is_some(), |this| {
             this.child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .rounded_lg()
-                    .bg(insight_color.opacity(0.09))
-                    .border_1()
-                    .border_color(insight_color.opacity(0.20))
-                    .px_3()
-                    .py_2()
                     .text_xs()
-                    .text_color(theme.text_dim)
-                    .child(
-                        div()
-                            .size(px(7.))
-                            .rounded_full()
-                            .bg(insight_color)
-                            .flex_shrink_0(),
-                    )
-                    .child(insight),
-            )
-        });
-    let body = if total == 0 {
-        div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .px_4()
-            .pb_8()
-            .pt_4()
-            .w_full()
-            .child(
-                div()
-                    .text_sm()
                     .text_color(theme.text_faint)
-                    .child("No tasks match this report yet."),
+                    .child(detail.unwrap_or_default()),
             )
-            .into_any_element()
-    } else {
-        div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_6()
-            .px_4()
-            .pt_2()
-            .pb_4()
-            .w_full()
-            .child(donut)
-            .child(right)
-            .into_any_element()
-    };
-    charts::card(theme)
-        .child(charts::chart_header(theme, title, subtitle, &[]))
-        .child(body)
+        })
         .into_any_element()
 }
 
@@ -352,7 +379,7 @@ fn status_card(
 fn text_head(theme: Theme, label: &str) -> Div {
     div()
         .flex_1()
-        .min_w_0()
+        .min_w(px(0.))
         .text_xs()
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(theme.text_faint)
@@ -374,7 +401,7 @@ fn num_head(theme: Theme, label: &str, width: f32) -> Div {
 fn text_cell(text: impl Into<String>, theme: Theme) -> Div {
     div()
         .flex_1()
-        .min_w_0()
+        .min_w(px(0.))
         .overflow_hidden()
         .whitespace_nowrap()
         .text_sm()
@@ -583,6 +610,160 @@ fn burndown_table(theme: Theme, period: ReportPeriod, points: &[HistoryPoint]) -
 // ----------------------------------------------------------- report pages
 
 impl FlowlistApp {
+    fn status_legend(
+        &self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+        chart_id: &str,
+        segments: &[(String, usize, Hsla)],
+    ) -> AnyElement {
+        let total: usize = segments.iter().map(|(_, value, _)| *value).sum();
+        let mut list = div().flex().flex_col().gap_1().w_full();
+        for (index, (label, value, color)) in segments.iter().enumerate() {
+            let percent = if total > 0 {
+                format!("{:.0}%", *value as f32 / total as f32 * 100.0)
+            } else {
+                "—".to_string()
+            };
+            let tip = format!(
+                "{label} · {value} {} · {percent} of all tasks",
+                plural(*value, "task", "tasks")
+            );
+            list = list.child(
+                div()
+                    .id(sid(format!("status-legend:{chart_id}:{index}")))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .w_full()
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .hover(|style| style.bg(theme.hover))
+                    .flow_tip(self, cx, theme, tip)
+                    .child(div().size(px(9.)).rounded_full().bg(*color).flex_shrink_0())
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .text_sm()
+                            .text_color(theme.text_dim)
+                            .child(label.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme.text)
+                            .child(value.to_string()),
+                    )
+                    .child(
+                        div()
+                            .w(px(40.))
+                            .flex()
+                            .justify_end()
+                            .text_xs()
+                            .text_color(theme.text_faint)
+                            .child(percent),
+                    ),
+            );
+        }
+        list.into_any_element()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn status_panel(
+        &self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+        figure: &str,
+        chart_id: &str,
+        caption: String,
+        center_value: String,
+        center_label: &'static str,
+        segments: &[(String, usize, Hsla)],
+    ) -> AnyElement {
+        let total: usize = segments.iter().map(|(_, value, _)| *value).sum();
+        let body = if total == 0 {
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .px_4()
+                .pb_8()
+                .pt_2()
+                .w_full()
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.text_faint)
+                        .child("No tasks match this report yet."),
+                )
+                .into_any_element()
+        } else {
+            let combined: Vec<String> = segments
+                .iter()
+                .map(|(label, value, _)| format!("{label}: {value}"))
+                .collect();
+            let donut = div()
+                .id(sid(format!("status-donut:{chart_id}")))
+                .flow_tip(self, cx, theme, combined.join(" · "))
+                .child(charts::donut_chart(
+                    theme,
+                    segments,
+                    center_value,
+                    center_label,
+                    190.0,
+                ));
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_6()
+                .px_4()
+                .pt_2()
+                .pb_4()
+                .w_full()
+                .child(donut)
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w(px(220.))
+                        .child(self.status_legend(theme, cx, chart_id, segments)),
+                )
+                .into_any_element()
+        };
+        figure_panel(theme, figure, "Status mix", &caption, None, body)
+    }
+
+    fn summary_group_view(&self, by: SummaryBy, name: &str) -> Option<View> {
+        let db = self.store.db();
+        match by {
+            SummaryBy::Project => {
+                if name == "Inbox" {
+                    Some(View::Builtin(BuiltinPerspective::Inbox))
+                } else {
+                    db.projects
+                        .values()
+                        .find(|project| db.project_path(&project.id) == name)
+                        .map(|project| View::Project(project.id.clone()))
+                }
+            }
+            SummaryBy::Folder => db
+                .folders
+                .values()
+                .find(|folder| db.folder_path(&folder.id) == name)
+                .map(|folder| View::Folder(folder.id.clone())),
+            SummaryBy::Tag => db
+                .tags
+                .values()
+                .find(|tag| db.tag_path(&tag.id) == name)
+                .map(|tag| View::Tag(tag.id.clone())),
+        }
+    }
+
     fn summary_content(
         &self,
         theme: Theme,
@@ -599,65 +780,49 @@ impl FlowlistApp {
         let other_open = open.saturating_sub(overdue + due_today);
         let total = open + completed;
         let days = db.settings.show_completed_days.max(1);
-
-        let stats = stat_row(
+        let group_word = match by {
+            SummaryBy::Project => plural(rows.len(), "project", "projects"),
+            SummaryBy::Folder => plural(rows.len(), "folder", "folders"),
+            SummaryBy::Tag => plural(rows.len(), "tag", "tags"),
+        };
+        let lead = if total == 0 {
+            "No tasks match this report yet.".to_string()
+        } else {
+            format!(
+                "{} open {} across {} {}. {} overdue, {} due today, and {} completed in the last {} {}.",
+                open,
+                plural(open, "task", "tasks"),
+                rows.len(),
+                group_word,
+                overdue,
+                due_today,
+                completed,
+                days,
+                plural(days as usize, "day", "days")
+            )
+        };
+        let meta = format!(
+            "Grouped by {} · completed window: last {} {}",
+            by.slug(),
+            days,
+            plural(days as usize, "day", "days")
+        );
+        let figures = figures_line(
             theme,
-            vec![
-                charts::stat_card(
-                    theme,
-                    Icon::ListChecks,
-                    theme.accent,
-                    "OPEN",
-                    open.to_string(),
-                    format!(
-                        "across {} group{}",
-                        rows.len(),
-                        if rows.len() == 1 { "" } else { "s" }
-                    ),
-                ),
-                charts::stat_card(
-                    theme,
-                    Icon::Clock,
-                    theme.danger,
-                    "OVERDUE",
-                    overdue.to_string(),
-                    if overdue > 0 {
-                        "need attention".to_string()
-                    } else {
-                        "nothing late".to_string()
-                    },
-                ),
-                charts::stat_card(
-                    theme,
-                    Icon::Calendar,
-                    theme.warning,
-                    "DUE TODAY",
-                    due_today.to_string(),
-                    if due_today > 0 {
-                        "on today's list".to_string()
-                    } else {
-                        "clear today".to_string()
-                    },
-                ),
-                charts::stat_card(
-                    theme,
-                    Icon::Check,
-                    theme.success,
-                    "COMPLETED",
-                    completed.to_string(),
-                    format!("in the last {days} day{}", if days == 1 { "" } else { "s" }),
-                ),
+            &[
+                ("OPEN", open.to_string(), theme.accent),
+                ("OVERDUE", overdue.to_string(), theme.danger),
+                ("DUE TODAY", due_today.to_string(), theme.warning),
+                ("COMPLETED", completed.to_string(), theme.success),
             ],
         );
-
-        let segments = status_segments(theme, overdue, due_today, other_open, completed);
         let (insight, insight_color) = if total == 0 {
             (String::new(), theme.text_faint)
         } else if overdue > 0 {
             (
                 format!(
-                    "{overdue} of {open} open task{} {} overdue.",
-                    if open == 1 { "" } else { "s" },
+                    "{overdue} of {open} open {} {} overdue.",
+                    plural(open, "task", "tasks"),
                     if overdue == 1 { "is" } else { "are" }
                 ),
                 theme.danger,
@@ -670,18 +835,19 @@ impl FlowlistApp {
         } else {
             (format!("{open} open · nothing overdue."), theme.success)
         };
-        let status = status_card(
+        let segments = status_segments(theme, overdue, due_today, other_open, completed);
+        let status = self.status_panel(
             theme,
-            "Status at a glance",
-            "Open work and recently completed tasks",
+            cx,
+            "1",
+            "summary-status",
+            insight.clone(),
             open.to_string(),
             "OPEN",
             &segments,
-            insight,
-            insight_color,
         );
-
-        let workload = self.summary_workload_card(theme, &rows, by, cx);
+        let _ = insight_color;
+        let workload = self.summary_workload_panel(theme, &rows, by, cx);
 
         let mut content = div()
             .flex()
@@ -690,16 +856,32 @@ impl FlowlistApp {
             .w_full()
             .px_4()
             .pb_6()
-            .child(stats)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(report_lead(theme, lead))
+                    .child(report_meta(theme, meta))
+                    .child(figures),
+            )
             .child(status)
             .child(workload)
-            .child(section_heading(theme, "DATA TABLE", None))
+            .child(section_heading(
+                theme,
+                "DATA TABLE",
+                Some(format!(
+                    "{} {} · full counts",
+                    rows.len(),
+                    plural(rows.len(), "group", "groups")
+                )),
+            ))
             .child(summary_table(theme, &rows));
         content = content.flex();
         content.into_any_element()
     }
 
-    fn summary_workload_card(
+    fn summary_workload_panel(
         &self,
         theme: Theme,
         rows: &[SummaryRow],
@@ -721,7 +903,7 @@ impl FlowlistApp {
             .unwrap_or(0);
         let subtitle = if total_groups > ordered.len() {
             format!(
-                "Top {} of {total_groups} groups by workload · full counts below",
+                "Top {} of {total_groups} groups by workload · full counts in the table below",
                 ordered.len()
             )
         } else {
@@ -803,61 +985,129 @@ impl FlowlistApp {
                     );
                 }
                 let tip = format!(
-                    "{} · {} open ({} overdue, {} due today) · {} completed",
-                    row.name, row.open, row.overdue, row.due_today, row.completed
+                    "{} · {} open ({} overdue, {} due today) · {} completed{}",
+                    row.name,
+                    row.open,
+                    row.overdue,
+                    row.due_today,
+                    row.completed,
+                    if self.summary_group_view(by, &row.name).is_some() {
+                        " · click to open"
+                    } else {
+                        ""
+                    }
                 );
-                body = body.child(
-                    div()
-                        .id(sid(format!("summary-workload:{index}")))
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .min_h(px(30.))
-                        .px_1()
-                        .rounded_md()
-                        .hover(|style| style.bg(theme.hover))
-                        .flow_tip(self, cx, theme, tip)
-                        .child(
-                            div()
-                                .w(px(156.))
-                                .flex_shrink_0()
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_sm()
-                                .text_color(theme.text)
-                                .child(row.name.clone()),
-                        )
-                        .child(bar)
-                        .child(
-                            div()
-                                .w(px(44.))
-                                .flex_shrink_0()
-                                .flex()
-                                .justify_end()
-                                .text_sm()
-                                .text_color(theme.text_dim)
-                                .child(row.open.to_string()),
-                        )
-                        .child(
-                            div()
-                                .w(px(44.))
-                                .flex_shrink_0()
-                                .flex()
-                                .justify_end()
-                                .text_sm()
-                                .text_color(theme.text_faint)
-                                .child(row.completed.to_string()),
-                        ),
-                );
+                let target = self.summary_group_view(by, &row.name);
+                let mut row_div = div()
+                    .id(sid(format!("summary-workload:{index}")))
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .min_h(px(30.))
+                    .px_1()
+                    .rounded_md()
+                    .hover(|style| style.bg(theme.hover))
+                    .flow_tip(self, cx, theme, tip)
+                    .child(
+                        div()
+                            .w(px(156.))
+                            .flex_shrink_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_sm()
+                            .text_color(theme.text)
+                            .child(row.name.clone()),
+                    )
+                    .child(bar)
+                    .child(
+                        div()
+                            .w(px(44.))
+                            .flex_shrink_0()
+                            .flex()
+                            .justify_end()
+                            .text_sm()
+                            .text_color(theme.text_dim)
+                            .child(row.open.to_string()),
+                    )
+                    .child(
+                        div()
+                            .w(px(44.))
+                            .flex_shrink_0()
+                            .flex()
+                            .justify_end()
+                            .text_sm()
+                            .text_color(theme.text_faint)
+                            .child(row.completed.to_string()),
+                    );
+                if let Some(view) = target {
+                    row_div = row_div.cursor_pointer().on_click(
+                        cx.listener(move |this, _, _, cx| this.open_view(view.clone(), cx)),
+                    );
+                }
+                body = body.child(row_div);
             }
         }
-        charts::card(theme)
-            .child(charts::chart_header(theme, "Workload", &subtitle, &legend))
-            .child(body)
-            .into_any_element()
+        figure_panel(
+            theme,
+            "2",
+            "Workload",
+            &subtitle,
+            Some(static_legend(theme, &legend)),
+            body.into_any_element(),
+        )
     }
 
-    fn history_content(&self, theme: Theme, by: ReportPeriod, periods: usize) -> AnyElement {
+    #[allow(clippy::too_many_arguments)]
+    fn series_legend(
+        &self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+        items: Vec<(&'static str, Hsla, bool, String, String)>,
+    ) -> AnyElement {
+        let mut row = div().flex().items_center().gap_1().justify_end();
+        for (label, color, shown, self_key, other_key) in items {
+            let tip = if shown {
+                format!("Hide {label} from this chart")
+            } else {
+                format!("Show {label} on this chart")
+            };
+            let self_for_click = self_key.clone();
+            let other_for_click = other_key.clone();
+            row = row.child(
+                div()
+                    .id(sid(format!("chart-legend:{self_key}")))
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .when(!shown, |this| this.opacity(0.45))
+                    .hover(|style| style.bg(theme.hover))
+                    .flow_tip(self, cx, theme, tip)
+                    .child(div().size(px(8.)).rounded_full().bg(color))
+                    .child(div().text_xs().text_color(theme.text_dim).child(label))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if this.report_hidden_series.contains(&self_for_click) {
+                            this.report_hidden_series.remove(&self_for_click);
+                        } else if !this.report_hidden_series.contains(&other_for_click) {
+                            this.report_hidden_series.insert(self_for_click.clone());
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        row.into_any_element()
+    }
+
+    fn history_content(
+        &self,
+        theme: Theme,
+        by: ReportPeriod,
+        periods: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let db = self.store.db();
         let points = query::report::history(db, self.store.ledger(), now(), by, periods);
         let created: usize = points.iter().map(|point| point.created).sum();
@@ -865,93 +1115,141 @@ impl FlowlistApp {
         let reopened: usize = points.iter().map(|point| point.reopened).sum();
         let open_now = points.last().map(|point| point.open).unwrap_or(0);
         let window = period_window(by, periods);
-
-        let stats = stat_row(
+        let lead = format!(
+            "Over the {window}, {created} {} created and {completed} completed; {reopened} reopened. {open_now} {} remain open at the end of the latest period.",
+            plural(created, "task was", "tasks were"),
+            plural(open_now, "task", "tasks"),
+        );
+        let meta = match (points.first(), points.last()) {
+            (Some(first), Some(last)) => format!(
+                "{} – {} · {} {}",
+                first.start.format("%d %b %Y"),
+                last.end.format("%d %b %Y"),
+                points.len(),
+                plural(points.len(), "bucket", "buckets")
+            ),
+            _ => format!("{} · {} periods", by.slug(), periods),
+        };
+        let figures = figures_line(
             theme,
+            &[
+                ("CREATED", created.to_string(), theme.accent),
+                ("COMPLETED", completed.to_string(), theme.success),
+                ("REOPENED", reopened.to_string(), theme.warning),
+                ("OPEN NOW", open_now.to_string(), accent_shift(theme, 0.12)),
+            ],
+        );
+        let view_key = self.view.key();
+        let created_key = format!("{view_key}:created");
+        let completed_key = format!("{view_key}:completed");
+        let created_shown = !self.report_hidden_series.contains(&created_key);
+        let completed_shown = !self.report_hidden_series.contains(&completed_key);
+        let legend = self.series_legend(
+            theme,
+            cx,
             vec![
-                charts::stat_card(
-                    theme,
-                    Icon::Plus,
+                (
+                    "Created",
                     theme.accent,
-                    "CREATED",
-                    created.to_string(),
-                    format!("new tasks · {window}"),
+                    created_shown,
+                    created_key.clone(),
+                    completed_key.clone(),
                 ),
-                charts::stat_card(
-                    theme,
-                    Icon::Check,
+                (
+                    "Completed",
                     theme.success,
-                    "COMPLETED",
-                    completed.to_string(),
-                    format!("finished · {window}"),
-                ),
-                charts::stat_card(
-                    theme,
-                    Icon::Repeat,
-                    theme.warning,
-                    "REOPENED",
-                    reopened.to_string(),
-                    format!("back to open · {window}"),
-                ),
-                charts::stat_card(
-                    theme,
-                    Icon::ChartLine,
-                    accent_shift(theme, 0.12),
-                    "OPEN NOW",
-                    open_now.to_string(),
-                    "at the latest period".to_string(),
+                    completed_shown,
+                    completed_key.clone(),
+                    created_key.clone(),
                 ),
             ],
         );
-
         let labels = chart_labels(by, &points);
-        let flow_series = vec![
-            ChartSeries {
+        let flow_tooltips: Vec<String> = points
+            .iter()
+            .map(|point| {
+                let mut parts = vec![full_period_label(by, point)];
+                if created_shown {
+                    parts.push(format!("Created {}", point.created));
+                }
+                if completed_shown {
+                    parts.push(format!("Completed {}", point.completed));
+                }
+                parts.join(" · ")
+            })
+            .collect();
+        let mut flow_series = Vec::new();
+        if created_shown {
+            flow_series.push(ChartSeries {
                 values: points.iter().map(|point| point.created as f64).collect(),
                 color: theme.accent,
                 fill: true,
-            },
-            ChartSeries {
+            });
+        }
+        if completed_shown {
+            flow_series.push(ChartSeries {
                 values: points.iter().map(|point| point.completed as f64).collect(),
                 color: theme.success,
                 fill: true,
-            },
-        ];
-        let flow = charts::card(theme)
-            .child(charts::chart_header(
-                theme,
-                "Task flow",
-                "Created and completed tasks per bucket",
-                &[
-                    ("Created".to_string(), theme.accent),
-                    ("Completed".to_string(), theme.success),
-                ],
-            ))
-            .child(charts::area_chart(
-                theme,
-                flow_series,
-                labels.clone(),
-                230.0,
-            ));
+            });
+        }
+        let flow_body = charts::area_chart(
+            self,
+            cx,
+            "history-flow",
+            theme,
+            flow_series,
+            labels.clone(),
+            flow_tooltips,
+            230.0,
+        );
+        let flow = figure_panel(
+            theme,
+            "1",
+            "Task flow",
+            &format!(
+                "Created and completed tasks per {}. Hover a point for details.",
+                by.slug()
+            ),
+            Some(legend),
+            flow_body,
+        );
 
         let open_color = accent_shift(theme, 0.12);
-        let open = charts::card(theme)
-            .child(charts::chart_header(
-                theme,
-                "Open tasks",
-                "Remaining open work at the end of each bucket",
-                &[("Open".to_string(), open_color)],
-            ))
-            .child(charts::area_chart(
-                theme,
-                vec![ChartSeries {
-                    values: points.iter().map(|point| point.open as f64).collect(),
-                    color: open_color,
-                    fill: true,
-                }],
-                labels,
-                175.0,
-            ));
+        let open_tooltips: Vec<String> = points
+            .iter()
+            .map(|point| {
+                format!(
+                    "{} · {} open · {} created · {} completed",
+                    full_period_label(by, point),
+                    point.open,
+                    point.created,
+                    point.completed
+                )
+            })
+            .collect();
+        let open_body = charts::area_chart(
+            self,
+            cx,
+            "history-open",
+            theme,
+            vec![ChartSeries {
+                values: points.iter().map(|point| point.open as f64).collect(),
+                color: open_color,
+                fill: true,
+            }],
+            labels,
+            open_tooltips,
+            175.0,
+        );
+        let open = figure_panel(
+            theme,
+            "2",
+            "Open tasks",
+            "Remaining open work at the end of each bucket. Hover a point for details.",
+            Some(static_legend(theme, &[("Open".to_string(), open_color)])),
+            open_body,
+        );
 
         div()
             .flex()
@@ -960,15 +1258,37 @@ impl FlowlistApp {
             .w_full()
             .px_4()
             .pb_6()
-            .child(stats)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(report_lead(theme, lead))
+                    .child(report_meta(theme, meta))
+                    .child(figures),
+            )
             .child(flow)
             .child(open)
-            .child(section_heading(theme, "DATA TABLE", None))
+            .child(section_heading(
+                theme,
+                "DATA TABLE",
+                Some(format!(
+                    "{} {} · full counts",
+                    points.len(),
+                    plural(points.len(), "bucket", "buckets")
+                )),
+            ))
             .child(history_table(theme, by, &points))
             .into_any_element()
     }
 
-    fn burndown_content(&self, theme: Theme, by: ReportPeriod, periods: usize) -> AnyElement {
+    fn burndown_content(
+        &self,
+        theme: Theme,
+        by: ReportPeriod,
+        periods: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let db = self.store.db();
         let points = query::report::history(db, self.store.ledger(), now(), by, periods);
         let open_now = points.last().map(|point| point.open).unwrap_or(0) as i64;
@@ -985,85 +1305,125 @@ impl FlowlistApp {
         } else {
             theme.text_dim
         };
-
-        let stats = stat_row(
+        let trend = if net < 0 {
+            format!("Open work fell {} over the {window}.", net.abs())
+        } else if net > 0 {
+            format!("Open work rose {net} over the {window}.")
+        } else {
+            format!("Open work was unchanged over the {window}.")
+        };
+        let lead = format!(
+            "{} Open work went from {first_open} to {open_now}, peaking at {peak}. {completed} {} completed during the period.",
+            trend,
+            plural(completed, "task was", "tasks were")
+        );
+        let meta = match (points.first(), points.last()) {
+            (Some(first), Some(last)) => format!(
+                "{} – {} · {} {}",
+                first.start.format("%d %b %Y"),
+                last.end.format("%d %b %Y"),
+                points.len(),
+                plural(points.len(), "bucket", "buckets")
+            ),
+            _ => format!("{} · {} periods", by.slug(), periods),
+        };
+        let figures = figures_line(
             theme,
-            vec![
-                charts::stat_card(
-                    theme,
-                    Icon::ChartLine,
-                    open_color,
-                    "OPEN NOW",
-                    open_now.to_string(),
-                    "remaining today".to_string(),
-                ),
-                charts::stat_card(
-                    theme,
-                    Icon::Flagged,
-                    theme.warning,
-                    "PEAK",
-                    peak.to_string(),
-                    format!("highest open · {window}"),
-                ),
-                charts::stat_card(
-                    theme,
-                    Icon::ChartLine,
-                    net_color,
-                    "NET CHANGE",
-                    signed(net),
-                    format!("from first to latest · {window}"),
-                ),
-                charts::stat_card(
-                    theme,
-                    Icon::Check,
-                    theme.success,
-                    "COMPLETED",
-                    completed.to_string(),
-                    format!("finished · {window}"),
-                ),
+            &[
+                ("OPEN NOW", open_now.to_string(), open_color),
+                ("PEAK", peak.to_string(), theme.warning),
+                ("NET CHANGE", signed(net), net_color),
+                ("COMPLETED", completed.to_string(), theme.success),
             ],
         );
-
         let labels = chart_labels(by, &points);
-        let trend = if net < 0 {
-            format!("Down {} over the {window}", net.abs())
-        } else if net > 0 {
-            format!("Up {net} over the {window}")
-        } else {
-            format!("Unchanged over the {window}")
-        };
-        let remaining = charts::card(theme)
-            .child(charts::chart_header(
+        let remaining_tooltips: Vec<String> = points
+            .iter()
+            .map(|point| {
+                format!(
+                    "{} · {} open · {} created · {} completed",
+                    full_period_label(by, point),
+                    point.open,
+                    point.created,
+                    point.completed
+                )
+            })
+            .collect();
+        let remaining_body = charts::area_chart(
+            self,
+            cx,
+            "burndown-remaining",
+            theme,
+            vec![ChartSeries {
+                values: points.iter().map(|point| point.open as f64).collect(),
+                color: open_color,
+                fill: true,
+            }],
+            labels.clone(),
+            remaining_tooltips,
+            260.0,
+        );
+        let remaining = figure_panel(
+            theme,
+            "1",
+            "Remaining work",
+            &format!(
+                "Open tasks at the end of each {}. Hover a point for details.",
+                by.slug()
+            ),
+            Some(static_legend(
                 theme,
-                "Remaining work",
-                &trend,
                 &[("Open tasks".to_string(), open_color)],
-            ))
-            .child(charts::area_chart(
+            )),
+            remaining_body,
+        );
+        let completed_tooltips: Vec<String> = points
+            .iter()
+            .map(|point| {
+                format!(
+                    "{} · {} completed · {} created",
+                    full_period_label(by, point),
+                    point.completed,
+                    point.created
+                )
+            })
+            .collect();
+        let completed_body = charts::bar_chart(
+            self,
+            cx,
+            "burndown-completed",
+            theme,
+            points.iter().map(|point| point.completed as f64).collect(),
+            labels,
+            completed_tooltips,
+            theme.success,
+            145.0,
+        );
+        let throughput_caption = match points
+            .iter()
+            .max_by_key(|point| point.completed)
+            .filter(|point| point.completed > 0)
+        {
+            Some(best) => format!(
+                "{} completed in total. Busiest {}: {} ({}).",
+                completed,
+                by.slug(),
+                full_period_label(by, best),
+                best.completed
+            ),
+            None => format!("No tasks were completed in the {window}."),
+        };
+        let throughput = figure_panel(
+            theme,
+            "2",
+            "Completed each period",
+            &throughput_caption,
+            Some(static_legend(
                 theme,
-                vec![ChartSeries {
-                    values: points.iter().map(|point| point.open as f64).collect(),
-                    color: open_color,
-                    fill: true,
-                }],
-                labels.clone(),
-                280.0,
-            ));
-
-        let throughput = charts::card(theme)
-            .child(charts::chart_header(
-                theme,
-                "Completed each period",
-                &format!("Finished tasks per {}", by.slug()),
                 &[("Completed".to_string(), theme.success)],
-            ))
-            .child(charts::bar_chart(
-                theme,
-                points.iter().map(|point| point.completed as f64).collect(),
-                labels,
-                theme.success,
-                145.0,
-            ));
+            )),
+            completed_body,
+        );
 
         div()
             .flex()
@@ -1072,10 +1432,26 @@ impl FlowlistApp {
             .w_full()
             .px_4()
             .pb_6()
-            .child(stats)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(report_lead(theme, lead))
+                    .child(report_meta(theme, meta))
+                    .child(figures),
+            )
             .child(remaining)
             .child(throughput)
-            .child(section_heading(theme, "DATA TABLE", None))
+            .child(section_heading(
+                theme,
+                "DATA TABLE",
+                Some(format!(
+                    "{} {} · full counts",
+                    points.len(),
+                    plural(points.len(), "bucket", "buckets")
+                )),
+            ))
             .child(burndown_table(theme, by, &points))
             .into_any_element()
     }
@@ -1085,6 +1461,7 @@ impl FlowlistApp {
         theme: Theme,
         groups: &[Group],
         requirements: &BTreeMap<String, f32>,
+        meta: String,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let db = self.store.db();
@@ -1124,61 +1501,40 @@ impl FlowlistApp {
         }
         let other_open = open.saturating_sub(overdue + due_today);
         let total = open + completed;
-
-        let stats = stat_row(
+        let lead = if total == 0 {
+            "No tasks match this report.".to_string()
+        } else {
+            format!(
+                "{} {} match this report. {} open, {} overdue, {} due today, and {} high priority{}.",
+                tasks.len(),
+                plural(tasks.len(), "task", "tasks"),
+                open,
+                overdue,
+                due_today,
+                high,
+                if completed > 0 {
+                    format!(", with {completed} completed included")
+                } else {
+                    String::new()
+                }
+            )
+        };
+        let figures = figures_line(
             theme,
-            vec![
-                charts::stat_card(
-                    theme,
-                    Icon::ListChecks,
-                    theme.accent,
-                    "OPEN",
-                    open.to_string(),
-                    "in this report".to_string(),
-                ),
-                charts::stat_card(
-                    theme,
-                    Icon::Clock,
-                    theme.danger,
-                    "OVERDUE",
-                    overdue.to_string(),
-                    if overdue > 0 {
-                        "past due".to_string()
-                    } else {
-                        "nothing late".to_string()
-                    },
-                ),
-                charts::stat_card(
-                    theme,
-                    Icon::Calendar,
-                    theme.warning,
-                    "DUE TODAY",
-                    due_today.to_string(),
-                    if due_today > 0 {
-                        "on today's list".to_string()
-                    } else {
-                        "clear today".to_string()
-                    },
-                ),
-                charts::stat_card(
-                    theme,
-                    Icon::Flagged,
-                    theme.danger,
-                    "HIGH PRIORITY",
-                    high.to_string(),
-                    "open in this report".to_string(),
-                ),
+            &[
+                ("OPEN", open.to_string(), theme.accent),
+                ("OVERDUE", overdue.to_string(), theme.danger),
+                ("DUE TODAY", due_today.to_string(), theme.warning),
+                ("HIGH PRIORITY", high.to_string(), theme.danger),
             ],
         );
-
-        let segments = status_segments(theme, overdue, due_today, other_open, completed);
-        let (insight, insight_color) = if total == 0 {
+        let (insight, _) = if total == 0 {
             (String::new(), theme.text_faint)
         } else if overdue > 0 {
             (
                 format!(
-                    "{overdue} of {open} open task{} {} overdue.",
-                    if open == 1 { "" } else { "s" },
+                    "{overdue} of {open} open {} {} overdue.",
+                    plural(open, "task", "tasks"),
                     if overdue == 1 { "is" } else { "are" }
                 ),
                 theme.danger,
@@ -1191,15 +1547,16 @@ impl FlowlistApp {
         } else {
             (format!("{open} open · nothing overdue."), theme.success)
         };
-        let status = status_card(
+        let segments = status_segments(theme, overdue, due_today, other_open, completed);
+        let status = self.status_panel(
             theme,
-            "Status at a glance",
-            "Tasks matched by this report",
+            cx,
+            "1",
+            "list-status",
+            insight,
             total.to_string(),
             "TASKS",
             &segments,
-            insight,
-            insight_color,
         );
 
         let mut content = div()
@@ -1209,18 +1566,26 @@ impl FlowlistApp {
             .w_full()
             .px_4()
             .pb_6()
-            .child(stats)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(report_lead(theme, lead))
+                    .child(report_meta(theme, meta))
+                    .child(figures),
+            )
             .child(status);
         if groups.len() > 1 {
-            content = content.child(self.list_groups_card(theme, groups, cx));
+            content = content.child(self.list_groups_panel(theme, groups, cx));
         }
         content = content.child(section_heading(
             theme,
             "TASKS",
             Some(format!(
-                "{} task{}",
+                "{} {}",
                 tasks.len(),
-                if tasks.len() == 1 { "" } else { "s" }
+                plural(tasks.len(), "task", "tasks")
             )),
         ));
         if self.layout == RowLayout::Columns && groups.iter().any(|group| !group.rows.is_empty()) {
@@ -1230,100 +1595,105 @@ impl FlowlistApp {
         content.into_any_element()
     }
 
-    fn list_groups_card(
+    fn list_groups_panel(
         &self,
         theme: Theme,
         groups: &[Group],
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let mut counts: Vec<(String, usize)> = groups
+        let mut counts: Vec<(String, String, usize)> = groups
             .iter()
-            .map(|group| (group.title.clone(), group.rows.len()))
-            .filter(|(_, count)| *count > 0)
+            .map(|group| (group.title.clone(), group.key.clone(), group.rows.len()))
+            .filter(|(_, _, count)| *count > 0)
             .collect();
         counts.sort_by(|left, right| {
             right
-                .1
-                .cmp(&left.1)
+                .2
+                .cmp(&left.2)
                 .then_with(|| left.0.to_lowercase().cmp(&right.0.to_lowercase()))
         });
         let total_groups = counts.len();
         counts.truncate(8);
-        let max = counts.iter().map(|(_, count)| *count).max().unwrap_or(0);
-        let subtitle = if total_groups > counts.len() {
-            format!("Top {} of {total_groups} groups", counts.len())
+        let max = counts.iter().map(|(_, _, count)| *count).max().unwrap_or(0);
+        let caption = if total_groups > counts.len() {
+            format!(
+                "Top {} of {total_groups} groups. Hover a bar for counts; click to open a group.",
+                counts.len()
+            )
         } else {
-            format!("Matched tasks in each of {total_groups} groups")
+            format!(
+                "Matched tasks in each of {total_groups} {}.",
+                plural(total_groups, "group", "groups")
+            )
         };
         let mut body = div().flex().flex_col().gap_2().px_4().pb_4();
-        for (index, (title, count)) in counts.iter().enumerate() {
-            body = body.child(
-                div()
-                    .id(sid(format!("list-group-bar:{index}")))
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .min_h(px(30.))
-                    .px_1()
-                    .rounded_md()
-                    .hover(|style| style.bg(theme.hover))
-                    .flow_tip(
-                        self,
-                        cx,
-                        theme,
-                        format!(
-                            "{title} · {count} task{}",
-                            if *count == 1 { "" } else { "s" }
+        for (index, (title, key, count)) in counts.iter().enumerate() {
+            let target = View::from_key(self.store.db(), key);
+            let tip = format!("{title} · {count} {}", plural(*count, "task", "tasks"));
+            let mut row = div()
+                .id(sid(format!("list-group-bar:{index}")))
+                .flex()
+                .items_center()
+                .gap_3()
+                .min_h(px(30.))
+                .px_1()
+                .rounded_md()
+                .hover(|style| style.bg(theme.hover))
+                .flow_tip(self, cx, theme, tip)
+                .child(
+                    div()
+                        .w(px(180.))
+                        .flex_shrink_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_sm()
+                        .text_color(theme.text)
+                        .child(title.clone()),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .h(px(12.))
+                        .flex_1()
+                        .min_w(px(120.))
+                        .rounded_full()
+                        .overflow_hidden()
+                        .bg(theme.field)
+                        .child(
+                            div()
+                                .h_full()
+                                .w(fraction(*count, max))
+                                .rounded_full()
+                                .bg(theme.accent),
                         ),
-                    )
-                    .child(
-                        div()
-                            .w(px(180.))
-                            .flex_shrink_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_sm()
-                            .text_color(theme.text)
-                            .child(title.clone()),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .h(px(12.))
-                            .flex_1()
-                            .min_w(px(120.))
-                            .rounded_full()
-                            .overflow_hidden()
-                            .bg(theme.field)
-                            .child(
-                                div()
-                                    .h_full()
-                                    .w(fraction(*count, max))
-                                    .rounded_full()
-                                    .bg(theme.accent),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .w(px(44.))
-                            .flex_shrink_0()
-                            .flex()
-                            .justify_end()
-                            .text_sm()
-                            .text_color(theme.text_dim)
-                            .child(count.to_string()),
-                    ),
-            );
+                )
+                .child(
+                    div()
+                        .w(px(44.))
+                        .flex_shrink_0()
+                        .flex()
+                        .justify_end()
+                        .text_sm()
+                        .text_color(theme.text_dim)
+                        .child(count.to_string()),
+                );
+            if let Some(view) = target {
+                row = row
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_view(view.clone(), cx);
+                    }));
+            }
+            body = body.child(row);
         }
-        charts::card(theme)
-            .child(charts::chart_header(
-                theme,
-                "Tasks by group",
-                &subtitle,
-                &[],
-            ))
-            .child(body)
-            .into_any_element()
+        figure_panel(
+            theme,
+            if groups.len() > 1 { "2" } else { "1" },
+            "Tasks by group",
+            &caption,
+            None,
+            body.into_any_element(),
+        )
     }
 
     pub(super) fn resolved_report(&self) -> Option<ResolvedReport> {
@@ -1428,16 +1798,7 @@ impl FlowlistApp {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(
-                        div()
-                            .size(px(32.))
-                            .rounded_lg()
-                            .bg(theme.accent.opacity(0.14))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(icons::icon(icon, 17.0, theme.accent)),
-                    )
+                    .child(icons::icon(icon, 20.0, theme.accent))
                     .child(
                         div()
                             .min_w(px(0.))
@@ -1449,13 +1810,19 @@ impl FlowlistApp {
                             .whitespace_nowrap()
                             .child(report.name.clone()),
                     )
-                    .child(widgets::chip(theme, report.kind.slug(), theme.accent)),
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme.text_faint)
+                            .child(report.kind.slug().to_uppercase()),
+                    ),
             )
             .when(!report.description.trim().is_empty(), |this| {
                 this.child(
                     div()
                         .text_sm()
-                        .text_color(theme.text_faint)
+                        .text_color(theme.text_dim)
                         .child(report.description.clone()),
                 )
             });
@@ -1475,42 +1842,68 @@ impl FlowlistApp {
         } else {
             body = body.child(match &report.kind {
                 ReportKind::Summary { by } => self.summary_content(theme, *by, &report.filter, cx),
-                ReportKind::History { by, periods } => self.history_content(theme, *by, *periods),
-                ReportKind::Burndown { by, periods } => self.burndown_content(theme, *by, *periods),
-                ReportKind::List { .. } => self.list_content(theme, groups, requirements, cx),
+                ReportKind::History { by, periods } => {
+                    self.history_content(theme, *by, *periods, cx)
+                }
+                ReportKind::Burndown { by, periods } => {
+                    self.burndown_content(theme, *by, *periods, cx)
+                }
+                ReportKind::List {
+                    group_by,
+                    sort,
+                    show_completed,
+                    ..
+                } => {
+                    let mut meta =
+                        format!("Grouped by {} · sorted by {}", group_by.slug(), sort.slug());
+                    if *show_completed {
+                        meta.push_str(" · includes completed");
+                    }
+                    self.list_content(theme, groups, requirements, meta, cx)
+                }
             });
         }
 
-        let column = div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .child(header)
-            .child(self.report_chips(cx));
         let scrolled = div()
             .id("report-scroll")
             .flex()
             .flex_col()
             .flex_1()
-            .min_h_0()
+            .min_h(px(0.))
             .w_full()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .child(body);
-        column
+        let mut doc = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.))
+            .w_full()
+            .child(header)
+            .child(self.report_chips(cx))
             .child(
                 div()
                     .relative()
                     .flex()
                     .flex_col()
                     .flex_1()
-                    .min_h_0()
+                    .min_h(px(0.))
                     .w_full()
                     .child(scrolled)
                     .child(self.content_scrollbar(theme, cx)),
-            )
+            );
+        if !(is_list && self.layout == RowLayout::Columns) {
+            doc = doc.max_w(px(1160.));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.))
+            .w_full()
+            .items_center()
+            .child(doc)
             .into_any_element()
     }
 }
