@@ -2,14 +2,15 @@
 
 use std::collections::BTreeSet;
 
-use chrono::{DateTime, Duration, Months, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, Duration, Months, NaiveDate, Utc};
 
 use crate::db::Db;
 use crate::ids::TagId;
 use crate::model::{
     AvailabilityFilter, Condition, DateField, DateRangeFilter, DateUnit, DueWindow, FilterNode,
     FilterStatus, ItemKindFilter, Project, ProjectKind, ProjectStatus, ProjectStatusFilter,
-    TagStatus, TagStatusFilter, Task, TaskStatus,
+    TagStatus, TagStatusFilter, Task, TaskStatus, TextMode, TextScope, UdaCompare, UdaType,
+    VirtualTag,
 };
 use crate::query::availability::{self, Availability};
 use crate::time::{Stamp, local_date};
@@ -139,6 +140,12 @@ fn project_condition_matches(
             (None, Some(id)) => db.project_is_in_folder(&project.id, id, *include_children),
             (None, None) => true,
         },
+        Condition::VirtualTag { tag } => project_virtual_tag_matches(db, project, *tag, at),
+        Condition::Started { .. }
+        | Condition::TextMatch { .. }
+        | Condition::Urgency { .. }
+        | Condition::HasUda { .. }
+        | Condition::UdaMatch { .. } => false,
         Condition::Search { terms } => {
             let mut haystack = format!("{}\n{}", project.name, project.notes).to_lowercase();
             if let Some(folder) = &project.folder {
@@ -387,6 +394,58 @@ pub fn condition_matches(db: &Db, task: &Task, condition: &Condition, at: DateTi
                 .is_some_and(|project| db.project_is_in_folder(&project, id, *include_children)),
             (None, None) => true,
         },
+        Condition::VirtualTag { tag } => virtual_tag_matches(db, task, *tag, at),
+        Condition::Started { value } => task.started_at.is_some() == *value,
+        Condition::TextMatch {
+            scope,
+            mode,
+            value,
+            case_sensitive,
+        } => {
+            let haystacks: Vec<String> = match scope {
+                TextScope::Any => vec![search_text(db, task)],
+                TextScope::Title => vec![task.title.clone()],
+                TextScope::Notes => vec![task.notes.clone()],
+                TextScope::Annotation => task
+                    .annotations
+                    .iter()
+                    .map(|annotation| annotation.text.clone())
+                    .collect(),
+            };
+            haystacks
+                .iter()
+                .any(|haystack| text_mode_matches(haystack, *mode, value, *case_sensitive))
+        }
+        Condition::Urgency {
+            min,
+            max,
+            exclusive_min,
+            exclusive_max,
+        } => {
+            let value = crate::urgency::score(db, task, at);
+            let above = min.is_none_or(|bound| {
+                if *exclusive_min {
+                    value > bound
+                } else {
+                    value >= bound
+                }
+            });
+            let below = max.is_none_or(|bound| {
+                if *exclusive_max {
+                    value < bound
+                } else {
+                    value <= bound
+                }
+            });
+            above && below
+        }
+        Condition::HasUda { name, value } => task.udas.contains_key(name) == *value,
+        Condition::UdaMatch { name, value, mode } => {
+            let Some(stored) = task.udas.get(name) else {
+                return false;
+            };
+            uda_matches(db, name, stored, value, *mode, at)
+        }
         Condition::Search { terms } => {
             let haystack = search_text(db, task);
             terms.iter().all(|term| {
@@ -394,6 +453,239 @@ pub fn condition_matches(db: &Db, task: &Task, condition: &Condition, at: DateTi
                 needle.is_empty() || haystack.contains(&needle)
             })
         }
+    }
+}
+
+fn text_mode_matches(haystack: &str, mode: TextMode, value: &str, case_sensitive: bool) -> bool {
+    let needle = value.trim();
+    match mode {
+        TextMode::Regex => {
+            let pattern = if case_sensitive {
+                needle.to_string()
+            } else {
+                format!("(?i){needle}")
+            };
+            regex::Regex::new(&pattern)
+                .map(|regex| regex.is_match(haystack))
+                .unwrap_or(false)
+        }
+        _ => {
+            let haystack = haystack.to_lowercase();
+            let needle = needle.to_lowercase();
+            match mode {
+                TextMode::Contains => haystack.contains(&needle),
+                TextMode::Exact => haystack.trim() == needle,
+                TextMode::StartsWith => haystack.starts_with(&needle),
+                TextMode::EndsWith => haystack.ends_with(&needle),
+                TextMode::Word => {
+                    if needle.is_empty() {
+                        return true;
+                    }
+                    haystack
+                        .split(|c: char| !c.is_alphanumeric() && c != '_')
+                        .any(|word| word == needle)
+                }
+                TextMode::Regex => unreachable!(),
+            }
+        }
+    }
+}
+
+fn uda_matches(
+    db: &Db,
+    name: &str,
+    stored: &str,
+    wanted: &str,
+    mode: UdaCompare,
+    at: DateTime<Utc>,
+) -> bool {
+    let kind = db
+        .settings
+        .udas
+        .get(name)
+        .map(|definition| definition.kind)
+        .unwrap_or(UdaType::String);
+    match kind {
+        UdaType::String | UdaType::Uuid => {
+            let haystack = stored.to_lowercase();
+            let needle = wanted.trim().to_lowercase();
+            match mode {
+                UdaCompare::Eq => haystack == needle,
+                UdaCompare::Contains => haystack.contains(&needle),
+                UdaCompare::StartsWith => haystack.starts_with(&needle),
+                UdaCompare::EndsWith => haystack.ends_with(&needle),
+                UdaCompare::Word => haystack
+                    .split(|ch: char| !ch.is_alphanumeric() && ch != '-')
+                    .any(|word| word == needle),
+                _ => false,
+            }
+        }
+        UdaType::Numeric | UdaType::Duration => {
+            let stored_value: Option<f64> = if kind == UdaType::Duration {
+                stored.trim().parse().ok()
+            } else {
+                stored.trim().parse().ok()
+            };
+            let wanted_value: Option<f64> = if kind == UdaType::Duration {
+                crate::parse::parse_duration(wanted)
+                    .map(|minutes| minutes as f64)
+                    .ok()
+                    .or_else(|| wanted.trim().parse().ok())
+            } else {
+                wanted.trim().parse().ok()
+            };
+            let (Some(left), Some(right)) = (stored_value, wanted_value) else {
+                return false;
+            };
+            match mode {
+                UdaCompare::Eq => (left - right).abs() < f64::EPSILON,
+                UdaCompare::Before => left < right,
+                UdaCompare::After => left > right,
+                UdaCompare::By | UdaCompare::Lte => left <= right,
+                UdaCompare::Gte => left >= right,
+                _ => false,
+            }
+        }
+        UdaType::Date => {
+            let Ok(left) = crate::parse::parse_stamp(stored, at) else {
+                return false;
+            };
+            let Ok(right) = crate::parse::parse_stamp(wanted, at) else {
+                return false;
+            };
+            match mode {
+                UdaCompare::Eq => left.local_date() == right.local_date(),
+                UdaCompare::Before => left.instant() < right.instant(),
+                UdaCompare::After => left.instant() > right.instant(),
+                UdaCompare::By => left.instant() <= right.instant(),
+                UdaCompare::Gte => left.instant() >= right.instant(),
+                UdaCompare::Lte => left.instant() <= right.instant(),
+                _ => false,
+            }
+        }
+    }
+}
+
+/// A task matches a computed virtual tag such as `+TODAY` or `+READY`.
+pub fn virtual_tag_matches(db: &Db, task: &Task, tag: VirtualTag, at: DateTime<Utc>) -> bool {
+    let today = local_date(at);
+    let due_date = db.effective_due(&task.id).map(|stamp| stamp.local_date());
+    let open = !task.completed && !task.is_trashed();
+    match tag {
+        VirtualTag::Today => due_date == Some(today),
+        VirtualTag::Tomorrow => due_date == Some(today + Duration::days(1)),
+        VirtualTag::Yesterday => due_date == Some(today - Duration::days(1)),
+        VirtualTag::Overdue => open && due_date.is_some_and(|date| date < today),
+        VirtualTag::Due => due_date.is_some_and(|date| date <= today + Duration::days(7)),
+        VirtualTag::Week => {
+            let (start, end) = week_bounds(today, db.settings.week_start());
+            due_date.is_some_and(|date| date >= start && date <= end)
+        }
+        VirtualTag::Month => due_date
+            .is_some_and(|date| date.year() == today.year() && date.month() == today.month()),
+        VirtualTag::Quarter => due_date.is_some_and(|date| {
+            date.year() == today.year() && (date.month0() / 3) == (today.month0() / 3)
+        }),
+        VirtualTag::Year => due_date.is_some_and(|date| date.year() == today.year()),
+        VirtualTag::Active => open && task.started_at.is_some(),
+        VirtualTag::Annotated => !task.annotations.is_empty(),
+        VirtualTag::Tagged => !effective_tags(db, task).is_empty(),
+        VirtualTag::Ready => open && availability::availability(db, &task.id, at).is_available(),
+        VirtualTag::Blocked => open && availability::dependency_blocker(db, &task.id).is_some(),
+        VirtualTag::Blocking => open && !availability::blocking_tasks(db, &task.id).is_empty(),
+        VirtualTag::Waiting => {
+            open && db
+                .effective_defer(&task.id)
+                .is_some_and(|defer| defer.instant() > at)
+        }
+        VirtualTag::Pending => open,
+        VirtualTag::Completed => task.completed && !task.is_trashed(),
+        VirtualTag::Deleted => task.is_trashed(),
+        VirtualTag::Recurring => task.repeat.is_some(),
+        VirtualTag::Flagged => task.flagged,
+        VirtualTag::Priority => task.priority.is_some(),
+        VirtualTag::Project => db.effective_project(&task.id).is_some(),
+        VirtualTag::Latest => db
+            .tasks
+            .values()
+            .filter(|other| !other.is_trashed())
+            .max_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)))
+            .is_some_and(|latest| latest.id == task.id),
+        VirtualTag::Parent => {
+            !task.child_order.is_empty()
+                || db
+                    .tasks
+                    .values()
+                    .any(|other| other.parent.as_ref() == Some(&task.id))
+        }
+        VirtualTag::Child => task.parent.is_some(),
+        VirtualTag::HasDepends => !task.depends.is_empty(),
+        VirtualTag::Fullscreen => {
+            db.wants_fullscreen_reminder(&task.id)
+                && !db.fullscreen_reminder_stamps(&task.id).is_empty()
+        }
+    }
+}
+
+fn week_bounds(today: NaiveDate, week_start: chrono::Weekday) -> (NaiveDate, NaiveDate) {
+    let current = today.weekday().num_days_from_monday() as i64;
+    let start_index = week_start.num_days_from_monday() as i64;
+    let offset = (current - start_index).rem_euclid(7);
+    let start = today - Duration::days(offset);
+    (start, start + Duration::days(6))
+}
+
+/// Project rows have their own meaning for virtual tags so date-based saved
+/// views keep listing projects due today alongside actions.
+fn project_virtual_tag_matches(
+    db: &Db,
+    project: &Project,
+    tag: VirtualTag,
+    at: DateTime<Utc>,
+) -> bool {
+    let today = local_date(at);
+    let due_date = project.due.map(|stamp| stamp.local_date());
+    let open = project.status.is_open() && !project.is_archived();
+    match tag {
+        VirtualTag::Today => due_date == Some(today),
+        VirtualTag::Tomorrow => due_date == Some(today + Duration::days(1)),
+        VirtualTag::Yesterday => due_date == Some(today - Duration::days(1)),
+        VirtualTag::Overdue => open && due_date.is_some_and(|date| date < today),
+        VirtualTag::Due => due_date.is_some_and(|date| date <= today + Duration::days(7)),
+        VirtualTag::Week => {
+            let (start, end) = week_bounds(today, db.settings.week_start());
+            due_date.is_some_and(|date| date >= start && date <= end)
+        }
+        VirtualTag::Month => due_date
+            .is_some_and(|date| date.year() == today.year() && date.month() == today.month()),
+        VirtualTag::Quarter => due_date.is_some_and(|date| {
+            date.year() == today.year() && (date.month0() / 3) == (today.month0() / 3)
+        }),
+        VirtualTag::Year => due_date.is_some_and(|date| date.year() == today.year()),
+        VirtualTag::Active => open,
+        VirtualTag::Annotated => false,
+        VirtualTag::Tagged => !project.tags.is_empty(),
+        VirtualTag::Ready => project_is_available(db, project, at),
+        VirtualTag::Blocked | VirtualTag::Blocking | VirtualTag::HasDepends | VirtualTag::Child => {
+            false
+        }
+        VirtualTag::Waiting => project.defer.is_some_and(|defer| defer.instant() > at),
+        VirtualTag::Pending => open,
+        VirtualTag::Completed => project.status == ProjectStatus::Done,
+        VirtualTag::Deleted => project.is_archived(),
+        VirtualTag::Recurring => false,
+        VirtualTag::Flagged => project.flagged,
+        VirtualTag::Priority | VirtualTag::Project => false,
+        VirtualTag::Latest => db
+            .projects
+            .values()
+            .max_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)))
+            .is_some_and(|latest| latest.id == project.id),
+        VirtualTag::Parent => db
+            .tasks
+            .values()
+            .any(|task| task.project.as_ref() == Some(&project.id)),
+        VirtualTag::Fullscreen => project.fullscreen_reminder,
     }
 }
 
@@ -651,6 +943,14 @@ fn shift(at: DateTime<Utc>, unit: DateUnit, amount: i64) -> DateTime<Utc> {
 
 fn search_text(db: &Db, task: &Task) -> String {
     let mut text = format!("{}\n{}", task.title, task.notes).to_lowercase();
+    for annotation in &task.annotations {
+        text.push('\n');
+        text.push_str(&annotation.text.to_lowercase());
+    }
+    for item in &task.checklist {
+        text.push('\n');
+        text.push_str(&item.title.to_lowercase());
+    }
     if let Some(project_id) = db.effective_project(&task.id) {
         if let Some(project) = db.projects.get(&project_id) {
             text.push('\n');

@@ -180,6 +180,7 @@ pub enum SortBy {
     DroppedDate,
     NextReview,
     LatestStart,
+    Urgency,
 }
 
 impl SortBy {
@@ -202,6 +203,7 @@ impl SortBy {
             SortBy::DroppedDate => "dropped_date",
             SortBy::NextReview => "next_review",
             SortBy::LatestStart => "latest_start",
+            SortBy::Urgency => "urgency",
         }
     }
 
@@ -224,6 +226,7 @@ impl SortBy {
             SortBy::DroppedDate,
             SortBy::NextReview,
             SortBy::LatestStart,
+            SortBy::Urgency,
         ]
         .into_iter()
         .find(|sort| sort.slug() == value)
@@ -245,6 +248,143 @@ pub enum DueWindow {
     On(NaiveDate),
     Before(NaiveDate),
     After(NaiveDate),
+}
+
+/// Read-only tags computed from a task's state and dates. They are accepted
+/// by the filter language (`+TODAY`, `-OVERDUE`, `+READY`, …) but can never be
+/// attached to a task.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VirtualTag {
+    Today,
+    Tomorrow,
+    Yesterday,
+    Overdue,
+    Due,
+    Week,
+    Month,
+    Quarter,
+    Year,
+    Active,
+    Annotated,
+    Tagged,
+    Ready,
+    Blocked,
+    Blocking,
+    Waiting,
+    Pending,
+    Completed,
+    Deleted,
+    Recurring,
+    Flagged,
+    Priority,
+    Project,
+    Latest,
+    Parent,
+    Child,
+    HasDepends,
+    Fullscreen,
+}
+
+impl VirtualTag {
+    pub const ALL: [VirtualTag; 28] = [
+        VirtualTag::Today,
+        VirtualTag::Tomorrow,
+        VirtualTag::Yesterday,
+        VirtualTag::Overdue,
+        VirtualTag::Due,
+        VirtualTag::Week,
+        VirtualTag::Month,
+        VirtualTag::Quarter,
+        VirtualTag::Year,
+        VirtualTag::Active,
+        VirtualTag::Annotated,
+        VirtualTag::Tagged,
+        VirtualTag::Ready,
+        VirtualTag::Blocked,
+        VirtualTag::Blocking,
+        VirtualTag::Waiting,
+        VirtualTag::Pending,
+        VirtualTag::Completed,
+        VirtualTag::Deleted,
+        VirtualTag::Recurring,
+        VirtualTag::Flagged,
+        VirtualTag::Priority,
+        VirtualTag::Project,
+        VirtualTag::Latest,
+        VirtualTag::Parent,
+        VirtualTag::Child,
+        VirtualTag::HasDepends,
+        VirtualTag::Fullscreen,
+    ];
+
+    /// Resolve an uppercase virtual tag name from a filter expression.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.trim().trim_start_matches('+').to_uppercase().as_str() {
+            "TODAY" | "DUETODAY" => Some(Self::Today),
+            "TOMORROW" => Some(Self::Tomorrow),
+            "YESTERDAY" => Some(Self::Yesterday),
+            "OVERDUE" => Some(Self::Overdue),
+            "DUE" => Some(Self::Due),
+            "WEEK" => Some(Self::Week),
+            "MONTH" => Some(Self::Month),
+            "QUARTER" => Some(Self::Quarter),
+            "YEAR" => Some(Self::Year),
+            "ACTIVE" | "STARTED" => Some(Self::Active),
+            "ANNOTATED" => Some(Self::Annotated),
+            "TAGGED" => Some(Self::Tagged),
+            "READY" => Some(Self::Ready),
+            "BLOCKED" => Some(Self::Blocked),
+            "BLOCKING" => Some(Self::Blocking),
+            "WAITING" | "DEFERRED" => Some(Self::Waiting),
+            "PENDING" | "OPEN" => Some(Self::Pending),
+            "COMPLETED" | "DONE" => Some(Self::Completed),
+            "DELETED" | "TRASHED" | "TRASH" => Some(Self::Deleted),
+            "RECURRING" | "REPEATING" => Some(Self::Recurring),
+            "FLAGGED" => Some(Self::Flagged),
+            "PRIORITY" => Some(Self::Priority),
+            "PROJECT" => Some(Self::Project),
+            "LATEST" => Some(Self::Latest),
+            "PARENT" => Some(Self::Parent),
+            "CHILD" => Some(Self::Child),
+            "HAS_DEPENDS" | "HASDEPENDS" | "DEPENDS" => Some(Self::HasDepends),
+            "FULLSCREEN" | "FULL_SCREEN" | "FULLSCREEN_REMINDER" => Some(Self::Fullscreen),
+            _ => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Today => "TODAY",
+            Self::Tomorrow => "TOMORROW",
+            Self::Yesterday => "YESTERDAY",
+            Self::Overdue => "OVERDUE",
+            Self::Due => "DUE",
+            Self::Week => "WEEK",
+            Self::Month => "MONTH",
+            Self::Quarter => "QUARTER",
+            Self::Year => "YEAR",
+            Self::Active => "ACTIVE",
+            Self::Annotated => "ANNOTATED",
+            Self::Tagged => "TAGGED",
+            Self::Ready => "READY",
+            Self::Blocked => "BLOCKED",
+            Self::Blocking => "BLOCKING",
+            Self::Waiting => "WAITING",
+            Self::Pending => "PENDING",
+            Self::Completed => "COMPLETED",
+            Self::Deleted => "DELETED",
+            Self::Recurring => "RECURRING",
+            Self::Flagged => "FLAGGED",
+            Self::Priority => "PRIORITY",
+            Self::Project => "PROJECT",
+            Self::Latest => "LATEST",
+            Self::Parent => "PARENT",
+            Self::Child => "CHILD",
+            Self::HasDepends => "HAS_DEPENDS",
+            Self::Fullscreen => "FULLSCREEN",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -503,6 +643,26 @@ impl Default for DateRangeFilter {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextScope {
+    Any,
+    Title,
+    Notes,
+    Annotation,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextMode {
+    Contains,
+    Exact,
+    StartsWith,
+    EndsWith,
+    Word,
+    Regex,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Condition {
@@ -603,6 +763,62 @@ pub enum Condition {
     Search {
         terms: Vec<String>,
     },
+
+    // ------------------------------------------------ CLI filter language
+    /// A computed state tag such as `+TODAY` or `+READY`.
+    VirtualTag {
+        tag: VirtualTag,
+    },
+    /// Whether work has been started with `start`.
+    Started {
+        value: bool,
+    },
+    /// Match text in one field with a richer operator than `Text` (which
+    /// always searches the whole haystack for a substring).
+    TextMatch {
+        scope: TextScope,
+        mode: TextMode,
+        value: String,
+        /// Only honoured by `Regex`; other modes are case-insensitive.
+        #[serde(default)]
+        case_sensitive: bool,
+    },
+    /// Inclusive lower/upper bounds on a numeric field such as urgency.
+    /// Bounds are inclusive unless `exclusive_*` is set.
+    Urgency {
+        min: Option<f64>,
+        max: Option<f64>,
+        #[serde(default)]
+        exclusive_min: bool,
+        #[serde(default)]
+        exclusive_max: bool,
+    },
+    /// Whether a task carries a value for the named user-defined attribute.
+    HasUda {
+        name: String,
+        value: bool,
+    },
+    /// Compare one UDA value using a type-aware operator.
+    UdaMatch {
+        name: String,
+        value: String,
+        mode: UdaCompare,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UdaCompare {
+    Eq,
+    Contains,
+    StartsWith,
+    EndsWith,
+    Word,
+    Before,
+    After,
+    By,
+    Gte,
+    Lte,
 }
 
 #[derive(Clone, Debug, PartialEq)]

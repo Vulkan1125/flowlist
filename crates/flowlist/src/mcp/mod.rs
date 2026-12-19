@@ -197,6 +197,10 @@ impl Server {
             "capture" | "add_task" => self.tool_add_task(args),
             "get_task" => self.tool_get_task(args),
             "update_task" => self.tool_update_task(args),
+            "annotate_task" => self.tool_annotate_task(args),
+            "denotate_task" => self.tool_denotate_task(args),
+            "start_task" | "stop_task" => self.tool_start_stop(name == "start_task", args),
+            "duplicate_task" => self.tool_duplicate_task(args),
             "complete_task" => self.tool_complete_task(args),
             "delete_task" => self.tool_delete_task(args),
             "list_trash" => self.tool_list_trash(args),
@@ -325,6 +329,22 @@ impl Server {
             new_task.fullscreen_reminder = true;
         }
         new_task.attachments = string_array(args, "attachments")?;
+        if let Some(values) = args.get("depends").and_then(Value::as_array) {
+            for value in values {
+                let spec = value
+                    .as_str()
+                    .ok_or_else(|| anyhow!("depends values must be task ids"))?;
+                new_task.depends.push(self.store.db().resolve_task(spec)?);
+            }
+        }
+        if let Some(values) = args.get("udas").and_then(Value::as_object) {
+            for (key, value) in values {
+                let text = value
+                    .as_str()
+                    .ok_or_else(|| anyhow!("udas values must be strings"))?;
+                new_task.udas.insert(key.clone(), text.to_string());
+            }
+        }
         let outcome = self.store.execute(CoreCommand::CreateTask(new_task))?;
         let created = outcome
             .created
@@ -417,6 +437,52 @@ impl Server {
             patch.attachments = Some(Vec::new());
         } else if args.get("attachments").is_some() {
             patch.attachments = Some(string_array(args, "attachments")?);
+        }
+        if args.get("depends") == Some(&Value::Null) {
+            patch.depends = Some(None);
+        } else if let Some(values) = args.get("depends").and_then(Value::as_array) {
+            let mut depends = std::collections::BTreeSet::new();
+            for value in values {
+                let spec = value
+                    .as_str()
+                    .ok_or_else(|| anyhow!("depends values must be task ids"))?;
+                depends.insert(self.store.db().resolve_task(spec)?);
+            }
+            patch.depends = Some(Some(depends));
+        }
+        if let Some(values) = args.get("depends_add").and_then(Value::as_array) {
+            for value in values {
+                let spec = value
+                    .as_str()
+                    .ok_or_else(|| anyhow!("depends_add values must be task ids"))?;
+                patch.depends_add.push(self.store.db().resolve_task(spec)?);
+            }
+        }
+        if let Some(values) = args.get("depends_remove").and_then(Value::as_array) {
+            for value in values {
+                let spec = value
+                    .as_str()
+                    .ok_or_else(|| anyhow!("depends_remove values must be task ids"))?;
+                patch
+                    .depends_remove
+                    .push(self.store.db().resolve_task(spec)?);
+            }
+        }
+        if let Some(values) = args.get("udas").and_then(Value::as_object) {
+            for (key, value) in values {
+                let text = value
+                    .as_str()
+                    .ok_or_else(|| anyhow!("udas values must be strings"))?;
+                patch.udas.insert(key.clone(), text.to_string());
+            }
+        }
+        if let Some(values) = args.get("remove_udas").and_then(Value::as_array) {
+            for value in values {
+                let name = value
+                    .as_str()
+                    .ok_or_else(|| anyhow!("remove_udas values must be strings"))?;
+                patch.remove_udas.push(name.to_string());
+            }
         }
         self.store.execute(CoreCommand::UpdateTask {
             id: id.clone(),
@@ -823,6 +889,49 @@ impl Server {
         let created = outcome.created.first().cloned().unwrap_or_default();
         let project = self.store.db().resolve_project(&created)?;
         Ok(render::project_value(self.store.db(), &project))
+    }
+
+    fn tool_annotate_task(&mut self, args: &Value) -> Result<Value> {
+        let id = self.store.db().resolve_task(&require_string(args, "id")?)?;
+        let text = require_string(args, "text")?;
+        self.store.execute(CoreCommand::AnnotateTasks {
+            ids: vec![id.clone()],
+            text,
+        })?;
+        Ok(render::task_value(self.store.db(), &id))
+    }
+
+    fn tool_denotate_task(&mut self, args: &Value) -> Result<Value> {
+        let id = self.store.db().resolve_task(&require_string(args, "id")?)?;
+        let all = bool_arg(args, "all")?.unwrap_or(false);
+        let text = string_arg(args, "text")?;
+        self.store.execute(CoreCommand::DenotateTasks {
+            ids: vec![id.clone()],
+            text,
+            all,
+        })?;
+        Ok(render::task_value(self.store.db(), &id))
+    }
+
+    fn tool_start_stop(&mut self, started: bool, args: &Value) -> Result<Value> {
+        let id = self.store.db().resolve_task(&require_string(args, "id")?)?;
+        self.store.execute(CoreCommand::SetTaskStarted {
+            ids: vec![id.clone()],
+            started,
+        })?;
+        Ok(render::task_value(self.store.db(), &id))
+    }
+
+    fn tool_duplicate_task(&mut self, args: &Value) -> Result<Value> {
+        let id = self.store.db().resolve_task(&require_string(args, "id")?)?;
+        let outcome = self.store.execute(CoreCommand::DuplicateTask { id })?;
+        let created = outcome
+            .created
+            .first()
+            .cloned()
+            .ok_or_else(|| anyhow!("task was not duplicated"))?;
+        let new_id = self.store.db().resolve_task(&created)?;
+        Ok(render::task_value(self.store.db(), &new_id))
     }
 
     fn tool_list_tasks(&mut self, args: &Value) -> Result<Value> {
@@ -1765,6 +1874,14 @@ fn arr(description: &str) -> Value {
     json!({"type": "array", "items": {"type": "string"}, "description": description})
 }
 
+fn obj(description: &str) -> Value {
+    json!({
+        "type": "object",
+        "additionalProperties": {"type": "string"},
+        "description": description
+    })
+}
+
 fn tool_definitions() -> Vec<Value> {
     vec![
         tool(
@@ -1788,6 +1905,8 @@ fn tool_definitions() -> Vec<Value> {
                     "sequential": b("Work through subtasks in order"),
                     "fullscreen_reminder": b("Opt this task into full-screen reminders"),
                     "attachments": arr("Local file paths or http(s) links to reference"),
+                    "depends": arr("Task ids this task depends on"),
+                    "udas": obj("User-defined attribute values, e.g. {\"size\": \"L\"}"),
                 }),
                 &["title"],
             ),
@@ -1814,6 +1933,8 @@ fn tool_definitions() -> Vec<Value> {
                     "repeat": s("Repeat rule"),
                     "sequential": b("Sequential children"),
                     "fullscreen_reminder": b("Opt this task into full-screen reminders"),
+                    "depends": arr("Task ids this task depends on"),
+                    "udas": obj("User-defined attribute values, e.g. {\"size\": \"L\"}"),
                 }),
                 &["title"],
             ),
@@ -1821,6 +1942,37 @@ fn tool_definitions() -> Vec<Value> {
         tool(
             "get_task",
             "Fetch one task by id or unique id prefix.",
+            schema(json!({"id": s("Task id or prefix")}), &["id"]),
+        ),
+        tool(
+            "annotate_task",
+            "Append a timestamped annotation to a task.",
+            schema(
+                json!({"id": s("Task id or prefix"), "text": s("Annotation text")}),
+                &["id", "text"],
+            ),
+        ),
+        tool(
+            "denotate_task",
+            "Remove an annotation by exact text or substring, or all annotations with all=true.",
+            schema(
+                json!({"id": s("Task id or prefix"), "text": s("Annotation text to remove"), "all": b("Remove every annotation")}),
+                &["id"],
+            ),
+        ),
+        tool(
+            "start_task",
+            "Mark a task as active (started now).",
+            schema(json!({"id": s("Task id or prefix")}), &["id"]),
+        ),
+        tool(
+            "stop_task",
+            "Clear the active marker from a task.",
+            schema(json!({"id": s("Task id or prefix")}), &["id"]),
+        ),
+        tool(
+            "duplicate_task",
+            "Clone a task with a fresh id; completion, Trash and active state reset.",
             schema(json!({"id": s("Task id or prefix")}), &["id"]),
         ),
         tool(
@@ -1849,6 +2001,11 @@ fn tool_definitions() -> Vec<Value> {
                     "fullscreen_reminder": b("Opt this task into full-screen reminders"),
                     "attachments": arr("Replace the task's attachment paths and links"),
                     "clear_attachments": b("Remove every attachment"),
+                    "depends": arr("Replace dependencies with these task ids; null clears them"),
+                    "depends_add": arr("Add dependencies on these task ids"),
+                    "depends_remove": arr("Remove dependencies on these task ids"),
+                    "udas": obj("Set user-defined attribute values, e.g. {\"size\": \"L\"}"),
+                    "remove_udas": arr("Clear user-defined attributes by name"),
                 }),
                 &["id"],
             ),
@@ -2040,7 +2197,7 @@ fn tool_definitions() -> Vec<Value> {
                     "due": s("Due window: today, overdue, tomorrow, next7, next30, none, or a date"),
                     "planned": s("Planned window: today, overdue, tomorrow, next7, next30, none, or a date"),
                     "filter": s("A JSON FilterNode tree, used instead of the shorthand filters"),
-                    "sort": s("manual | due | defer | planned | name | priority | flagged | estimate | created | completed | due_flagged | tag | added | changed | dropped | review"),
+                    "sort": s("manual | due | defer | planned | name | priority | flagged | estimate | created | completed | due_flagged | tag | added | changed | dropped | review | urgency"),
                     "group": s("none | project | folder | tag | tags_combined | due | defer | planned | completed | dropped | added | changed | review | flagged | estimate"),
                     "show_completed": b("Include completed tasks"),
                     "limit": n("Maximum number of rows"),
@@ -2259,7 +2416,7 @@ fn tool_definitions() -> Vec<Value> {
                     "name": s("Perspective name"),
                     "filter": s("A JSON FilterNode tree"),
                     "group_by": s("none | project | folder | tag | tags_combined | due | defer | planned | completed | dropped | added | changed | review | flagged | estimate"),
-                    "sort": s("manual | due | defer | planned | name | priority | flagged | estimate | created | completed | due_flagged | tag | added | changed | dropped | review"),
+                    "sort": s("manual | due | defer | planned | name | priority | flagged | estimate | created | completed | due_flagged | tag | added | changed | dropped | review | urgency"),
                     "project_group_by": s("How matching projects group"),
                     "project_sort": s("How matching projects sort"),
                     "show_completed": b("Include completed tasks"),
@@ -2790,6 +2947,7 @@ fn parse_sort(value: &str) -> Result<SortBy> {
         "dropped" | "dropped-date" => Ok(SortBy::DroppedDate),
         "review" | "next-review" => Ok(SortBy::NextReview),
         "latest_start" | "latest-start" => Ok(SortBy::LatestStart),
+        "urgency" | "urg" => Ok(SortBy::Urgency),
         other => bail!("unknown sort: {other}"),
     }
 }

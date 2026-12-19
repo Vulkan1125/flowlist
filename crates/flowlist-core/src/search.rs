@@ -158,6 +158,12 @@ pub fn task_score_normalized(db: &Db, task: &crate::model::Task, needle: &str) -
     }
     let title_score = score(&task.title, needle) * 3;
     let notes_score = score(&task.notes, needle);
+    let annotation_score = task
+        .annotations
+        .iter()
+        .map(|annotation| score(&annotation.text, needle))
+        .max()
+        .unwrap_or(0);
     let checklist_score = task
         .checklist
         .iter()
@@ -175,7 +181,7 @@ pub fn task_score_normalized(db: &Db, task: &crate::model::Task, needle: &str) -
         .effective_project(&task.id)
         .map(|project| score(&db.project_path(&project), needle))
         .unwrap_or(0);
-    title_score + notes_score + checklist_score + tag_score + project_score
+    title_score + notes_score + annotation_score + checklist_score + tag_score + project_score
 }
 
 /// Search restricted to tasks, for the CLI's `flowlist list --search`.

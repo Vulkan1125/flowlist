@@ -28,13 +28,13 @@ Entities:
 
 | Entity | Notes |
 | --- | --- |
-| `Task` | title, notes, project, parent, tags, dates, estimate, flag, repeat rule, explicit child order |
+| `Task` | title, notes, annotations, project, parent, tags, dates, estimate, priority, flag, full-screen reminder, repeat rule, explicit dependencies, UDAs, active start time, explicit child order |
 | `ChecklistItem` | per-task step: id, title, completed; never a task |
 | `Project` | name, folder, notes, tags, dates, status, review interval, task order |
 | `Folder` | nested container for projects |
 | `Tag` | nested context with availability status and optional location |
 | `Perspective` | saved filter tree, grouping and sort |
-| `Settings` | review/completed windows, location, radius |
+| `Settings` | review/completed windows, location, radius, urgency weights, UDA definitions |
 
 The database (`db.rs`) stores maps plus explicit ordering arrays
 (`Project::task_order`, `Task::child_order`, `Folder::child_order`, `Db::root`).
@@ -192,6 +192,19 @@ on launch.
 All three call the same `Store` and `Command` APIs. `render.rs` defines the JSON
 shape used by `--json` and MCP `structuredContent`, so scripts and agents see
 identical field names.
+
+## Filters, urgency and hooks
+
+`query/filter.rs` parses Taskwarrior-style `--filter` expressions into the same
+`FilterNode` tree saved perspectives use. `query/perspective.rs` evaluates the
+virtual tags, annotation/UDA/urgency conditions and text modifiers, and
+`urgency.rs` computes the configurable urgency score shared by `next`, `ready`,
+sorting, filters and JSON. `command.rs` owns annotations, active markers,
+dependencies and UDA validation. `hooks.rs` runs executable
+`<library>/hooks/on-add*`/`on-modify*` scripts inside `Store::mutate_inner`
+before validation and persistence (and `on-launch` on open, best-effort
+`on-exit` on drop), so hook changes join the same undo snapshot and failed
+hooks abort the mutation.
 
 ## Tests
 

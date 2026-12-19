@@ -97,6 +97,9 @@ data class SettingsDto(
     @SerialName("default_due_notification") val defaultDueNotification: Boolean = true,
     @SerialName("default_custom_notification_time") val defaultCustomNotificationTime: String? = "09:00:00",
     val sidebar: SidebarDto = SidebarDto(),
+    /// Pass-through JSON for shared library settings Android does not edit yet.
+    val urgency: JsonElement = JsonObject(emptyMap()),
+    val udas: JsonElement = JsonObject(emptyMap()),
 )
 
 @Serializable
@@ -154,6 +157,18 @@ data class TaskDto(
     val alerts: List<TaskAlertDto> = emptyList(),
     @SerialName("removed_notifications") val removedNotifications: Set<String> = emptySet(),
     @SerialName("custom_notifications") val customNotifications: List<StampDto> = emptyList(),
+    /// Shared fields Android only passes through today.
+    val annotations: List<AnnotationDto> = emptyList(),
+    @SerialName("started_at") val startedAt: String? = null,
+    val depends: List<String> = emptyList(),
+    val udas: Map<String, String> = emptyMap(),
+)
+
+@Serializable
+data class AnnotationDto(
+    val id: String = "",
+    val at: String = "",
+    val text: String = "",
 )
 
 /// A date in a batch edit: leave it alone, clear it, or set one value.

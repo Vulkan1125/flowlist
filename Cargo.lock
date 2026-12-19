@@ -1980,6 +1980,7 @@ dependencies = [
  "getrandom 0.3.4",
  "iana-time-zone",
  "mail-parser",
+ "regex",
  "serde",
  "serde_json",
  "sha2 0.10.9",

@@ -311,6 +311,7 @@ impl ViewChoice {
                 SortBy::DroppedDate => "dropped",
                 SortBy::NextReview => "review",
                 SortBy::LatestStart => "latest-start",
+                SortBy::Urgency => "urgency",
             }
             .to_string(),
         }
@@ -1897,6 +1898,38 @@ pub fn condition_summary(db: &Db, condition: &Condition) -> String {
                 format!("Matches search terms: {}", terms.join(", "))
             }
         }
+        Condition::VirtualTag { tag } => format!("Has virtual tag +{}", tag.label()),
+        Condition::Started { value: true } => "Is active".to_string(),
+        Condition::Started { value: false } => "Is not active".to_string(),
+        Condition::TextMatch {
+            scope, mode, value, ..
+        } => {
+            let field = match scope {
+                flowlist_core::model::TextScope::Any => "text",
+                flowlist_core::model::TextScope::Title => "title",
+                flowlist_core::model::TextScope::Notes => "notes",
+                flowlist_core::model::TextScope::Annotation => "annotation",
+            };
+            let mode = match mode {
+                flowlist_core::model::TextMode::Contains => "contains",
+                flowlist_core::model::TextMode::Exact => "is",
+                flowlist_core::model::TextMode::StartsWith => "starts with",
+                flowlist_core::model::TextMode::EndsWith => "ends with",
+                flowlist_core::model::TextMode::Word => "contains word",
+                flowlist_core::model::TextMode::Regex => "matches",
+            };
+            format!("{field} {mode} “{value}”")
+        }
+        Condition::Urgency { min, max, .. } => match (min, max) {
+            (Some(min), Some(max)) if min == max => format!("Urgency is {min}"),
+            (Some(min), None) => format!("Urgency is at least {min}"),
+            (None, Some(max)) => format!("Urgency is at most {max}"),
+            (Some(min), Some(max)) => format!("Urgency is {min}–{max}"),
+            (None, None) => "Has any urgency".to_string(),
+        },
+        Condition::HasUda { name, value: true } => format!("Has a value for “{name}”"),
+        Condition::HasUda { name, value: false } => format!("Has no value for “{name}”"),
+        Condition::UdaMatch { name, value, .. } => format!("{name} is “{value}”"),
     }
 }
 
@@ -2025,6 +2058,7 @@ fn sort_label(sort: SortBy) -> &'static str {
         SortBy::DroppedDate => "Dropped",
         SortBy::NextReview => "Next Review",
         SortBy::LatestStart => "Latest Start",
+        SortBy::Urgency => "Urgency",
     }
 }
 

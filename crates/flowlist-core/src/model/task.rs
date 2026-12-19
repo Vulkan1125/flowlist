@@ -2,8 +2,9 @@
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+use super::annotation::Annotation;
 use super::repeat::RepeatRule;
 use crate::ids::{ChecklistId, HeadingId, ProjectId, TagId, TaskId};
 use crate::time::{Stamp, now};
@@ -293,6 +294,18 @@ pub struct Task {
     /// Optional importance, independent of the flag.
     #[serde(default)]
     pub priority: Option<Priority>,
+    /// Timestamped notes appended over the life of the task.
+    #[serde(default)]
+    pub annotations: Vec<Annotation>,
+    /// When work on this task was most recently started with `start`.
+    #[serde(default)]
+    pub started_at: Option<DateTime<Utc>>,
+    /// Other tasks that must be completed before this one is ready.
+    #[serde(default)]
+    pub depends: BTreeSet<TaskId>,
+    /// Values for user-defined attributes, keyed by lowercase name.
+    #[serde(default)]
+    pub udas: BTreeMap<String, String>,
     #[serde(default)]
     pub completed: bool,
     #[serde(default)]
@@ -352,6 +365,10 @@ impl Task {
             removed_notifications: BTreeSet::new(),
             custom_notifications: Vec::new(),
             priority: None,
+            annotations: Vec::new(),
+            started_at: None,
+            depends: BTreeSet::new(),
+            udas: BTreeMap::new(),
             completed: false,
             completed_at: None,
             repeat: None,

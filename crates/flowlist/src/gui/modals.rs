@@ -5042,6 +5042,7 @@ impl FlowlistApp {
                 SortBy::DroppedDate,
                 SortBy::NextReview,
                 SortBy::LatestStart,
+                SortBy::Urgency,
             ]
             .into_iter()
             .map(ViewChoice::Sort)
@@ -6965,6 +6966,7 @@ impl FlowlistApp {
                     (SortBy::DroppedDate, "Dropped"),
                     (SortBy::NextReview, "Next Review"),
                     (SortBy::LatestStart, "Latest Start"),
+                    (SortBy::Urgency, "Urgency"),
                 ]
                 .into_iter()
                 .map(|(sort, label)| (sort.slug().to_string(), label.to_string()))
@@ -8490,6 +8492,12 @@ impl FlowlistApp {
                     body.child(self.render_tag_picker(id, &selected, *include_children, false, cx));
             }
             Condition::InInbox | Condition::InSingleActionsList => {}
+            Condition::VirtualTag { .. }
+            | Condition::Started { .. }
+            | Condition::TextMatch { .. }
+            | Condition::Urgency { .. }
+            | Condition::HasUda { .. }
+            | Condition::UdaMatch { .. } => {}
         }
 
         body.into_any_element()

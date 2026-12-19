@@ -21,7 +21,7 @@ use flowlist_core::ids::{
 use flowlist_core::model::{
     BuiltinPerspective, Condition, DefaultNotification, DueWindow, FilterNode, GroupBy, IconSpec,
     Perspective, Priority, ProjectKind, ProjectStatus, RepeatRule, SortBy, TagStatus, Task,
-    TaskAlert, TaskStatus,
+    TaskAlert, TaskStatus, UdaDef, UdaType,
 };
 use flowlist_core::parse::{
     parse_duration, parse_quick, parse_repeat, parse_stamp, with_default_time,
@@ -111,14 +111,35 @@ per-command file (add the printed script to $PROFILE).")]
     /// List tasks from a perspective, project, tag or saved filter.
     #[command(alias = "ls")]
     List(ListArgs),
+    /// Most urgent open tasks, ordered by computed urgency.
+    Next(UrgencyReportArgs),
+    /// Available open tasks, started tasks first, then urgency.
+    Ready(UrgencyReportArgs),
     /// Show everything about one task.
     #[command(alias = "info")]
     Show(ShowArgs),
     /// Mark tasks complete (or incomplete with --undo).
     #[command(alias = "complete")]
     Done(DoneArgs),
-    /// Edit a task's fields.
+    /// Edit task fields; one or many ids, or a filter.
     Edit(EditArgs),
+    /// Add a timestamped annotation to a task (or every filtered task).
+    Annotate(AnnotateArgs),
+    /// Remove an annotation by exact text or substring.
+    Denotate(DenotateArgs),
+    /// Mark tasks as active (started now).
+    Start(BulkArgs),
+    /// Clear the active marker from tasks.
+    Stop(BulkArgs),
+    /// Clone a task with a fresh id.
+    #[command(alias = "dup")]
+    Duplicate(DuplicateArgs),
+    /// Append words to a task title.
+    Append(TitleAffixArgs),
+    /// Prepend words to a task title.
+    Prepend(TitleAffixArgs),
+    /// Review this week's started and completed work.
+    Timesheet(TimesheetArgs),
     /// Move tasks to Trash (or permanently delete them with `trash`).
     #[command(alias = "rm", alias = "delete")]
     Remove(RemoveArgs),
@@ -153,6 +174,8 @@ per-command file (add the printed script to $PROFILE).")]
     Folder(FolderArgs),
     /// Manage custom perspectives.
     Perspective(PerspectiveArgs),
+    /// Define and inspect user-defined task attributes (UDAs).
+    Uda(UdaArgs),
     /// Review projects that are due.
     Review(ReviewArgs),
     /// Search tasks, projects, folders, tags and perspectives.
@@ -270,6 +293,15 @@ pub struct AddArgs {
     /// Read the task text from stdin (one task; use `paste` for outlines).
     #[arg(long)]
     pub stdin: bool,
+    /// Record the task as already completed (like Taskwarrior's `log`).
+    #[arg(long, visible_alias = "log")]
+    pub completed: bool,
+    /// Depend on these task ids (comma-separated).
+    #[arg(long, value_name = "IDS")]
+    pub depends: Option<String>,
+    /// Set a user-defined attribute (KEY=VALUE); repeat for several.
+    #[arg(long = "uda", value_name = "KEY=VALUE")]
+    pub udas: Vec<String>,
 }
 
 #[derive(Args, Debug, Clone, Default)]
@@ -409,7 +441,7 @@ pub struct ListArgs {
     /// `--columns help` prints the available names.
     #[arg(
         long,
-        long_help = "Columns for the table or tsv output, in paint order: id, task, project, tags, due, defer, planned, est, priority, flag. Presets: default, minimal, all. `task` is required. `--columns help` lists them; FLOWLIST_TABLE_COLUMNS supplies a default. Passing --columns implies --format table."
+        long_help = "Columns for the table or tsv output, in paint order: id, task, project, tags, due, defer, planned, est, priority, flag, urgency, uda:<name>. Presets: default, minimal, all. `task` is required. `--columns help` lists them; FLOWLIST_TABLE_COLUMNS supplies a default. Passing --columns implies --format table."
     )]
     pub columns: Option<String>,
     /// low | medium | high.
@@ -434,7 +466,7 @@ pub struct ListArgs {
     #[arg(long)]
     pub planned: Option<String>,
     /// manual | due | defer | planned | name | flagged | estimate | created | completed |
-    /// due_flagged | tag | added | changed | dropped | review
+    /// due_flagged | tag | added | changed | dropped | review | urgency | uda.<name>
     #[arg(long, default_value = "manual")]
     pub sort: String,
     /// none | project | folder | tag | tags_combined | due | defer | planned |
@@ -445,21 +477,133 @@ pub struct ListArgs {
     pub limit: Option<usize>,
     #[arg(long)]
     pub include_completed: bool,
+    /// Filter expression, e.g. `project:Home +TODAY -waiting` (Taskwarrior-style).
+    #[arg(long, short = 'f', value_name = "EXPR", allow_hyphen_values = true)]
+    pub filter: Option<String>,
+    /// Only tasks started with `start` (active).
+    #[arg(long)]
+    pub active: bool,
+    /// Only tasks available now, with started tasks first (used by `ready`).
+    #[arg(long)]
+    pub ready: bool,
 }
 
-#[derive(Args, Debug, Clone)]
+#[derive(Args, Debug, Clone, Default)]
 pub struct DoneArgs {
-    #[arg(value_name = "ID", required = true)]
+    #[arg(value_name = "ID")]
     pub ids: Vec<String>,
+    /// Complete or reopen every task matching this filter expression.
+    #[arg(long, value_name = "EXPR", allow_hyphen_values = true)]
+    pub filter: Option<String>,
+    /// Include completed tasks when resolving --filter.
+    #[arg(long)]
+    pub include_completed: bool,
     /// Mark incomplete instead.
     #[arg(long)]
     pub undo: bool,
 }
 
-#[derive(Args, Debug, Clone)]
-pub struct EditArgs {
+#[derive(Args, Debug, Clone, Default)]
+pub struct BulkArgs {
+    #[arg(value_name = "ID")]
+    pub ids: Vec<String>,
+    /// Apply to every task matching this filter expression.
+    #[arg(long, value_name = "EXPR", allow_hyphen_values = true)]
+    pub filter: Option<String>,
+}
+
+#[derive(Args, Debug, Clone, Default)]
+pub struct AnnotateArgs {
+    /// ID followed by text, or just text when --filter is given.
+    #[arg(value_name = "ID/TEXT", required = true)]
+    pub parts: Vec<String>,
+    /// Annotate every task matching this filter expression.
+    #[arg(long, value_name = "EXPR", allow_hyphen_values = true)]
+    pub filter: Option<String>,
+}
+
+#[derive(Args, Debug, Clone, Default)]
+pub struct DenotateArgs {
+    /// ID followed by optional text, or just text when --filter is given.
+    #[arg(value_name = "ID/TEXT")]
+    pub parts: Vec<String>,
+    /// Remove the annotation from every task matching this filter expression.
+    #[arg(long, value_name = "EXPR", allow_hyphen_values = true)]
+    pub filter: Option<String>,
+    /// Remove every annotation from the selected tasks.
+    #[arg(long)]
+    pub all: bool,
+}
+
+#[derive(Args, Debug, Clone, Default)]
+pub struct DuplicateArgs {
     #[arg(value_name = "ID")]
     pub id: String,
+}
+
+#[derive(Args, Debug, Clone, Default)]
+pub struct TitleAffixArgs {
+    #[arg(value_name = "ID/TEXT", required = true)]
+    pub parts: Vec<String>,
+    /// Apply to every task matching this filter expression.
+    #[arg(long, value_name = "EXPR", allow_hyphen_values = true)]
+    pub filter: Option<String>,
+}
+
+#[derive(Args, Debug, Clone, Default)]
+pub struct TimesheetArgs {
+    /// How many weeks back to include (default 1, the current week).
+    #[arg(long, default_value_t = 1)]
+    pub weeks: u32,
+}
+
+#[derive(Args, Debug, Clone, Default)]
+pub struct UrgencyReportArgs {
+    /// Restrict to tasks matching this filter expression.
+    #[arg(long, value_name = "EXPR", allow_hyphen_values = true)]
+    pub filter: Option<String>,
+    /// Maximum rows (default 25; 0 shows every match).
+    #[arg(long)]
+    pub limit: Option<usize>,
+    /// Output shape: text | table | tsv | json.
+    #[arg(long)]
+    pub format: Option<String>,
+    /// Column list passed to the table renderer.
+    #[arg(long)]
+    pub columns: Option<String>,
+    /// Include completed tasks in the report.
+    #[arg(long)]
+    pub include_completed: bool,
+}
+
+#[derive(Args, Debug, Clone, Default)]
+pub struct EditArgs {
+    #[arg(value_name = "ID")]
+    pub ids: Vec<String>,
+    /// Edit every task matching this filter expression.
+    #[arg(long, value_name = "EXPR", allow_hyphen_values = true)]
+    pub filter: Option<String>,
+    /// Include completed tasks when resolving --filter.
+    #[arg(long)]
+    pub include_completed: bool,
+    /// Add a tag (repeatable); creates missing tags like `add --tag`.
+    #[arg(long = "tag", short = 't')]
+    pub tag: Vec<String>,
+    /// Remove a tag by path or name (repeatable).
+    #[arg(long = "remove-tag", alias = "untag")]
+    pub remove_tag: Vec<String>,
+    /// Add dependencies on these task ids (comma-separated; `none` clears all).
+    #[arg(long)]
+    pub depends: Option<String>,
+    /// Remove dependencies on these task ids (comma-separated).
+    #[arg(long = "remove-depends")]
+    pub remove_depends: Option<String>,
+    /// Set a user-defined attribute (KEY=VALUE); repeat for several.
+    #[arg(long = "uda", value_name = "KEY=VALUE")]
+    pub udas: Vec<String>,
+    /// Clear a user-defined attribute by name.
+    #[arg(long = "remove-uda", value_name = "NAME")]
+    pub remove_udas: Vec<String>,
     #[arg(long)]
     pub title: Option<String>,
     #[arg(long)]
@@ -566,10 +710,13 @@ pub struct ArchiveArgs {
     pub search: Option<String>,
 }
 
-#[derive(Args, Debug, Clone)]
+#[derive(Args, Debug, Clone, Default)]
 pub struct RemoveArgs {
-    #[arg(value_name = "ID", required = true)]
+    #[arg(value_name = "ID")]
     pub ids: Vec<String>,
+    /// Move every task matching this filter expression to Trash.
+    #[arg(long, value_name = "EXPR", allow_hyphen_values = true)]
+    pub filter: Option<String>,
     /// Move the whole repeating series to Trash, not just this occurrence.
     #[arg(long)]
     pub series: bool,
@@ -921,6 +1068,50 @@ pub enum FolderCommand {
     Remove {
         id: String,
     },
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct UdaArgs {
+    #[command(subcommand)]
+    pub command: UdaCommand,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum UdaCommand {
+    /// Define or update a user-defined attribute.
+    Define(UdaDefineArgs),
+    /// List defined UDAs and how many tasks use each one.
+    #[command(alias = "ls")]
+    List,
+    /// Remove a UDA definition.
+    Remove(UdaRemoveArgs),
+}
+
+#[derive(Args, Debug, Clone, Default)]
+pub struct UdaDefineArgs {
+    #[arg(value_name = "NAME")]
+    pub name: String,
+    /// string | numeric | uuid | date | duration.
+    #[arg(long = "type", default_value = "string")]
+    pub kind: String,
+    /// Human label shown in reports.
+    #[arg(long)]
+    pub label: Option<String>,
+    /// Comma-separated allowed values for a string UDA.
+    #[arg(long, value_name = "A,B,C")]
+    pub values: Option<String>,
+    /// Default value for newly created tasks.
+    #[arg(long)]
+    pub default: Option<String>,
+}
+
+#[derive(Args, Debug, Clone, Default)]
+pub struct UdaRemoveArgs {
+    #[arg(value_name = "NAME")]
+    pub name: String,
+    /// Also remove this attribute's value from every task.
+    #[arg(long)]
+    pub purge: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -1312,9 +1503,19 @@ fn try_run() -> Result<()> {
         CliCommand::Log(args) => cmd_log(&cli, args, &paint),
         CliCommand::Completions(args) => cmd_completions(args, &paint),
         CliCommand::List(args) => cmd_list(&cli, args, &paint),
+        CliCommand::Next(args) => cmd_urgency_report(&cli, args, false, &paint),
+        CliCommand::Ready(args) => cmd_urgency_report(&cli, args, true, &paint),
         CliCommand::Show(args) => cmd_show(&cli, args, &paint),
         CliCommand::Done(args) => cmd_done(&cli, args, &paint),
         CliCommand::Edit(args) => cmd_edit(&cli, args, &paint),
+        CliCommand::Annotate(args) => cmd_annotate(&cli, args, &paint),
+        CliCommand::Denotate(args) => cmd_denotate(&cli, args, &paint),
+        CliCommand::Start(args) => cmd_start_stop(&cli, args, true, &paint),
+        CliCommand::Stop(args) => cmd_start_stop(&cli, args, false, &paint),
+        CliCommand::Duplicate(args) => cmd_duplicate(&cli, args, &paint),
+        CliCommand::Append(args) => cmd_affix(&cli, args, false, &paint),
+        CliCommand::Prepend(args) => cmd_affix(&cli, args, true, &paint),
+        CliCommand::Timesheet(args) => cmd_timesheet(&cli, args, &paint),
         CliCommand::Remove(args) => cmd_remove(&cli, args, &paint),
         CliCommand::Trash(args) => cmd_trash(&cli, args, &paint),
         CliCommand::Archive(args) => cmd_archive(&cli, args, &paint),
@@ -1330,6 +1531,7 @@ fn try_run() -> Result<()> {
         CliCommand::Project(args) => cmd_project(&cli, args, &paint),
         CliCommand::Folder(args) => cmd_folder(&cli, args, &paint),
         CliCommand::Perspective(args) => cmd_perspective(&cli, args, &paint),
+        CliCommand::Uda(args) => cmd_uda(&cli, args, &paint),
         CliCommand::Review(args) => cmd_review(&cli, args, &paint),
         CliCommand::Search(args) => cmd_search(&cli, args, &paint),
         CliCommand::Stats(args) => cmd_stats(&cli, args, &paint),
@@ -1811,6 +2013,16 @@ fn cmd_add(cli: &Cli, args: AddArgs, paint: &Paint) -> Result<()> {
     if args.fullscreen {
         task.fullscreen_reminder = true;
     }
+    if args.completed {
+        task.completed = true;
+        task.completed_at = Some(reference);
+    }
+    if let Some(depends) = &args.depends {
+        task.depends = parse_dependency_ids(store.db(), depends)?;
+    }
+    if !args.udas.is_empty() {
+        task.udas = parse_uda_pairs(&args.udas)?;
+    }
     let outcome = store.execute(CoreCommand::CreateTask(task))?;
     let created = outcome
         .created
@@ -1946,6 +2158,8 @@ fn print_column_help() {
         ("est", "estimate"),
         ("priority", "low, medium or high"),
         ("flag", "! when flagged"),
+        ("urgency", "computed urgency score"),
+        ("uda:<name>", "a user-defined attribute value"),
     ] {
         println!("  {name:<9} {description}");
     }
@@ -1965,6 +2179,11 @@ fn cmd_list(cli: &Cli, args: ListArgs, paint: &Paint) -> Result<()> {
     store.refresh()?;
     let at = now();
     let db = store.db();
+    let sort_spec = args.sort.trim().to_ascii_lowercase();
+    let uda_sort = sort_spec
+        .strip_prefix("uda.")
+        .or_else(|| sort_spec.strip_prefix("uda:"))
+        .map(str::to_string);
 
     if args.review {
         let ids = query::review_projects(db, at);
@@ -2074,7 +2293,11 @@ fn cmd_list(cli: &Cli, args: ListArgs, paint: &Paint) -> Result<()> {
             });
         }
         let filter = FilterNode::all_conditions(conditions);
-        let sort = parse_sort(&args.sort)?;
+        let sort = if uda_sort.is_some() {
+            SortBy::Manual
+        } else {
+            parse_sort(&args.sort)?
+        };
         let group_by = match &args.group {
             Some(value) => parse_group(value)?,
             None if args.inbox => GroupBy::None,
@@ -2084,6 +2307,66 @@ fn cmd_list(cli: &Cli, args: ListArgs, paint: &Paint) -> Result<()> {
     };
 
     let mut groups = groups;
+    if let Some(expression) = &args.filter {
+        let node = parse_filter_expr(db, expression)?;
+        groups = groups
+            .into_iter()
+            .map(|mut group| {
+                group.rows.retain(|row| {
+                    db.tasks
+                        .get(&row.id)
+                        .is_some_and(|task| query::perspective::matches(db, task, &node, at))
+                });
+                group
+            })
+            .filter(|group| !group.rows.is_empty())
+            .collect();
+    }
+    if args.active || args.ready {
+        groups = groups
+            .into_iter()
+            .map(|mut group| {
+                group.rows.retain(|row| {
+                    let Some(task) = db.tasks.get(&row.id) else {
+                        return false;
+                    };
+                    if args.ready {
+                        !task.completed
+                            && availability::availability(db, &row.id, at).is_available()
+                    } else {
+                        !task.completed && task.started_at.is_some()
+                    }
+                });
+                if args.ready {
+                    group.rows.sort_by(|left, right| {
+                        let started = |id: &TaskId| {
+                            db.tasks
+                                .get(id)
+                                .is_some_and(|task| task.started_at.is_some())
+                        };
+                        let urgency = |id: &TaskId| {
+                            db.tasks
+                                .get(id)
+                                .map(|task| flowlist_core::urgency::score(db, task, at))
+                                .unwrap_or(f64::NEG_INFINITY)
+                        };
+                        started(&right.id)
+                            .cmp(&started(&left.id))
+                            .then_with(|| urgency(&right.id).total_cmp(&urgency(&left.id)))
+                    });
+                }
+                group
+            })
+            .filter(|group| !group.rows.is_empty())
+            .collect();
+    }
+    if let Some(name) = &uda_sort {
+        for group in &mut groups {
+            group
+                .rows
+                .sort_by(|left, right| compare_uda(db, &left.id, &right.id, name, at));
+        }
+    }
     if let Some(query_text) = &args.search {
         let wanted: std::collections::HashSet<TaskId> =
             search::task_ids(db, query_text, 1000).into_iter().collect();
@@ -2335,6 +2618,12 @@ fn task_detail_text(
     let priority = (!priority_parts.is_empty()).then(|| priority_parts.join(" · "));
     push_detail_field(&mut lines, paint, "Priority", priority, all);
 
+    let urgency = format!(
+        "{:.2}",
+        flowlist_core::urgency::rounded(flowlist_core::urgency::score(db, task, at))
+    );
+    push_detail_field(&mut lines, paint, "Urgency", Some(urgency), all);
+
     let estimate = task.estimate_min.map(|minutes| {
         let human = flowlist_core::time::format_duration(minutes);
         if minutes >= 60 {
@@ -2404,6 +2693,44 @@ fn task_detail_text(
     });
     push_detail_field(&mut lines, paint, "Extra alerts", extra_alerts, all);
 
+    if let Some(started) = task.started_at {
+        let started = started
+            .with_timezone(&chrono::Local)
+            .format("%Y-%m-%d %H:%M")
+            .to_string();
+        push_detail_field(&mut lines, paint, "Started", Some(started), true);
+    } else if all {
+        push_detail_field(&mut lines, paint, "Started", None, true);
+    }
+
+    if !task.depends.is_empty() || !task.annotations.is_empty() || all {
+        lines.push(String::new());
+        if !task.depends.is_empty() || all {
+            lines.push(paint.bold(&format!("Depends on ({})", task.depends.len())));
+            if task.depends.is_empty() {
+                lines.push(format!("  {}", paint.dim("—")));
+            }
+            for dep in &task.depends {
+                if let Some(dep_task) = db.tasks.get(dep) {
+                    let state = if dep_task.completed {
+                        paint.green("done")
+                    } else if dep_task.is_trashed() {
+                        paint.dim("trashed")
+                    } else {
+                        paint.yellow("open")
+                    };
+                    lines.push(format!(
+                        "  {} {}  {}  {}",
+                        paint.dim("↳"),
+                        paint.cyan(dep_task.id.short()),
+                        dep_task.title,
+                        state
+                    ));
+                }
+            }
+        }
+    }
+
     if !args.no_notes && (!task.notes.is_empty() || all) {
         lines.push(String::new());
         lines.push(paint.bold("Notes"));
@@ -2412,6 +2739,49 @@ fn task_detail_text(
         } else {
             for line in task.notes.lines() {
                 lines.push(format!("  {line}"));
+            }
+        }
+    }
+
+    if !task.annotations.is_empty() || all {
+        lines.push(String::new());
+        lines.push(paint.bold(&format!("Annotations ({})", task.annotations.len())));
+        if task.annotations.is_empty() {
+            lines.push(format!("  {}", paint.dim("—")));
+        } else {
+            for annotation in &task.annotations {
+                let when = annotation
+                    .at
+                    .with_timezone(&chrono::Local)
+                    .format("%Y-%m-%d %H:%M")
+                    .to_string();
+                lines.push(format!("  {}  {}", paint.dim(&when), annotation.text));
+            }
+        }
+    }
+
+    if !task.udas.is_empty() || all {
+        lines.push(String::new());
+        lines.push(paint.bold(&format!("Attributes ({})", task.udas.len())));
+        if task.udas.is_empty() {
+            lines.push(format!("  {}", paint.dim("—")));
+        } else {
+            for (name, value) in &task.udas {
+                let label = db
+                    .settings
+                    .udas
+                    .get(name)
+                    .map(|definition| definition.display_label())
+                    .unwrap_or_else(|| name.clone());
+                let shown = db
+                    .settings
+                    .udas
+                    .get(name)
+                    .filter(|definition| definition.kind == UdaType::Duration)
+                    .and_then(|_| value.parse::<u32>().ok())
+                    .map(flowlist_core::time::format_duration)
+                    .unwrap_or_else(|| value.clone());
+                lines.push(format!("  {}: {}", paint.dim(&label), shown));
             }
         }
     }
@@ -2615,7 +2985,7 @@ fn pad_cell(text: &str, width: usize) -> String {
     out
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum TableColumn {
     Id,
     Task,
@@ -2627,25 +2997,30 @@ enum TableColumn {
     Estimate,
     Priority,
     Flag,
+    Urgency,
+    /// A user-defined attribute column, spelled `uda:<name>`.
+    Uda(String),
 }
 
 impl TableColumn {
-    fn label(self) -> &'static str {
+    fn label(&self) -> String {
         match self {
-            TableColumn::Id => "ID",
-            TableColumn::Task => "TASK",
-            TableColumn::Project => "PROJECT",
-            TableColumn::Tags => "TAGS",
-            TableColumn::Due => "DUE",
-            TableColumn::Defer => "DEFER",
-            TableColumn::Planned => "PLANNED",
-            TableColumn::Estimate => "EST",
-            TableColumn::Priority => "PRIORITY",
-            TableColumn::Flag => "FLAG",
+            TableColumn::Id => "ID".to_string(),
+            TableColumn::Task => "TASK".to_string(),
+            TableColumn::Project => "PROJECT".to_string(),
+            TableColumn::Tags => "TAGS".to_string(),
+            TableColumn::Due => "DUE".to_string(),
+            TableColumn::Defer => "DEFER".to_string(),
+            TableColumn::Planned => "PLANNED".to_string(),
+            TableColumn::Estimate => "EST".to_string(),
+            TableColumn::Priority => "PRIORITY".to_string(),
+            TableColumn::Flag => "FLAG".to_string(),
+            TableColumn::Urgency => "URG".to_string(),
+            TableColumn::Uda(name) => name.to_uppercase(),
         }
     }
 
-    fn range(self) -> (usize, usize) {
+    fn range(&self) -> (usize, usize) {
         match self {
             TableColumn::Id => (8, 8),
             TableColumn::Task => (20, 60),
@@ -2655,11 +3030,13 @@ impl TableColumn {
             TableColumn::Estimate => (4, 8),
             TableColumn::Priority => (8, 10),
             TableColumn::Flag => (3, 3),
+            TableColumn::Urgency => (5, 7),
+            TableColumn::Uda(_) => (4, 24),
         }
     }
 
-    fn right(self) -> bool {
-        self == TableColumn::Estimate
+    fn right(&self) -> bool {
+        matches!(self, TableColumn::Estimate | TableColumn::Urgency)
     }
 }
 
@@ -2689,24 +3066,37 @@ fn parse_columns(spec: &str) -> Result<Vec<TableColumn>> {
             TableColumn::Estimate,
             TableColumn::Priority,
             TableColumn::Flag,
+            TableColumn::Urgency,
         ]),
         _ => {
             let mut columns = Vec::new();
             for name in spec.split(',') {
-                let column = match name.trim().to_lowercase().as_str() {
-                    "id" => TableColumn::Id,
-                    "task" | "title" => TableColumn::Task,
-                    "project" => TableColumn::Project,
-                    "tag" | "tags" => TableColumn::Tags,
-                    "due" => TableColumn::Due,
-                    "defer" => TableColumn::Defer,
-                    "planned" | "plan" => TableColumn::Planned,
-                    "est" | "estimate" => TableColumn::Estimate,
-                    "priority" => TableColumn::Priority,
-                    "flag" | "flagged" => TableColumn::Flag,
-                    other => bail!(
-                        "unknown column: {other} (id, task, project, tags, due, defer, planned, est, priority, flag)"
-                    ),
+                let name = name.trim().to_lowercase();
+                let column = if let Some(uda) = name
+                    .strip_prefix("uda:")
+                    .or_else(|| name.strip_prefix("uda."))
+                {
+                    if uda.trim().is_empty() {
+                        bail!("uda column needs a name: uda:<name>");
+                    }
+                    TableColumn::Uda(uda.trim().to_string())
+                } else {
+                    match name.as_str() {
+                        "id" => TableColumn::Id,
+                        "task" | "title" => TableColumn::Task,
+                        "project" => TableColumn::Project,
+                        "tag" | "tags" => TableColumn::Tags,
+                        "due" => TableColumn::Due,
+                        "defer" => TableColumn::Defer,
+                        "planned" | "plan" => TableColumn::Planned,
+                        "est" | "estimate" => TableColumn::Estimate,
+                        "priority" => TableColumn::Priority,
+                        "flag" | "flagged" => TableColumn::Flag,
+                        "urgency" | "urg" => TableColumn::Urgency,
+                        other => bail!(
+                            "unknown column: {other} (id, task, project, tags, due, defer, planned, est, priority, flag, urgency, uda:<name>)"
+                        ),
+                    }
                 };
                 if !columns.contains(&column) {
                     columns.push(column);
@@ -2748,21 +3138,25 @@ struct TableRow {
     estimate: String,
     priority: String,
     flag: String,
+    urgency: String,
+    udas: std::collections::BTreeMap<String, String>,
 }
 
 impl TableRow {
-    fn value(&self, column: TableColumn) -> &str {
+    fn value(&self, column: &TableColumn) -> String {
         match column {
-            TableColumn::Id => &self.id,
-            TableColumn::Task => &self.title,
-            TableColumn::Project => &self.project,
-            TableColumn::Tags => &self.tags,
-            TableColumn::Due => &self.due,
-            TableColumn::Defer => &self.defer,
-            TableColumn::Planned => &self.planned,
-            TableColumn::Estimate => &self.estimate,
-            TableColumn::Priority => &self.priority,
-            TableColumn::Flag => &self.flag,
+            TableColumn::Id => self.id.clone(),
+            TableColumn::Task => self.title.clone(),
+            TableColumn::Project => self.project.clone(),
+            TableColumn::Tags => self.tags.clone(),
+            TableColumn::Due => self.due.clone(),
+            TableColumn::Defer => self.defer.clone(),
+            TableColumn::Planned => self.planned.clone(),
+            TableColumn::Estimate => self.estimate.clone(),
+            TableColumn::Priority => self.priority.clone(),
+            TableColumn::Flag => self.flag.clone(),
+            TableColumn::Urgency => self.urgency.clone(),
+            TableColumn::Uda(name) => self.udas.get(name).cloned().unwrap_or_default(),
         }
     }
 }
@@ -2835,6 +3229,8 @@ fn print_table(
                     } else {
                         String::new()
                     },
+                    urgency: format!("{:.2}", flowlist_core::urgency::score(db, task, at)),
+                    udas: task.udas.clone(),
                 })
             })
             .collect();
@@ -2853,10 +3249,10 @@ fn print_table(
             let (minimum, maximum) = column.range();
             let natural = all
                 .iter()
-                .map(|task| display_width(task.value(*column)))
+                .map(|task| display_width(&task.value(column)))
                 .max()
                 .unwrap_or(0);
-            (*column, natural.clamp(minimum, maximum))
+            (column.clone(), natural.clamp(minimum, maximum))
         })
         .collect();
     let table_width_for = |widths: &[(TableColumn, usize)]| {
@@ -2903,7 +3299,7 @@ fn print_table(
             let text = if column.right() {
                 format!("{:>width$}", column.label(), width = *width)
             } else {
-                pad_cell(column.label(), *width)
+                pad_cell(&column.label(), *width)
             };
             paint.bold(&text)
         })
@@ -2928,7 +3324,8 @@ fn print_table(
         for task in tasks {
             let mut cells = Vec::with_capacity(widths.len());
             for (column, width) in &widths {
-                let fitted = fit_cell(task.value(*column), *width);
+                let value = task.value(column);
+                let fitted = fit_cell(&value, *width);
                 let text = if column.right() {
                     format!("{fitted:>width$}", width = *width)
                 } else {
@@ -3000,8 +3397,47 @@ fn strip_ansi(text: &str) -> String {
     out
 }
 
+fn compare_uda(
+    db: &Db,
+    left: &TaskId,
+    right: &TaskId,
+    name: &str,
+    at: chrono::DateTime<Utc>,
+) -> std::cmp::Ordering {
+    let left = db.tasks.get(left).and_then(|task| task.udas.get(name));
+    let right = db.tasks.get(right).and_then(|task| task.udas.get(name));
+    let kind = db
+        .settings
+        .udas
+        .get(name)
+        .map(|definition| definition.kind)
+        .unwrap_or(UdaType::String);
+    match (left, right) {
+        (None, None) => std::cmp::Ordering::Equal,
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (Some(left), Some(right)) => match kind {
+            UdaType::Numeric | UdaType::Duration => {
+                let left: f64 = left.trim().parse().unwrap_or(f64::MAX);
+                let right: f64 = right.trim().parse().unwrap_or(f64::MAX);
+                left.total_cmp(&right)
+            }
+            UdaType::Date => {
+                let left = flowlist_core::parse::parse_stamp(left, at)
+                    .map(|stamp| stamp.instant())
+                    .unwrap_or(at);
+                let right = flowlist_core::parse::parse_stamp(right, at)
+                    .map(|stamp| stamp.instant())
+                    .unwrap_or(at);
+                left.cmp(&right)
+            }
+            _ => left.to_lowercase().cmp(&right.to_lowercase()),
+        },
+    }
+}
+
 fn print_tsv(db: &Db, groups: &[Group], columns: &[TableColumn]) {
-    let labels: Vec<&str> = columns.iter().map(|column| column.label()).collect();
+    let labels: Vec<String> = columns.iter().map(|column| column.label()).collect();
     println!("{}", labels.join("\t"));
     for group in groups {
         if group.rows.is_empty() {
@@ -3061,6 +3497,10 @@ fn print_tsv(db: &Db, groups: &[Group], columns: &[TableColumn]) {
                             String::new()
                         }
                     }
+                    TableColumn::Urgency => {
+                        format!("{:.2}", flowlist_core::urgency::score(db, task, at))
+                    }
+                    TableColumn::Uda(name) => task.udas.get(name).cloned().unwrap_or_default(),
                 })
                 .collect();
             println!("{}", values.join("\t"));
@@ -3173,7 +3613,13 @@ fn format_task_line(
 
 fn cmd_done(cli: &Cli, args: DoneArgs, paint: &Paint) -> Result<()> {
     let mut store = open_store(cli)?;
-    let ids = resolve_tasks(store.db(), &args.ids)?;
+    let include_completed = args.undo || args.include_completed;
+    let ids = resolve_targets(
+        store.db(),
+        &args.ids,
+        args.filter.as_deref(),
+        include_completed,
+    )?;
     let completed = !args.undo;
     let outcome = store.execute(CoreCommand::CompleteTasks { ids, completed })?;
     if cli.json {
@@ -3183,10 +3629,11 @@ fn cmd_done(cli: &Cli, args: DoneArgs, paint: &Paint) -> Result<()> {
                 "label": outcome.label,
                 "created": outcome.created,
                 "affected": outcome.affected,
+                "message": outcome.message,
             }))?
         );
     } else if let Some(message) = outcome.message {
-        inform!("{}", paint.green(&message),);
+        inform!("{}", paint.green(&message));
     } else {
         inform!(
             "{} {}",
@@ -3236,13 +3683,38 @@ fn cmd_convert(cli: &Cli, args: ConvertArgs, paint: &Paint) -> Result<()> {
 fn cmd_edit(cli: &Cli, args: EditArgs, paint: &Paint) -> Result<()> {
     let mut store = open_store(cli)?;
     let reference = now();
-    let id = store.db().resolve_task(&args.id)?;
+    let ids = resolve_targets(
+        store.db(),
+        &args.ids,
+        args.filter.as_deref(),
+        args.include_completed,
+    )?;
     if args.project.is_some() && args.parent.is_some() {
         bail!("choose either --project or --parent, not both");
     }
     if args.fullscreen && args.no_fullscreen {
         bail!("--fullscreen and --no-fullscreen cannot be used together");
     }
+    let bulk = ids.len() > 1;
+    let needs_single = !args.remove_notifications.is_empty()
+        || !args.restore_notifications.is_empty()
+        || args.clear_custom_notifications
+        || !args.custom_notifications.is_empty()
+        || !args.attachments.is_empty()
+        || args.clear_attachments;
+    if bulk && needs_single {
+        bail!("notification and attachment edits apply to one task at a time");
+    }
+    let step_mode = match &args.step_mode {
+        Some(mode) => Some(match mode.to_lowercase().as_str() {
+            "parallel" => (false, false),
+            "sequential" => (true, false),
+            "one_off" | "one-off" | "checklist" => (false, true),
+            other => bail!("unknown step mode: {other}"),
+        }),
+        None => None,
+    };
+
     let mut patch = TaskPatch::default();
     if let Some(title) = args.title {
         patch.title = Some(title);
@@ -3280,64 +3752,75 @@ fn cmd_edit(cli: &Cli, args: EditArgs, paint: &Paint) -> Result<()> {
             TaskAlert::parse_list(alerts).map_err(|error| anyhow!(error))?
         });
     }
-    if !args.remove_notifications.is_empty() || !args.restore_notifications.is_empty() {
-        let mut removed = store
-            .db()
-            .tasks
-            .get(&id)
-            .map(|task| task.removed_notifications.clone())
-            .unwrap_or_default();
-        for slug in &args.remove_notifications {
-            let kind = DefaultNotification::from_slug(slug)
-                .ok_or_else(|| anyhow!("Unknown notification type: {slug}"))?;
-            removed.insert(kind);
-        }
-        for slug in &args.restore_notifications {
-            let kind = DefaultNotification::from_slug(slug)
-                .ok_or_else(|| anyhow!("Unknown notification type: {slug}"))?;
-            removed.remove(&kind);
-        }
-        patch.removed_notifications = Some(removed);
-    }
-    if args.clear_custom_notifications || !args.custom_notifications.is_empty() {
-        let mut custom = if args.clear_custom_notifications {
-            Vec::new()
-        } else {
-            store
+    let single_id = ids.first().cloned();
+    if !needs_single {
+        // Nothing that needs per-task state is set.
+    } else {
+        let id = single_id
+            .clone()
+            .ok_or_else(|| anyhow!("no task selected"))?;
+        if !args.remove_notifications.is_empty() || !args.restore_notifications.is_empty() {
+            if !args.remove_notifications.is_empty() && !args.restore_notifications.is_empty() {
+                // Both may be combined in one edit as they touch the same set.
+            }
+            let mut removed = store
                 .db()
                 .tasks
                 .get(&id)
-                .map(|task| task.custom_notifications.clone())
-                .unwrap_or_default()
-        };
-        for value in &args.custom_notifications {
-            let stamp = parse_stamp(value, reference)?;
-            if !custom
-                .iter()
-                .any(|existing| existing.instant() == stamp.instant())
-            {
-                custom.push(stamp);
+                .map(|task| task.removed_notifications.clone())
+                .unwrap_or_default();
+            for slug in &args.remove_notifications {
+                let kind = DefaultNotification::from_slug(slug)
+                    .ok_or_else(|| anyhow!("Unknown notification type: {slug}"))?;
+                removed.insert(kind);
             }
-        }
-        custom.sort_by_key(|stamp| stamp.instant());
-        patch.custom_notifications = Some(custom);
-    }
-    if args.clear_attachments {
-        patch.attachments = Some(Vec::new());
-    } else if !args.attachments.is_empty() {
-        let mut attachments = store
-            .db()
-            .tasks
-            .get(&id)
-            .map(|task| task.attachments.clone())
-            .unwrap_or_default();
-        for path in &args.attachments {
-            let path = path.trim().to_string();
-            if !path.is_empty() && !attachments.contains(&path) {
-                attachments.push(path);
+            for slug in &args.restore_notifications {
+                let kind = DefaultNotification::from_slug(slug)
+                    .ok_or_else(|| anyhow!("Unknown notification type: {slug}"))?;
+                removed.remove(&kind);
             }
+            patch.removed_notifications = Some(removed);
         }
-        patch.attachments = Some(attachments);
+        if args.clear_custom_notifications || !args.custom_notifications.is_empty() {
+            let mut custom = if args.clear_custom_notifications {
+                Vec::new()
+            } else {
+                store
+                    .db()
+                    .tasks
+                    .get(&id)
+                    .map(|task| task.custom_notifications.clone())
+                    .unwrap_or_default()
+            };
+            for value in &args.custom_notifications {
+                let stamp = parse_stamp(value, reference)?;
+                if !custom
+                    .iter()
+                    .any(|existing| existing.instant() == stamp.instant())
+                {
+                    custom.push(stamp);
+                }
+            }
+            custom.sort_by_key(|stamp| stamp.instant());
+            patch.custom_notifications = Some(custom);
+        }
+        if args.clear_attachments {
+            patch.attachments = Some(Vec::new());
+        } else if !args.attachments.is_empty() {
+            let mut attachments = store
+                .db()
+                .tasks
+                .get(&id)
+                .map(|task| task.attachments.clone())
+                .unwrap_or_default();
+            for path in &args.attachments {
+                let path = path.trim().to_string();
+                if !path.is_empty() && !attachments.contains(&path) {
+                    attachments.push(path);
+                }
+            }
+            patch.attachments = Some(attachments);
+        }
     }
     if let Some(repeat) = &args.repeat {
         patch.repeat = if repeat.eq_ignore_ascii_case("none") {
@@ -3374,37 +3857,342 @@ fn cmd_edit(cli: &Cli, args: EditArgs, paint: &Paint) -> Result<()> {
     } else if args.no_fullscreen {
         patch.fullscreen_reminder = Some(false);
     }
-    store.execute(CoreCommand::UpdateTask {
-        id: id.clone(),
+    if let Some(depends) = &args.depends {
+        if depends.trim().eq_ignore_ascii_case("none") {
+            patch.depends = Some(None);
+        } else {
+            patch.depends_add = parse_dependency_ids(store.db(), depends)?;
+        }
+    }
+    if let Some(depends) = &args.remove_depends {
+        if depends.trim().eq_ignore_ascii_case("none") {
+            bail!("--remove-depends takes task ids");
+        }
+        patch.depends_remove = parse_dependency_ids(store.db(), depends)?;
+    }
+    if !args.udas.is_empty() {
+        patch.udas = parse_uda_pairs(&args.udas)?;
+    }
+    patch.remove_udas = args.remove_udas.clone();
+    let changed = ids.len();
+    store.execute(CoreCommand::BatchUpdateTasks {
+        ids: ids.clone(),
         patch,
+        add_tags: args.tag.clone(),
+        remove_tags: args.remove_tag.clone(),
     })?;
-    if let Some(mode) = &args.step_mode {
-        let (sequential, one_off) = match mode.to_lowercase().as_str() {
-            "parallel" => (false, false),
-            "sequential" => (true, false),
-            "one_off" | "one-off" | "checklist" => (false, true),
-            other => bail!("unknown step mode: {other}"),
+    if let Some((sequential, one_off)) = step_mode {
+        for id in &ids {
+            store.execute(CoreCommand::SetTaskStepMode {
+                id: id.clone(),
+                sequential,
+                steps_one_off: one_off,
+            })?;
+        }
+    }
+    if cli.json {
+        let value = if let Some(id) = single_id.filter(|_| changed == 1) {
+            render::task_value(store.db(), &id)
+        } else {
+            let values: Vec<serde_json::Value> = ids
+                .iter()
+                .map(|id| render::task_value(store.db(), id))
+                .collect();
+            json!(values)
         };
-        store.execute(CoreCommand::SetTaskStepMode {
-            id: id.clone(),
-            sequential,
-            steps_one_off: one_off,
-        })?;
+        inform!("{}", serde_json::to_string_pretty(&value)?);
+    } else if changed == 1 {
+        inform!("{} {}", paint.green("Updated"), paint.cyan(ids[0].short()));
+    } else {
+        inform!("{} {} tasks", paint.green("Updated"), changed);
+    }
+    Ok(())
+}
+
+fn parse_text_targets(
+    db: &Db,
+    filter: Option<&str>,
+    parts: &[String],
+) -> Result<(Vec<TaskId>, String)> {
+    if let Some(expression) = filter {
+        if parts.is_empty() {
+            bail!("no text given");
+        }
+        let ids = resolve_targets(db, &[], Some(expression), false)?;
+        Ok((ids, parts.join(" ")))
+    } else {
+        if parts.len() < 2 {
+            bail!("usage: provide a task id and the text");
+        }
+        let ids = resolve_tasks(db, &parts[..1])?;
+        Ok((ids, parts[1..].join(" ")))
+    }
+}
+
+fn cmd_annotate(cli: &Cli, args: AnnotateArgs, paint: &Paint) -> Result<()> {
+    let mut store = open_store(cli)?;
+    let (ids, text) = parse_text_targets(store.db(), args.filter.as_deref(), &args.parts)?;
+    let outcome = store.execute(CoreCommand::AnnotateTasks { ids, text })?;
+    if cli.json {
+        inform!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "label": outcome.label,
+                "affected": outcome.affected,
+                "message": outcome.message,
+            }))?
+        );
+    } else if let Some(message) = outcome.message {
+        inform!("{}", paint.green(&message));
+    }
+    Ok(())
+}
+
+fn cmd_denotate(cli: &Cli, args: DenotateArgs, paint: &Paint) -> Result<()> {
+    let mut store = open_store(cli)?;
+    let (ids, text) = if let Some(expression) = args.filter.as_deref() {
+        let ids = resolve_targets(store.db(), &[], Some(expression), false)?;
+        if args.parts.is_empty() && !args.all {
+            bail!("name an annotation to remove or use --all");
+        }
+        (ids, (!args.all).then(|| args.parts.join(" ")))
+    } else {
+        let Some((id, rest)) = args.parts.split_first() else {
+            bail!("usage: denotate <ID> [TEXT] or denotate --filter EXPR [TEXT]");
+        };
+        let ids = resolve_tasks(store.db(), std::slice::from_ref(id))?;
+        if rest.is_empty() && !args.all {
+            bail!("name an annotation to remove or use --all");
+        }
+        (ids, (!args.all).then(|| rest.join(" ")))
+    };
+    let outcome = store.execute(CoreCommand::DenotateTasks {
+        ids,
+        text,
+        all: args.all,
+    })?;
+    if cli.json {
+        inform!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "label": outcome.label,
+                "affected": outcome.affected,
+                "message": outcome.message,
+            }))?
+        );
+    } else if let Some(message) = outcome.message {
+        inform!("{}", paint.green(&message));
+    }
+    Ok(())
+}
+
+fn cmd_start_stop(cli: &Cli, args: BulkArgs, started: bool, paint: &Paint) -> Result<()> {
+    let mut store = open_store(cli)?;
+    let ids = resolve_targets(store.db(), &args.ids, args.filter.as_deref(), false)?;
+    let outcome = store.execute(CoreCommand::SetTaskStarted { ids, started })?;
+    if cli.json {
+        inform!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "label": outcome.label,
+                "affected": outcome.affected,
+                "message": outcome.message,
+            }))?
+        );
+    } else if let Some(message) = outcome.message {
+        inform!("{}", paint.green(&message));
+    }
+    Ok(())
+}
+
+fn cmd_duplicate(cli: &Cli, args: DuplicateArgs, paint: &Paint) -> Result<()> {
+    let mut store = open_store(cli)?;
+    let id = store.db().resolve_task(&args.id)?;
+    let outcome = store.execute(CoreCommand::DuplicateTask { id })?;
+    let created = outcome
+        .created
+        .first()
+        .cloned()
+        .ok_or_else(|| runtime_error(anyhow!("the task was not duplicated")))?;
+    let new_id = store.db().resolve_task(&created)?;
+    if cli.json {
+        inform!(
+            "{}",
+            serde_json::to_string_pretty(&render::task_value(store.db(), &new_id))?
+        );
+    } else {
+        let task = &store.db().tasks[&new_id];
+        inform!(
+            "{} {}  {}",
+            paint.green("Duplicated as"),
+            paint.cyan(task.id.short()),
+            paint.bold(&task.title)
+        );
+    }
+    Ok(())
+}
+
+fn cmd_affix(cli: &Cli, args: TitleAffixArgs, prepend: bool, paint: &Paint) -> Result<()> {
+    let mut store = open_store(cli)?;
+    let (ids, text) = parse_text_targets(store.db(), args.filter.as_deref(), &args.parts)?;
+    let outcome = store.execute(CoreCommand::AppendToTitle { ids, text, prepend })?;
+    if cli.json {
+        inform!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "label": outcome.label,
+                "affected": outcome.affected,
+                "message": outcome.message,
+            }))?
+        );
+    } else if let Some(message) = outcome.message {
+        inform!("{}", paint.green(&message));
+    }
+    Ok(())
+}
+
+fn cmd_urgency_report(
+    cli: &Cli,
+    args: UrgencyReportArgs,
+    ready: bool,
+    paint: &Paint,
+) -> Result<()> {
+    let limit = match args.limit {
+        None => Some(25),
+        Some(0) => None,
+        Some(value) => Some(value),
+    };
+    let list_args = ListArgs {
+        filter: args.filter,
+        include_completed: args.include_completed && !ready,
+        ready,
+        sort: "urgency".to_string(),
+        group: Some("none".to_string()),
+        limit,
+        format: args.format,
+        columns: args.columns,
+        ..ListArgs::default()
+    };
+    cmd_list(cli, list_args, paint)
+}
+
+fn cmd_timesheet(cli: &Cli, args: TimesheetArgs, paint: &Paint) -> Result<()> {
+    let mut store = open_store(cli)?;
+    let db = store.db();
+    let at = now();
+    let today = local_date(at);
+    let start_days = db.settings.week_start().num_days_from_monday() as i64;
+    let today_index = today.weekday().num_days_from_monday() as i64;
+    let current_start = today - Duration::days((today_index - start_days).rem_euclid(7));
+    let weeks = args.weeks.clamp(1, 52);
+    let mut json_weeks = Vec::new();
+    let mut printed_any = false;
+    for index in 0..weeks {
+        let start = current_start - Duration::days(index as i64 * 7);
+        let end = start + Duration::days(6);
+        let mut completed: Vec<&Task> = db
+            .tasks
+            .values()
+            .filter(|task| {
+                !task.is_trashed()
+                    && task.completed
+                    && task.completed_at.is_some_and(|stamp| {
+                        let date = local_date(stamp);
+                        date >= start && date <= end
+                    })
+            })
+            .collect();
+        completed.sort_by_key(|task| task.completed_at);
+        let mut started: Vec<&Task> = db
+            .tasks
+            .values()
+            .filter(|task| {
+                !task.is_trashed()
+                    && task.started_at.is_some_and(|stamp| {
+                        let date = local_date(stamp);
+                        date >= start && date <= end
+                    })
+                    && !task.completed
+            })
+            .collect();
+        started.sort_by_key(|task| task.started_at);
+        let has_rows = !completed.is_empty() || !started.is_empty();
+        printed_any |= has_rows;
+        if cli.json {
+            json_weeks.push(json!({
+                "start": start.to_string(),
+                "end": end.to_string(),
+                "completed": completed.iter().map(|task| render::task_value(db, &task.id)).collect::<Vec<_>>(),
+                "started": started.iter().map(|task| render::task_value(db, &task.id)).collect::<Vec<_>>(),
+            }));
+        } else {
+            let label = format!(
+                "Week of {} – {}",
+                start.format("%-d %b"),
+                end.format("%-d %b %Y")
+            );
+            inform!("{}", paint.bold(&label));
+            if !has_rows {
+                inform!("  {}", paint.dim("Nothing logged."));
+            }
+            for task in &started {
+                let when = task
+                    .started_at
+                    .map(|stamp| {
+                        stamp
+                            .with_timezone(&chrono::Local)
+                            .format("%a %-d %b %H:%M")
+                            .to_string()
+                    })
+                    .unwrap_or_default();
+                inform!(
+                    "  {} {}  {}  {}",
+                    paint.cyan("▶"),
+                    paint.dim(&when),
+                    task.title,
+                    paint.dim(task.id.short())
+                );
+            }
+            for task in &completed {
+                let when = task
+                    .completed_at
+                    .map(|stamp| {
+                        stamp
+                            .with_timezone(&chrono::Local)
+                            .format("%a %-d %b %H:%M")
+                            .to_string()
+                    })
+                    .unwrap_or_default();
+                inform!(
+                    "  {} {}  {}  {}",
+                    paint.green("✓"),
+                    paint.dim(&when),
+                    task.title,
+                    paint.dim(task.id.short())
+                );
+            }
+            if index + 1 < weeks {
+                inform!("");
+            }
+        }
     }
     if cli.json {
         inform!(
             "{}",
-            serde_json::to_string_pretty(&render::task_value(store.db(), &id))?
+            serde_json::to_string_pretty(&json!({ "weeks": json_weeks }))?
         );
-    } else {
-        inform!("{} {}", paint.green("Updated"), paint.cyan(id.short()));
+    } else if !printed_any {
+        inform!(
+            "{}",
+            paint.dim("No started or completed tasks in this range.")
+        );
     }
     Ok(())
 }
 
 fn cmd_remove(cli: &Cli, args: RemoveArgs, paint: &Paint) -> Result<()> {
     let mut store = open_store(cli)?;
-    let ids = resolve_tasks(store.db(), &args.ids)?;
+    let ids = resolve_targets(store.db(), &args.ids, args.filter.as_deref(), false)?;
     let count = ids.len();
     let outcome = if args.series {
         store.execute(CoreCommand::DeleteTaskSeries { ids })?
@@ -3414,7 +4202,9 @@ fn cmd_remove(cli: &Cli, args: RemoveArgs, paint: &Paint) -> Result<()> {
     if cli.json {
         inform!(
             "{}",
-            serde_json::to_string_pretty(&json!({"deleted": count, "series": args.series}))?
+            serde_json::to_string_pretty(
+                &json!({"deleted": count, "series": args.series, "message": outcome.message})
+            )?
         );
     } else if let Some(message) = outcome.message {
         inform!("{}", paint.red(&message));
@@ -4981,6 +5771,118 @@ fn cmd_folder(cli: &Cli, args: FolderArgs, paint: &Paint) -> Result<()> {
     Ok(())
 }
 
+fn cmd_uda(cli: &Cli, args: UdaArgs, paint: &Paint) -> Result<()> {
+    let mut store = open_store(cli)?;
+    match args.command {
+        UdaCommand::Define(args) => {
+            let kind = UdaType::from_slug(&args.kind).ok_or_else(|| {
+                anyhow!(
+                    "unknown UDA type “{}” (string, numeric, uuid, date, duration)",
+                    args.kind
+                )
+            })?;
+            let mut definition = UdaDef::new(args.name, kind);
+            definition.label = args.label;
+            definition.values = args
+                .values
+                .as_deref()
+                .map(|values| {
+                    values
+                        .split(',')
+                        .map(|value| value.trim().to_string())
+                        .filter(|value| !value.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default();
+            definition.default = args.default;
+            let outcome = store.execute(CoreCommand::DefineUda { definition })?;
+            if cli.json {
+                let name = outcome.affected.first().cloned().unwrap_or_default();
+                let definition = store
+                    .db()
+                    .settings
+                    .udas
+                    .get(&name)
+                    .cloned()
+                    .unwrap_or_default();
+                inform!("{}", serde_json::to_string_pretty(&definition)?);
+            } else if let Some(message) = outcome.message {
+                inform!("{}", paint.green(&message));
+            }
+        }
+        UdaCommand::List => {
+            store.refresh()?;
+            let db = store.db();
+            if cli.json {
+                let values: Vec<serde_json::Value> = db
+                    .settings
+                    .udas
+                    .values()
+                    .map(|definition| {
+                        let mut value = serde_json::to_value(definition).unwrap_or_default();
+                        if let Some(object) = value.as_object_mut() {
+                            object.insert(
+                                "usage".into(),
+                                json!(
+                                    db.tasks
+                                        .values()
+                                        .filter(|task| task.udas.contains_key(&definition.name))
+                                        .count()
+                                ),
+                            );
+                        }
+                        value
+                    })
+                    .collect();
+                inform!("{}", serde_json::to_string_pretty(&json!(values))?);
+            } else if db.settings.udas.is_empty() {
+                inform!("{}", paint.dim("No user-defined attributes."));
+            } else {
+                for definition in db.settings.udas.values() {
+                    let usage = db
+                        .tasks
+                        .values()
+                        .filter(|task| task.udas.contains_key(&definition.name))
+                        .count();
+                    let mut line = format!(
+                        "{}  {}  {}",
+                        paint.cyan(&definition.name),
+                        paint.dim(definition.kind.slug()),
+                        definition.display_label()
+                    );
+                    if !definition.values.is_empty() {
+                        line.push_str(&format!("  [{}]", definition.values.join(", ")));
+                    }
+                    if let Some(default) = &definition.default {
+                        line.push_str(&format!("  default {default}"));
+                    }
+                    line.push_str(&format!("  {usage} task(s)"));
+                    inform!("{line}");
+                }
+            }
+        }
+        UdaCommand::Remove(args) => {
+            let name = args.name.trim().to_ascii_lowercase();
+            let outcome = store.execute(CoreCommand::DeleteUda {
+                name,
+                purge: args.purge,
+            })?;
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "affected": outcome.affected,
+                        "message": outcome.message,
+                    }))?
+                );
+            } else if let Some(message) = outcome.message {
+                inform!("{}", paint.green(&message));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn cmd_perspective(cli: &Cli, args: PerspectiveArgs, paint: &Paint) -> Result<()> {
     let mut store = open_store(cli)?;
     match args.command {
@@ -5614,6 +6516,7 @@ fn cmd_settings(cli: &Cli, args: SettingsArgs, paint: &Paint) -> Result<()> {
 
 fn settings_patch_from_pairs(db: &Db, values: &[String]) -> Result<SettingsPatch> {
     let mut patch = SettingsPatch::default();
+    let mut urgency: Option<flowlist_core::urgency::UrgencyWeights> = None;
     for pair in values {
         let (key, raw) = pair
             .split_once('=')
@@ -5729,8 +6632,20 @@ fn settings_patch_from_pairs(db: &Db, values: &[String]) -> Result<SettingsPatch
             "auto_archive_closed_projects" => {
                 patch.auto_archive_closed_projects = Some(parse_setting_bool(value, &key)?)
             }
+            other if other.starts_with("urgency.") => {
+                let weights = urgency.get_or_insert_with(|| db.settings.urgency.clone());
+                let number: f64 = value
+                    .parse()
+                    .map_err(|_| anyhow!("{other} must be a number"))?;
+                if !weights.set_key(&other["urgency.".len()..], number) {
+                    bail!("unknown setting: {other}");
+                }
+            }
             other => bail!("unknown setting: {other}"),
         }
+    }
+    if let Some(weights) = urgency {
+        patch.urgency = Some(weights);
     }
     Ok(patch)
 }
@@ -6018,6 +6933,82 @@ fn resolve_tasks(db: &Db, specs: &[String]) -> Result<Vec<TaskId>> {
         .collect()
 }
 
+fn parse_uda_pairs(values: &[String]) -> Result<std::collections::BTreeMap<String, String>> {
+    let mut map = std::collections::BTreeMap::new();
+    for pair in values {
+        let (key, value) = pair
+            .split_once('=')
+            .ok_or_else(|| anyhow!("--uda uses KEY=VALUE, got {pair}"))?;
+        let key = key.trim().to_ascii_lowercase();
+        if key.is_empty() {
+            bail!("--uda needs a name before =");
+        }
+        map.insert(key, value.trim().to_string());
+    }
+    Ok(map)
+}
+
+fn parse_dependency_ids(db: &Db, value: &str) -> Result<Vec<TaskId>> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("none") {
+        return Ok(Vec::new());
+    }
+    let mut ids = Vec::new();
+    for spec in trimmed
+        .split([',', ' '])
+        .filter(|item| !item.trim().is_empty())
+    {
+        let id = db.resolve_task(spec.trim())?;
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    Ok(ids)
+}
+
+fn parse_filter_expr(db: &Db, expression: &str) -> Result<FilterNode> {
+    query::filter::parse_filter(expression, db, now()).map_err(|error| anyhow!("{error}"))
+}
+
+/// Resolve explicit ids or a filter expression to task ids for a bulk command.
+/// Filtered bulk commands skip trashed and archived tasks, and skip completed
+/// tasks unless `include_completed` is set.
+fn resolve_targets(
+    db: &Db,
+    ids: &[String],
+    filter: Option<&str>,
+    include_completed: bool,
+) -> Result<Vec<TaskId>> {
+    if !ids.is_empty() && filter.is_some() {
+        bail!("choose task ids or --filter, not both");
+    }
+    if let Some(expression) = filter {
+        let node = parse_filter_expr(db, expression)?;
+        let at = now();
+        let mut targets = Vec::new();
+        for id in query::manual_order(db) {
+            let Some(task) = db.tasks.get(&id) else {
+                continue;
+            };
+            if task.is_trashed() || db.task_project_is_archived(&id) {
+                continue;
+            }
+            if task.completed && !include_completed {
+                continue;
+            }
+            if query::perspective::matches(db, task, &node, at) {
+                targets.push(id);
+            }
+        }
+        if targets.is_empty() {
+            bail!("no tasks match the filter");
+        }
+        Ok(targets)
+    } else {
+        resolve_tasks(db, ids)
+    }
+}
+
 fn locked_spec_match(db: &Db, spec: &str) -> bool {
     let spec = spec.trim();
     !spec.is_empty()
@@ -6096,6 +7087,7 @@ fn parse_sort(value: &str) -> Result<SortBy> {
         "dropped" | "dropped-date" => Ok(SortBy::DroppedDate),
         "review" | "next-review" => Ok(SortBy::NextReview),
         "latest_start" | "latest-start" => Ok(SortBy::LatestStart),
+        "urgency" | "urg" => Ok(SortBy::Urgency),
         other => bail!("unknown sort: {other}"),
     }
 }

@@ -9,12 +9,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::db::{ContainerPosition, DateConflict, Db, OrderKey, Position};
 use crate::error::{Error, Result};
 use crate::ids::{
-    ChecklistId, ContainerId, FolderId, HeadingId, PerspectiveId, ProjectId, TagId, TaskId,
+    AnnotationId, ChecklistId, ContainerId, FolderId, HeadingId, PerspectiveId, ProjectId, TagId,
+    TaskId,
 };
 use crate::model::{
-    ChecklistItem, DefaultNotification, Folder, Geo, IconSpec, Perspective, Priority, Project,
-    ProjectHeading, ProjectKind, ProjectStatus, RepeatEnd, RepeatMode, RepeatRule, Tag, TagStatus,
-    Task, TaskAlert, increment_repeat_title,
+    Annotation, ChecklistItem, DefaultNotification, Folder, Geo, IconSpec, Perspective, Priority,
+    Project, ProjectHeading, ProjectKind, ProjectStatus, RepeatEnd, RepeatMode, RepeatRule, Tag,
+    TagStatus, Task, TaskAlert, UdaDef, UdaType, increment_repeat_title, uda::normalize_uda_name,
 };
 use crate::time::{Stamp, local_date, now};
 
@@ -79,6 +80,21 @@ pub struct NewTask {
     pub repeat: Option<RepeatRule>,
     pub sequential: bool,
     pub position: Position,
+    /// Create the task already completed (`add --completed`, the equivalent
+    /// of Taskwarrior's `log` command).
+    #[serde(default)]
+    pub completed: bool,
+    #[serde(default)]
+    pub completed_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub started_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub annotations: Vec<Annotation>,
+    #[serde(default)]
+    pub depends: Vec<TaskId>,
+    /// User-defined attribute values keyed by lowercase UDA name.
+    #[serde(default)]
+    pub udas: BTreeMap<String, String>,
 }
 
 impl NewTask {
@@ -109,6 +125,12 @@ impl NewTask {
             repeat: None,
             sequential: false,
             position: Position::End,
+            completed: false,
+            completed_at: None,
+            started_at: None,
+            annotations: Vec::new(),
+            depends: Vec::new(),
+            udas: BTreeMap::new(),
         }
     }
 
@@ -163,6 +185,20 @@ pub struct TaskPatch {
     pub fullscreen_notifications: Option<std::collections::BTreeSet<i64>>,
     #[serde(deserialize_with = "deserialize_double_option")]
     pub priority: Option<Option<Priority>>,
+    /// Replace the complete set of dependency task ids when `Some`; `Some(None)`
+    /// or `Some(Some(empty))` clears it.
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub depends: Option<Option<BTreeSet<TaskId>>>,
+    #[serde(default)]
+    pub depends_add: Vec<TaskId>,
+    #[serde(default)]
+    pub depends_remove: Vec<TaskId>,
+    /// Set or replace UDA values by name.
+    #[serde(default)]
+    pub udas: BTreeMap<String, String>,
+    /// Remove UDA values by name.
+    #[serde(default)]
+    pub remove_udas: Vec<String>,
     /// Replace the task's extra relative notification schedules.
     #[serde(default)]
     pub alerts: Option<Vec<TaskAlert>>,
@@ -310,6 +346,9 @@ pub struct SettingsPatch {
     pub column_header_align: Option<crate::model::ColumnAlign>,
     pub column_value_align: Option<crate::model::ColumnAlign>,
     pub sidebar: Option<crate::model::SidebarOptions>,
+    /// Complete replacement of the urgency weights (the CLI merges partial
+    /// keys before sending the patch).
+    pub urgency: Option<crate::urgency::UrgencyWeights>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -591,11 +630,163 @@ pub enum Command {
     DeletePerspective {
         id: PerspectiveId,
     },
+    /// Append a timestamped annotation to each task.
+    AnnotateTasks {
+        ids: Vec<TaskId>,
+        text: String,
+    },
+    /// Remove one matching annotation (exact first, then substring) from each
+    /// task, or every annotation when `all` is true.
+    DenotateTasks {
+        ids: Vec<TaskId>,
+        text: Option<String>,
+        all: bool,
+    },
+    /// Mark tasks active (`start`) or clear their active marker (`stop`).
+    SetTaskStarted {
+        ids: Vec<TaskId>,
+        started: bool,
+    },
+    /// Clone a task with a fresh id and fresh annotations. Completion, Trash
+    /// and active state reset; dates, notes, tags, checklist and dependencies
+    /// are copied.
+    DuplicateTask {
+        id: TaskId,
+    },
+    /// Append or prepend words to several titles in one undo step.
+    AppendToTitle {
+        ids: Vec<TaskId>,
+        text: String,
+        prepend: bool,
+    },
+    /// Create or replace a user-defined attribute definition.
+    DefineUda {
+        definition: UdaDef,
+    },
+    /// Remove a UDA definition; `purge` also strips its values from tasks.
+    DeleteUda {
+        name: String,
+        #[serde(default)]
+        purge: bool,
+    },
     UpdateSettings(SettingsPatch),
     Import {
         db: Db,
         mode: ImportMode,
     },
+}
+
+fn normalize_uda_def(definition: UdaDef, at: DateTime<Utc>) -> Result<UdaDef> {
+    let name = normalize_uda_name(&definition.name).map_err(Error::invalid)?;
+    let mut definition = definition;
+    definition.name = name;
+    definition.label = definition
+        .label
+        .map(|label| label.trim().to_string())
+        .filter(|label| !label.is_empty());
+    if definition.kind != UdaType::String && !definition.values.is_empty() {
+        return Err(Error::invalid("allowed values only apply to string UDAs"));
+    }
+    if definition.kind == UdaType::String {
+        let mut values = Vec::new();
+        for value in definition.values {
+            let value = value.trim().to_string();
+            if value.is_empty() {
+                continue;
+            }
+            if !values
+                .iter()
+                .any(|existing: &String| existing.eq_ignore_ascii_case(&value))
+            {
+                values.push(value);
+            }
+        }
+        definition.values = values;
+    }
+    if let Some(default) = definition.default.clone() {
+        let default = validate_uda_value(&definition, &default, at)?;
+        definition.default = Some(default);
+    }
+    Ok(definition)
+}
+
+fn validate_uda_value(definition: &UdaDef, raw: &str, at: DateTime<Utc>) -> Result<String> {
+    let name = &definition.name;
+    let value = raw.trim();
+    if value.is_empty() {
+        return Err(Error::invalid(format!("{name} cannot be empty")));
+    }
+    match definition.kind {
+        UdaType::String => {
+            if definition.values.is_empty() {
+                Ok(value.to_string())
+            } else {
+                definition
+                    .values
+                    .iter()
+                    .find(|allowed| allowed.eq_ignore_ascii_case(value))
+                    .cloned()
+                    .ok_or_else(|| {
+                        Error::invalid(format!(
+                            "{name} must be one of: {}",
+                            definition.values.join(", ")
+                        ))
+                    })
+            }
+        }
+        UdaType::Numeric => {
+            let number: f64 = value
+                .parse()
+                .map_err(|_| Error::invalid(format!("{name} must be a number")))?;
+            if !number.is_finite() {
+                return Err(Error::invalid(format!("{name} must be a finite number")));
+            }
+            Ok(value.to_string())
+        }
+        UdaType::Uuid => {
+            let valid = value.len() == 36
+                && value.chars().enumerate().all(|(index, ch)| {
+                    if matches!(index, 8 | 13 | 18 | 23) {
+                        ch == '-'
+                    } else {
+                        ch.is_ascii_hexdigit()
+                    }
+                });
+            if !valid {
+                return Err(Error::invalid(format!(
+                    "{name} must be a UUID like 123e4567-e89b-12d3-a456-426614174000"
+                )));
+            }
+            Ok(value.to_ascii_lowercase())
+        }
+        UdaType::Date => {
+            let stamp = crate::parse::parse_stamp(value, at)?;
+            Ok(stamp.to_input_string())
+        }
+        UdaType::Duration => {
+            let minutes = crate::parse::parse_duration(value)?;
+            Ok(minutes.to_string())
+        }
+    }
+}
+
+/// Validate a map of UDA values and normalise names and values.
+fn normalize_uda_values(
+    db: &Db,
+    values: &BTreeMap<String, String>,
+    at: DateTime<Utc>,
+) -> Result<BTreeMap<String, String>> {
+    let mut out = BTreeMap::new();
+    for (key, raw) in values {
+        let name = normalize_uda_name(key).map_err(Error::invalid)?;
+        let definition = db.settings.udas.get(&name).ok_or_else(|| {
+            Error::invalid(format!(
+                "unknown UDA “{name}” (define it with `flowlist uda define {name} --type …`)"
+            ))
+        })?;
+        out.insert(name, validate_uda_value(definition, raw, at)?);
+    }
+    Ok(out)
 }
 
 /// Create one task from a `NewTask`. Shared by the single and batch
@@ -604,6 +795,14 @@ fn create_task(db: &mut Db, mut new_task: NewTask, at: DateTime<Utc>) -> Result<
     let title = new_task.title.trim();
     if title.is_empty() {
         return Err(Error::invalid("task title cannot be empty"));
+    }
+    if new_task.completed && new_task.repeat.is_some() {
+        return Err(Error::invalid("a completed task cannot have a repeat rule"));
+    }
+    for annotation in &new_task.annotations {
+        if annotation.text.trim().is_empty() {
+            return Err(Error::invalid("annotation text cannot be empty"));
+        }
     }
     if let Some(path) = new_task.project_path.clone() {
         new_task.project = Some(db.ensure_project_path(&path)?);
@@ -658,6 +857,41 @@ fn create_task(db: &mut Db, mut new_task: NewTask, at: DateTime<Utc>) -> Result<
     task.custom_notifications = new_task.custom_notifications;
     task.priority = new_task.priority;
     task.attachments = new_task.attachments;
+    task.annotations = new_task.annotations;
+    task.started_at = new_task.started_at;
+    task.completed = new_task.completed;
+    task.completed_at = if new_task.completed {
+        Some(new_task.completed_at.unwrap_or(at))
+    } else {
+        None
+    };
+    let mut depends = BTreeSet::new();
+    for dep in &new_task.depends {
+        if dep == &task.id {
+            return Err(Error::invalid("a task cannot depend on itself"));
+        }
+        let dependency = db
+            .tasks
+            .get(dep)
+            .ok_or_else(|| Error::not_found("task", dep.to_string()))?;
+        if dependency.is_trashed() {
+            return Err(Error::invalid(format!(
+                "dependency “{}” is in Trash",
+                dependency.title
+            )));
+        }
+        depends.insert(dep.clone());
+    }
+    task.depends = depends;
+    let mut udas = normalize_uda_values(db, &new_task.udas, at)?;
+    for definition in db.settings.udas.values() {
+        if !udas.contains_key(&definition.name) {
+            if let Some(default) = &definition.default {
+                udas.insert(definition.name.clone(), default.clone());
+            }
+        }
+    }
+    task.udas = udas;
     if let Some(rule) = &new_task.repeat {
         ensure_repeat_ranges(rule)?;
     }
@@ -680,6 +914,43 @@ fn create_task(db: &mut Db, mut new_task: NewTask, at: DateTime<Utc>) -> Result<
     db.insert_task_at(key, id.clone(), new_task.position);
     db.touch();
     Ok(id)
+}
+
+/// Reject self-dependencies, unknown or trashed targets and dependency cycles.
+fn validate_depends(db: &Db, task_id: &TaskId, depends: &BTreeSet<TaskId>) -> Result<()> {
+    for dep in depends {
+        if dep == task_id {
+            return Err(Error::invalid("a task cannot depend on itself"));
+        }
+        let dependency = db
+            .tasks
+            .get(dep)
+            .ok_or_else(|| Error::not_found("task", dep.to_string()))?;
+        if dependency.is_trashed() {
+            return Err(Error::invalid(format!(
+                "dependency “{}” is in Trash",
+                dependency.title
+            )));
+        }
+    }
+    let mut stack: Vec<TaskId> = depends.iter().cloned().collect();
+    let mut seen: BTreeSet<TaskId> = BTreeSet::new();
+    while let Some(current) = stack.pop() {
+        if current == *task_id {
+            return Err(Error::invalid(
+                "dependency cycle: those tasks already depend on this one",
+            ));
+        }
+        if !seen.insert(current.clone()) {
+            continue;
+        }
+        if let Some(task) = db.tasks.get(&current) {
+            for next in &task.depends {
+                stack.push(next.clone());
+            }
+        }
+    }
+    Ok(())
 }
 
 impl Command {
@@ -878,6 +1149,28 @@ impl Command {
                 Some(name) => format!("Delete perspective “{name}”"),
                 None => "Delete perspective".to_string(),
             },
+            Command::AnnotateTasks { ids, .. } => format!("Annotate {}", task_count(ids.len())),
+            Command::DenotateTasks { ids, .. } => {
+                format!("Remove annotation from {}", task_count(ids.len()))
+            }
+            Command::SetTaskStarted { ids, started } => format!(
+                "{} {}",
+                if *started { "Start" } else { "Stop" },
+                task_count(ids.len())
+            ),
+            Command::DuplicateTask { id } => match task_name(id) {
+                Some(name) => format!("Duplicate task “{name}”"),
+                None => "Duplicate task".to_string(),
+            },
+            Command::AppendToTitle { ids, prepend, .. } => format!(
+                "{} {}",
+                if *prepend { "Prepend to" } else { "Append to" },
+                task_count(ids.len())
+            ),
+            Command::DefineUda { definition } => {
+                format!("Define UDA “{}”", definition.name)
+            }
+            Command::DeleteUda { name, .. } => format!("Delete UDA “{name}”"),
             Command::UpdateSettings(_) => "Change settings".to_string(),
             Command::Import { mode, .. } => match mode {
                 ImportMode::Replace => "Import library".to_string(),
@@ -983,6 +1276,49 @@ impl Command {
                     None => None,
                 };
                 let mut moved: Option<(Option<ProjectId>, Option<TaskId>)> = None;
+                let desired_udas = if !patch.udas.is_empty() || !patch.remove_udas.is_empty() {
+                    let mut udas = normalize_uda_values(db, &patch.udas, at)?;
+                    let existing = db
+                        .tasks
+                        .get(&id)
+                        .map(|task| task.udas.clone())
+                        .unwrap_or_default();
+                    let mut merged = existing;
+                    for remove in &patch.remove_udas {
+                        let name = normalize_uda_name(remove).map_err(Error::invalid)?;
+                        merged.remove(&name);
+                    }
+                    for (key, value) in udas {
+                        merged.insert(key, value);
+                    }
+                    Some(merged)
+                } else {
+                    None
+                };
+                let desired_depends = if patch.depends.is_some()
+                    || !patch.depends_add.is_empty()
+                    || !patch.depends_remove.is_empty()
+                {
+                    let mut desired = match &patch.depends {
+                        Some(Some(set)) => set.clone(),
+                        Some(None) => BTreeSet::new(),
+                        None => db
+                            .tasks
+                            .get(&id)
+                            .map(|task| task.depends.clone())
+                            .unwrap_or_default(),
+                    };
+                    for remove in &patch.depends_remove {
+                        desired.remove(remove);
+                    }
+                    for add in &patch.depends_add {
+                        desired.insert(add.clone());
+                    }
+                    validate_depends(db, &id, &desired)?;
+                    Some(desired)
+                } else {
+                    None
+                };
                 let dates_changed =
                     patch.due.is_some() || patch.defer.is_some() || patch.planned.is_some();
                 let fullscreen_touched =
@@ -1035,6 +1371,12 @@ impl Command {
                     }
                     if let Some(priority) = patch.priority {
                         task.priority = priority;
+                    }
+                    if let Some(depends) = desired_depends {
+                        task.depends = depends;
+                    }
+                    if let Some(udas) = desired_udas {
+                        task.udas = udas;
                     }
                     if let Some(alerts) = patch.alerts {
                         task.alerts = alerts;
@@ -1189,10 +1531,16 @@ impl Command {
                     let reminder_match_due = task.reminder_match_due;
                     let alerts = task.alerts.clone();
                     let sequential = task.sequential;
+                    let depends = task.depends.clone();
+                    let annotations = task.annotations.clone();
+                    let udas = task.udas.clone();
                     {
                         let task = db.task_mut(&id)?;
                         task.completed = completed;
                         task.completed_at = completed.then_some(at);
+                        if !completed {
+                            task.started_at = None;
+                        }
                         if task.repeat.is_some() {
                             task.repeat_series = Some(series.clone());
                         }
@@ -1239,6 +1587,9 @@ impl Command {
                                 spawned.removed_notifications = removed_notifications.clone();
                                 spawned.priority = series_priority;
                                 spawned.sequential = sequential;
+                                spawned.depends = depends.clone();
+                                spawned.annotations = annotations.clone();
+                                spawned.udas = udas.clone();
                                 spawned.checklist = db
                                     .tasks
                                     .get(&id)
@@ -2562,6 +2913,237 @@ impl Command {
                     format!("Perspective “{name}” deleted")
                 });
             }
+            Command::AnnotateTasks { ids, text } => {
+                let text = text.trim();
+                if text.is_empty() {
+                    return Err(Error::invalid("annotation text cannot be empty"));
+                }
+                let mut changed = 0usize;
+                for id in &ids {
+                    let task = db
+                        .tasks
+                        .get_mut(id)
+                        .ok_or_else(|| Error::not_found("task", id.to_string()))?;
+                    if task.is_trashed() {
+                        continue;
+                    }
+                    task.annotations.push(Annotation::new(text, at));
+                    task.modified_at = at;
+                    changed += 1;
+                }
+                if changed == 0 {
+                    return Err(Error::invalid("no open task matched"));
+                }
+                outcome.affected.extend(ids.iter().map(ToString::to_string));
+                outcome.message = Some(format!("Annotated {}", task_count(changed)));
+                db.touch();
+            }
+            Command::DenotateTasks { ids, text, all } => {
+                let needle = text.as_deref().map(|value| value.trim().to_string());
+                if !all && needle.as_deref().is_none_or(str::is_empty) {
+                    return Err(Error::invalid("name an annotation to remove or use --all"));
+                }
+                let lower = needle.as_deref().unwrap_or("").to_lowercase();
+                let mut removals: Vec<(TaskId, Vec<AnnotationId>)> = Vec::new();
+                for id in &ids {
+                    let Some(task) = db.tasks.get(id) else {
+                        continue;
+                    };
+                    if task.is_trashed() {
+                        continue;
+                    }
+                    let targets: Vec<AnnotationId> = if all {
+                        task.annotations
+                            .iter()
+                            .map(|item| item.id.clone())
+                            .collect()
+                    } else if let Some(exact) = task
+                        .annotations
+                        .iter()
+                        .find(|item| item.text.trim() == needle.as_deref().unwrap_or(""))
+                    {
+                        vec![exact.id.clone()]
+                    } else if let Some(partial) = task
+                        .annotations
+                        .iter()
+                        .find(|item| item.text.to_lowercase().contains(&lower))
+                    {
+                        vec![partial.id.clone()]
+                    } else {
+                        Vec::new()
+                    };
+                    if !targets.is_empty() {
+                        removals.push((id.clone(), targets));
+                    }
+                }
+                let removed: usize = removals.iter().map(|(_, targets)| targets.len()).sum();
+                if removed == 0 {
+                    return Err(Error::invalid("no matching annotation"));
+                }
+                for (id, targets) in &removals {
+                    if let Some(task) = db.tasks.get_mut(id) {
+                        task.annotations.retain(|item| !targets.contains(&item.id));
+                        task.modified_at = at;
+                    }
+                }
+                outcome
+                    .affected
+                    .extend(removals.iter().map(|(id, _)| id.to_string()));
+                outcome.message = Some(format!(
+                    "Removed {}",
+                    item_count(removed, "annotation", "annotations")
+                ));
+                db.touch();
+            }
+            Command::SetTaskStarted { ids, started } => {
+                let mut changed = 0usize;
+                let mut title: Option<String> = None;
+                for id in &ids {
+                    let Some(task) = db.tasks.get_mut(id) else {
+                        continue;
+                    };
+                    if task.is_trashed() || task.completed {
+                        continue;
+                    }
+                    if started {
+                        if task.started_at.is_none() {
+                            task.started_at = Some(at);
+                            task.modified_at = at;
+                            changed += 1;
+                            if title.is_none() {
+                                title = Some(task.title.clone());
+                            }
+                        }
+                    } else if task.started_at.take().is_some() {
+                        task.modified_at = at;
+                        changed += 1;
+                        if title.is_none() {
+                            title = Some(task.title.clone());
+                        }
+                    }
+                }
+                if changed == 0 {
+                    outcome.message = Some(if started {
+                        "Nothing to start".to_string()
+                    } else {
+                        "Nothing to stop".to_string()
+                    });
+                } else {
+                    outcome.affected.extend(ids.iter().map(ToString::to_string));
+                    outcome.message = Some(if changed == 1 {
+                        format!(
+                            "{} task “{}”",
+                            if started { "Started" } else { "Stopped" },
+                            title.unwrap_or_default()
+                        )
+                    } else {
+                        format!(
+                            "{} {}",
+                            if started { "Started" } else { "Stopped" },
+                            task_count(changed)
+                        )
+                    });
+                    db.touch();
+                }
+            }
+            Command::DuplicateTask { id } => {
+                let original = db.task(&id)?.clone();
+                if original.is_trashed() {
+                    return Err(Error::invalid("cannot duplicate a task in Trash"));
+                }
+                let key = db.order_key_for(&id);
+                let mut copy = original.clone();
+                copy.id = TaskId::new();
+                copy.title = original.title.clone();
+                copy.created_at = at;
+                copy.modified_at = at;
+                copy.completed = false;
+                copy.completed_at = None;
+                copy.trashed_at = None;
+                copy.started_at = None;
+                copy.child_order.clear();
+                copy.annotations = original
+                    .annotations
+                    .iter()
+                    .map(|annotation| Annotation::new(annotation.text.clone(), annotation.at))
+                    .collect();
+                copy.repeat_series = original.repeat.as_ref().map(|_| copy.id.clone());
+                let new_id = copy.id.clone();
+                db.tasks.insert(new_id.clone(), copy);
+                if let Some(key) = key {
+                    db.insert_task_at(key, new_id.clone(), Position::After(id.clone()));
+                }
+                db.touch();
+                outcome.created.push(new_id.to_string());
+                outcome.affected.push(new_id.to_string());
+                outcome.message = Some(format!("Duplicated task “{}”", original.title));
+            }
+            Command::AppendToTitle { ids, text, prepend } => {
+                let text = text.trim();
+                if text.is_empty() {
+                    return Err(Error::invalid("text cannot be empty"));
+                }
+                let mut changed = 0usize;
+                for id in &ids {
+                    let Some(task) = db.tasks.get_mut(id) else {
+                        continue;
+                    };
+                    if task.is_trashed() {
+                        continue;
+                    }
+                    task.title = if prepend {
+                        format!("{text} {}", task.title)
+                    } else {
+                        format!("{} {text}", task.title)
+                    };
+                    task.modified_at = at;
+                    changed += 1;
+                }
+                if changed == 0 {
+                    return Err(Error::invalid("no open task matched"));
+                }
+                outcome.affected.extend(ids.iter().map(ToString::to_string));
+                outcome.message = Some(format!(
+                    "{} {}",
+                    if prepend {
+                        "Prepended to"
+                    } else {
+                        "Appended to"
+                    },
+                    task_count(changed)
+                ));
+                db.touch();
+            }
+            Command::DefineUda { definition } => {
+                let definition = normalize_uda_def(definition, at)?;
+                let name = definition.name.clone();
+                db.settings.udas.insert(name.clone(), definition);
+                outcome.affected.push(name.clone());
+                outcome.message = Some(format!("Defined UDA “{name}”"));
+                db.touch();
+            }
+            Command::DeleteUda { name, purge } => {
+                let name = normalize_uda_name(&name).map_err(Error::invalid)?;
+                if db.settings.udas.remove(&name).is_none() {
+                    return Err(Error::invalid(format!("unknown UDA “{name}”")));
+                }
+                let mut stripped = 0usize;
+                if purge {
+                    for task in db.tasks.values_mut() {
+                        if task.udas.remove(&name).is_some() {
+                            task.modified_at = at;
+                            stripped += 1;
+                        }
+                    }
+                }
+                outcome.affected.push(name.clone());
+                outcome.message = Some(if purge {
+                    format!("Deleted UDA “{name}” and cleared it from {stripped} tasks")
+                } else {
+                    format!("Deleted UDA “{name}”")
+                });
+                db.touch();
+            }
             Command::UpdateSettings(patch) => {
                 let settings = &mut db.settings;
                 if let Some(value) = patch.default_review_days {
@@ -2588,6 +3170,9 @@ impl Command {
                 }
                 if let Some(value) = patch.home_tag {
                     settings.home_tag = value;
+                }
+                if let Some(value) = patch.urgency {
+                    settings.urgency = value;
                 }
                 if let Some(value) = patch.nearby_radius_km {
                     settings.nearby_radius_km = value.max(0.1);

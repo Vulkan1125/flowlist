@@ -1,13 +1,15 @@
 //! Library-wide preferences. Kept inside the data file so CLI, MCP and GUI
 //! share defaults.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::NaiveTime;
 use serde::{Deserialize, Serialize};
 
 use super::tag::Geo;
+use super::uda::UdaDef;
 use crate::ids::TagId;
+use crate::urgency::UrgencyWeights;
 
 /// Alignment of a column's header label or its values.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -188,6 +190,12 @@ pub struct Settings {
     /// How Columns-layout values align inside their cell.
     #[serde(default)]
     pub column_value_align: ColumnAlign,
+    /// Weights used by the computed urgency score (`next`, `ready`, filters).
+    #[serde(default)]
+    pub urgency: UrgencyWeights,
+    /// User-defined task attribute definitions, keyed by lowercase name.
+    #[serde(default)]
+    pub udas: BTreeMap<String, UdaDef>,
 }
 
 /// Sidebar presentation, kept in the library so every client agrees on what
@@ -355,6 +363,8 @@ impl Default for Settings {
             auto_archive_closed_projects: true,
             column_header_align: ColumnAlign::Center,
             column_value_align: ColumnAlign::Center,
+            urgency: UrgencyWeights::default(),
+            udas: BTreeMap::new(),
         }
     }
 }

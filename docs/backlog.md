@@ -1035,6 +1035,22 @@ Follow-up from the Android ↔ Mac gap audit. Priorities for the next pass:
       count badges; counts default quiet outside the Library, while Today
       always shows its day count.
 
+## Taskwarrior CLI parity (December 2026)
+
+- [x] Filter expressions and virtual tags (`--filter`), modifier/regex/date
+      queries, filter-driven bulk edits and multi-id `edit`.
+- [x] Timestamped annotations, `duplicate`, `append`, `prepend`, completed-task
+      logging (`add --completed`), `start`/`stop`, `--active`, `timesheet`.
+- [x] Task dependencies with cycle checks and blocked-by-dependency
+      availability; computed urgency with configurable weights and
+      `next`/`ready` reports.
+- [x] User-defined attributes with validation, filters, columns and sorting;
+      executable `on-launch`/`on-exit`/`on-add`/`on-modify` hooks.
+- [ ] Reports engine (summary, history/burndown, named custom reports, CSV) —
+      design proposal and open questions in `docs/reports-plan.md`.
+- [ ] Contexts/aliases/custom report config and a multi-replica sync backend
+      (TaskChampion-style sync server/storage); deliberately outside this pass.
+
 ## Task-manager gap research (first pass, November 2026)
 
 Source: a widely used task manager's reference manual and glossary. This is a

@@ -12591,6 +12591,7 @@ fn sort_slug(sort: SortBy) -> &'static str {
         SortBy::DroppedDate => "dropped",
         SortBy::NextReview => "review",
         SortBy::LatestStart => "latest_start",
+        SortBy::Urgency => "urgency",
     }
 }
 
@@ -12613,6 +12614,7 @@ fn sort_from_slug(value: &str) -> Option<SortBy> {
         "dropped" => Some(SortBy::DroppedDate),
         "review" => Some(SortBy::NextReview),
         "latest_start" | "latest-start" => Some(SortBy::LatestStart),
+        "urgency" => Some(SortBy::Urgency),
         _ => None,
     }
 }
@@ -12637,6 +12639,7 @@ fn sort_label(sort: Option<SortBy>) -> &'static str {
         Some(SortBy::DroppedDate) => "Dropped",
         Some(SortBy::NextReview) => "Next Review",
         Some(SortBy::LatestStart) => "Latest Start",
+        Some(SortBy::Urgency) => "Urgency",
     }
 }
 

@@ -163,6 +163,29 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] `settings` read and `settings set KEY=VALUE` for library defaults
 - [x] `--fullscreen`/`--no-fullscreen` on tasks and projects, `--step-mode`
       for parallel/sequential/one-off steps
+- [x] `--filter EXPR` Taskwarrior-style expressions on `list`, `next`, `ready`,
+      `done`, `remove`, `edit`, `start`, `stop`, `annotate`, `denotate`,
+      `append` and `prepend`: `and`/`or`/`xor`/`not`, parentheses, regex,
+      field modifiers (before/after/by/is/isnt/contains/word/starts/ends,
+      none/any), virtual tags (`+TODAY`, `+OVERDUE`, `+READY`, `+BLOCKED`,
+      `+WAITING`, `+ACTIVE`, `+ANNOTATED`, `+LATEST`, `+FULLSCREEN`, …),
+      date and numeric ranges, urgency comparisons and UDA fields
+- [x] Filter-driven bulk `edit`/`done`/`remove` in one undo step, multi-id
+      `edit`, tag add/remove, dependency add/remove and UDA set/clear
+- [x] `next` and `ready` urgency reports; `--sort urgency`, `--sort uda.<name>`
+      and `--columns urgency,uda:<name>`
+- [x] Timestamped annotations (`annotate`, `denotate`, search, JSON, `show`)
+- [x] `duplicate`/`dup`, `append`, `prepend`, `add --completed`/`--log`
+- [x] Active work: `start`, `stop`, `list --active`, `timesheet`
+- [x] Task dependencies (`--depends`, `--remove-depends`, cycle checks,
+      blocked-by-dependency availability, `blocked_by`/`blocking` JSON)
+- [x] Computed urgency polynomial with tunable `urgency.*` settings
+- [x] User-defined attributes: `uda define|list|remove`, types string, numeric,
+      uuid, date and duration, allowed values, defaults, filters, columns, sort
+      and `--purge` (stored in `Task.udas`, definitions in settings)
+- [x] Executable hooks in `<library>/hooks/`: `on-launch`, `on-exit`,
+      `on-add` and `on-modify` with Taskwarrior-style JSON stdin/stdout and
+      abort-on-non-zero errors
 - [x] `review`, `review done`
 - [x] `show` (alias `info`) for one task’s full detail, with `--all`,
       `--no-notes` and `--json`

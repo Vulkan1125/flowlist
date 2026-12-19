@@ -19,6 +19,7 @@ pub enum Availability {
     Deferred(Stamp),
     BlockedByTag(TagId),
     BlockedBySequence(TaskId),
+    BlockedByDependency(TaskId),
     ParentUnavailable(TaskId),
     ProjectDeferred(ProjectId, Stamp),
 }
@@ -48,6 +49,7 @@ impl Availability {
             Availability::ProjectDeferred(_, _) => "Deferred by project",
             Availability::BlockedByTag(_) => "Blocked by tag",
             Availability::BlockedBySequence(_) => "Blocked by earlier task",
+            Availability::BlockedByDependency(_) => "Blocked by dependency",
             Availability::ParentUnavailable(_) => "Blocked by parent",
         }
     }
@@ -66,6 +68,10 @@ impl Availability {
                 .tasks
                 .get(id)
                 .map(|task| format!("Finish “{}” first", task.title)),
+            Availability::BlockedByDependency(id) => db
+                .tasks
+                .get(id)
+                .map(|task| format!("Waiting on “{}”", task.title)),
             Availability::Deferred(stamp) => {
                 Some(format!("Deferred until {}", stamp.to_input_string()))
             }
@@ -131,6 +137,10 @@ fn availability_inner(db: &Db, task: &Task, at: DateTime<Utc>) -> Availability {
         }
     }
 
+    if let Some(blocker) = dependency_blocker_inner(db, task) {
+        return Availability::BlockedByDependency(blocker);
+    }
+
     let mut tags: Vec<&TagId> = task.tags.iter().collect();
     if let Some(project_id) = &task.project {
         if let Some(project) = db.projects.get(project_id) {
@@ -191,6 +201,54 @@ fn sequence_blocker_inner(db: &Db, task: &Task) -> Option<TaskId> {
         }
     }
     None
+}
+
+/// Every incomplete, non-trashed task this task directly depends on.
+pub fn dependency_blockers(db: &Db, task_id: &TaskId) -> Vec<TaskId> {
+    let Some(task) = db.tasks.get(task_id) else {
+        return Vec::new();
+    };
+    task.depends
+        .iter()
+        .filter(|id| {
+            db.tasks
+                .get(*id)
+                .is_some_and(|dep| !dep.completed && !dep.is_trashed())
+        })
+        .cloned()
+        .collect()
+}
+
+/// The first incomplete dependency blocking this task, if any.
+fn dependency_blocker_inner(db: &Db, task: &Task) -> Option<TaskId> {
+    task.depends.iter().find_map(|id| {
+        db.tasks
+            .get(id)
+            .filter(|dep| !dep.completed && !dep.is_trashed())
+            .map(|dep| dep.id.clone())
+    })
+}
+
+/// The first incomplete dependency blocking this task.
+pub fn dependency_blocker(db: &Db, task_id: &TaskId) -> Option<TaskId> {
+    db.tasks
+        .get(task_id)
+        .and_then(|task| dependency_blocker_inner(db, task))
+}
+
+/// Open tasks that depend on this task and are waiting for it.
+pub fn blocking_tasks(db: &Db, task_id: &TaskId) -> Vec<TaskId> {
+    db.tasks
+        .values()
+        .filter(|other| {
+            !other.completed
+                && !other.is_trashed()
+                && other.id != *task_id
+                && other.depends.contains(task_id)
+                && db.tasks.contains_key(task_id)
+        })
+        .map(|other| other.id.clone())
+        .collect()
 }
 
 pub fn is_available(db: &Db, task_id: &TaskId, at: DateTime<Utc>) -> bool {

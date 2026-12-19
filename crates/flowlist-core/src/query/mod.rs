@@ -5,6 +5,7 @@
 //! client agrees on what "available" means.
 
 pub mod availability;
+pub mod filter;
 pub mod forecast;
 pub mod perspective;
 pub mod sort;

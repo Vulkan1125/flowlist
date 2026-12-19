@@ -38,6 +38,20 @@
 
 ### macOS, CLI and MCP
 
+- **Taskwarrior-style CLI: filters, annotations, dependencies, urgency, UDAs
+  and hooks.** Added `--filter` expressions (`and`/`or`/`xor`/`not`, regex,
+  modifiers, virtual tags such as `+TODAY`/`+READY`/`+BLOCKED`) shared with
+  the saved-perspective engine, filter-driven bulk `edit`/`done`/`remove`,
+  multi-id `edit`, tag and dependency edits, timestamped annotations
+  (`annotate`, `denotate`), `duplicate`, `append`, `prepend`, completed-task
+  logging via `add --completed`/`--log`, active work (`start`, `stop`,
+  `list --active`, `timesheet`), task dependencies with cycle checks and
+  blocked-by-dependency availability, a configurable computed urgency score
+  with `next`/`ready` reports and urgency sorting/columns, user-defined
+  attributes (`uda define|list|remove`, string/numeric/uuid/date/duration
+  values, filters, columns, sorting), and executable `on-launch`/`on-exit`/
+  `on-add`/`on-modify` hooks in `<library>/hooks/`. See `docs/cli.md` and
+  `docs/reports-plan.md` for the remaining reports/customization proposal.
 - **Inspector project overflow.** Long project paths in the task inspector's
   Project row now truncate with an ellipsis inside the field instead of
   spilling out of bounds; the adjacent **open** action stays visible.

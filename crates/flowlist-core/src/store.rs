@@ -252,6 +252,7 @@ impl Store {
         if store.warning.is_none() {
             store.warning = recovery_warning;
         }
+        crate::hooks::run_launch(&store.paths.root)?;
         Ok(store)
     }
 
@@ -1551,7 +1552,12 @@ impl Store {
         } else {
             std::collections::BTreeSet::new()
         };
+        let hooks_present = crate::hooks::has_hooks(&self.paths.root);
+        let hooks_before = hooks_present.then(|| runtime.db.tasks.clone());
         let outcome = apply(&mut runtime.db, &mut archive.db, at)?;
+        if let Some(before) = hooks_before {
+            crate::hooks::after_mutation(&self.paths.root, &mut runtime.db, &before, &outcome, at)?;
+        }
         if self.vault_key.is_some() {
             label_terms.extend(vault_lock::locked_label_terms(&runtime.db));
         }
@@ -1832,4 +1838,12 @@ fn is_ulid_token(token: &str) -> bool {
         && token
             .chars()
             .all(|ch| ch.is_ascii_digit() || ('A'..='Z').contains(&ch))
+}
+
+impl Drop for Store {
+    fn drop(&mut self) {
+        if crate::hooks::has_hooks(&self.paths.root) {
+            crate::hooks::run_exit(&self.paths.root);
+        }
+    }
 }

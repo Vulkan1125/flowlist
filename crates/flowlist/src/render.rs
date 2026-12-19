@@ -70,6 +70,20 @@ pub fn task_value(db: &Db, id: &TaskId) -> Value {
         "flagged": task.flagged,
         "priority": task.priority.map(|priority| priority.label()),
         "priority_key": task.priority.map(|priority| priority.slug()),
+        "annotations": task.annotations.iter().map(|annotation| json!({
+            "id": annotation.id.to_string(),
+            "short_id": annotation.id.short(),
+            "at": annotation.at.to_rfc3339(),
+            "text": annotation.text,
+        })).collect::<Vec<_>>(),
+        "started_at": task.started_at.map(|at| at.to_rfc3339()),
+        "depends": task.depends.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        "blocking": flowlist_core::query::availability::blocking_tasks(db, &task.id)
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>(),
+        "urgency": flowlist_core::urgency::rounded(flowlist_core::urgency::score(db, task, now())),
+        "udas": task.udas,
         "trashed_at": task.trashed_at.map(|at| at.to_rfc3339()),
         "trashed": task.is_trashed(),
         "completed": task.completed,
@@ -151,6 +165,7 @@ fn availability_key(status: &Availability) -> &'static str {
         Availability::ProjectDeferred(_, _) => "project_deferred",
         Availability::BlockedByTag(_) => "blocked_by_tag",
         Availability::BlockedBySequence(_) => "blocked_by_sequence",
+        Availability::BlockedByDependency(_) => "blocked_by_dependency",
         Availability::ParentUnavailable(_) => "parent_unavailable",
     }
 }
@@ -169,15 +184,17 @@ fn blocked_by_value(db: &Db, status: &Availability) -> Value {
                 })
             })
             .unwrap_or(Value::Null),
-        Availability::BlockedBySequence(id) | Availability::ParentUnavailable(id) => db
+        Availability::BlockedBySequence(id)
+        | Availability::ParentUnavailable(id)
+        | Availability::BlockedByDependency(id) => db
             .tasks
             .get(id)
             .map(|task| {
                 json!({
-                    "kind": if matches!(status, Availability::BlockedBySequence(_)) {
-                        "sequence"
-                    } else {
-                        "parent"
+                    "kind": match status {
+                        Availability::BlockedBySequence(_) => "sequence",
+                        Availability::BlockedByDependency(_) => "dependency",
+                        _ => "parent",
                     },
                     "id": id.to_string(),
                     "short_id": id.short(),
@@ -361,6 +378,8 @@ pub fn settings_value(db: &Db) -> Value {
         "auto_archive_closed_projects": settings.auto_archive_closed_projects,
         "column_header_align": settings.column_header_align.slug(),
         "column_value_align": settings.column_value_align.slug(),
+        "urgency": settings.urgency,
+        "udas": settings.udas,
     })
 }
 
