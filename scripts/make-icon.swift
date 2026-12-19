@@ -7,7 +7,7 @@
 // Palettes: paper, ink, terracotta, slate, sage, amber, plum, graphite
 // Modes: master (1024 full icon, default), foreground (432 Android adaptive
 //        foreground), mac (512 transparent artwork for Dock compositing),
-//        background (512 plate only).
+//        background (512 plate only), play (512 full-bleed Google Play icon).
 //
 // All maths uses a 1024 px top-left origin; modes scale or inset as needed.
 // Everything is drawn with Core Graphics for zero extra dependencies.
@@ -578,6 +578,43 @@ case "foreground":
 case "master":
     let out = makeContext(masterSide)
     drawPlate(out)
+    drawArtwork(out, shape: shape)
+    writePNG(out.makeImage()!, to: output)
+case "play":
+    // Google Play asks for a full square (it applies the rounded corners and
+    // shadow itself), so paint the gradient edge to edge and scale the
+    // artwork up to sit comfortably inside the store icon mask.
+    let side = 512
+    let out = makeContext(side)
+    let gradient = CGGradient(
+        colorsSpace: space,
+        colors: [color(plate.top), color(plate.bottom)] as CFArray,
+        locations: [0, 1]
+    )!
+    out.drawLinearGradient(
+        gradient,
+        start: CGPoint(x: 0, y: CGFloat(side)),
+        end: CGPoint(x: 0, y: 0),
+        options: []
+    )
+    let glowColor: RGB = plate.light ? (1, 1, 1) : paperColor
+    let glowAlpha: CGFloat = plate.light ? 0.35 : 0.08
+    let glow = CGGradient(
+        colorsSpace: space,
+        colors: [color(glowColor, glowAlpha), color(glowColor, 0)] as CFArray,
+        locations: [0, 1]
+    )!
+    out.drawRadialGradient(
+        glow,
+        startCenter: CGPoint(x: 150, y: 390),
+        startRadius: 0,
+        endCenter: CGPoint(x: 150, y: 390),
+        endRadius: 280,
+        options: []
+    )
+    let scale: CGFloat = 0.5 * 1.17
+    out.translateBy(x: CGFloat(side) / 2 - 512 * scale, y: CGFloat(side) / 2 - 512 * scale)
+    out.scaleBy(x: scale, y: scale)
     drawArtwork(out, shape: shape)
     writePNG(out.makeImage()!, to: output)
 default:

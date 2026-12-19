@@ -1,8 +1,10 @@
 # Flowlist for Android — Google Play readiness
 
 Checked against current Google Play and Android requirements on **16 December
-2026**. This is a build and policy audit, not a release. Sideloaded APKs keep
-all existing features; anything that needs a product decision is listed under
+2026**; the store listing copy and preview assets were prepared and checked on
+**19 December 2026**. This is a build and policy audit, not a release.
+Sideloaded APKs keep all existing features; anything that needs a product
+decision or an owner-only Play Console action is listed under
 [Blockers for a Play listing](#blockers-for-a-play-listing).
 
 Package: `dev.flowlist.android`  
@@ -291,22 +293,58 @@ safety collection is declared for it.
   a future Network Security Config could scope cleartext further.
 - No user data is sent to the developer or any analytics service.
 
+## Store listing kit (ready to upload)
+
+The paste-ready listing copy, store graphics and alt text live in
+[`docs/play/`](play/listing.md), checked against Play Console preview asset
+requirements on **19 December 2026**:
+
+- **Copy:** app name `Flowlist: Local Task Manager` (28/30), short description
+  (72/80), full description (2,086/4,000), category, suggested tags and alt
+  text in [`docs/play/listing.md`](play/listing.md).
+- **App icon:** [`docs/play/icon-512.png`](play/icon-512.png) — 512×512,
+  32-bit RGBA PNG, 204 KB, full square, Original + Slate (Play adds the corner
+  radius and shadow).
+- **Feature graphic:** [`docs/play/feature-graphic.png`](play/feature-graphic.png)
+  — 1024×500, 24-bit RGB PNG without alpha, 475 KB; Slate gradient with the
+  Original + Slate icon, Flowlist wordmark, tagline and “No account. No
+  cloud.”, all inside the centre lockup.
+- **Phone screenshots:** seven 1080×1920 (9:16) 24-bit RGB PNGs in
+  [`docs/play/screenshots/`](play/screenshots) showing Today (light and dark),
+  Nearby street map, Forecast month view, the Website Relaunch project, the
+  app icon picker and Browse. Captured from the real app UI with fictional
+  demo data; the only status-bar cleanup was removing the emulator's serial
+  console notification icon.
+- Regenerate the icon and feature graphic with
+  `scripts/make-play-assets.sh`; screenshots are device captures, not
+  generated.
+
+The phone screenshots meet Play's recommended floor of at least four
+≥1080 px screenshots in 9:16 portrait for screenshot-led placements. The
+contact email stays an owner-entered field in Play Console and is not stored
+in the repository.
+
 ## Blockers for a Play listing
 
 | Blocker | Why it blocks | What is needed |
 | --- | --- | --- |
 | Play Console account & declarations | FGS `specialUse`, full-screen intent, content rating, data safety, app access, store listing and demo video must be completed by the account owner in Play Console. | Owner: enroll Play App Signing with the upload key, fill the declarations using the text above, record the FGS video, upload the Play AAB (`bundlePlayRelease`) to internal testing first. |
+| Fresh Play bundle and version code | The existing `android/dist/Flowlist-Android-0.14.6.aab` was built on 17 December, before Nearby, time zones, Archive, the icon picker and the Support tile; `0.14.6` (`versionCode 79`) is already the shipped sideload release. | Release owner: bump the Android `versionCode` (and matching version in `Cargo.toml`/`docs/android-play.md`), then run `android/scripts/release.sh` to build and sign a fresh `bundlePlayRelease` AAB for upload. Never reuse a version code. |
 | Privacy policy listing URL | Every app on closed/open/production tracks must link a public, non-editable HTTPS privacy policy on the listing and in the app. The hosted policy (<https://vulkan1125.github.io/flowlist/privacy/>, verified HTTP 200) and in-app **Settings → About → Privacy** link are done. | Owner: paste the URL into the Play store listing and align the developer/entity name with the Play developer account. |
 | `specialUse` FGS approval | Reviewers may reject `specialUse` if they decide the reminder overlay is not a limited-scenario use case. | Owner submits with the text above; if rejected, disable the overlay service and rely on full-screen intent + high-priority notification. |
-| Store listing assets / new-account testing | Icon 512×512, 1024×500 feature graphic, screenshots, descriptions, contact email and (for new personal accounts) 12 testers × 14 days. | Owner/assets work outside the repository. |
+| Store assets upload, contact email and new-account testing | Listing copy, icon, feature graphic, seven screenshots and alt text are ready in [`docs/play/`](play/listing.md). Play Console still needs the owner to enter a contact email and, for new personal accounts, run a closed test with 12 testers for 14 days. | Owner: paste the copy, upload the prepared graphics, enter the contact email, and run the closed test if required. |
 
 Resolved in the repository: the Play flavor omits background location and
 geofences; the privacy policy is hosted at
 <https://vulkan1125.github.io/flowlist/privacy/> and linked in-app under
-Settings → About → Privacy.
+Settings → About → Privacy; Settings now has a Support tile with GitHub
+Sponsors, issue and wiki links; and the store listing copy, icon, feature
+graphic and phone screenshots are prepared in [`docs/play/`](play/listing.md).
 
 ## Sources checked
 
+- Google Play preview assets (icon, feature graphic, screenshots, alt text):
+  <https://support.google.com/googleplay/android-developer/answer/9866151>
 - Google Play target API requirement:
   <https://developer.android.com/google/play/requirements/target-sdk>
 - Android App Bundle and 16 KB pages:

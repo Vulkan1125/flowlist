@@ -561,14 +561,20 @@ Follow-up from the Android ↔ Mac gap audit. Priorities for the next pass:
       between **Floating** and **Fixed**, quick entry/CLI/MCP accept an IANA zone
       suffix (for example `2026-12-20 09:00 America/New_York`), and reminders,
       repeats, Forecast and sorts honor each date's mode.
-- [~] **Play Store listing blockers** — repository blockers are done: the
+- [~] **Play Store listing blockers** — repository work is done: the
       `play` flavor omits `ACCESS_BACKGROUND_LOCATION` and geofences while
-      `sideload` keeps arrival reminders, and the privacy policy is hosted at
+      `sideload` keeps arrival reminders; the privacy policy is hosted at
       <https://vulkan1125.github.io/flowlist/privacy/> with an in-app
-      Settings → About → Privacy link. Remaining owner steps are in the Play
-      Console (listing URL, declarations, demo videos, store assets, signing
-      enrollment, AAB upload and `specialUse` review); see
-      `docs/android-play.md`.
+      Settings → About → Privacy link; Settings has a Support tile; and
+      `docs/play/` carries the paste-ready listing copy and alt text, 512 px
+      full-square icon, 1024×500 feature graphic and seven 1080×1920
+      screenshots (icon and feature graphic regenerate with
+      `scripts/make-play-assets.sh`). Remaining owner-only steps are in Play
+      Console: upload the listing copy and graphics, enter the contact email,
+      paste the privacy URL, complete declarations and demo videos, enroll
+      Play App Signing, run the closed test if required, bump the version for
+      a fresh signed AAB and submit `specialUse` for review; see
+      `docs/android-play.md` and `docs/play/listing.md`.
 
 ## Interaction polish
 

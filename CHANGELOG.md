@@ -55,6 +55,14 @@
 
 ### Android
 
+- **Play Store listing kit.** Store listing copy and alt text, a 512 px
+  full-square Original + Slate store icon, a 1024×500 feature graphic and
+  seven 1080×1920 phone screenshots (Today light and dark, Nearby, Forecast,
+  a project, the app icon picker and Browse) are ready under `docs/play/`.
+  `scripts/make-play-assets.sh` regenerates the icon (`make-icon.swift`'s new
+  `play` mode) and feature graphic (`scripts/make-play-graphic.swift`);
+  screenshots are real device captures. Play Console declarations and the
+  remaining owner-only submission steps are listed in `docs/android-play.md`.
 - **Support tile in Settings.** Settings now has a **Support** tile beside
   Privacy and About. It opens a Support Flowlist card with a **Sponsor on
   GitHub** button, plus a Get help card linking GitHub issues and the wiki.
