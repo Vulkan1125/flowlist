@@ -1,9 +1,9 @@
 # Reports — design proposal (for discussion)
 
-Status: **proposal; not implemented** beyond the existing `list`, `agenda`,
-`calendar`, `stats`, `show`, `log`, `search`, `next`, `ready` and `timesheet`
-commands. This note records how the Taskwarrior reports gap should be closed
-without splitting the shared engine.
+Status: **R1 delivered; R2–R4 proposed.** `flowlist summary` (project, folder,
+tag; open/overdue/due-today/completed-in-window/average urgency) and CSV output
+for `list`/`summary` are implemented. The event ledger, history/burndown,
+named report definitions, GUI Reports section and MCP report tools remain.
 
 ## What we already have
 

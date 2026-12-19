@@ -38,6 +38,12 @@
 
 ### macOS, CLI and MCP
 
+- **Summary report and CSV output.** `flowlist summary` counts open tasks by
+  project, folder or tag with overdue, due-today, completed-in-window and
+  average urgency columns; supports `--filter`, `--days`, text/table/CSV and
+  JSON. `list --format csv` (and `summary --format csv`) emits RFC 4180 CSV
+  with the requested columns. Reports work continues with the event ledger and
+  history/burndown reports (`docs/reports-plan.md`, Flowlist / Reports tasks).
 - **Taskwarrior-style CLI: filters, annotations, dependencies, urgency, UDAs
   and hooks.** Added `--filter` expressions (`and`/`or`/`xor`/`not`, regex,
   modifiers, virtual tags such as `+TODAY`/`+READY`/`+BLOCKED`) shared with

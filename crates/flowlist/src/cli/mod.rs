@@ -182,6 +182,8 @@ per-command file (add the printed script to $PROFILE).")]
     Search(SearchArgs),
     /// Print library counters, with bars for due work and projects.
     Stats(StatsArgs),
+    /// Count open and recently completed tasks by project, folder or tag.
+    Summary(SummaryArgs),
     /// Read or change library-wide settings.
     Settings(SettingsArgs),
     /// Export the library as JSON or TaskPaper.
@@ -356,6 +358,22 @@ pub struct StatsArgs {
 }
 
 #[derive(Args, Debug, Clone)]
+pub struct SummaryArgs {
+    /// Group by: project (default), folder or tag.
+    #[arg(long, default_value = "project", value_name = "BY")]
+    pub by: String,
+    /// Count recently completed tasks within this many days (default: library setting).
+    #[arg(long)]
+    pub days: Option<u32>,
+    /// Restrict to tasks matching this filter expression.
+    #[arg(long, value_name = "EXPR", allow_hyphen_values = true)]
+    pub filter: Option<String>,
+    /// Output shape: text | table | csv | json.
+    #[arg(long)]
+    pub format: Option<String>,
+}
+
+#[derive(Args, Debug, Clone)]
 pub struct CompletionsArgs {
     /// Shell to write for; with --install, defaults to $SHELL.
     #[arg(value_enum)]
@@ -423,7 +441,7 @@ pub struct ListArgs {
     /// List the tasks of finished and dropped projects.
     #[arg(long)]
     pub archive: bool,
-    /// Output shape: text | table | tsv | json. Defaults to table on a
+    /// Output shape: text | table | tsv | csv | json. Defaults to table on a
     /// terminal and text when piped.
     #[arg(long)]
     pub format: Option<String>,
@@ -1535,6 +1553,7 @@ fn try_run() -> Result<()> {
         CliCommand::Review(args) => cmd_review(&cli, args, &paint),
         CliCommand::Search(args) => cmd_search(&cli, args, &paint),
         CliCommand::Stats(args) => cmd_stats(&cli, args, &paint),
+        CliCommand::Summary(args) => cmd_summary(&cli, args, &paint),
         CliCommand::Settings(args) => cmd_settings(&cli, args, &paint),
         CliCommand::Export(args) => cmd_export(&cli, args),
         CliCommand::Import(args) => cmd_import(&cli, args, &paint),
@@ -2440,6 +2459,10 @@ fn cmd_list(cli: &Cli, args: ListArgs, paint: &Paint) -> Result<()> {
         print_tsv(db, &groups, &requested_columns(&args)?);
         return Ok(());
     }
+    if format == ListFormat::Csv {
+        print_csv(db, &groups, &requested_columns(&args)?);
+        return Ok(());
+    }
 
     if !print_text_groups(db, &groups, at, paint) {
         println!("{}", paint.dim("No tasks."));
@@ -2907,6 +2930,7 @@ enum ListFormat {
     Text,
     Table,
     Tsv,
+    Csv,
     Json,
 }
 
@@ -2924,6 +2948,7 @@ fn parse_output_format(format: Option<&str>, tidy: bool, columns: bool) -> Resul
     match requested.as_deref() {
         Some("json") => Ok(ListFormat::Json),
         Some("tsv") => Ok(ListFormat::Tsv),
+        Some("csv") => Ok(ListFormat::Csv),
         Some("text") => {
             if columns {
                 bail!("--columns needs a table; use --format table or --format tsv");
@@ -2931,7 +2956,7 @@ fn parse_output_format(format: Option<&str>, tidy: bool, columns: bool) -> Resul
             Ok(ListFormat::Text)
         }
         Some("table" | "tidy") => Ok(ListFormat::Table),
-        Some(other) => bail!("unknown format: {other} (text, table, tsv or json)"),
+        Some(other) => bail!("unknown format: {other} (text, table, tsv, csv or json)"),
         None if columns => Ok(ListFormat::Table),
         None => Ok(ListFormat::Text),
     }
@@ -3436,9 +3461,71 @@ fn compare_uda(
     }
 }
 
+fn row_column_values(
+    db: &Db,
+    task: &Task,
+    row: &flowlist_core::query::TaskRow,
+    columns: &[TableColumn],
+    at: chrono::DateTime<Utc>,
+) -> Vec<String> {
+    columns
+        .iter()
+        .map(|column| match column {
+            TableColumn::Id => task.id.short().to_string(),
+            TableColumn::Task => format!(
+                "{}{}{}",
+                "  ".repeat(row.depth as usize),
+                task.title,
+                if task.flagged { " !" } else { "" }
+            ),
+            TableColumn::Project => row
+                .project
+                .as_ref()
+                .map(|id| db.project_path(id))
+                .unwrap_or_default(),
+            TableColumn::Tags => task
+                .tags
+                .iter()
+                .filter_map(|tag| {
+                    db.tags
+                        .get(tag)
+                        .map(|tag| format!("#{}", db.tag_path(&tag.id)))
+                })
+                .collect::<Vec<_>>()
+                .join(" "),
+            TableColumn::Due => task.due.map(|due| due.label(at)).unwrap_or_default(),
+            TableColumn::Defer => task.defer.map(|stamp| stamp.label(at)).unwrap_or_default(),
+            TableColumn::Planned => task
+                .planned
+                .map(|stamp| stamp.label(at))
+                .unwrap_or_default(),
+            TableColumn::Estimate => task
+                .estimate_min
+                .map(flowlist_core::time::format_duration)
+                .unwrap_or_default(),
+            TableColumn::Priority => task
+                .priority
+                .map(|value| value.label().to_string())
+                .unwrap_or_default(),
+            TableColumn::Flag => {
+                if task.flagged {
+                    "!".to_string()
+                } else {
+                    String::new()
+                }
+            }
+            TableColumn::Urgency => {
+                format!("{:.2}", flowlist_core::urgency::score(db, task, at))
+            }
+            TableColumn::Uda(name) => task.udas.get(name).cloned().unwrap_or_default(),
+        })
+        .collect()
+}
+
 fn print_tsv(db: &Db, groups: &[Group], columns: &[TableColumn]) {
     let labels: Vec<String> = columns.iter().map(|column| column.label()).collect();
     println!("{}", labels.join("\t"));
+    let at = now();
     for group in groups {
         if group.rows.is_empty() {
             continue;
@@ -3448,62 +3535,37 @@ fn print_tsv(db: &Db, groups: &[Group], columns: &[TableColumn]) {
             let Some(task) = db.tasks.get(&row.id) else {
                 continue;
             };
-            let at = now();
-            let values: Vec<String> = columns
-                .iter()
-                .map(|column| match column {
-                    TableColumn::Id => task.id.short().to_string(),
-                    TableColumn::Task => format!(
-                        "{}{}{}",
-                        "  ".repeat(row.depth as usize),
-                        task.title,
-                        if task.flagged { " !" } else { "" }
-                    ),
-                    TableColumn::Project => row
-                        .project
-                        .as_ref()
-                        .map(|id| db.project_path(id))
-                        .unwrap_or_default(),
-                    TableColumn::Tags => task
-                        .tags
-                        .iter()
-                        .filter_map(|tag| {
-                            db.tags
-                                .get(tag)
-                                .map(|tag| format!("#{}", db.tag_path(&tag.id)))
-                        })
-                        .collect::<Vec<_>>()
-                        .join(" "),
-                    TableColumn::Due => task.due.map(|due| due.label(at)).unwrap_or_default(),
-                    TableColumn::Defer => {
-                        task.defer.map(|stamp| stamp.label(at)).unwrap_or_default()
-                    }
-                    TableColumn::Planned => task
-                        .planned
-                        .map(|stamp| stamp.label(at))
-                        .unwrap_or_default(),
-                    TableColumn::Estimate => task
-                        .estimate_min
-                        .map(flowlist_core::time::format_duration)
-                        .unwrap_or_default(),
-                    TableColumn::Priority => task
-                        .priority
-                        .map(|value| value.label().to_string())
-                        .unwrap_or_default(),
-                    TableColumn::Flag => {
-                        if task.flagged {
-                            "!".to_string()
-                        } else {
-                            String::new()
-                        }
-                    }
-                    TableColumn::Urgency => {
-                        format!("{:.2}", flowlist_core::urgency::score(db, task, at))
-                    }
-                    TableColumn::Uda(name) => task.udas.get(name).cloned().unwrap_or_default(),
-                })
-                .collect();
+            let values = row_column_values(db, task, row, columns, at);
             println!("{}", values.join("\t"));
+        }
+    }
+}
+
+fn csv_cell(value: &str) -> String {
+    if value.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value.to_string()
+    }
+}
+
+fn print_csv(db: &Db, groups: &[Group], columns: &[TableColumn]) {
+    let labels: Vec<String> = columns
+        .iter()
+        .map(|column| csv_cell(&column.label()))
+        .collect();
+    println!("{}", labels.join(","));
+    let at = now();
+    for group in groups {
+        for row in &group.rows {
+            let Some(task) = db.tasks.get(&row.id) else {
+                continue;
+            };
+            let values: Vec<String> = row_column_values(db, task, row, columns, at)
+                .iter()
+                .map(|value| csv_cell(value))
+                .collect();
+            println!("{}", values.join(","));
         }
     }
 }
@@ -6244,6 +6306,143 @@ enum StatsFormat {
     Text,
     Table,
     Json,
+}
+
+fn cmd_summary(cli: &Cli, args: SummaryArgs, paint: &Paint) -> Result<()> {
+    let mut store = open_store(cli)?;
+    store.refresh()?;
+    let db = store.db();
+    let at = now();
+    let by = query::report::SummaryBy::from_slug(&args.by)
+        .ok_or_else(|| anyhow!("--by must be project, folder or tag"))?;
+    let filter = match &args.filter {
+        Some(expression) => parse_filter_expr(db, expression)?,
+        None => FilterNode::All(Vec::new()),
+    };
+    let rows = query::report::summary(db, at, by, &filter, args.days);
+    let format = args
+        .format
+        .as_deref()
+        .unwrap_or("text")
+        .trim()
+        .to_ascii_lowercase();
+    let json_output = cli.json || format == "json";
+    if json_output {
+        let values: Vec<serde_json::Value> = rows
+            .iter()
+            .map(|row| {
+                json!({
+                    "name": row.name,
+                    "open": row.open,
+                    "overdue": row.overdue,
+                    "due_today": row.due_today,
+                    "completed": row.completed,
+                    "avg_urgency": row.avg_urgency,
+                })
+            })
+            .collect();
+        inform!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "by": by.slug(),
+                "days": args.days.unwrap_or(db.settings.show_completed_days.max(1)),
+                "rows": values,
+            }))?
+        );
+        return Ok(());
+    }
+    match format.as_str() {
+        "text" | "table" => {
+            let headers = ["NAME", "OPEN", "OVERDUE", "TODAY", "DONE", "AVG URG"];
+            let name_width = rows
+                .iter()
+                .map(|row| display_width(&row.name))
+                .max()
+                .unwrap_or(0)
+                .max(display_width(headers[0]));
+
+            if format == "table" {
+                let line = format!(
+                    "{}",
+                    paint.bold(&format!(
+                        "{:<name_width$}  {:>5}  {:>7}  {:>5}  {:>5}  {:>7}",
+                        headers[0],
+                        headers[1],
+                        headers[2],
+                        headers[3],
+                        headers[4],
+                        headers[5],
+                        name_width = name_width
+                    ))
+                );
+                println!("{line}");
+                println!("{}", paint.dim(&"-".repeat(name_width + 39)));
+            } else {
+                println!(
+                    "{}",
+                    paint.bold(&format!(
+                        "{:<name_width$}  {:>5}  {:>7}  {:>5}  {:>5}  {:>7}",
+                        headers[0],
+                        headers[1],
+                        headers[2],
+                        headers[3],
+                        headers[4],
+                        headers[5],
+                        name_width = name_width
+                    ))
+                );
+            }
+            if rows.is_empty() {
+                println!("{}", paint.dim("No tasks."));
+                return Ok(());
+            }
+            for row in &rows {
+                let urgency = row
+                    .avg_urgency
+                    .map(|value| format!("{value:.2}"))
+                    .unwrap_or_default();
+                let overdue = if row.overdue > 0 {
+                    paint.red(&row.overdue.to_string()).to_string()
+                } else {
+                    "0".to_string()
+                };
+                let due_today = if row.due_today > 0 {
+                    paint.yellow(&row.due_today.to_string()).to_string()
+                } else {
+                    "0".to_string()
+                };
+                println!(
+                    "{:<name_width$}  {:>5}  {:>7}  {:>5}  {:>5}  {:>7}",
+                    fit_cell(&row.name, name_width),
+                    row.open,
+                    overdue,
+                    due_today,
+                    row.completed,
+                    urgency
+                );
+            }
+        }
+        "csv" => {
+            println!("name,open,overdue,due_today,completed,avg_urgency");
+            for row in &rows {
+                let urgency = row
+                    .avg_urgency
+                    .map(|value| format!("{value:.2}"))
+                    .unwrap_or_default();
+                println!(
+                    "{},{},{},{},{},{}",
+                    csv_cell(&row.name),
+                    row.open,
+                    row.overdue,
+                    row.due_today,
+                    row.completed,
+                    urgency
+                );
+            }
+        }
+        other => bail!("unknown summary format: {other} (text, table, csv or json)"),
+    }
+    Ok(())
 }
 
 fn cmd_stats(cli: &Cli, args: StatsArgs, paint: &Paint) -> Result<()> {

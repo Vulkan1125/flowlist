@@ -174,6 +174,9 @@ working domain and GUI. This page tracks what is implemented and verified.
       `edit`, tag add/remove, dependency add/remove and UDA set/clear
 - [x] `next` and `ready` urgency reports; `--sort urgency`, `--sort uda.<name>`
       and `--columns urgency,uda:<name>`
+- [x] `summary` report grouped by project, folder or tag (open, overdue, due
+      today, completed-in-window, average urgency), with `--filter`, `--days`,
+      table/CSV/JSON output; `list --format csv` with RFC 4180 quoting
 - [x] Timestamped annotations (`annotate`, `denotate`, search, JSON, `show`)
 - [x] `duplicate`/`dup`, `append`, `prepend`, `add --completed`/`--log`
 - [x] Active work: `start`, `stop`, `list --active`, `timesheet`

@@ -184,7 +184,7 @@ Choose a view or filter:
 | `--group <GROUP>` | `none`, `project`, `folder`, `tag`, `tags_combined`, `due`, `defer`, `planned`, `completed`, `dropped`, `added`, `changed`, `review`, `flagged`, `estimate` |
 | `--limit <N>` | maximum rows |
 | `--include-completed` | include completed tasks |
-| `--format text\|table\|tsv\|json` | output shape; the default is the text list |
+| `--format text\|table\|tsv\|csv\|json` | output shape; the default is the text list |
 | `--tidy` | alias for `--format table` |
 | `--columns <LIST>` | table/tsv columns: `id`, `task`, `project`, `tags`, `due`, `defer`, `planned`, `est`, `priority`, `flag`, `urgency`, `uda:<name>`, or the presets `default`, `minimal`, `all`; `--columns help` lists them |
 | `--ids-only` | one short task id per line, nothing else |
@@ -199,7 +199,9 @@ wide Tags column is squeezed first, then the task column, and only then are
 columns dropped. The default text list prints each group as a bold
 `Name · count` heading with a blank line between groups, so it still reads as a
 heading without colour. `--format tsv` prints a headed, tab-separated table for
-`column -t`, with group rows marked `## Name · count`; `--json` is unchanged.
+`column -t`, with group rows marked `## Name · count`; `--format csv` prints
+the requested columns as RFC 4180 CSV without group banner rows (cells with
+commas or quotes are quoted); `--json` is unchanged.
 
 ### Filter expressions
 
@@ -247,6 +249,22 @@ flowlist edit --filter 'tag:writing' --priority high --tag urgent --remove-tag w
 - With `--filter`, completed rows appear only with `--include-completed` (or a
   completed view such as `--completed`); bulk commands skip trashed, archived
   and — unless `--include-completed` / `--undo` applies — completed tasks.
+
+### `summary`
+
+```sh
+flowlist summary [--by project|folder|tag] [--filter EXPR] [--days N] [--format text|table|csv|json]
+```
+
+Counts open work by project (default, matching `list` project grouping), folder
+or tag. Tags include inherited tag paths and their parents, plus an
+`(untagged)` row; projects without a folder appear as `No folder`, and tasks
+without a project count under `Inbox`. Each row prints **OPEN**, **OVERDUE**
+(due before today), **TODAY** (due today), **DONE** (completed within the last
+`show_completed_days` days, or `--days N`) and **AVG URG** (average urgency of
+the open tasks). `--filter` narrows the tasks first; `--json` returns
+`{"by", "days", "rows": [{"name", "open", "overdue", "due_today", "completed",
+"avg_urgency"}]}` and `--format csv` writes the same columns.
 
 ### `next`, `ready` and `timesheet`
 

@@ -235,7 +235,7 @@ Choose a view or filter:
 | `--group <GROUP>` | `none`, `project`, `folder`, `tag`, `tags_combined`, `due`, `defer`, `planned`, `completed`, `dropped`, `added`, `changed`, `review`, `flagged`, `estimate`. |
 | `--limit <N>` | Maximum rows. |
 | `--include-completed` | Include completed tasks. |
-| `--format text\|table\|tsv\|json` | Output shape; the default is the text list. |
+| `--format text\|table\|tsv\|csv\|json` | Output shape; the default is the text list. |
 | `--tidy` | Alias for `--format table`. |
 | `--columns <LIST>` | Table/tsv columns: `id`, `task`, `project`, `tags`, `due`, `defer`, `planned`, `est`, `priority`, `flag`, `urgency`, `uda:<name>`, or the presets `default`, `minimal`, `all`; `--columns help` lists them. |
 | `--ids-only` | One short task id per line, nothing else. |
@@ -270,6 +270,19 @@ UDA fields. `+TAG`/`-TAG` accept tags and uppercase virtual tags: `TODAY`,
 `PENDING`, `COMPLETED`, `DELETED`, `RECURRING`, `FLAGGED`, `PRIORITY`,
 `PROJECT`, `LATEST`, `PARENT`, `CHILD`, `HAS_DEPENDS`, `FULLSCREEN`.
 Quote filter values containing spaces (`title.contains:'launch copy'`).
+
+### `summary`
+
+```sh
+flowlist summary [--by project|folder|tag] [--filter EXPR] [--days N] [--format text|table|csv|json]
+```
+
+Counts open tasks by project (default), folder or tag with **OPEN**,
+**OVERDUE**, **TODAY**, **DONE** (completed within the last
+`show_completed_days` days, or `--days N`) and **AVG URG** columns. Tags include
+inherited paths and parents plus an `(untagged)` row; `--filter` narrows the
+tasks, `--json` returns `{"by", "days", "rows"}` and `--format csv` writes the
+same columns. `list --format csv` emits the requested columns as RFC 4180 CSV.
 
 ### `show`
 

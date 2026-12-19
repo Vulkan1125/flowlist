@@ -8,6 +8,7 @@ pub mod availability;
 pub mod filter;
 pub mod forecast;
 pub mod perspective;
+pub mod report;
 pub mod sort;
 
 use chrono::{DateTime, Duration, NaiveDate, Utc};

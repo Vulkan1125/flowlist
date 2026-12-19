@@ -1046,8 +1046,19 @@ Follow-up from the Android ↔ Mac gap audit. Priorities for the next pass:
       `next`/`ready` reports.
 - [x] User-defined attributes with validation, filters, columns and sorting;
       executable `on-launch`/`on-exit`/`on-add`/`on-modify` hooks.
-- [ ] Reports engine (summary, history/burndown, named custom reports, CSV) —
-      design proposal and open questions in `docs/reports-plan.md`.
+- [x] **Summary report and CSV (R1).** `flowlist summary --by
+      project|folder|tag` with open/overdue/due-today/completed-in-window/
+      average-urgency columns, `--filter`, `--days`, text/table/CSV/JSON;
+      `list --format csv` with RFC 4180 quoting.
+- [ ] **Event ledger (R2, next).** Persist created/completed/reopened/trashed/
+      restored/due-changed events transactionally with undo/redo handling and
+      daily rollups (Flowlist / Reports task E5WYEWDJ depends on nothing;
+      history task ZB972QG5 depends on it).
+- [ ] **History and burndown reports (R2).** Daily/weekly/monthly/annual
+      buckets and text bar/sparkline charts plus JSON from the ledger.
+- [ ] **Named custom reports, GUI Reports section and MCP report tools (R3).**
+      `ReportDef` persistence, `flowlist report add|list|run`, sidebar Reports,
+      `list_reports`/`run_report`; see `docs/reports-plan.md`.
 - [ ] Contexts/aliases/custom report config and a multi-replica sync backend
       (TaskChampion-style sync server/storage); deliberately outside this pass.
 
