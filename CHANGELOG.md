@@ -46,10 +46,14 @@
   report page with switchable chips/tooltips, a plain-language lead, period
   metadata, a key-figures rule, numbered figures (status donut, stacked
   workload bars, area charts for task flow and open work, throughput bars) and
-  a data table or task list underneath. Charts are interactive: hover columns
-  or bars for exact bucket values, click history legends to toggle series, and
-  click workload/group bars to open the matching project, folder, tag or saved
-  view. MCP adds `list_reports` and `run_report`, saved definitions travel
+  a data table or task list underneath. Charts are genuinely interactive:
+  click a chart bucket to select the period and open an inline detail panel
+  with counts and clickable ledger events; click a donut legend row to focus
+  that status in the ring; click history legends to toggle series; and click
+  workload/group bars to open the matching project, folder, tag or saved view.
+  The report column stays centered when wide, while the scroll area spans the
+  full content pane with its scrollbar beside the inspector. MCP adds
+  `list_reports` and `run_report`, saved definitions travel
   through JSON export/import and backups, and the Android model preserves them
   unchanged.
 - **History, burndown and the task event ledger.** Every mutation now appends

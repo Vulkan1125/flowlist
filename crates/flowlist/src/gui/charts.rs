@@ -138,7 +138,7 @@ pub(super) fn donut_chart(
     theme: Theme,
     segments: &[(String, usize, Hsla)],
     center_value: String,
-    center_label: &'static str,
+    center_label: &str,
     size: f32,
 ) -> AnyElement {
     let total: usize = segments.iter().map(|(_, value, _)| *value).sum();
@@ -204,7 +204,7 @@ pub(super) fn donut_chart(
                         .text_xs()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(theme.text_faint)
-                        .child(center_label),
+                        .child(center_label.to_string()),
                 ),
         )
         .into_any_element()
@@ -230,24 +230,34 @@ fn x_label_slots(theme: Theme, labels: &[String], left: f32) -> AnyElement {
 }
 
 fn y_axis(theme: Theme, ticks: &[String], height: f32) -> AnyElement {
-    div()
+    let plot_height = (height - PLOT_TOP - PLOT_BOTTOM).max(1.0);
+    let count = ticks.len();
+    let mut axis = div()
+        .relative()
         .w(px(AXIS_WIDTH))
         .flex_shrink_0()
-        .h(px(height))
-        .flex()
-        .flex_col()
-        .items_end()
-        .justify_between()
-        .pt(px(4.))
-        .pb(px(4.))
-        .pr_2()
-        .children(ticks.iter().map(|tick| {
+        .h(px(height));
+    for (index, tick) in ticks.iter().enumerate() {
+        let y = if count > 1 {
+            PLOT_TOP + index as f32 / (count - 1) as f32 * plot_height
+        } else {
+            height / 2.0
+        };
+        axis = axis.child(
             div()
+                .absolute()
+                .top(px(y - 7.0))
+                .left_0()
+                .right(px(8.))
+                .flex()
+                .justify_end()
                 .text_xs()
+                .line_height(px(14.))
                 .text_color(theme.text_faint)
-                .child(tick.clone())
-        }))
-        .into_any_element()
+                .child(tick.clone()),
+        );
+    }
+    axis.into_any_element()
 }
 
 fn smooth_contour(builder: &mut PathBuilder, xs: &[f32], ys: &[f32], baseline: Option<f32>) {
@@ -275,6 +285,8 @@ fn hover_slots(
     cx: &mut Context<FlowlistApp>,
     theme: Theme,
     chart_id: &str,
+    selection_key: &str,
+    selected: Option<usize>,
     tooltips: Vec<String>,
 ) -> AnyElement {
     let mut hits = div()
@@ -285,13 +297,28 @@ fn hover_slots(
         .size_full()
         .flex();
     for (index, tip) in tooltips.into_iter().enumerate() {
+        let is_selected = selected == Some(index);
+        let click_key = selection_key.to_string();
+        let tip = format!("{tip} · click for details");
         hits = hits.child(
             div()
                 .id(sid(format!("chart-slot:{chart_id}:{index}")))
                 .flex_1()
                 .h_full()
-                .hover(|style| style.bg(theme.hover.opacity(0.35)))
-                .flow_tip(app, cx, theme, tip),
+                .cursor_pointer()
+                .when(is_selected, |this| this.bg(theme.accent.opacity(0.11)))
+                .hover(|style| style.bg(theme.hover.opacity(0.32)))
+                .flow_tip(app, cx, theme, tip)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let pair = (click_key.clone(), index);
+                    this.report_bucket_selected =
+                        if this.report_bucket_selected.as_ref() == Some(&pair) {
+                            None
+                        } else {
+                            Some(pair)
+                        };
+                    cx.notify();
+                })),
         );
     }
     hits.into_any_element()
@@ -304,6 +331,8 @@ pub(super) fn area_chart(
     app: &FlowlistApp,
     cx: &mut Context<FlowlistApp>,
     chart_id: &str,
+    selection_key: &str,
+    selected: Option<usize>,
     theme: Theme,
     series: Vec<ChartSeries>,
     labels: Vec<String>,
@@ -373,6 +402,16 @@ pub(super) fn area_chart(
                     ));
                 }
             }
+            if let Some(index) = selected.filter(|index| *index < count) {
+                let x = x_for(index);
+                window.paint_quad(gpui::fill(
+                    Bounds {
+                        origin: point(px(x - 0.75), px(plot_top)),
+                        size: size(px(1.5), px(plot_height)),
+                    },
+                    theme.accent.opacity(0.38),
+                ));
+            }
             // Crisp strokes with no glow.
             for (values, color, _) in &painted_series {
                 if values.len() < 2 {
@@ -408,7 +447,7 @@ pub(super) fn area_chart(
             }
         },
     );
-    let hits = hover_slots(app, cx, theme, chart_id, tooltips);
+    let hits = hover_slots(app, cx, theme, chart_id, selection_key, selected, tooltips);
     div()
         .flex()
         .flex_col()
@@ -441,6 +480,8 @@ pub(super) fn bar_chart(
     app: &FlowlistApp,
     cx: &mut Context<FlowlistApp>,
     chart_id: &str,
+    selection_key: &str,
+    selected: Option<usize>,
     theme: Theme,
     values: Vec<f64>,
     labels: Vec<String>,
@@ -490,13 +531,18 @@ pub(super) fn bar_chart(
                 let bar_height = (fraction * plot_height).max(2.0);
                 let cx = ox + (index as f32 + 0.5) * slot;
                 let radius = (bar_width / 2.0).min(4.0);
+                let fill_color = if selected.is_some() && selected != Some(index) {
+                    color.opacity(0.45)
+                } else {
+                    color
+                };
                 window.paint_quad(
                     gpui::fill(
                         Bounds {
                             origin: point(px(cx - bar_width / 2.0), px(plot_bottom - bar_height)),
                             size: size(px(bar_width), px(bar_height)),
                         },
-                        color,
+                        fill_color,
                     )
                     .corner_radii(Corners {
                         top_left: px(radius),
@@ -508,7 +554,7 @@ pub(super) fn bar_chart(
             }
         },
     );
-    let hits = hover_slots(app, cx, theme, chart_id, tooltips);
+    let hits = hover_slots(app, cx, theme, chart_id, selection_key, selected, tooltips);
     div()
         .flex()
         .flex_col()

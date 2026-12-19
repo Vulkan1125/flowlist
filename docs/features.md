@@ -188,8 +188,10 @@ working domain and GUI. This page tracks what is implemented and verified.
       reports plus switching chips and tooltips, flat report pages with lead
       summaries, key-figures rules, numbered chart figures (status donut,
       stacked workload bars, area charts, throughput bars), hover tooltips,
-      clickable series legends and group drill-down, a centered max-width
-      column, and data tables below; MCP `list_reports` / `run_report`;
+      click-to-select period detail with ledger events and task links, focused
+      donut status selection, clickable series legends, group drill-down, a
+      centered max-width column, full-pane scrolling with the scrollbar beside
+      the inspector, and data tables below; MCP `list_reports` / `run_report`;
       definitions travel through JSON export/import
 - [x] Timestamped annotations (`annotate`, `denotate`, search, JSON, `show`)
 - [x] `duplicate`/`dup`, `append`, `prepend`, `add --completed`/`--log`

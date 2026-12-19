@@ -1002,6 +1002,10 @@ pub struct FlowlistApp {
     view_history_index: usize,
     /// Report chart series the reader has toggled off in this session.
     report_hidden_series: BTreeSet<String>,
+    /// Selected donut slice as (panel key, segment index).
+    report_donut_selected: Option<(String, usize)>,
+    /// Selected chart bucket as (figure key, point index).
+    report_bucket_selected: Option<(String, usize)>,
     /// The sidebar row under the pointer while a project is being dragged, so
     /// that row can highlight and the test state can report the drop target.
     /// A project drag owns the sidebar highlight only while it is live.
@@ -1836,6 +1840,8 @@ impl FlowlistApp {
             view_history: vec![initial_view],
             view_history_index: 0,
             report_hidden_series: BTreeSet::new(),
+            report_donut_selected: None,
+            report_bucket_selected: None,
             sidebar_drag_target: None,
             content_drop_target: None,
             task_section_hover: None,
@@ -4006,6 +4012,8 @@ impl FlowlistApp {
         let key = view.key();
         let saved_options = self.view_options.contains_key(&key);
         self.view = view;
+        self.report_donut_selected = None;
+        self.report_bucket_selected = None;
         self.restore_view_options();
         if !saved_options
             && let View::Report(session::ReportRef::Saved(id)) = &self.view

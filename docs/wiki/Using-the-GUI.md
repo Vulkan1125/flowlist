@@ -518,11 +518,15 @@ titles itself **Search** and ranks the closest matches first.
   paragraph, period metadata, a rule-bounded key-figures line, numbered flat
   figure panels (status donut, stacked workload bars, area charts for task
   flow and open work, and throughput bars) and a full data table or task list
-  below. Reports are interactive: hover chart columns or bars for exact
-  bucket values, click a history legend swatch to show or hide a series, and
-  click workload or group bars to open that project, folder, tag or saved
-  view. Reports stay readable in wide or full-screen windows because the
-  report column stays centered with a maximum width. Saved reports are created with
+  below. Reports are interactive: point at chart columns or bars for exact
+  bucket values; click a chart bucket to select it and open an inline period
+  detail with counts and ledger events (click a live task to open it, or Clear
+  to dismiss); click a donut legend row to focus that status in the ring;
+  click a history legend swatch to show or hide a series; and click workload
+  or group bars to open that project, folder, tag or saved view. Reports stay
+  readable in wide or full-screen windows because the report column stays
+  centered with a maximum width, while the scroll area spans the full content
+  pane and its scrollbar sits next to the inspector. Saved reports are created with
   `flowlist report add` or MCP and appear here at the next refresh; right-click
   a saved report to Open or Delete it. Definitions live with the library and
   travel with exports and backups.

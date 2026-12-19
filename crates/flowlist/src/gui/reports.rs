@@ -10,6 +10,7 @@ use gpui::{
 };
 
 use flowlist_core::db::Db;
+use flowlist_core::ledger::LedgerEventKind;
 use flowlist_core::model::{
     BuiltinPerspective, FilterNode, Priority, ReportDef, ReportKind, ReportPeriod, SummaryBy,
 };
@@ -271,11 +272,13 @@ fn figures_line(theme: Theme, figures: &[(&str, String, Hsla)]) -> AnyElement {
         row = row.child(
             div()
                 .flex()
-                .items_baseline()
+                .items_center()
                 .gap_2()
+                .h(px(24.))
                 .child(
                     div()
                         .text_xs()
+                        .line_height(px(16.))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(theme.text_faint)
                         .child((*label).to_string()),
@@ -283,6 +286,7 @@ fn figures_line(theme: Theme, figures: &[(&str, String, Hsla)]) -> AnyElement {
                 .child(
                     div()
                         .text_size(px(20.))
+                        .line_height(px(24.))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(*color)
                         .child(value.clone()),
@@ -343,6 +347,14 @@ fn figure_panel(
         .child(heading)
         .child(body)
         .into_any_element()
+}
+
+fn chart_with_detail(chart: AnyElement, detail: Option<AnyElement>) -> AnyElement {
+    let mut column = div().flex().flex_col().w_full().child(chart);
+    if let Some(detail) = detail {
+        column = column.child(detail);
+    }
+    column.into_any_element()
 }
 
 fn section_heading(theme: Theme, label: &str, detail: Option<String>) -> AnyElement {
@@ -610,11 +622,14 @@ fn burndown_table(theme: Theme, period: ReportPeriod, points: &[HistoryPoint]) -
 // ----------------------------------------------------------- report pages
 
 impl FlowlistApp {
+    #[allow(clippy::too_many_arguments)]
     fn status_legend(
         &self,
         theme: Theme,
         cx: &mut Context<Self>,
         chart_id: &str,
+        panel_key: &str,
+        selected: Option<usize>,
         segments: &[(String, usize, Hsla)],
     ) -> AnyElement {
         let total: usize = segments.iter().map(|(_, value, _)| *value).sum();
@@ -625,10 +640,19 @@ impl FlowlistApp {
             } else {
                 "—".to_string()
             };
-            let tip = format!(
-                "{label} · {value} {} · {percent} of all tasks",
-                plural(*value, "task", "tasks")
-            );
+            let is_selected = selected == Some(index);
+            let tip = if is_selected {
+                format!(
+                    "{label} · {value} {} · {percent} of all tasks · click to show all",
+                    plural(*value, "task", "tasks")
+                )
+            } else {
+                format!(
+                    "{label} · {value} {} · {percent} of all tasks · click to focus",
+                    plural(*value, "task", "tasks")
+                )
+            };
+            let click_key = panel_key.to_string();
             list = list.child(
                 div()
                     .id(sid(format!("status-legend:{chart_id}:{index}")))
@@ -639,22 +663,44 @@ impl FlowlistApp {
                     .px_2()
                     .py_1()
                     .rounded_md()
+                    .cursor_pointer()
+                    .when(is_selected, |this| this.bg(theme.selection))
                     .hover(|style| style.bg(theme.hover))
                     .flow_tip(self, cx, theme, tip)
-                    .child(div().size(px(9.)).rounded_full().bg(*color).flex_shrink_0())
+                    .child(
+                        div()
+                            .size(px(9.))
+                            .rounded_full()
+                            .bg(if selected.is_some() && !is_selected {
+                                color.opacity(0.35)
+                            } else {
+                                *color
+                            })
+                            .flex_shrink_0(),
+                    )
                     .child(
                         div()
                             .flex_1()
                             .min_w(px(0.))
                             .text_sm()
-                            .text_color(theme.text_dim)
+                            .text_color(if is_selected {
+                                theme.text
+                            } else if selected.is_some() {
+                                theme.text_faint
+                            } else {
+                                theme.text_dim
+                            })
                             .child(label.clone()),
                     )
                     .child(
                         div()
                             .text_sm()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(theme.text)
+                            .text_color(if selected.is_some() && !is_selected {
+                                theme.text_faint
+                            } else {
+                                theme.text
+                            })
                             .child(value.to_string()),
                     )
                     .child(
@@ -665,7 +711,17 @@ impl FlowlistApp {
                             .text_xs()
                             .text_color(theme.text_faint)
                             .child(percent),
-                    ),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let pair = (click_key.clone(), index);
+                        this.report_donut_selected =
+                            if this.report_donut_selected.as_ref() == Some(&pair) {
+                                None
+                            } else {
+                                Some(pair)
+                            };
+                        cx.notify();
+                    })),
             );
         }
         list.into_any_element()
@@ -680,61 +736,97 @@ impl FlowlistApp {
         chart_id: &str,
         caption: String,
         center_value: String,
-        center_label: &'static str,
+        center_label: &str,
         segments: &[(String, usize, Hsla)],
     ) -> AnyElement {
         let total: usize = segments.iter().map(|(_, value, _)| *value).sum();
-        let body = if total == 0 {
-            div()
-                .flex()
-                .items_center()
-                .justify_center()
-                .px_4()
-                .pb_8()
-                .pt_2()
-                .w_full()
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(theme.text_faint)
-                        .child("No tasks match this report yet."),
-                )
-                .into_any_element()
-        } else {
-            let combined: Vec<String> = segments
-                .iter()
-                .map(|(label, value, _)| format!("{label}: {value}"))
-                .collect();
-            let donut = div()
-                .id(sid(format!("status-donut:{chart_id}")))
-                .flow_tip(self, cx, theme, combined.join(" · "))
-                .child(charts::donut_chart(
-                    theme,
-                    segments,
-                    center_value,
-                    center_label,
-                    190.0,
-                ));
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap_6()
-                .px_4()
-                .pt_2()
-                .pb_4()
-                .w_full()
-                .child(donut)
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w(px(220.))
-                        .child(self.status_legend(theme, cx, chart_id, segments)),
-                )
-                .into_any_element()
-        };
+        let panel_key = format!("{}:{chart_id}", self.view.key());
+        let selected = self
+            .report_donut_selected
+            .as_ref()
+            .filter(|(key, _)| key == &panel_key)
+            .map(|(_, index)| *index)
+            .filter(|index| *index < segments.len());
+        let body =
+            if total == 0 {
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .px_4()
+                    .pb_8()
+                    .pt_2()
+                    .w_full()
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(theme.text_faint)
+                            .child("No tasks match this report yet."),
+                    )
+                    .into_any_element()
+            } else {
+                let display_segments: Vec<(String, usize, Hsla)> = segments
+                    .iter()
+                    .enumerate()
+                    .map(|(index, (label, value, color))| {
+                        let color = if selected.is_some() && selected != Some(index) {
+                            color.opacity(0.22)
+                        } else {
+                            *color
+                        };
+                        (label.clone(), *value, color)
+                    })
+                    .collect();
+                let (donut_value, donut_label) = match selected {
+                    Some(index) => (
+                        segments[index].1.to_string(),
+                        segments[index].0.to_uppercase(),
+                    ),
+                    None => (center_value, center_label.to_string()),
+                };
+                let donut_tip = match selected {
+                    Some(index) => format!(
+                        "{}: {} {} · click a legend row to show all",
+                        segments[index].0,
+                        segments[index].1,
+                        plural(segments[index].1, "task", "tasks")
+                    ),
+                    None => {
+                        let combined: Vec<String> = segments
+                            .iter()
+                            .map(|(label, value, _)| format!("{label}: {value}"))
+                            .collect();
+                        format!(
+                            "{} · click a legend row to focus a status",
+                            combined.join(" · ")
+                        )
+                    }
+                };
+                let donut = div()
+                    .id(sid(format!("status-donut:{panel_key}")))
+                    .flow_tip(self, cx, theme, donut_tip)
+                    .child(charts::donut_chart(
+                        theme,
+                        &display_segments,
+                        donut_value,
+                        &donut_label,
+                        190.0,
+                    ));
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_6()
+                    .px_4()
+                    .pt_2()
+                    .pb_4()
+                    .w_full()
+                    .child(donut)
+                    .child(div().flex().flex_col().flex_1().min_w(px(220.)).child(
+                        self.status_legend(theme, cx, chart_id, &panel_key, selected, segments),
+                    ))
+                    .into_any_element()
+            };
         figure_panel(theme, figure, "Status mix", &caption, None, body)
     }
 
@@ -984,6 +1076,7 @@ impl FlowlistApp {
                             .bg(theme.danger),
                     );
                 }
+                let target = self.summary_group_view(by, &row.name);
                 let tip = format!(
                     "{} · {} open ({} overdue, {} due today) · {} completed{}",
                     row.name,
@@ -991,13 +1084,12 @@ impl FlowlistApp {
                     row.overdue,
                     row.due_today,
                     row.completed,
-                    if self.summary_group_view(by, &row.name).is_some() {
+                    if target.is_some() {
                         " · click to open"
                     } else {
                         ""
                     }
                 );
-                let target = self.summary_group_view(by, &row.name);
                 let mut row_div = div()
                     .id(sid(format!("summary-workload:{index}")))
                     .flex()
@@ -1101,6 +1193,205 @@ impl FlowlistApp {
         row.into_any_element()
     }
 
+    fn selected_bucket(&self, selection_key: &str, len: usize) -> Option<usize> {
+        self.report_bucket_selected
+            .as_ref()
+            .filter(|(key, index)| key == selection_key && *index < len)
+            .map(|(_, index)| *index)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn bucket_detail_panel(
+        &self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+        selection_key: &str,
+        period: ReportPeriod,
+        points: &[HistoryPoint],
+        selected: Option<usize>,
+    ) -> Option<AnyElement> {
+        let index = selected?;
+        let point = points.get(index)?;
+        let db = self.store.db();
+        let start = point.start;
+        let end = point.end;
+        let mut events: Vec<_> = self
+            .store
+            .ledger()
+            .events
+            .iter()
+            .filter(|event| {
+                let date = flowlist_core::time::local_date(event.at);
+                date >= start && date <= end
+            })
+            .collect();
+        events.sort_by(|left, right| {
+            left.at
+                .cmp(&right.at)
+                .then_with(|| left.revision.cmp(&right.revision))
+        });
+        let total_events = events.len();
+        let label = full_period_label(period, point);
+        let clear_key = selection_key.to_string();
+        let mut counts = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x(px(16.))
+            .gap_y(px(4.));
+        for (name, value, color) in [
+            ("Created", point.created, theme.accent),
+            ("Completed", point.completed, theme.success),
+            ("Reopened", point.reopened, theme.warning),
+            ("Trashed", point.trashed, theme.text_dim),
+            ("Restored", point.restored, theme.text_dim),
+            ("Deleted", point.deleted, theme.danger),
+            ("Open at end", point.open, accent_shift(theme, 0.12)),
+        ] {
+            counts = counts.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(div().text_xs().text_color(theme.text_faint).child(name))
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(color)
+                            .child(value.to_string()),
+                    ),
+            );
+        }
+        let mut panel = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .w_full()
+            .border_t_1()
+            .border_color(theme.border_soft)
+            .px_4()
+            .pt_3()
+            .pb_4()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme.accent)
+                            .child(format!("SELECTED PERIOD · {label}")),
+                    )
+                    .child(
+                        div()
+                            .id(sid(format!("clear-bucket:{selection_key}")))
+                            .cursor_pointer()
+                            .rounded_md()
+                            .px_1()
+                            .text_xs()
+                            .text_color(theme.text_faint)
+                            .hover(|style| style.bg(theme.hover).text_color(theme.text))
+                            .child("Clear")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.report_bucket_selected = None;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(counts);
+        if events.is_empty() {
+            panel = panel.child(
+                div()
+                    .text_xs()
+                    .text_color(theme.text_faint)
+                    .child("No ledger events fall in this period."),
+            );
+        } else {
+            let mut list = div().flex().flex_col().gap_0p5().w_full();
+            for (event_index, event) in events.iter().take(12).enumerate() {
+                let existing = db.tasks.get(&event.task);
+                let title = existing
+                    .map(|task| task.title.clone())
+                    .unwrap_or_else(|| format!("Deleted task {}", event.task.short()));
+                let color = match event.kind {
+                    LedgerEventKind::Created => theme.accent,
+                    LedgerEventKind::Completed => theme.success,
+                    LedgerEventKind::Reopened => theme.warning,
+                    LedgerEventKind::Trashed | LedgerEventKind::Deleted => theme.danger,
+                    LedgerEventKind::Restored => accent_shift(theme, 0.12),
+                };
+                let when = event
+                    .at
+                    .with_timezone(&chrono::Local)
+                    .format("%d %b, %H:%M")
+                    .to_string();
+                let mut row = div()
+                    .id(sid(format!("bucket-event:{selection_key}:{event_index}")))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .w_full()
+                    .px_1()
+                    .py_0p5()
+                    .rounded_md()
+                    .child(
+                        div()
+                            .w(px(64.))
+                            .flex_shrink_0()
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(color)
+                            .child(event.kind.slug().to_string()),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_xs()
+                            .text_color(if existing.is_some() {
+                                theme.text_dim
+                            } else {
+                                theme.text_faint
+                            })
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_xs()
+                            .text_color(theme.text_faint)
+                            .child(when),
+                    );
+                if existing.is_some() {
+                    let task_id = event.task.clone();
+                    row = row
+                        .cursor_pointer()
+                        .hover(|style| style.bg(theme.hover))
+                        .flow_tip(self, cx, theme, "Open task")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.reveal_task(task_id.clone(), cx);
+                        }));
+                }
+                list = list.child(row);
+            }
+            if total_events > 12 {
+                list = list.child(div().text_xs().text_color(theme.text_faint).child(format!(
+                    "+{} more {}",
+                    total_events - 12,
+                    plural(total_events - 12, "event", "events")
+                )));
+            }
+            panel = panel.child(list);
+        }
+        Some(panel.into_any_element())
+    }
+
     fn history_content(
         &self,
         theme: Theme,
@@ -1193,26 +1484,32 @@ impl FlowlistApp {
                 fill: true,
             });
         }
+        let flow_key = format!("{}:flow", self.view.key());
+        let flow_selected = self.selected_bucket(&flow_key, points.len());
         let flow_body = charts::area_chart(
             self,
             cx,
             "history-flow",
+            &flow_key,
+            flow_selected,
             theme,
             flow_series,
             labels.clone(),
             flow_tooltips,
             230.0,
         );
+        let flow_detail =
+            self.bucket_detail_panel(theme, cx, &flow_key, by, &points, flow_selected);
         let flow = figure_panel(
             theme,
             "1",
             "Task flow",
             &format!(
-                "Created and completed tasks per {}. Hover a point for details.",
+                "Created and completed tasks per {}. Hover or click a point for details.",
                 by.slug()
             ),
             Some(legend),
-            flow_body,
+            chart_with_detail(flow_body, flow_detail),
         );
 
         let open_color = accent_shift(theme, 0.12);
@@ -1228,10 +1525,14 @@ impl FlowlistApp {
                 )
             })
             .collect();
+        let open_key = format!("{}:open", self.view.key());
+        let open_selected = self.selected_bucket(&open_key, points.len());
         let open_body = charts::area_chart(
             self,
             cx,
             "history-open",
+            &open_key,
+            open_selected,
             theme,
             vec![ChartSeries {
                 values: points.iter().map(|point| point.open as f64).collect(),
@@ -1242,13 +1543,15 @@ impl FlowlistApp {
             open_tooltips,
             175.0,
         );
+        let open_detail =
+            self.bucket_detail_panel(theme, cx, &open_key, by, &points, open_selected);
         let open = figure_panel(
             theme,
             "2",
             "Open tasks",
-            "Remaining open work at the end of each bucket. Hover a point for details.",
+            "Remaining open work at the end of each bucket. Hover or click a point for details.",
             Some(static_legend(theme, &[("Open".to_string(), open_color)])),
-            open_body,
+            chart_with_detail(open_body, open_detail),
         );
 
         div()
@@ -1349,10 +1652,14 @@ impl FlowlistApp {
                 )
             })
             .collect();
+        let remaining_key = format!("{}:remaining", self.view.key());
+        let remaining_selected = self.selected_bucket(&remaining_key, points.len());
         let remaining_body = charts::area_chart(
             self,
             cx,
             "burndown-remaining",
+            &remaining_key,
+            remaining_selected,
             theme,
             vec![ChartSeries {
                 values: points.iter().map(|point| point.open as f64).collect(),
@@ -1363,19 +1670,21 @@ impl FlowlistApp {
             remaining_tooltips,
             260.0,
         );
+        let remaining_detail =
+            self.bucket_detail_panel(theme, cx, &remaining_key, by, &points, remaining_selected);
         let remaining = figure_panel(
             theme,
             "1",
             "Remaining work",
             &format!(
-                "Open tasks at the end of each {}. Hover a point for details.",
+                "Open tasks at the end of each {}. Hover or click a point for details.",
                 by.slug()
             ),
             Some(static_legend(
                 theme,
                 &[("Open tasks".to_string(), open_color)],
             )),
-            remaining_body,
+            chart_with_detail(remaining_body, remaining_detail),
         );
         let completed_tooltips: Vec<String> = points
             .iter()
@@ -1388,10 +1697,14 @@ impl FlowlistApp {
                 )
             })
             .collect();
+        let completed_key = format!("{}:completed", self.view.key());
+        let completed_selected = self.selected_bucket(&completed_key, points.len());
         let completed_body = charts::bar_chart(
             self,
             cx,
             "burndown-completed",
+            &completed_key,
+            completed_selected,
             theme,
             points.iter().map(|point| point.completed as f64).collect(),
             labels,
@@ -1399,6 +1712,8 @@ impl FlowlistApp {
             theme.success,
             145.0,
         );
+        let completed_detail =
+            self.bucket_detail_panel(theme, cx, &completed_key, by, &points, completed_selected);
         let throughput_caption = match points
             .iter()
             .max_by_key(|point| point.completed)
@@ -1422,7 +1737,7 @@ impl FlowlistApp {
                 theme,
                 &[("Completed".to_string(), theme.success)],
             )),
-            completed_body,
+            chart_with_detail(completed_body, completed_detail),
         );
 
         div()
@@ -1629,7 +1944,15 @@ impl FlowlistApp {
         let mut body = div().flex().flex_col().gap_2().px_4().pb_4();
         for (index, (title, key, count)) in counts.iter().enumerate() {
             let target = View::from_key(self.store.db(), key);
-            let tip = format!("{title} · {count} {}", plural(*count, "task", "tasks"));
+            let tip = format!(
+                "{title} · {count} {}{}",
+                plural(*count, "task", "tasks"),
+                if target.is_some() {
+                    " · click to open"
+                } else {
+                    ""
+                }
+            );
             let mut row = div()
                 .id(sid(format!("list-group-bar:{index}")))
                 .flex()
@@ -1809,13 +2132,6 @@ impl FlowlistApp {
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .child(report.name.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(theme.text_faint)
-                            .child(report.kind.slug().to_uppercase()),
                     ),
             )
             .when(!report.description.trim().is_empty(), |this| {
@@ -1864,6 +2180,20 @@ impl FlowlistApp {
             });
         }
 
+        let full_width = is_list && self.layout == RowLayout::Columns;
+        let mut header_doc = div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .child(header)
+            .child(self.report_chips(cx));
+        if !full_width {
+            header_doc = header_doc.max_w(px(1160.));
+        }
+        let mut body_doc = div().flex().flex_col().w_full().child(body);
+        if !full_width {
+            body_doc = body_doc.max_w(px(1160.));
+        }
         let scrolled = div()
             .id("report-scroll")
             .flex()
@@ -1873,15 +2203,14 @@ impl FlowlistApp {
             .w_full()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .child(body);
-        let mut doc = div()
+            .child(div().flex().justify_center().w_full().child(body_doc));
+        div()
             .flex()
             .flex_col()
             .flex_1()
             .min_h(px(0.))
             .w_full()
-            .child(header)
-            .child(self.report_chips(cx))
+            .child(div().flex().justify_center().w_full().child(header_doc))
             .child(
                 div()
                     .relative()
@@ -1892,18 +2221,7 @@ impl FlowlistApp {
                     .w_full()
                     .child(scrolled)
                     .child(self.content_scrollbar(theme, cx)),
-            );
-        if !(is_list && self.layout == RowLayout::Columns) {
-            doc = doc.max_w(px(1160.));
-        }
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h(px(0.))
-            .w_full()
-            .items_center()
-            .child(doc)
+            )
             .into_any_element()
     }
 }
