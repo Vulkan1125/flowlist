@@ -209,3 +209,160 @@ fn list_csv_quotes_commas_and_honours_columns() {
         Some(2)
     );
 }
+
+fn add_id(root: &Path, args: &[&str]) -> String {
+    let mut full = vec!["add"];
+    full.extend_from_slice(args);
+    full.push("--json");
+    json(root, &full)["id"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn ledger_history_and_burndown_track_lifecycle_and_undo() {
+    let (_dir, root) = library();
+    let first = add_id(&root, &["First"]);
+    let second = add_id(&root, &["Second"]);
+    let third = add_id(&root, &["Third"]);
+
+    ok(&root, &["done", &second, "-q"]);
+    ok(&root, &["undo", "-q"]);
+    ok(&root, &["redo", "-q"]);
+    ok(&root, &["remove", &first, "-q"]);
+    ok(&root, &["trash", "--restore", &first, "-q"]);
+    let _ = third;
+
+    let ledger = json(
+        &root,
+        &["history", "--by", "day", "--periods", "1", "--json"],
+    );
+    let point = &ledger["points"][0];
+    // Three tasks were created; Second was completed, undone and redone;
+    // First was trashed and restored.
+    assert_eq!(point["created"], 3);
+    assert_eq!(point["completed"], 2);
+    assert_eq!(point["reopened"], 1);
+    assert_eq!(point["trashed"], 1);
+    assert_eq!(point["restored"], 1);
+    assert_eq!(point["deleted"], 0);
+    assert_eq!(point["open"], 2);
+
+    let file: Value =
+        serde_json::from_slice(&std::fs::read(root.join("ledger.json")).unwrap()).unwrap();
+    let kinds: Vec<&str> = file["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|event| event["kind"].as_str().unwrap())
+        .collect();
+    assert!(kinds.contains(&"created"));
+    assert!(kinds.contains(&"completed"));
+    assert!(kinds.contains(&"reopened"));
+    assert!(kinds.contains(&"trashed"));
+    assert!(kinds.contains(&"restored"));
+    assert!(
+        file["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|event| event["revision"].as_u64().unwrap() > 0)
+    );
+
+    let burndown = json(
+        &root,
+        &["burndown", "--by", "day", "--periods", "1", "--json"],
+    );
+    assert_eq!(burndown["points"][0]["open"], 2);
+    let text = stdout(&ok(&root, &["burndown", "--by", "day", "--periods", "1"]));
+    assert!(text.contains("OPEN") && text.contains("BURNDOWN"), "{text}");
+    let csv = stdout(&ok(
+        &root,
+        &[
+            "history",
+            "--by",
+            "week",
+            "--periods",
+            "1",
+            "--format",
+            "csv",
+        ],
+    ));
+    assert!(
+        csv.starts_with("start,end,created,completed,reopened,trashed,restored,deleted,open\n")
+    );
+    assert!(run(&root, &["history", "--by", "fortnight"]).status.code() == Some(2));
+
+    // Deleting the ledger falls back to bootstrapping from task timestamps.
+    std::fs::remove_file(root.join("ledger.json")).unwrap();
+    let fallback = json(
+        &root,
+        &["history", "--by", "day", "--periods", "1", "--json"],
+    );
+    let point = &fallback["points"][0];
+    assert_eq!(point["created"], 3);
+    assert_eq!(point["completed"], 1);
+    assert_eq!(point["open"], 2);
+}
+
+#[test]
+fn history_buckets_events_by_local_calendar_day() {
+    use chrono::{Duration, Local, TimeZone};
+
+    let (_dir, root) = library();
+    // Create an empty library (and data files) without any tasks.
+    ok(&root, &["list"]);
+    let today = Local::now().date_naive();
+    let stamp = |days_ago: i64| {
+        let date = today - Duration::days(days_ago);
+        Local
+            .with_ymd_and_hms(date.year(), date.month(), date.day(), 12, 0, 0)
+            .single()
+            .unwrap()
+            .with_timezone(&chrono::Utc)
+            .to_rfc3339()
+    };
+    use chrono::Datelike;
+    let t1 = "01AAAAAAAAAAAAAAAAAAAAAAAA";
+    let t2 = "01BBBBBBBBBBBBBBBBBBBBBBBB";
+    let events = vec![
+        serde_json::json!({"at": stamp(3), "revision": 1, "kind": "created", "task": t1}),
+        serde_json::json!({"at": stamp(3), "revision": 1, "kind": "created", "task": t2}),
+        serde_json::json!({"at": stamp(2), "revision": 2, "kind": "completed", "task": t1}),
+        serde_json::json!({"at": stamp(1), "revision": 3, "kind": "reopened", "task": t1}),
+        serde_json::json!({"at": stamp(0), "revision": 4, "kind": "trashed", "task": t2}),
+        serde_json::json!({"at": stamp(0), "revision": 5, "kind": "deleted", "task": t1}),
+    ];
+    std::fs::write(
+        root.join("ledger.json"),
+        serde_json::to_string_pretty(&serde_json::json!({"schema_version": 1, "events": events}))
+            .unwrap(),
+    )
+    .unwrap();
+
+    let history = json(
+        &root,
+        &["history", "--by", "day", "--periods", "4", "--json"],
+    );
+    let points = history["points"].as_array().unwrap();
+    assert_eq!(points.len(), 4);
+    assert_eq!(points[0]["created"], 2);
+    assert_eq!(points[0]["open"], 2);
+    assert_eq!(points[1]["completed"], 1);
+    assert_eq!(points[1]["open"], 1);
+    assert_eq!(points[2]["reopened"], 1);
+    assert_eq!(points[2]["open"], 2);
+    assert_eq!(points[3]["trashed"], 1);
+    assert_eq!(points[3]["deleted"], 1);
+    assert_eq!(points[3]["open"], 0);
+    // A window after the events still carries the final state.
+    let trend = json(
+        &root,
+        &["burndown", "--by", "day", "--periods", "5", "--json"],
+    );
+    let opens: Vec<u64> = trend["points"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|point| point["open"].as_u64().unwrap())
+        .collect();
+    assert_eq!(opens, vec![0, 2, 1, 2, 0]);
+}

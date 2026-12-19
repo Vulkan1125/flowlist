@@ -184,6 +184,10 @@ per-command file (add the printed script to $PROFILE).")]
     Stats(StatsArgs),
     /// Count open and recently completed tasks by project, folder or tag.
     Summary(SummaryArgs),
+    /// Added, completed and remaining tasks per day, week, month or year.
+    History(PeriodReportArgs),
+    /// Remaining open tasks at the end of each day, week, month or year.
+    Burndown(PeriodReportArgs),
     /// Read or change library-wide settings.
     Settings(SettingsArgs),
     /// Export the library as JSON or TaskPaper.
@@ -368,6 +372,19 @@ pub struct SummaryArgs {
     /// Restrict to tasks matching this filter expression.
     #[arg(long, value_name = "EXPR", allow_hyphen_values = true)]
     pub filter: Option<String>,
+    /// Output shape: text | table | csv | json.
+    #[arg(long)]
+    pub format: Option<String>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct PeriodReportArgs {
+    /// Bucket size: day, week, month or year (aliases daily, weekly, monthly, annual).
+    #[arg(long, default_value = "week", value_name = "BY")]
+    pub by: String,
+    /// Number of buckets ending with the current one.
+    #[arg(long)]
+    pub periods: Option<usize>,
     /// Output shape: text | table | csv | json.
     #[arg(long)]
     pub format: Option<String>,
@@ -1554,6 +1571,8 @@ fn try_run() -> Result<()> {
         CliCommand::Search(args) => cmd_search(&cli, args, &paint),
         CliCommand::Stats(args) => cmd_stats(&cli, args, &paint),
         CliCommand::Summary(args) => cmd_summary(&cli, args, &paint),
+        CliCommand::History(args) => cmd_period_report(&cli, args, false, &paint),
+        CliCommand::Burndown(args) => cmd_period_report(&cli, args, true, &paint),
         CliCommand::Settings(args) => cmd_settings(&cli, args, &paint),
         CliCommand::Export(args) => cmd_export(&cli, args),
         CliCommand::Import(args) => cmd_import(&cli, args, &paint),
@@ -6306,6 +6325,180 @@ enum StatsFormat {
     Text,
     Table,
     Json,
+}
+
+fn period_label(
+    period: query::report::ReportPeriod,
+    start: chrono::NaiveDate,
+    end: chrono::NaiveDate,
+) -> String {
+    match period {
+        query::report::ReportPeriod::Day => start.to_string(),
+        query::report::ReportPeriod::Week => format!("{start}..{end}"),
+        query::report::ReportPeriod::Month => start.format("%Y-%m").to_string(),
+        query::report::ReportPeriod::Year => start.format("%Y").to_string(),
+    }
+}
+
+fn cmd_period_report(
+    cli: &Cli,
+    args: PeriodReportArgs,
+    burndown: bool,
+    paint: &Paint,
+) -> Result<()> {
+    let mut store = open_store(cli)?;
+    store.refresh()?;
+    let at = now();
+    let period = query::report::ReportPeriod::from_slug(&args.by)
+        .ok_or_else(|| anyhow!("--by must be day, week, month or year"))?;
+    let periods = args
+        .periods
+        .unwrap_or_else(|| period.default_periods())
+        .clamp(1, 520);
+    let points = query::report::history(store.db(), store.ledger(), at, period, periods);
+    let format = args
+        .format
+        .as_deref()
+        .unwrap_or("text")
+        .trim()
+        .to_ascii_lowercase();
+    if cli.json || format == "json" {
+        let values: Vec<serde_json::Value> = points
+            .iter()
+            .map(|point| {
+                json!({
+                    "start": point.start.to_string(),
+                    "end": point.end.to_string(),
+                    "created": point.created,
+                    "completed": point.completed,
+                    "reopened": point.reopened,
+                    "trashed": point.trashed,
+                    "restored": point.restored,
+                    "deleted": point.deleted,
+                    "open": point.open,
+                })
+            })
+            .collect();
+        inform!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "by": period.slug(),
+                "periods": points.len(),
+                "points": values,
+            }))?
+        );
+        return Ok(());
+    }
+    match format.as_str() {
+        "csv" => {
+            if burndown {
+                println!("start,end,open,created,completed,reopened,trashed,restored,deleted");
+            } else {
+                println!("start,end,created,completed,reopened,trashed,restored,deleted,open");
+            }
+            for point in &points {
+                if burndown {
+                    println!(
+                        "{},{},{},{},{},{},{},{},{}",
+                        point.start,
+                        point.end,
+                        point.open,
+                        point.created,
+                        point.completed,
+                        point.reopened,
+                        point.trashed,
+                        point.restored,
+                        point.deleted
+                    );
+                } else {
+                    println!(
+                        "{},{},{},{},{},{},{},{},{}",
+                        point.start,
+                        point.end,
+                        point.created,
+                        point.completed,
+                        point.reopened,
+                        point.trashed,
+                        point.restored,
+                        point.deleted,
+                        point.open
+                    );
+                }
+            }
+        }
+        "text" | "table" => {
+            let labels: Vec<String> = points
+                .iter()
+                .map(|point| period_label(period, point.start, point.end))
+                .collect();
+            let label_width = labels
+                .iter()
+                .map(|label| display_width(label))
+                .max()
+                .unwrap_or(0)
+                .max(display_width("PERIOD"));
+            if burndown {
+                let max_open = points
+                    .iter()
+                    .map(|point| point.open)
+                    .max()
+                    .unwrap_or(0)
+                    .max(1);
+                let bar_width = 32usize;
+                let glyph = if locale_is_utf8() { "█" } else { "#" };
+                println!(
+                    "{}",
+                    paint.bold(&format!(
+                        "{:<label_width$}  {:>5}  {}",
+                        "PERIOD", "OPEN", "BURNDOWN"
+                    ))
+                );
+                for (point, label) in points.iter().zip(labels.iter()) {
+                    let filled = (point.open * bar_width + max_open / 2) / max_open;
+                    let bar = glyph.repeat(filled);
+                    println!(
+                        "{:<label_width$}  {:>5}  {}",
+                        label,
+                        point.open,
+                        paint.cyan(&bar)
+                    );
+                }
+            } else {
+                let headers = [
+                    "CREATED", "DONE", "REOPENED", "TRASHED", "RESTORED", "DELETED", "OPEN",
+                ];
+                println!(
+                    "{}",
+                    paint.bold(&format!(
+                        "{:<label_width$}  {:>7}  {:>5}  {:>8}  {:>7}  {:>8}  {:>7}  {:>5}",
+                        "PERIOD",
+                        headers[0],
+                        headers[1],
+                        headers[2],
+                        headers[3],
+                        headers[4],
+                        headers[5],
+                        headers[6]
+                    ))
+                );
+                for (point, label) in points.iter().zip(labels.iter()) {
+                    println!(
+                        "{:<label_width$}  {:>7}  {:>5}  {:>8}  {:>7}  {:>8}  {:>7}  {:>5}",
+                        label,
+                        point.created,
+                        point.completed,
+                        point.reopened,
+                        point.trashed,
+                        point.restored,
+                        point.deleted,
+                        point.open
+                    );
+                }
+            }
+        }
+        other => bail!("unknown format: {other} (text, table, csv or json)"),
+    }
+    Ok(())
 }
 
 fn cmd_summary(cli: &Cli, args: SummaryArgs, paint: &Paint) -> Result<()> {

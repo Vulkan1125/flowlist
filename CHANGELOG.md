@@ -38,6 +38,13 @@
 
 ### macOS, CLI and MCP
 
+- **History, burndown and the task event ledger.** Every mutation now appends
+  `created`/`completed`/`reopened`/`trashed`/`restored`/`deleted` events to
+  `ledger.json` in the same locked transaction as `data.json` (undo/redo add
+  corrective events; pre-ledger libraries bootstrap from task timestamps).
+  `flowlist history` and `flowlist burndown` report per-day/week/month/year
+  buckets with table, CSV, JSON and text-bar output, plus `--periods`.
+  Rollup compaction for old events is a follow-up.
 - **Summary report and CSV output.** `flowlist summary` counts open tasks by
   project, folder or tag with overdue, due-today, completed-in-window and
   average urgency columns; supports `--filter`, `--days`, text/table/CSV and

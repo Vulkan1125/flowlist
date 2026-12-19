@@ -307,6 +307,9 @@ pub struct TransactionFile {
     /// The compacted archive when this transaction changed it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archive: Option<ArchiveFile>,
+    /// The task lifecycle ledger when this transaction changed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ledger: Option<crate::ledger::LedgerFile>,
 }
 
 pub fn save_transaction(paths: &DataPaths, transaction: &TransactionFile) -> Result<()> {
@@ -338,8 +341,26 @@ pub fn apply_transaction(paths: &DataPaths, transaction: &TransactionFile) -> Re
     if let Some(archive) = &transaction.archive {
         save_archive(paths, archive)?;
     }
+    if let Some(ledger) = &transaction.ledger {
+        save_ledger(paths, ledger)?;
+    }
     clear_transaction(paths)?;
     Ok(())
+}
+
+/// Load the lifecycle ledger, or an empty ledger when the file is missing or
+/// unreadable. Reports bootstrap an empty ledger from task timestamps.
+pub fn load_ledger(paths: &DataPaths) -> crate::ledger::LedgerFile {
+    let Ok(bytes) = fs::read(paths.ledger()) else {
+        return crate::ledger::LedgerFile::default();
+    };
+    let mut ledger: crate::ledger::LedgerFile = serde_json::from_slice(&bytes).unwrap_or_default();
+    ledger.schema_version = crate::ledger::LEDGER_SCHEMA_VERSION;
+    ledger
+}
+
+pub fn save_ledger(paths: &DataPaths, ledger: &crate::ledger::LedgerFile) -> Result<()> {
+    atomic::write_json(&paths.ledger(), ledger)
 }
 
 pub fn load_archive(paths: &DataPaths) -> Result<(ArchiveFile, Option<String>)> {

@@ -766,6 +766,7 @@ fn pending_transaction_is_completed_on_open() {
         data: store.data().clone(),
         history: store.history().clone(),
         archive: None,
+        ledger: None,
     };
     transaction.data.db.add_task_to_inbox(Task::new("B"));
     transaction.data.db.touch();

@@ -12,6 +12,7 @@ use crate::archive::{ArchiveDb, ArchiveFile};
 use crate::command::{Command, Outcome};
 use crate::db::Db;
 use crate::error::{Error, Result};
+use crate::ledger::LedgerFile;
 use crate::lock as vault_lock;
 use crate::model::{
     Condition, DueWindow, FilterNode, GroupBy, IconSpec, Perspective, ProjectIcon, SortBy,
@@ -52,6 +53,7 @@ pub struct Store {
     data: DataFile,
     archive: ArchiveFile,
     history: HistoryFile,
+    ledger: LedgerFile,
     last_mtime: Option<SystemTime>,
     warning: Option<String>,
     /// Present only while the vault is unlocked for this process. The key is
@@ -221,6 +223,8 @@ impl Store {
             }
         }
         let recovery_warning = warning.clone();
+        let mut ledger = persist::load_ledger(&paths);
+        ledger.ensure_bootstrapped(&data.db);
         // A fresh history is written by the first mutation. Rewriting the whole
         // undo log on every launch was a needless write (and it can be large).
         let last_mtime = mtime(&paths.data());
@@ -230,6 +234,7 @@ impl Store {
             data,
             archive,
             history,
+            ledger,
             last_mtime,
             warning,
             vault_key: None,
@@ -306,6 +311,7 @@ impl Store {
             data: data.clone(),
             history: history.clone(),
             archive: None,
+            ledger: None,
         };
         persist::save_transaction(&self.paths, &transaction)?;
         persist::save_data(&self.paths, &data)?;
@@ -1210,6 +1216,10 @@ impl Store {
         &self.history
     }
 
+    pub fn ledger(&self) -> &LedgerFile {
+        &self.ledger
+    }
+
     pub fn revision(&self) -> u64 {
         self.data.revision
     }
@@ -1353,8 +1363,11 @@ impl Store {
             (!archive.is_empty()).then_some(&archive),
             data.revision,
         );
+        let mut ledger = persist::load_ledger(&self.paths);
+        ledger.ensure_bootstrapped(&runtime.db);
         self.archive = archive;
         self.data = runtime;
+        self.ledger = ledger;
         self.last_mtime = current;
         self.warning = joined_warning(
             warning,
@@ -1439,12 +1452,16 @@ impl Store {
         persist::save_data_clean(&self.paths, &file)?;
         persist::save_history_clean(&self.paths, &history)?;
         persist::save_archive_clean(&self.paths, &archive)?;
+        let mut ledger = LedgerFile::default();
+        ledger.ensure_bootstrapped(&file.db);
+        persist::save_ledger(&self.paths, &ledger)?;
         persist::remove_archive_backups(&self.paths);
         persist::scrub_plaintext_copies(&self.paths);
         self.vault_key = None;
         self.data = file;
         self.archive = archive;
         self.history = history;
+        self.ledger = ledger;
         self.last_mtime = mtime(&self.paths.data());
         self.warning = warning;
         Ok(Outcome {
@@ -1484,15 +1501,19 @@ impl Store {
             archive: None,
         };
         let archive = ArchiveFile::new();
-        let history = HistoryFile::from_snapshot("Synced with Mac", db, None, revision);
+        let history = HistoryFile::from_snapshot("Synced with Mac", db.clone(), None, revision);
+        let mut ledger = LedgerFile::default();
+        ledger.ensure_bootstrapped(&db);
         persist::save_data_clean(&self.paths, &data)?;
         persist::save_history_clean(&self.paths, &history)?;
         persist::save_archive_clean(&self.paths, &archive)?;
+        persist::save_ledger(&self.paths, &ledger)?;
         persist::remove_archive_backups(&self.paths);
         self.vault_key = None;
         self.data = data;
         self.archive = archive;
         self.history = history;
+        self.ledger = ledger;
         self.last_mtime = mtime(&self.paths.data());
         self.warning = warning;
         Ok(Outcome {
@@ -1553,10 +1574,18 @@ impl Store {
             std::collections::BTreeSet::new()
         };
         let hooks_present = crate::hooks::has_hooks(&self.paths.root);
-        let hooks_before = hooks_present.then(|| runtime.db.tasks.clone());
+        let before_tasks = runtime.db.tasks.clone();
+        let mut ledger = persist::load_ledger(&self.paths);
+        ledger.ensure_bootstrapped(&disk.db);
         let outcome = apply(&mut runtime.db, &mut archive.db, at)?;
-        if let Some(before) = hooks_before {
-            crate::hooks::after_mutation(&self.paths.root, &mut runtime.db, &before, &outcome, at)?;
+        if hooks_present {
+            crate::hooks::after_mutation(
+                &self.paths.root,
+                &mut runtime.db,
+                &before_tasks,
+                &outcome,
+                at,
+            )?;
         }
         if self.vault_key.is_some() {
             label_terms.extend(vault_lock::locked_label_terms(&runtime.db));
@@ -1594,18 +1623,25 @@ impl Store {
             sealed.vault.clone(),
             (!archive.is_empty()).then(|| archive.clone()),
         );
+        let events =
+            crate::ledger::diff_events(&before_tasks, &runtime.db.tasks, at, runtime.revision);
+        ledger.append(events);
 
         let transaction = persist::TransactionFile {
             schema_version: persist::SCHEMA_VERSION,
             data: sealed.clone(),
             history: history.clone(),
             archive: archive_changed.then(|| archive.clone()),
+            ledger: Some(ledger.clone()),
         };
         persist::save_transaction(&self.paths, &transaction)?;
         persist::save_data(&self.paths, &sealed)?;
         persist::save_history(&self.paths, &history)?;
         if let Some(archive) = &transaction.archive {
             persist::save_archive(&self.paths, archive)?;
+        }
+        if let Some(ledger) = &transaction.ledger {
+            persist::save_ledger(&self.paths, ledger)?;
         }
         let _ = persist::clear_transaction(&self.paths);
         let journal_warning = persist::append_journal(
@@ -1626,6 +1662,7 @@ impl Store {
             self.vault_key = None;
         }
         self.history = history;
+        self.ledger = ledger;
         self.last_mtime = mtime(&self.paths.data());
         self.warning = joined_warning(warning, journal_warning);
         Ok(outcome)
@@ -1691,17 +1728,24 @@ impl Store {
             target_archive.updated_at = now();
         }
         let runtime = self.reveal_runtime(&data)?;
+        let mut ledger = persist::load_ledger(&self.paths);
+        ledger.ensure_bootstrapped(&disk.db);
+        let at = now();
+        let events = crate::ledger::diff_events(&disk.db.tasks, &data.db.tasks, at, data.revision);
+        ledger.append(events);
 
         let transaction = persist::TransactionFile {
             schema_version: persist::SCHEMA_VERSION,
             data: data.clone(),
             history: history.clone(),
             archive: Some(target_archive.clone()),
+            ledger: Some(ledger.clone()),
         };
         persist::save_transaction(&self.paths, &transaction)?;
         persist::save_data(&self.paths, &data)?;
         persist::save_history(&self.paths, &history)?;
         persist::save_archive(&self.paths, &target_archive)?;
+        persist::save_ledger(&self.paths, &ledger)?;
         let _ = persist::clear_transaction(&self.paths);
         let journal_warning = persist::append_journal(
             &self.paths,
@@ -1723,6 +1767,7 @@ impl Store {
         self.data = runtime;
         self.archive = target_archive;
         self.history = history;
+        self.ledger = ledger;
         self.last_mtime = mtime(&self.paths.data());
         self.warning = joined_warning(warning, journal_warning);
         Ok(Outcome {

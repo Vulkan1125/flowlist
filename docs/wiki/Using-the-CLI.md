@@ -284,6 +284,20 @@ inherited paths and parents plus an `(untagged)` row; `--filter` narrows the
 tasks, `--json` returns `{"by", "days", "rows"}` and `--format csv` writes the
 same columns. `list --format csv` emits the requested columns as RFC 4180 CSV.
 
+### `history` and `burndown`
+
+```sh
+flowlist history [--by day|week|month|year] [--periods N] [--format text|table|csv|json]
+flowlist burndown [--by day|week|month|year] [--periods N] [--format text|table|csv|json]
+```
+
+`ledger.json` records task lifecycles in the same transaction as `data.json`
+(undo/redo add corrective events; older libraries bootstrap from task
+timestamps). `history` shows created, completed, reopened, trashed, restored,
+deleted and end-of-bucket open counts; `burndown` prints the open count with a
+text bar. Defaults: 14 days, 8 weeks, 6 months or 3 years. `--json` returns
+`points` with `start`, `end`, and those counts; `--format csv` writes the same.
+
 ### `show`
 
 ```sh

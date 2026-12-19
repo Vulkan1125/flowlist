@@ -177,6 +177,12 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] `summary` report grouped by project, folder or tag (open, overdue, due
       today, completed-in-window, average urgency), with `--filter`, `--days`,
       table/CSV/JSON output; `list --format csv` with RFC 4180 quoting
+- [x] Append-only task lifecycle ledger (`ledger.json`) written in the same
+      transaction as `data.json`, including undo/redo corrective events and
+      bootstrap for pre-ledger libraries
+- [x] `history` and `burndown` reports (`--by day|week|month|year`,
+      `--periods`, table/text/CSV/JSON, text bars), counting created,
+      completed, reopened, trashed, restored, deleted and open tasks
 - [x] Timestamped annotations (`annotate`, `denotate`, search, JSON, `show`)
 - [x] `duplicate`/`dup`, `append`, `prepend`, `add --completed`/`--log`
 - [x] Active work: `start`, `stop`, `list --active`, `timesheet`

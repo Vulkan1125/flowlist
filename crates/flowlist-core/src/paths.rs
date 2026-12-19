@@ -53,6 +53,11 @@ impl DataPaths {
         self.root.join("journal.jsonl")
     }
 
+    /// Append-only task lifecycle events for history and burndown reports.
+    pub fn ledger(&self) -> PathBuf {
+        self.root.join("ledger.json")
+    }
+
     /// A pending data+history commit, replayed if the app stops mid-save.
     pub fn transaction(&self) -> PathBuf {
         self.root.join("transaction.json")

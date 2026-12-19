@@ -4,10 +4,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Datelike, Duration, Months, Utc};
 
 use crate::db::Db;
 use crate::ids::TagId;
+use crate::ledger::{LedgerEvent, LedgerEventKind, LedgerFile};
 use crate::model::{FilterNode, Task};
 use crate::query::perspective;
 use crate::time::local_date;
@@ -187,4 +188,253 @@ fn group_keys(db: &Db, task: &Task, by: SummaryBy) -> Vec<String> {
             }
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReportPeriod {
+    Day,
+    Week,
+    Month,
+    Year,
+}
+
+impl ReportPeriod {
+    pub fn slug(self) -> &'static str {
+        match self {
+            ReportPeriod::Day => "day",
+            ReportPeriod::Week => "week",
+            ReportPeriod::Month => "month",
+            ReportPeriod::Year => "year",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ReportPeriod::Day => "Day",
+            ReportPeriod::Week => "Week",
+            ReportPeriod::Month => "Month",
+            ReportPeriod::Year => "Year",
+        }
+    }
+
+    pub fn from_slug(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "day" | "daily" | "days" => Some(ReportPeriod::Day),
+            "week" | "weekly" | "weeks" => Some(ReportPeriod::Week),
+            "month" | "monthly" | "months" => Some(ReportPeriod::Month),
+            "year" | "yearly" | "annual" | "annually" | "years" => Some(ReportPeriod::Year),
+            _ => None,
+        }
+    }
+
+    pub fn default_periods(self) -> usize {
+        match self {
+            ReportPeriod::Day => 14,
+            ReportPeriod::Week => 8,
+            ReportPeriod::Month => 6,
+            ReportPeriod::Year => 3,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HistoryPoint {
+    pub start: chrono::NaiveDate,
+    pub end: chrono::NaiveDate,
+    pub created: usize,
+    pub completed: usize,
+    pub reopened: usize,
+    pub trashed: usize,
+    pub restored: usize,
+    pub deleted: usize,
+    /// Open (created, not completed, not trashed) tasks at the end of the bucket.
+    pub open: usize,
+}
+
+#[derive(Clone, Copy, Default)]
+struct ReplayState {
+    exists: bool,
+    completed: bool,
+    trashed: bool,
+}
+
+impl ReplayState {
+    fn is_open(self) -> bool {
+        self.exists && !self.completed && !self.trashed
+    }
+}
+
+fn week_bounds_for(
+    today: chrono::NaiveDate,
+    week_start: chrono::Weekday,
+) -> (chrono::NaiveDate, chrono::NaiveDate) {
+    let current = today.weekday().num_days_from_monday() as i64;
+    let start_index = week_start.num_days_from_monday() as i64;
+    let offset = (current - start_index).rem_euclid(7);
+    let start = today - Duration::days(offset);
+    (start, start + Duration::days(6))
+}
+
+fn bucket_start(
+    period: ReportPeriod,
+    date: chrono::NaiveDate,
+    week_start: chrono::Weekday,
+) -> chrono::NaiveDate {
+    match period {
+        ReportPeriod::Day => date,
+        ReportPeriod::Week => week_bounds_for(date, week_start).0,
+        ReportPeriod::Month => {
+            chrono::NaiveDate::from_ymd_opt(date.year(), date.month(), 1).unwrap_or(date)
+        }
+        ReportPeriod::Year => chrono::NaiveDate::from_ymd_opt(date.year(), 1, 1).unwrap_or(date),
+    }
+}
+
+fn bucket_end(period: ReportPeriod, start: chrono::NaiveDate) -> chrono::NaiveDate {
+    match period {
+        ReportPeriod::Day => start,
+        ReportPeriod::Week => start + Duration::days(6),
+        ReportPeriod::Month => start
+            .checked_add_months(Months::new(1))
+            .map(|next| next - Duration::days(1))
+            .unwrap_or(start),
+        ReportPeriod::Year => chrono::NaiveDate::from_ymd_opt(start.year() + 1, 1, 1)
+            .map(|next| next - Duration::days(1))
+            .unwrap_or(start),
+    }
+}
+
+fn shift_bucket(
+    period: ReportPeriod,
+    start: chrono::NaiveDate,
+    steps_back: u32,
+) -> chrono::NaiveDate {
+    match period {
+        ReportPeriod::Day => start - Duration::days(steps_back as i64),
+        ReportPeriod::Week => start - Duration::days(steps_back as i64 * 7),
+        ReportPeriod::Month => start
+            .checked_sub_months(Months::new(steps_back))
+            .unwrap_or(start),
+        ReportPeriod::Year => {
+            chrono::NaiveDate::from_ymd_opt(start.year() - steps_back as i32, 1, 1).unwrap_or(start)
+        }
+    }
+}
+
+fn apply_event(
+    states: &mut std::collections::HashMap<crate::ids::TaskId, ReplayState>,
+    event: &LedgerEvent,
+) {
+    let state = states.entry(event.task.clone()).or_default();
+    match event.kind {
+        LedgerEventKind::Created => {
+            *state = ReplayState {
+                exists: true,
+                completed: false,
+                trashed: false,
+            };
+        }
+        LedgerEventKind::Completed => {
+            if state.exists {
+                state.completed = true;
+            }
+        }
+        LedgerEventKind::Reopened => {
+            if state.exists {
+                state.completed = false;
+            }
+        }
+        LedgerEventKind::Trashed => {
+            if state.exists {
+                state.trashed = true;
+            }
+        }
+        LedgerEventKind::Restored => {
+            if state.exists {
+                state.trashed = false;
+            }
+        }
+        LedgerEventKind::Deleted => {
+            state.exists = false;
+            state.completed = false;
+            state.trashed = false;
+        }
+    }
+}
+
+/// Bucket the ledger into history points ending with the period containing
+/// `at`. Works for both history and burndown (the latter uses `open`).
+pub fn history(
+    db: &Db,
+    ledger: &LedgerFile,
+    at: DateTime<Utc>,
+    period: ReportPeriod,
+    periods: usize,
+) -> Vec<HistoryPoint> {
+    let periods = periods.clamp(1, 520);
+    let today = local_date(at);
+    let week_start = db.settings.week_start();
+    let current_start = bucket_start(period, today, week_start);
+    let mut buckets: Vec<(chrono::NaiveDate, chrono::NaiveDate)> = (0..periods)
+        .map(|back| {
+            let start = shift_bucket(period, current_start, back as u32);
+            (start, bucket_end(period, start))
+        })
+        .collect();
+    buckets.reverse();
+
+    let mut events: Vec<&LedgerEvent> = ledger.events.iter().collect();
+    events.sort_by(|left, right| {
+        left.at
+            .cmp(&right.at)
+            .then(left.revision.cmp(&right.revision))
+    });
+    let mut states: std::collections::HashMap<crate::ids::TaskId, ReplayState> =
+        std::collections::HashMap::new();
+
+    let first_start = buckets.first().map(|(start, _)| *start).unwrap_or(today);
+    let last_end = buckets.last().map(|(_, end)| *end).unwrap_or(today);
+    let mut cursor = 0usize;
+    // Warm up state with events before the first bucket.
+    while cursor < events.len() && local_date(events[cursor].at) < first_start {
+        apply_event(&mut states, events[cursor]);
+        cursor += 1;
+    }
+
+    let mut points = Vec::with_capacity(buckets.len());
+    for (start, end) in buckets {
+        let mut point = HistoryPoint {
+            start,
+            end,
+            created: 0,
+            completed: 0,
+            reopened: 0,
+            trashed: 0,
+            restored: 0,
+            deleted: 0,
+            open: 0,
+        };
+        while cursor < events.len() {
+            let date = local_date(events[cursor].at);
+            if date > end {
+                break;
+            }
+            if date >= start {
+                match events[cursor].kind {
+                    LedgerEventKind::Created => point.created += 1,
+                    LedgerEventKind::Completed => point.completed += 1,
+                    LedgerEventKind::Reopened => point.reopened += 1,
+                    LedgerEventKind::Trashed => point.trashed += 1,
+                    LedgerEventKind::Restored => point.restored += 1,
+                    LedgerEventKind::Deleted => point.deleted += 1,
+                }
+            }
+            apply_event(&mut states, events[cursor]);
+            cursor += 1;
+        }
+        let _ = last_end;
+        point.open = states.values().filter(|state| state.is_open()).count();
+        points.push(point);
+    }
+    points
 }

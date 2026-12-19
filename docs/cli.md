@@ -266,6 +266,29 @@ the open tasks). `--filter` narrows the tasks first; `--json` returns
 `{"by", "days", "rows": [{"name", "open", "overdue", "due_today", "completed",
 "avg_urgency"}]}` and `--format csv` writes the same columns.
 
+### `history` and `burndown`
+
+```sh
+flowlist history [--by day|week|month|year] [--periods N] [--format text|table|csv|json]
+flowlist burndown [--by day|week|month|year] [--periods N] [--format text|table|csv|json]
+```
+
+Every mutation appends lifecycle events (`created`, `completed`, `reopened`,
+`trashed`, `restored`, `deleted`) to `<library>/ledger.json` in the same locked
+transaction as `data.json`; undo/redo append corrective events, so histories
+stay accurate. `--by` accepts `day`, `week`, `month`, `year` (or `daily`,
+`weekly`, `monthly`, `annual`). Buckets end with the current one and default
+to 14 days, 8 weeks, 6 months or 3 years when `--periods` is omitted (max 520).
+Weekly buckets follow `week_starts_on`; events are bucketed by local date.
+
+`history` counts each kind per bucket and prints the open total at the end;
+`burndown` prints just the open count with a bar. JSON shape is
+`{"by", "periods", "points": [{"start", "end", "created", "completed",
+"reopened", "trashed", "restored", "deleted", "open"}]}`. CSV uses the same
+fields. Libraries created before the ledger fall back to bootstrapping events
+from each task's existing created/completed/trashed timestamps until the next
+mutation saves the ledger.
+
 ### `next`, `ready` and `timesheet`
 
 ```sh

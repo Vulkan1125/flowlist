@@ -1,9 +1,12 @@
 # Reports — design proposal (for discussion)
 
-Status: **R1 delivered; R2–R4 proposed.** `flowlist summary` (project, folder,
-tag; open/overdue/due-today/completed-in-window/average urgency) and CSV output
-for `list`/`summary` are implemented. The event ledger, history/burndown,
-named report definitions, GUI Reports section and MCP report tools remain.
+Status: **R1 and R2 delivered; R3–R4 proposed.** `flowlist summary` (project,
+folder, tag; open/overdue/due-today/completed-in-window/average urgency), CSV
+output for `list`/`summary`, the transactional lifecycle ledger (`ledger.json`,
+including undo/redo corrective events and pre-ledger bootstrap),
+`flowlist history` and `flowlist burndown` are implemented. Raw events are
+currently retained; rollup compaction, named report definitions, the GUI
+Reports section and MCP report tools remain.
 
 ## What we already have
 

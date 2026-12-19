@@ -1050,12 +1050,15 @@ Follow-up from the Android ↔ Mac gap audit. Priorities for the next pass:
       project|folder|tag` with open/overdue/due-today/completed-in-window/
       average-urgency columns, `--filter`, `--days`, text/table/CSV/JSON;
       `list --format csv` with RFC 4180 quoting.
-- [ ] **Event ledger (R2, next).** Persist created/completed/reopened/trashed/
-      restored/due-changed events transactionally with undo/redo handling and
-      daily rollups (Flowlist / Reports task E5WYEWDJ depends on nothing;
-      history task ZB972QG5 depends on it).
-- [ ] **History and burndown reports (R2).** Daily/weekly/monthly/annual
-      buckets and text bar/sparkline charts plus JSON from the ledger.
+- [x] **Event ledger (R2).** `ledger.json` records created/completed/reopened/
+      trashed/restored/deleted events inside the same locked transaction as
+      `data.json`; undo/redo append corrective events, transaction replay
+      restores it, and pre-ledger libraries bootstrap from task timestamps.
+- [x] **History and burndown reports (R2).** `flowlist history` and
+      `flowlist burndown` with day/week/month/year buckets (`--periods`,
+      text/table/CSV/JSON, text bars) replaying the ledger.
+- [ ] **Ledger rollup compaction.** Keep recent raw events and merge older
+      periods into daily totals without breaking open-state replay.
 - [ ] **Named custom reports, GUI Reports section and MCP report tools (R3).**
       `ReportDef` persistence, `flowlist report add|list|run`, sidebar Reports,
       `list_reports`/`run_report`; see `docs/reports-plan.md`.
