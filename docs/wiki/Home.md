@@ -227,7 +227,7 @@ the full rule tree, project rules, date ranges and comments.
 
 ## Install
 
-1. Download **Flowlist-0.10.0.dmg** (or the zip) from the
+1. Download the latest **Flowlist** DMG (or the zip) from the
    [latest release](https://github.com/Vulkan1125/flowlist/releases/latest).
 2. Open the DMG and drag **Flowlist** to Applications, or unzip and move the app
    yourself.
@@ -244,11 +244,11 @@ let two machines write to it at the same time.
 
 ### Android
 
-The Android app pairs with the Mac over the local network. The **0.10.0**
-release does not attach an APK because the Android build toolchain was not
-available on the release machine; the last published phone build remains
-available on the releases page. See [Using the phone](Using-the-Phone) for
-pairing and the current limits.
+Download `Flowlist-Android-0.16.0.apk` from the latest release and open it on
+the phone. The signed APK installs and updates in place; the Android app keeps
+its own on-phone library and can optionally pair with Flowlist on a Mac over
+the local network. See [Using the phone](Using-the-Phone) for pairing and the
+current limits.
 
 ## Keyboard shortcuts
 

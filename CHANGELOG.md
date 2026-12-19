@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.16.0
+
+A Flowlist release with Taskwarrior-style CLI filters and automation, saved reports with flat interactive charts, a shape × colour app icon picker, per-date time zones, a compacted archive, and Android Nearby, vault and release packaging updates.
 
 ### App icon
 
@@ -101,6 +103,7 @@
 
 ### Android
 
+- **Android APK in GitHub releases.** Every GitHub release now attaches the signed sideloadable `Flowlist-Android-<version>.apk` alongside the macOS zip and DMG; Android's in-app update check can use that asset directly. `android/scripts/release.sh` also builds the matching Play AAB.
 - **Play Store listing kit.** Store listing copy and alt text, a 512 px
   full-square Original + Slate store icon, a 1024×500 feature graphic and
   seven 1080×1920 phone screenshots (Today light and dark, Nearby, Forecast,

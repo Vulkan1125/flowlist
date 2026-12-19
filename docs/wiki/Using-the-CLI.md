@@ -271,6 +271,53 @@ UDA fields. `+TAG`/`-TAG` accept tags and uppercase virtual tags: `TODAY`,
 `PROJECT`, `LATEST`, `PARENT`, `CHILD`, `HAS_DEPENDS`, `FULLSCREEN`.
 Quote filter values containing spaces (`title.contains:'launch copy'`).
 
+### Filter expressions
+
+`--filter` accepts a Taskwarrior-style expression and combines it with the
+listing. It is also accepted by `done`, `remove`, `edit`, `start`, `stop`,
+`annotate`, `denotate`, `append`, `prepend`, `next` and `ready`.
+
+```sh
+flowlist list --filter 'project:Home +TODAY -WAITING'
+flowlist list --filter 'priority.above:medium or +TAGGED'
+flowlist list --filter 'title.contains:launch and not +BLOCKED'
+flowlist list --filter 'due.before:tomorrow and (estimate.above:30m or urgency.above:10)'
+flowlist done --filter 'project:Work and title.contains:brief'
+flowlist edit --filter 'tag:writing' --priority high --tag urgent --remove-tag writing
+```
+
+- Terms combine with implicit `and`; `and`, `or`, `xor`, `not`, `!` and
+  parentheses are supported.
+- Bare words search the task text; `/pattern/` and `/pattern/i` are regular
+  expressions; quote values containing spaces (`title.contains:'launch copy'`).
+- `+TAG` / `-TAG` match tags (or virtual tags, uppercase below). A virtual tag
+  cannot be attached to a task.
+- Fields: `project`, `tag`/`tags`, `priority`, `status`, `title`/`description`,
+  `notes`, `annotation`, `due`, `defer`/`wait`, `planned`, `created`/`entry`,
+  `modified`/`changed`, `completed`, `dropped`, `estimate`, `flag`/`flagged`,
+  `repeat`/`recurring`, `fullscreen`, `started`/`active`, `annotated`,
+  `urgency`, `depends`, `blocked`, `blocking`, `ready`, and any defined UDA by
+  name or `uda.<name>`.
+- Modifiers: `.before`/`.under`/`.below`/`<`, `.after`/`.over`/`.above`/`>`,
+  `.by`/`.lte`/`<=`, `.gte`, `.lt`, `.gt`, `.is`/`.equals` (exact for text),
+  `.isnt`, `.contains`/`.has`, `.hasnt`, `.startswith`/`.left`,
+  `.endswith`/`.right`, `.word`, `.noword`, `.regex`, `.none`, `.any`.
+  Bare `field:value` is exact for most fields and substring for text fields.
+- `status` accepts `pending`/`open`, `completed`/`done`, `deleted`/`trashed`,
+  `available`, `blocked`, `deferred`/`waiting`, `active`/`started` and `any`.
+- Virtual tags mirror Taskwarrior: `TODAY`, `TOMORROW`, `YESTERDAY`,
+  `OVERDUE`, `DUE` (next seven days), `WEEK`, `MONTH`, `QUARTER`, `YEAR`,
+  `ACTIVE`, `ANNOTATED`, `TAGGED`, `READY`, `BLOCKED` (waiting on a
+  dependency), `BLOCKING`, `WAITING`, `PENDING`, `COMPLETED`, `DELETED`,
+  `RECURRING`, `FLAGGED`, `PRIORITY`, `PROJECT`, `LATEST`, `PARENT`, `CHILD`,
+  `HAS_DEPENDS`, `FULLSCREEN`.
+- `one-off`/`one_off` and `follow-theme`-style names are not special here;
+  unknown identifiers are usage errors. `--filter` with `--due`/`--tag` etc.
+  intersects the two conditions; `--search` still applies after the filter.
+- With `--filter`, completed rows appear only with `--include-completed` (or a
+  completed view such as `--completed`); bulk commands skip trashed, archived
+  and — unless `--include-completed` / `--undo` applies — completed tasks.
+
 ### `summary`
 
 ```sh
@@ -301,20 +348,46 @@ text bar. Defaults: 14 days, 8 weeks, 6 months or 3 years. `--json` returns
 ### `report`
 
 ```sh
-flowlist report add <NAME> [--kind summary|list|history|burndown] [--by ...] [--periods N] [--filter EXPR] [--group GROUP] [--sort SORT] [--columns LIST] [--show-completed] [--description TEXT]
+flowlist report add <NAME> [--kind summary|list|history|burndown]
+                    [--by project|folder|tag|day|week|month|year]
+                    [--periods N] [--filter EXPR] [--group GROUP] [--sort SORT]
+                    [--columns LIST] [--show-completed] [--description TEXT]
 flowlist report edit <REPORT> [same fields] [--hide-completed]
 flowlist report list
 flowlist report remove <REPORT>
 flowlist report run <REPORT> [--format text|table|tsv|csv|json] [--limit N]
 ```
 
-Save named read-only reports with the library so the CLI, GUI **REPORTS**
-section and MCP see the same definitions. Kinds are `summary` (group by
-project, folder or tag), `list` (filter, sort, grouping, columns and
-completed), `history` and `burndown` (day/week/month/year buckets). Reports are
-unique by name (ignoring case) and can be run by name or short id. Definitions
-travel in `data.json` and JSON exports; `report list --json` returns them as an
-array.
+Saved reports are read-only definitions stored with the library in `data.json`
+(so they travel with JSON export/import and backups), just like saved
+perspectives. The default kind is `summary` grouped by project. `--by` chooses
+the grouping for a summary (`project`, `folder`, `tag`) or the bucket period
+for history/burndown (`day`, `week`, `month`, `year`); `--periods` defaults by
+period (14 days, 8 weeks, 6 months, 3 years). `--group`, `--sort`, `--columns`
+and `--show-completed` configure list reports; `--filter` accepts the same
+filter expression as `list` and applies to summary and list reports. `edit` keeps fields it does not receive and
+changes kind while preserving compatible settings. Names are unique ignoring
+case and reports resolve by name, short id or id prefix. `add`/`edit`/`list`/
+`remove --json` emit the definition(s); `run --format json` emits the same
+stable shapes as `summary`/`history`/`burndown`, and for list reports adds
+`kind`, `name` and `columns` to `groups`/`count`. Running a saved report is
+also available in the GUI **REPORTS** section and over MCP with
+`list_reports` and `run_report`.
+
+### `next`, `ready` and `timesheet`
+
+```sh
+flowlist next [--filter EXPR] [--limit N] [--format ...] [--columns ...]
+flowlist ready [--filter EXPR] [--limit N] [--format ...]
+flowlist timesheet [--weeks N] [--json]
+```
+
+`next` lists open tasks by computed urgency, highest first (default page 25;
+`--limit 0` shows all). `ready` keeps only tasks available now (not deferred,
+blocked, closed or completed), ordering active tasks first and then urgency.
+Both accept `--json` and the table/report flags. `timesheet` shows the current
+week by default, or `--weeks N`: completed tasks by completion time and open
+tasks by their `start` time, with week boundaries following `week_starts_on`.
 
 ### `show`
 
@@ -325,11 +398,12 @@ flowlist info <ID>        # alias
 
 Prints everything about one task in one calm labelled sheet:
 
-- status and availability, including the blocker or defer reason
+- status and availability, including the blocker, dependency or defer reason
 - project path and heading, parent task, tags
-- priority and flag, estimate
+- priority and flag, urgency score, estimate
 - due, defer and planned dates with exact values
-- repeat rule and notification overrides
+- repeat rule, notification overrides and started time
+- dependencies and timestamped annotations, UDA values
 - notes, checklist progress, subtasks and attachments
 - created, modified, completed and trashed timestamps
 
@@ -367,9 +441,10 @@ Modified     2026-12-16 18:02
 | `--all` | Include empty optional lines as `—`. |
 | `--no-notes` | Leave out the notes body in the text view. |
 
-Optional lines are left out when empty. `show` and its `info` alias accept a
-full ULID, an unambiguous prefix or the short eight-character suffix. Completed
-and trashed tasks stay inspectable, and locked items stay hidden until
+Optional lines are left out when empty; `--all` includes them as `—` and
+`--no-notes` drops the notes body. `show` and its `info` alias accept a full
+ULID, an unambiguous prefix or the short eight-character suffix. Completed and
+trashed tasks stay inspectable, and locked items stay hidden until
 `flowlist unlock`.
 
 With `--json`, `show` returns the full task object plus `heading`,
@@ -410,11 +485,13 @@ flowlist edit <ID>... [--filter EXPR] [--title ...] [--notes ...] [--due ...] \
   [--attach <PATH>]... [--clear-attachments]
 ```
 
-With `--filter`, every matching open task changes in one undo step. Without
-it, `done`, `remove` and `edit` accept several ids. `--tag` adds tags,
-`--remove-tag`/`--untag` removes them, and `--depends`/`--remove-depends` add
-or remove dependency ids (cycles, self-dependencies and trashed targets are
-rejected).
+Without `--filter`, `done`, `remove` and `edit` accept several ids. With
+`--filter`, all matching open tasks change in one undo step (for `done`,
+`--undo` matches completed tasks; `--include-completed` includes them for
+`edit`). Notification and attachment options still apply to one task at a time.
+`edit --tag` creates missing tags, `--remove-tag`/`--untag` removes by path or
+name, and `--depends`/`--remove-depends` add or remove dependencies
+(comma-separated ids; `--depends none` clears them).
 
 `--step-mode one_off` converts child tasks into checklist steps in the same
 undo step; `parallel` and `sequential` switch back. `add` and both project
@@ -425,7 +502,6 @@ Use `none` to clear dates, estimates, repeat rules, projects or parents.
 `planned`, `latest_start` and `due`. Custom notifications accept a date or
 date/time; date-only values use the custom-notification default time. The same
 notification flags work on `edit` and `project edit`.
-
 Completing a repeating task increments the last number in its title, so
 `Week 3 review` spawns `Week 4 review`; `--series` on `remove` moves every
 occurrence of that chain to Trash instead of only the named one. Hourly and
@@ -433,45 +509,59 @@ minute rules need a time on the due or defer date: a date-only task is rejected
 with a message naming that date, such as **Add a time to the due date first**,
 instead of being given a guessed clock time.
 
-### Annotations, active work, dependencies and UDAs
+### Annotations, titles, duplicate and active work
 
 ```sh
-flowlist annotate <ID> <TEXT>...           # or --filter EXPR <TEXT>...
-flowlist denotate <ID> [TEXT] [--all]      # or --filter EXPR [TEXT] [--all]
-flowlist duplicate <ID>                    # alias dup
-flowlist append <ID> <TEXT>...             # or --filter EXPR <TEXT>...
-flowlist prepend <ID> <TEXT>...            # or --filter EXPR <TEXT>...
+flowlist annotate <ID> <TEXT>...              # or --filter EXPR <TEXT>...
+flowlist denotate <ID> [TEXT] [--all]         # or --filter EXPR [TEXT] [--all]
+flowlist duplicate <ID>
+flowlist append <ID> <TEXT>...                # or --filter EXPR <TEXT>...
+flowlist prepend <ID> <TEXT>...               # or --filter EXPR <TEXT>...
 flowlist start <ID>... [--filter EXPR]
 flowlist stop <ID>... [--filter EXPR]
-flowlist next [--filter EXPR] [--limit N] [--format ...] [--columns ...]
-flowlist ready [--filter EXPR] [--limit N] [--format ...]
-flowlist timesheet [--weeks N] [--json]
-flowlist uda define <NAME> --type string|numeric|uuid|date|duration \
-  [--label LABEL] [--values A,B,C] [--default VALUE]
-flowlist uda list
-flowlist uda remove <NAME> [--purge]
 ```
 
-- **Annotations** are timestamped notes; `show`/`--json` include them, search
-  and `annotation.contains:` look inside them, and `denotate` removes the exact
-  match or first substring (or all with `--all`).
-- **`duplicate`** clones a task with fresh ids, resetting completion, Trash and
-  active state. `append`/`prepend` adjust the title. `add --completed`
-  (alias `--log`) records an already-finished task; `flowlist log` remains the
-  change history.
-- **`start`/`stop`** maintain the active marker (`list --active`); `timesheet`
-  reports completed tasks and open active tasks by week.
-- **Dependencies**: a task is blocked while any `depends` target is open.
-  `show --json` includes `depends`, `blocking` and `blocked_by` (dependency).
-- **Urgency** is computed from due date, priority, flag, blocking, blocked,
-  waiting, active, age, tags, project, annotations and a `next` tag. Tune it
-  with `flowlist settings set urgency.due=12 urgency.priority_high=6 ...`.
-  `next` sorts by urgency; `ready` keeps available tasks, active first.
-- **UDAs** store validated extra fields on tasks (string with optional allowed
-  values, numeric, UUID, date, duration in minutes). Set with `add/edit --uda
-  key=value`, clear with `--remove-uda`, filter by name or `uda.name`, sort
-  with `--sort uda.name`, show with `--columns uda:name`. Removing a definition
-  leaves orphan values unless `--purge` is given.
+Annotations are timestamped notes appended to a task (`show` and JSON expose
+them as `annotations`; text search and `annotation.contains:` include them).
+`denotate` removes the exact match first, else the first substring match; `--all`
+clears every annotation. `duplicate` (alias `dup`) clones title, notes, dates,
+tags, project, checklist, attachments, dependencies, UDAs and annotations with
+fresh ids, resetting completion, Trash and active state. `append`/`prepend`
+join words to the title with a space; quote text starting with `-` or put `--`
+before it. `start` marks tasks active and stamps `started_at`; `stop` clears it.
+
+### Dependencies, urgency and UDAs
+
+```sh
+flowlist add 'Send brief' --depends <ID>,<ID>
+flowlist edit <ID> --depends <ID> --remove-depends <ID>
+flowlist settings set urgency.due=12 urgency.priority_high=6 urgency.blocked=-5
+flowlist uda define size --type string --values S,M,L --default M
+flowlist uda define points --type numeric --label StoryPoints
+flowlist uda list
+flowlist uda remove size [--purge]
+flowlist add 'Small task' --uda size=S --uda points=3
+flowlist edit <ID> --uda points=5 --remove-uda points
+```
+
+A task is blocked while any task in `depends` is open (not completed or
+trashed); `show --json` exposes `depends`, `blocking`, `blocked_by` (now
+including `kind: "dependency"`) and `urgency`. Cycles, self-dependencies,
+unknown ids and trashed dependencies are rejected in one undoable step.
+`next`/`ready` and `--sort urgency` use the urgency polynomial: due proximity
+and overdue, priority, flagged, blocking, blocked, waiting, active, age, tags,
+project, annotations and a `next` tag; weights live in settings under
+`urgency.*` (`priority_high`, `priority_medium`, `priority_low`, `due`,
+`flagged`, `blocking`, `blocked`, `waiting`, `active`, `age`, `age_max_days`,
+`tags`, `project`, `annotations`, `next`).
+
+UDAs support `string`, `numeric`, `uuid`, `date` and `duration` (stored as
+minutes). String UDAs may restrict values (`--values A,B,C`), and `--default`
+fills new tasks. Values are validated on write, shown by `show`/`--json` under
+`udas`, filterable by name or `uda.<name>` (`size:L`, `points.above:2`,
+`effort.by:1h`, `target.before:tomorrow`), sortable with `--sort uda.points`,
+and shown with `--columns task,uda:size`. Removing a definition leaves values
+as orphans unless `--purge` clears them.
 
 ### Trash
 
@@ -648,14 +738,20 @@ Reviewing a project advances its next review date by its review interval.
 
 ## Hooks
 
-Executable scripts in the library's `hooks/` folder (`on-launch*`, `on-exit*`,
-`on-add*`, `on-modify*`) run in filename order for the shared store. They get
-`api:2 command:<event> data:<library> version:<...>` as arguments and Task JSON
-on stdin (one line for `on-add`, old then modified task for `on-modify`).
-A hook may print a modified task JSON as its first line and feedback after it;
-a non-zero exit aborts the command with its message. Hooks cannot change task
-ids. Avoid calling `flowlist` commands from a hook because the library lock is
-held while hooks run.
+Executable scripts in `<library>/hooks/` extend the shared Store (CLI, GUI and
+MCP): `on-launch*`, `on-exit*`, `on-add*`, `on-modify*`. Files run in filename
+order, receiving `api:2 command:<event> data:<library> version:<...>` and
+Taskwarrior-style JSON on stdin: one task line for `on-add`, old then modified
+task lines for `on-modify`, nothing for `on-launch`/`on-exit`. A hook prints an
+optional modified task JSON on the first stdout line and optional feedback;
+a non-zero exit aborts the command with its feedback or stderr as the error.
+Hooks may not change task ids; `on-exit` is best-effort when a store closes.
+Do not call Flowlist commands from a hook while a library is open: the store
+lock is held.
+
+Put executable `on-add.01`, `on-modify.01`, … scripts in the library's
+`hooks/` folder (the same directory as `data.json`; under `FLOWLIST_HOME` when
+set).
 
 ## Settings
 
@@ -681,13 +777,14 @@ Supported keys are `default_review_days`, `show_completed_days`, `changed_days`,
 `default_defer_notification`, `default_planned_notification`,
 `default_latest_start_notification`, `default_due_notification`,
 `default_custom_notification_time`, `auto_archive_closed_projects`,
-`column_header_align`, `column_value_align` and `urgency.<term>` weights
+`column_header_align`, `column_value_align` and `urgency.<term>` keys
 (`due`, `priority_high`, `priority_medium`, `priority_low`, `flagged`,
 `blocking`, `blocked`, `waiting`, `active`, `age`, `age_max_days`, `tags`,
-`project`, `annotations`, `next`). Times use `HH:MM`; `none`
+`project`, `annotations`, `next`). `settings get --json` also includes `udas`.
+Times use `HH:MM`; `none`
 clears an optional time, tag, home tag or location. `home_tag` takes a tag path
-or id and makes that tag's location the centre Nearby measures from. Alignment
-keys take `left`, `center` (or `centre`) or `right`.
+or id and makes that tag's location the centre Nearby measures from. Alignment keys take `left`, `center`
+(or `centre`) or `right`.
 
 ## Locked folders and projects
 

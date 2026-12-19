@@ -36,6 +36,15 @@ Settings → Appearance.*
    `/Applications/Flowlist.app/Contents/MacOS/flowlist install-cli` once.
 5. Requires macOS 13 or later.
 
+### Android
+
+1. Download `Flowlist-Android-0.16.0.apk` from the
+   [latest release](https://github.com/Vulkan1125/flowlist/releases/latest).
+2. Open the APK on the phone and allow installs from that app when Android
+   asks. The APK is signed for sideloading and updates in place from About.
+3. The phone keeps its own local library and can optionally sync with a Mac
+   running Flowlist's mobile server. See the wiki's Using the phone page.
+
 ### Windows (beta)
 
 1. Download `Flowlist-0.15.0-windows-setup.exe` from the
