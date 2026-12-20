@@ -334,16 +334,27 @@ same columns. `list --format csv` emits the requested columns as RFC 4180 CSV.
 ### `history` and `burndown`
 
 ```sh
-flowlist history [--by day|week|month|year] [--periods N] [--format text|table|csv|json]
-flowlist burndown [--by day|week|month|year] [--periods N] [--format text|table|csv|json]
+flowlist history [--by day|week|month|year] [--periods N] [--format text|table|csv|json] [--ascii]
+flowlist burndown [--by day|week|month|year] [--periods N] [--format text|table|csv|json] [--ascii]
 ```
 
-`ledger.json` records task lifecycles in the same transaction as `data.json`
-(undo/redo add corrective events; older libraries bootstrap from task
-timestamps). `history` shows created, completed, reopened, trashed, restored,
-deleted and end-of-bucket open counts; `burndown` prints the open count with a
-text bar. Defaults: 14 days, 8 weeks, 6 months or 3 years. `--json` returns
-`points` with `start`, `end`, and those counts; `--format csv` writes the same.
+`ledger.json` records task lifecycles (`created`, `started`, `stopped`,
+`completed`, `reopened`, `trashed`, `restored`, `deleted`) in the same
+transaction as `data.json` (undo/redo add corrective events; older libraries
+bootstrap from task timestamps). Defaults: 14 days, 8 weeks, 6 months or 3
+years. With the default `text` format both reports draw real terminal charts
+sized to `COLUMNS` with a rounded y-axis, period labels and a legend:
+
+- `history` — grouped **Created / Completed** bars per period plus an open-task
+  sparkline and totals; `--format table` gives the full numeric table.
+- `burndown` — stacked **Pending / Started / Done** bars per period, current
+  counts, peak, net fix rate and estimated completion when progress is
+  converging; `--format table` gives the numeric table.
+- `--ascii` switches to ASCII bars and glyphs, and piped output omits colour
+  unless `--color always` is passed.
+
+`--json` returns `points` with `start`, `end`, and the event counts plus
+`open`; `--format csv` writes the same.
 
 ### `report`
 
@@ -355,7 +366,7 @@ flowlist report add <NAME> [--kind summary|list|history|burndown]
 flowlist report edit <REPORT> [same fields] [--hide-completed]
 flowlist report list
 flowlist report remove <REPORT>
-flowlist report run <REPORT> [--format text|table|tsv|csv|json] [--limit N]
+flowlist report run <REPORT> [--format text|table|tsv|csv|json] [--limit N] [--ascii]
 ```
 
 Saved reports are read-only definitions stored with the library in `data.json`

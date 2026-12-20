@@ -36,6 +36,7 @@ use flowlist_core::{export, search, stats, taskpaper};
 use crate::render;
 
 mod calendar;
+mod chart;
 
 #[derive(Parser, Debug, Clone)]
 #[command(
@@ -461,6 +462,9 @@ pub struct ReportRunArgs {
     /// Maximum rows for a list report.
     #[arg(long)]
     pub limit: Option<usize>,
+    /// Use ASCII glyphs in terminal charts.
+    #[arg(long)]
+    pub ascii: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -490,6 +494,9 @@ pub struct PeriodReportArgs {
     /// Output shape: text | table | csv | json.
     #[arg(long)]
     pub format: Option<String>,
+    /// Use ASCII glyphs in terminal charts.
+    #[arg(long)]
+    pub ascii: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -6460,6 +6467,7 @@ fn period_label(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn print_period_points(
     cli: &Cli,
     paint: &Paint,
@@ -6467,6 +6475,8 @@ fn print_period_points(
     periods: usize,
     burndown: bool,
     points: &[query::report::HistoryPoint],
+    burndown_points: Option<&[query::report::BurndownPoint]>,
+    ascii: bool,
     format: &str,
 ) -> Result<()> {
     if cli.json || format == "json" {
@@ -6533,7 +6543,37 @@ fn print_period_points(
                 }
             }
         }
-        "text" | "table" => {
+        "text" => {
+            if burndown {
+                if let Some(burndown_points) = burndown_points {
+                    print!(
+                        "{}",
+                        chart::burndown(paint, period, burndown_points, ascii, local_date(now()),)
+                    );
+                    return Ok(());
+                }
+            } else {
+                print!("{}", chart::history(paint, period, points, ascii));
+                return Ok(());
+            }
+            print_period_table(paint, period, points, true);
+        }
+        "table" => {
+            print_period_table(paint, period, points, burndown);
+        }
+        other => bail!("unknown format: {other} (text, table, csv or json)"),
+    }
+    Ok(())
+}
+
+fn print_period_table(
+    paint: &Paint,
+    period: query::report::ReportPeriod,
+    points: &[query::report::HistoryPoint],
+    burndown: bool,
+) {
+    {
+        {
             let labels: Vec<String> = points
                 .iter()
                 .map(|point| period_label(period, point.start, point.end))
@@ -6600,9 +6640,7 @@ fn print_period_points(
                 }
             }
         }
-        other => bail!("unknown format: {other} (text, table, csv or json)"),
     }
-    Ok(())
 }
 
 fn cmd_period_report(
@@ -6627,7 +6665,19 @@ fn cmd_period_report(
         .unwrap_or("text")
         .trim()
         .to_ascii_lowercase();
-    print_period_points(cli, paint, period, periods, burndown, &points, &format)
+    let burndown_points = (burndown && format == "text")
+        .then(|| query::report::burndown(store.db(), store.ledger(), at, period, periods));
+    print_period_points(
+        cli,
+        paint,
+        period,
+        periods,
+        burndown,
+        &points,
+        burndown_points.as_deref(),
+        args.ascii,
+        &format,
+    )
 }
 
 fn print_summary_rows(
@@ -7067,11 +7117,25 @@ fn cmd_report(cli: &Cli, args: ReportArgs, paint: &Paint) -> Result<()> {
                 }
                 ReportKind::History { by, periods } => {
                     let points = query::report::history(db, store.ledger(), at, *by, *periods);
-                    return print_period_points(cli, paint, *by, *periods, false, &points, &format);
+                    return print_period_points(
+                        cli, paint, *by, *periods, false, &points, None, args.ascii, &format,
+                    );
                 }
                 ReportKind::Burndown { by, periods } => {
                     let points = query::report::history(db, store.ledger(), at, *by, *periods);
-                    return print_period_points(cli, paint, *by, *periods, true, &points, &format);
+                    let burndown_points = (format == "text")
+                        .then(|| query::report::burndown(db, store.ledger(), at, *by, *periods));
+                    return print_period_points(
+                        cli,
+                        paint,
+                        *by,
+                        *periods,
+                        true,
+                        &points,
+                        burndown_points.as_deref(),
+                        args.ascii,
+                        &format,
+                    );
                 }
                 ReportKind::List {
                     group_by,

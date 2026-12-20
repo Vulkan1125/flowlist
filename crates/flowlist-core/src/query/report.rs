@@ -176,12 +176,36 @@ struct ReplayState {
     exists: bool,
     completed: bool,
     trashed: bool,
+    started: bool,
 }
 
 impl ReplayState {
     fn is_open(self) -> bool {
         self.exists && !self.completed && !self.trashed
     }
+
+    fn is_started(self) -> bool {
+        self.is_open() && self.started
+    }
+
+    fn is_done(self) -> bool {
+        self.exists && self.completed && !self.trashed
+    }
+}
+
+/// Status counts at the end of a burndown bucket.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BurndownPoint {
+    pub start: chrono::NaiveDate,
+    pub end: chrono::NaiveDate,
+    /// Open tasks not currently started.
+    pub pending: usize,
+    /// Open tasks marked active/started at the end of the bucket.
+    pub started: usize,
+    /// Tasks completed and not trashed/deleted at the end of the bucket.
+    pub done: usize,
+    /// Total open work (pending + started).
+    pub open: usize,
 }
 
 fn week_bounds_for(
@@ -252,32 +276,43 @@ fn apply_event(
                 exists: true,
                 completed: false,
                 trashed: false,
+                started: false,
             };
         }
         LedgerEventKind::Completed => {
             if state.exists {
                 state.completed = true;
+                state.started = false;
             }
         }
         LedgerEventKind::Reopened => {
             if state.exists {
                 state.completed = false;
+                state.started = false;
             }
         }
         LedgerEventKind::Trashed => {
             if state.exists {
                 state.trashed = true;
+                state.started = false;
             }
         }
         LedgerEventKind::Restored => {
             if state.exists {
                 state.trashed = false;
+                state.started = false;
             }
         }
         LedgerEventKind::Deleted => {
-            state.exists = false;
-            state.completed = false;
-            state.trashed = false;
+            *state = ReplayState::default();
+        }
+        LedgerEventKind::Started => {
+            if state.exists && !state.completed && !state.trashed {
+                state.started = true;
+            }
+        }
+        LedgerEventKind::Stopped => {
+            state.started = false;
         }
     }
 }
@@ -347,6 +382,7 @@ pub fn history(
                     LedgerEventKind::Trashed => point.trashed += 1,
                     LedgerEventKind::Restored => point.restored += 1,
                     LedgerEventKind::Deleted => point.deleted += 1,
+                    LedgerEventKind::Started | LedgerEventKind::Stopped => {}
                 }
             }
             apply_event(&mut states, events[cursor]);
@@ -355,6 +391,68 @@ pub fn history(
         let _ = last_end;
         point.open = states.values().filter(|state| state.is_open()).count();
         points.push(point);
+    }
+    points
+}
+
+/// Replay the ledger into end-of-bucket pending, active and completed counts
+/// for a Taskwarrior-style stacked burndown chart.
+pub fn burndown(
+    db: &Db,
+    ledger: &LedgerFile,
+    at: DateTime<Utc>,
+    period: ReportPeriod,
+    periods: usize,
+) -> Vec<BurndownPoint> {
+    let periods = periods.clamp(1, 520);
+    let today = local_date(at);
+    let week_start = db.settings.week_start();
+    let current_start = bucket_start(period, today, week_start);
+    let mut buckets: Vec<(chrono::NaiveDate, chrono::NaiveDate)> = (0..periods)
+        .map(|back| {
+            let start = shift_bucket(period, current_start, back as u32);
+            (start, bucket_end(period, start))
+        })
+        .collect();
+    buckets.reverse();
+
+    let mut events: Vec<&LedgerEvent> = ledger.events.iter().collect();
+    events.sort_by(|left, right| {
+        left.at
+            .cmp(&right.at)
+            .then(left.revision.cmp(&right.revision))
+    });
+    let mut states: std::collections::HashMap<crate::ids::TaskId, ReplayState> =
+        std::collections::HashMap::new();
+    let first_start = buckets.first().map(|(start, _)| *start).unwrap_or(today);
+    let mut cursor = 0usize;
+    while cursor < events.len() && local_date(events[cursor].at) < first_start {
+        apply_event(&mut states, events[cursor]);
+        cursor += 1;
+    }
+    let mut points = Vec::with_capacity(buckets.len());
+    for (start, end) in buckets {
+        while cursor < events.len() {
+            if local_date(events[cursor].at) > end {
+                break;
+            }
+            apply_event(&mut states, events[cursor]);
+            cursor += 1;
+        }
+        let started = states.values().filter(|state| state.is_started()).count();
+        let pending = states
+            .values()
+            .filter(|state| state.is_open() && !state.is_started())
+            .count();
+        let done = states.values().filter(|state| state.is_done()).count();
+        points.push(BurndownPoint {
+            start,
+            end,
+            pending,
+            started,
+            done,
+            open: pending + started,
+        });
     }
     points
 }

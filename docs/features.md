@@ -181,8 +181,10 @@ working domain and GUI. This page tracks what is implemented and verified.
       transaction as `data.json`, including undo/redo corrective events and
       bootstrap for pre-ledger libraries
 - [x] `history` and `burndown` reports (`--by day|week|month|year`,
-      `--periods`, table/text/CSV/JSON, text bars), counting created,
-      completed, reopened, trashed, restored, deleted and open tasks
+      `--periods`, table/CSV/JSON, `--ascii`) with real width-aware terminal
+      charts: grouped Created/Completed bars plus open sparkline, and stacked
+      Pending/Started/Done burndown with peak, net fix rate and estimated
+      completion; started/stopped ledger events
 - [x] Named saved reports (`flowlist report add|edit|list|remove|run`) stored
       with the library, GUI **REPORTS** sidebar section (off by default, enabled
       with **Settings → Sidebar → Enable reports**) with built-in and saved

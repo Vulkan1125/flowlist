@@ -272,8 +272,16 @@ fn ledger_history_and_burndown_track_lifecycle_and_undo() {
         &["burndown", "--by", "day", "--periods", "1", "--json"],
     );
     assert_eq!(burndown["points"][0]["open"], 2);
-    let text = stdout(&ok(&root, &["burndown", "--by", "day", "--periods", "1"]));
-    assert!(text.contains("OPEN") && text.contains("BURNDOWN"), "{text}");
+    let text = stdout(&ok(
+        &root,
+        &["burndown", "--by", "day", "--periods", "1", "--ascii"],
+    ));
+    assert!(text.contains("Daily Burndown"), "{text}");
+    assert!(
+        text.contains("Pending 2") && text.contains("Done 1"),
+        "{text}"
+    );
+    assert!(text.contains("Peak open 2"), "{text}");
     let csv = stdout(&ok(
         &root,
         &[
@@ -584,5 +592,99 @@ fn saved_reports_crud_run_and_survive_export() {
         reimported.as_array().unwrap().len(),
         3,
         "reports should round-trip through JSON export/import"
+    );
+}
+
+#[test]
+fn cli_charts_have_axes_legends_and_started_segments() {
+    let (_dir, root) = library();
+    let active = add_id(&root, &["Active item"]);
+    let done = add_id(&root, &["Done item"]);
+    ok(&root, &["start", &active, "-q"]);
+    ok(&root, &["stop", &active, "-q"]);
+    ok(&root, &["start", &active, "-q"]);
+    ok(&root, &["done", &done, "-q"]);
+
+    let ledger: Value =
+        serde_json::from_slice(&std::fs::read(root.join("ledger.json")).unwrap()).unwrap();
+    let kinds: Vec<&str> = ledger["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|event| event["kind"].as_str().unwrap())
+        .collect();
+    assert!(kinds.contains(&"started"), "{kinds:?}");
+    assert!(kinds.contains(&"stopped"), "{kinds:?}");
+
+    let burndown = stdout(&ok(
+        &root,
+        &["burndown", "--by", "day", "--periods", "1", "--ascii"],
+    ));
+    assert!(burndown.contains("Daily Burndown"), "{burndown}");
+    assert!(burndown.contains("Pending 0"), "{burndown}");
+    assert!(burndown.contains("Started 1"), "{burndown}");
+    assert!(burndown.contains("Done 1"), "{burndown}");
+    assert!(
+        burndown.contains("++ Started 1") && burndown.contains("## Done 1"),
+        "ascii legend carries series glyphs: {burndown}"
+    );
+    assert!(burndown.contains("Peak open 1"), "{burndown}");
+    assert!(
+        burndown
+            .lines()
+            .all(|line| line.chars().count() <= 120 && !line.contains('█')),
+        "{burndown}"
+    );
+
+    let history = stdout(&ok(
+        &root,
+        &["history", "--by", "week", "--periods", "2", "--ascii"],
+    ));
+    assert!(history.contains("History · weekly"), "{history}");
+    assert!(history.contains("Created 2 · Completed 1"), "{history}");
+    assert!(
+        history.contains("C Created 2") && history.contains("D Completed 1"),
+        "{history}"
+    );
+    assert!(history.contains("Open "), "{history}");
+    assert!(
+        history
+            .lines()
+            .all(|line| line.chars().count() <= 120 && !line.contains('█')),
+        "{history}"
+    );
+
+    // Colour is applied when requested even when stdout is a pipe.
+    let colored = Command::new(env!("CARGO_BIN_EXE_flowlist"))
+        .arg("--data-dir")
+        .arg(&root)
+        .arg("--color")
+        .arg("always")
+        .args(["burndown", "--by", "day", "--periods", "1"])
+        .output()
+        .unwrap();
+    let colored = String::from_utf8_lossy(&colored.stdout);
+    assert!(
+        colored.contains("\x1b[33m"),
+        "started is yellow: {colored:?}"
+    );
+    assert!(colored.contains("\x1b[32m"), "done is green: {colored:?}");
+
+    // The numeric table remains available for scripts and narrow terminals.
+    let table = stdout(&ok(
+        &root,
+        &[
+            "burndown",
+            "--by",
+            "day",
+            "--periods",
+            "1",
+            "--format",
+            "table",
+        ],
+    ));
+    assert!(
+        table.contains("PERIOD") && table.contains("BURNDOWN"),
+        "{table}"
     );
 }

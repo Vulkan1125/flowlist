@@ -269,25 +269,37 @@ the open tasks). `--filter` narrows the tasks first; `--json` returns
 ### `history` and `burndown`
 
 ```sh
-flowlist history [--by day|week|month|year] [--periods N] [--format text|table|csv|json]
-flowlist burndown [--by day|week|month|year] [--periods N] [--format text|table|csv|json]
+flowlist history [--by day|week|month|year] [--periods N] [--format text|table|csv|json] [--ascii]
+flowlist burndown [--by day|week|month|year] [--periods N] [--format text|table|csv|json] [--ascii]
 ```
 
-Every mutation appends lifecycle events (`created`, `completed`, `reopened`,
-`trashed`, `restored`, `deleted`) to `<library>/ledger.json` in the same locked
-transaction as `data.json`; undo/redo append corrective events, so histories
-stay accurate. `--by` accepts `day`, `week`, `month`, `year` (or `daily`,
-`weekly`, `monthly`, `annual`). Buckets end with the current one and default
-to 14 days, 8 weeks, 6 months or 3 years when `--periods` is omitted (max 520).
-Weekly buckets follow `week_starts_on`; events are bucketed by local date.
+Every mutation appends lifecycle events (`created`, `started`, `stopped`,
+`completed`, `reopened`, `trashed`, `restored`, `deleted`) to
+`<library>/ledger.json` in the same locked transaction as `data.json`;
+undo/redo append corrective events, so histories stay accurate. `--by` accepts
+`day`, `week`, `month`, `year` (or `daily`, `weekly`, `monthly`, `annual`).
+Buckets end with the current one and default to 14 days, 8 weeks, 6 months or
+3 years when `--periods` is omitted (max 520). Weekly buckets follow
+`week_starts_on`; events are bucketed by local date.
 
-`history` counts each kind per bucket and prints the open total at the end;
-`burndown` prints just the open count with a bar. JSON shape is
-`{"by", "periods", "points": [{"start", "end", "created", "completed",
-"reopened", "trashed", "restored", "deleted", "open"}]}`. CSV uses the same
-fields. Libraries created before the ledger fall back to bootstrapping events
-from each task's existing created/completed/trashed timestamps until the next
-mutation saves the ledger.
+With the default `text` format the reports are terminal charts, sized to
+`COLUMNS` with a rounded y-axis, period labels and a legend:
+
+- `history` draws grouped **Created** / **Completed** bars per period plus an
+  open-task sparkline, and prints totals (`Created`, `Completed`, `Reopened`,
+  `Open now`). `--format table` prints the full numeric breakdown instead.
+- `burndown` draws stacked **Pending / Started / Done** bars for each period
+  (red, yellow and green), the current counts, peak open work, the net fix
+  rate and an estimated completion date when open work has fallen since the
+  peak. `--format table` prints the numeric breakdown.
+- `--ascii` (or a non-UTF-8 locale) switches to ASCII bars and glyphs; piped
+  output stays free of ANSI colour unless `--color always` is passed.
+
+JSON shape is `{"by", "periods", "points": [{"start", "end", "created",
+"completed", "reopened", "trashed", "restored", "deleted", "open"}]}`. CSV
+uses the same fields. Libraries created before the ledger fall back to
+bootstrapping events from each task's existing created/completed/trashed/
+started timestamps until the next mutation saves the ledger.
 
 ### `report`
 
@@ -299,7 +311,7 @@ flowlist report add <NAME> [--kind summary|list|history|burndown]
 flowlist report edit <REPORT> [same fields] [--hide-completed]
 flowlist report list
 flowlist report remove <REPORT>
-flowlist report run <REPORT> [--format text|table|tsv|csv|json] [--limit N]
+flowlist report run <REPORT> [--format text|table|tsv|csv|json] [--limit N] [--ascii]
 ```
 
 Saved reports are read-only definitions stored with the library in `data.json`
@@ -314,9 +326,10 @@ changes kind while preserving compatible settings. Names are unique ignoring
 case and reports resolve by name, short id or id prefix. `add`/`edit`/`list`/
 `remove --json` emit the definition(s); `run --format json` emits the same
 stable shapes as `summary`/`history`/`burndown`, and for list reports adds
-`kind`, `name` and `columns` to `groups`/`count`. Running a saved report is
-also available in the GUI **REPORTS** section and over MCP with
-`list_reports` and `run_report`.
+`kind`, `name` and `columns` to `groups`/`count`. Saved history and burndown
+reports use the same terminal charts as the top-level commands; `--ascii`
+switches their glyphs. Running a saved report is also available in the GUI
+**REPORTS** section and over MCP with `list_reports` and `run_report`.
 
 ### `next`, `ready` and `timesheet`
 

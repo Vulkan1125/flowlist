@@ -26,6 +26,8 @@ pub enum LedgerEventKind {
     Trashed,
     Restored,
     Deleted,
+    Started,
+    Stopped,
 }
 
 impl LedgerEventKind {
@@ -37,6 +39,8 @@ impl LedgerEventKind {
             LedgerEventKind::Trashed => "trashed",
             LedgerEventKind::Restored => "restored",
             LedgerEventKind::Deleted => "deleted",
+            LedgerEventKind::Started => "started",
+            LedgerEventKind::Stopped => "stopped",
         }
     }
 }
@@ -113,6 +117,17 @@ fn bootstrap_events(db: &Db) -> Vec<LedgerEvent> {
                 task: task.id.clone(),
             });
         }
+        if !task.completed
+            && !task.is_trashed()
+            && let Some(started_at) = task.started_at
+        {
+            events.push(LedgerEvent {
+                at: started_at.max(created),
+                revision: 0,
+                kind: LedgerEventKind::Started,
+                task: task.id.clone(),
+            });
+        }
     }
     events.sort_by_key(|event| event.at);
     events
@@ -151,6 +166,9 @@ pub fn diff_events(
                 if task.is_trashed() {
                     push(&mut events, LedgerEventKind::Trashed, id, at.max(created));
                 }
+                if !task.completed && !task.is_trashed() && task.started_at.is_some() {
+                    push(&mut events, LedgerEventKind::Started, id, at.max(created));
+                }
             }
             Some(old) => {
                 // Lifecycle transitions are recorded at the moment they were
@@ -168,6 +186,17 @@ pub fn diff_events(
                         push(&mut events, LedgerEventKind::Restored, id, at);
                     }
                     _ => {}
+                }
+                if old.completed == task.completed && old.is_trashed() == task.is_trashed() {
+                    match (old.started_at.is_some(), task.started_at.is_some()) {
+                        (false, true) if !task.completed && !task.is_trashed() => {
+                            push(&mut events, LedgerEventKind::Started, id, at);
+                        }
+                        (true, false) if !task.completed && !task.is_trashed() => {
+                            push(&mut events, LedgerEventKind::Stopped, id, at);
+                        }
+                        _ => {}
+                    }
                 }
             }
         }

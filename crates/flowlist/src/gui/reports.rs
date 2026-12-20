@@ -1323,6 +1323,8 @@ impl FlowlistApp {
                     LedgerEventKind::Reopened => theme.warning,
                     LedgerEventKind::Trashed | LedgerEventKind::Deleted => theme.danger,
                     LedgerEventKind::Restored => accent_shift(theme, 0.12),
+                    LedgerEventKind::Started => theme.accent,
+                    LedgerEventKind::Stopped => theme.text_dim,
                 };
                 let when = event
                     .at

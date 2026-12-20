@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### CLI
+
+- **Real terminal charts for history and burndown.** History text mode now
+  draws grouped Created/Completed bars with a rounded y-axis, period labels,
+  legend and open-task sparkline. Burndown draws stacked Pending/Started/Done
+  bars with peak open work, net fix rate and estimated completion when open
+  work is converging, backed by new `started`/`stopped` ledger events. Both
+  charts adapt to `COLUMNS`, support `--ascii` and keep `--format table`, CSV
+  and JSON for scripts.
+
 ## 0.16.0
 
 A Flowlist release with Taskwarrior-style CLI filters and automation, saved reports with flat interactive charts, a shape × colour app icon picker, per-date time zones, a compacted archive, and Android Nearby, vault and release packaging updates.
