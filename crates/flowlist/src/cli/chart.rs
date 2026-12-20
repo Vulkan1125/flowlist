@@ -1,10 +1,10 @@
 //! Terminal charts for the history and burndown reports.
 //!
 //! Both charts use the same small plotting grid: a rounded integer y-axis,
-//! one row per scaled count, a two-character-wide bar, real period labels and
-//! a legend/footer. Colour is optional; when colour is off (or ASCII is
-//! requested) each series still has its own glyph pattern, so a piped report
-//! stays readable.
+//! one row per scaled count, real period labels, a legend and generous
+//! whitespace. Colour is optional; when colour is off (or ASCII is requested)
+//! each series still has its own glyph pattern, so a piped report stays
+//! readable.
 
 use chrono::{Datelike, Duration, NaiveDate};
 use flowlist_core::query::report::{BurndownPoint, HistoryPoint, ReportPeriod};
@@ -63,10 +63,28 @@ fn nice_axis_max(max: usize) -> usize {
     ((max + step - 1) / step) * step
 }
 
-fn plot_height() -> usize {
-    terminal_size::terminal_size()
-        .map(|(_, height)| (height.0 as usize).saturating_sub(10).clamp(6, 16))
-        .unwrap_or(12)
+/// Keep the plot proportionate to its width and leave room for the header,
+/// labels and footer inside the terminal.
+fn plot_height(bars: usize) -> usize {
+    let desired = match bars {
+        0..=4 => 6,
+        5..=10 => 8,
+        11..=16 => 10,
+        _ => 12,
+    };
+    let available = terminal_size::terminal_size()
+        .map(|(_, height)| (height.0 as usize).saturating_sub(12))
+        .unwrap_or(24);
+    desired.min(available.max(5)).max(5)
+}
+
+/// Column pitch for the bars: wider when there are only a few periods so the
+/// chart uses its available width instead of hugging the y-axis.
+fn slot_width(available: usize, bars: usize) -> usize {
+    if bars == 0 {
+        return 3;
+    }
+    (available / bars).clamp(3, 7)
 }
 
 fn scaled_rows(value: usize, top: usize, height: usize) -> usize {
@@ -125,23 +143,19 @@ fn axis_label_lines(
     points: &[impl PeriodPoint],
     axis_width: usize,
     grid_width: usize,
+    slot: usize,
 ) -> Vec<String> {
-    let margin = " ".repeat(axis_width + 3);
+    let margin = " ".repeat(2 + axis_width + 3);
     let mut minor = vec![' '; grid_width];
     let mut major = vec![' '; grid_width];
-    let mut major_collision = false;
     let mut previous = None;
     for (index, point) in points.iter().enumerate() {
-        let column = index * 3;
-        let label = minor_label(period, point.start());
-        write_label(&mut minor, column, &label);
+        let column = index * slot;
+        write_label(&mut minor, column, &minor_label(period, point.start()));
         if let Some(label) = major_label(period, point.start(), previous) {
             let end = column + label.chars().count();
-            if end <= grid_width && (column..end).all(|cell| major[cell] == ' ') && !major_collision
-            {
+            if end <= grid_width && (column..end).all(|cell| major[cell] == ' ') {
                 write_label(&mut major, column, &label);
-            } else {
-                major_collision = true;
             }
         }
         previous = Some(point.start());
@@ -169,7 +183,7 @@ fn y_axis_row(
 ) -> String {
     let label = label.unwrap_or_default();
     format!(
-        "{} {} {}",
+        "  {} {} {}",
         paint.dim(&format!("{:>axis_width$}", label)),
         paint.dim(border),
         content
@@ -184,21 +198,21 @@ fn baseline_row(
     width: usize,
 ) -> String {
     format!(
-        "{} {} {}",
+        "  {} {} {}",
         paint.dim(&format!("{:>axis_width$}", "0")),
         paint.dim(corner),
         paint.dim(&horizontal.repeat(width))
     )
 }
 
-fn join_cells(cells: &[String]) -> String {
+fn join_cells(cells: &[String], gap: &str) -> String {
     let Some(last) = cells.iter().rposition(|cell| !cell.is_empty()) else {
         return String::new();
     };
     let mut line = String::new();
     for (index, cell) in cells.iter().take(last + 1).enumerate() {
         if index > 0 {
-            line.push(' ');
+            line.push_str(gap);
         }
         line.push_str(cell);
     }
@@ -242,6 +256,29 @@ fn visible_slice<T>(points: &[T], max: usize) -> (&[T], bool) {
     }
 }
 
+struct Geometry {
+    axis_width: usize,
+    bars: usize,
+    slot: usize,
+    gap: String,
+    grid_width: usize,
+    height: usize,
+}
+
+fn geometry(axis_top: usize, count: usize) -> Geometry {
+    let axis_width = axis_top.to_string().len().max(1);
+    let available = table_width().saturating_sub(2 + axis_width + 3);
+    let slot = slot_width(available, count.max(1));
+    Geometry {
+        axis_width,
+        bars: count.max(1),
+        slot,
+        gap: " ".repeat(slot.saturating_sub(2)),
+        grid_width: (count.max(1) - 1) * slot + 2,
+        height: plot_height(count.max(1)),
+    }
+}
+
 /// A grouped vertical chart of created and completed tasks per period.
 pub fn history(
     paint: &Paint,
@@ -263,12 +300,10 @@ pub fn history(
         .unwrap_or(0);
     let axis_top = nice_axis_max(max_value);
     let axis_width = axis_top.to_string().len().max(1);
-    let width = table_width();
-    let max_bars = ((width.saturating_sub(axis_width + 4)) / 3).max(1);
+    let available = table_width().saturating_sub(2 + axis_width + 3);
+    let max_bars = (available / 3).max(1);
     let (visible, truncated) = visible_slice(points, max_bars);
-    let bars = visible.len().max(1);
-    let grid_width = bars * 3 - 1;
-    let height = plot_height();
+    let g = geometry(axis_top, visible.len());
 
     let created_total: usize = points.iter().map(|point| point.created).sum();
     let completed_total: usize = points.iter().map(|point| point.completed).sum();
@@ -291,14 +326,13 @@ pub fn history(
     } else {
         completed_glyph.to_string()
     };
-
     let created_rows: Vec<usize> = visible
         .iter()
-        .map(|point| scaled_rows(point.created, axis_top, height))
+        .map(|point| scaled_rows(point.created, axis_top, g.height))
         .collect();
     let completed_rows: Vec<usize> = visible
         .iter()
-        .map(|point| scaled_rows(point.completed, axis_top, height))
+        .map(|point| scaled_rows(point.completed, axis_top, g.height))
         .collect();
 
     let mut out = String::new();
@@ -313,7 +347,7 @@ pub fn history(
         ))
     ));
     out.push_str(&format!(
-        "Created {} · Completed {} · Reopened {} · Open now {}{}\n",
+        "Created {} · Completed {} · Reopened {} · Open now {}{}\n\n",
         created_total,
         completed_total,
         reopened_total,
@@ -329,14 +363,10 @@ pub fn history(
         }
     ));
 
-    let top_label = Some(axis_top.to_string());
-    let mid_label = Some((axis_top / 2).to_string());
-    for row in 0..height {
-        let level = height - row;
-        // join_cells inserts one gap between entries; group the two series
-        // per bucket by building each bucket pair first.
-        let mut buckets = Vec::with_capacity(bars);
-        for index in 0..bars {
+    for row in 0..g.height {
+        let level = g.height - row;
+        let mut buckets = Vec::with_capacity(g.bars);
+        for index in 0..g.bars {
             let c = if level <= created_rows[index] {
                 created_cell.clone()
             } else {
@@ -350,37 +380,42 @@ pub fn history(
             buckets.push(format!("{c}{d}"));
         }
         let label = if row == 0 {
-            top_label.clone()
-        } else if row == height / 2 {
-            mid_label.clone()
+            Some(axis_top.to_string())
+        } else if row == g.height / 2 {
+            Some((axis_top / 2).to_string())
         } else {
             None
         };
         out.push_str(&y_axis_row(
             paint,
-            axis_width,
+            g.axis_width,
             label,
             border,
-            &join_cells(&buckets),
+            &join_cells(&buckets, &g.gap),
         ));
         out.push('\n');
     }
     out.push_str(&baseline_row(
-        paint, axis_width, corner, horizontal, grid_width,
+        paint,
+        g.axis_width,
+        corner,
+        horizontal,
+        g.grid_width,
     ));
     out.push('\n');
-    for line in axis_label_lines(paint, period, visible, axis_width, grid_width) {
+    for line in axis_label_lines(paint, period, visible, g.axis_width, g.grid_width, g.slot) {
         out.push_str(&line);
         out.push('\n');
     }
+    out.push('\n');
     out.push_str(&format!(
-        "{} Created {}   {} Completed {}\n",
-        created_cell, created_total, completed_cell, completed_total
+        "  {} Created   {} Completed\n",
+        created_cell, completed_cell
     ));
     let opens: Vec<usize> = visible.iter().map(|point| point.open).collect();
     let open_peak = points.iter().map(|point| point.open).max().unwrap_or(0);
     out.push_str(&format!(
-        "Open {}  now {} · peak {}\n",
+        "  Open trend  {}  now {} · peak {}\n\n",
         sparkline(&opens, ascii, paint),
         open_now,
         open_peak
@@ -425,12 +460,10 @@ pub fn burndown(
         .unwrap_or(0);
     let axis_top = nice_axis_max(max_value);
     let axis_width = axis_top.to_string().len().max(1);
-    let width = table_width();
-    let max_bars = ((width.saturating_sub(axis_width + 4)) / 3).max(1);
+    let available = table_width().saturating_sub(2 + axis_width + 3);
+    let max_bars = (available / 3).max(1);
     let (visible, truncated) = visible_slice(points, max_bars);
-    let bars = visible.len().max(1);
-    let grid_width = bars * 3 - 1;
-    let height = plot_height();
+    let g = geometry(axis_top, visible.len());
 
     let (pending_glyph, started_glyph, done_glyph) = if ascii {
         ("..", "++", "##")
@@ -470,7 +503,7 @@ pub fn burndown(
     let current_open = current.open;
     let peak = points.iter().map(|point| point.open).max().unwrap_or(0);
     out.push_str(&format!(
-        "Open {} · Pending {} · Started {} · Done {}{}\n",
+        "Open {} · Pending {} · Started {} · Done {}{}\n\n",
         current_open,
         current.pending,
         current.started,
@@ -486,17 +519,21 @@ pub fn burndown(
         }
     ));
 
-    let mut scaled = Vec::with_capacity(bars);
+    let mut scaled = Vec::with_capacity(g.bars);
     for point in visible {
-        let p_end = scaled_rows(point.pending, axis_top, height);
-        let s_end = scaled_rows(point.pending + point.started, axis_top, height).max(p_end);
-        let d_end =
-            scaled_rows(point.pending + point.started + point.done, axis_top, height).max(s_end);
+        let p_end = scaled_rows(point.pending, axis_top, g.height);
+        let s_end = scaled_rows(point.pending + point.started, axis_top, g.height).max(p_end);
+        let d_end = scaled_rows(
+            point.pending + point.started + point.done,
+            axis_top,
+            g.height,
+        )
+        .max(s_end);
         scaled.push((p_end, s_end, d_end));
     }
-    for row in 0..height {
-        let level = height - row;
-        let mut buckets = Vec::with_capacity(bars);
+    for row in 0..g.height {
+        let level = g.height - row;
+        let mut buckets = Vec::with_capacity(g.bars);
         for (p_end, s_end, d_end) in &scaled {
             let cell = if level <= *p_end {
                 pending_cell.clone()
@@ -511,31 +548,36 @@ pub fn burndown(
         }
         let label = if row == 0 {
             Some(axis_top.to_string())
-        } else if row == height / 2 {
+        } else if row == g.height / 2 {
             Some((axis_top / 2).to_string())
         } else {
             None
         };
         out.push_str(&y_axis_row(
             paint,
-            axis_width,
+            g.axis_width,
             label,
             border,
-            &join_cells(&buckets),
+            &join_cells(&buckets, &g.gap),
         ));
         out.push('\n');
     }
     out.push_str(&baseline_row(
-        paint, axis_width, corner, horizontal, grid_width,
+        paint,
+        g.axis_width,
+        corner,
+        horizontal,
+        g.grid_width,
     ));
     out.push('\n');
-    for line in axis_label_lines(paint, period, visible, axis_width, grid_width) {
+    for line in axis_label_lines(paint, period, visible, g.axis_width, g.grid_width, g.slot) {
         out.push_str(&line);
         out.push('\n');
     }
+    out.push('\n');
     out.push_str(&format!(
-        "{} Pending {}   {} Started {}   {} Done {}\n",
-        pending_cell, current.pending, started_cell, current.started, done_cell, current.done
+        "  {} Pending   {} Started   {} Done\n",
+        pending_cell, started_cell, done_cell
     ));
 
     // Same convergence idea as Taskwarrior's burndown: only project a finish
@@ -562,6 +604,7 @@ pub fn burndown(
     } else {
         "Net fix rate — · Estimated completion: no convergence yet".to_string()
     };
-    out.push_str(&format!("Peak open {} · {}\n", peak, projected));
+    out.push_str(&format!("  Peak open {}\n", peak));
+    out.push_str(&format!("  {}\n\n", projected));
     out
 }

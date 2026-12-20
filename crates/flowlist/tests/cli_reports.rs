@@ -625,7 +625,7 @@ fn cli_charts_have_axes_legends_and_started_segments() {
     assert!(burndown.contains("Started 1"), "{burndown}");
     assert!(burndown.contains("Done 1"), "{burndown}");
     assert!(
-        burndown.contains("++ Started 1") && burndown.contains("## Done 1"),
+        burndown.contains("++ Started") && burndown.contains("## Done"),
         "ascii legend carries series glyphs: {burndown}"
     );
     assert!(burndown.contains("Peak open 1"), "{burndown}");
@@ -643,7 +643,7 @@ fn cli_charts_have_axes_legends_and_started_segments() {
     assert!(history.contains("History · weekly"), "{history}");
     assert!(history.contains("Created 2 · Completed 1"), "{history}");
     assert!(
-        history.contains("C Created 2") && history.contains("D Completed 1"),
+        history.contains("C Created") && history.contains("D Completed"),
         "{history}"
     );
     assert!(history.contains("Open "), "{history}");
