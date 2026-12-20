@@ -82,7 +82,8 @@ library-wide.
 
 Settings → Workflow → Focus controls what happens to the sidebar rows outside
 the active focus — built-in perspectives with no matching work, saved views,
-priority rows, folders, projects and tags. **Grey out** is the default: those
+priority rows, folders, projects and tags — through a **Grey out / Hide**
+dropdown. **Grey out** is the default: those
 rows stay in place dimmed, and clicking one shows a toast explaining that it
 has no work in the current focus instead of leaving the current view. Its
 right-click menu can still start a new focus. **Hide** removes the unrelated

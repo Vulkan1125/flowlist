@@ -545,7 +545,9 @@ wait_value modal "Settings"
 wait_value settings_section appearance
 click_map settings_toggle_rows "settings-section-workflow"
 wait_value settings_section workflow
-scroll_to_theme "focus-sidebar:hide"
+scroll_to_theme "settings-focus-sidebar"
+click_map theme_boxes "settings-focus-sidebar"
+wait_map theme_boxes "focus-sidebar:hide"
 click_map theme_boxes "focus-sidebar:hide"
 "$helpers/flowctl" key 36
 wait_value modal ""

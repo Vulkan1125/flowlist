@@ -1300,6 +1300,8 @@ pub struct FlowlistApp {
     /// Columns alignment menu, painted as a root dropdown. `Some(true)` edits
     /// the header alignment, `Some(false)` the value alignment.
     settings_align_menu: Option<bool>,
+    /// Focus sidebar visibility dropdown in Settings → Workflow.
+    settings_focus_sidebar_menu_open: bool,
     /// Nearby map provider menu, painted as a root dropdown.
     settings_provider_menu_open: bool,
     /// Last time this device checked for a dismissal from the other device.
@@ -1979,6 +1981,7 @@ impl FlowlistApp {
             settings_cleanup_projects_anchor: Rc::new(Cell::new(None)),
             settings_cleanup_tasks_anchor: Rc::new(Cell::new(None)),
             settings_align_menu: None,
+            settings_focus_sidebar_menu_open: false,
             settings_provider_menu_open: false,
             reminder_polled_at: None,
             last_reminder_backdrop: None,
@@ -8214,6 +8217,7 @@ impl FlowlistApp {
         self.settings_cleanup_projects_anchor.set(None);
         self.settings_cleanup_tasks_anchor.set(None);
         self.settings_align_menu = None;
+        self.settings_focus_sidebar_menu_open = false;
         self.settings_provider_menu_open = false;
         if self.nearby_key_busy.is_some() {
             self.nearby_key_busy = None;
@@ -8280,6 +8284,7 @@ impl FlowlistApp {
         self.settings_cleanup_projects_anchor.set(None);
         self.settings_cleanup_tasks_anchor.set(None);
         self.settings_align_menu = None;
+        self.settings_focus_sidebar_menu_open = false;
         self.settings_provider_menu_open = false;
         if self.nearby_key_busy.is_some() {
             self.nearby_key_busy = None;
@@ -10814,6 +10819,11 @@ impl FlowlistApp {
             if stroke.key == "escape" {
                 if self.settings_provider_menu_open {
                     self.settings_provider_menu_open = false;
+                    cx.notify();
+                    return;
+                }
+                if self.settings_focus_sidebar_menu_open {
+                    self.settings_focus_sidebar_menu_open = false;
                     cx.notify();
                     return;
                 }
@@ -15290,6 +15300,9 @@ impl Render for FlowlistApp {
             root = root.child(layer);
         }
         if let Some(layer) = self.render_settings_align_menu_layer(cx) {
+            root = root.child(layer);
+        }
+        if let Some(layer) = self.render_settings_focus_sidebar_menu_layer(cx) {
             root = root.child(layer);
         }
         if let Some(layer) = self.render_settings_language_menu_layer(cx) {

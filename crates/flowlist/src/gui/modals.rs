@@ -5928,6 +5928,114 @@ impl FlowlistApp {
         )
     }
 
+    /// The Focus sidebar visibility dropdown, painted as a root layer so it
+    /// floats above the Settings cards.
+    pub(super) fn render_settings_focus_sidebar_menu_layer(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !self.settings_focus_sidebar_menu_open {
+            return None;
+        }
+        let Some(Modal::Settings {
+            section: SettingsSection::Workflow,
+            focus_sidebar,
+            ..
+        }) = &self.modal
+        else {
+            return None;
+        };
+        let anchor = {
+            let boxes = self.theme_boxes.borrow();
+            let [x, y, width, height] = *boxes.get("settings-focus-sidebar")?;
+            Bounds {
+                origin: point(px(x), px(y)),
+                size: size(px(width), px(height)),
+            }
+        };
+        let (x, y) = super::menu_position(
+            anchor,
+            self.window_size.unwrap_or((1254.0, 1404.0)),
+            150.0,
+            70.0,
+        );
+        let theme = self.theme;
+        let current = *focus_sidebar;
+        let mut menu = div()
+            .id("settings-focus-sidebar-menu")
+            .w(px(150.))
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .p_1()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.bg)
+            .shadow_lg();
+        for mode in [FocusSidebar::GreyOut, FocusSidebar::Hide] {
+            let active = current == mode;
+            menu = menu.child(
+                div()
+                    .on_children_prepainted(
+                        self.theme_probe(format!("focus-sidebar:{}", mode.slug())),
+                    )
+                    .child(
+                        div()
+                            .id(super::sid(format!("focus-sidebar-{}", mode.slug())))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .text_sm()
+                            .text_color(if active { theme.accent } else { theme.text_dim })
+                            .bg(if active { theme.selection } else { theme.clear })
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.hover))
+                            .child(mode.label())
+                            .when(active, |this| {
+                                this.child(icons::icon(Icon::Check, 11.0, theme.accent))
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(Modal::Settings { focus_sidebar, .. }) = &mut this.modal
+                                {
+                                    *focus_sidebar = mode;
+                                }
+                                this.settings_focus_sidebar_menu_open = false;
+                                cx.notify();
+                            })),
+                    ),
+            );
+        }
+        Some(
+            div()
+                .id("settings-focus-sidebar-scrim")
+                .absolute()
+                .left_0()
+                .top_0()
+                .size_full()
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.settings_focus_sidebar_menu_open = false;
+                        cx.notify();
+                    }),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(x))
+                        .top(px(y))
+                        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(menu),
+                )
+                .into_any_element(),
+        )
+    }
+
     fn render_perspective_controls(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let Some(Modal::Perspective { form }) = &self.modal else {
@@ -9236,6 +9344,7 @@ impl FlowlistApp {
                         this.modal_focus = item.fields().first().copied().unwrap_or(0);
                         this.settings_provider_menu_open = false;
                         this.settings_align_menu = None;
+                        this.settings_focus_sidebar_menu_open = false;
                         if item == SettingsSection::Nearby {
                             this.refresh_nearby_keys(cx);
                             this.nearby_key_feedback = None;
@@ -12766,51 +12875,47 @@ impl FlowlistApp {
                         })),
                 ),
         );
-        let mut focus_sidebar_modes = div()
-            .flex()
-            .flex_shrink_0()
-            .items_center()
-            .gap_1()
-            .p_0p5()
-            .rounded_md()
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.clear);
-        for mode in [FocusSidebar::GreyOut, FocusSidebar::Hide] {
-            let active = focus_sidebar == mode;
-            focus_sidebar_modes = focus_sidebar_modes.child(
+        let focus_sidebar_open = self.settings_focus_sidebar_menu_open;
+        let focus_sidebar_modes = div()
+            .on_children_prepainted(self.theme_probe("settings-focus-sidebar".to_string()))
+            .child(
                 div()
-                    .on_children_prepainted(
-                        self.theme_probe(format!("focus-sidebar:{}", mode.slug())),
-                    )
-                    .child(
-                        div()
-                            .id(gpui::ElementId::Name(
-                                format!("focus-sidebar-{}", mode.slug()).into(),
-                            ))
-                            .h(px(24.))
-                            .px_3()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded_sm()
-                            .bg(if active { theme.raised } else { theme.clear })
-                            .text_color(if active { theme.text } else { theme.text_dim })
-                            .text_xs()
-                            .when(active, |this| this.font_weight(gpui::FontWeight::SEMIBOLD))
-                            .cursor_pointer()
-                            .hover(|style| style.text_color(theme.text))
-                            .child(mode.label())
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if let Some(Modal::Settings { focus_sidebar, .. }) = &mut this.modal
-                                {
-                                    *focus_sidebar = mode;
-                                }
-                                cx.notify();
-                            })),
-                    ),
+                    .id("settings-focus-sidebar")
+                    .w(px(150.))
+                    .h(px(26.))
+                    .px_2()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(if focus_sidebar_open {
+                        theme.accent
+                    } else {
+                        theme.border
+                    })
+                    .bg(if focus_sidebar_open {
+                        theme.selection
+                    } else {
+                        theme.field
+                    })
+                    .text_sm()
+                    .text_color(if focus_sidebar_open {
+                        theme.accent
+                    } else {
+                        theme.text
+                    })
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.hover))
+                    .child(focus_sidebar.label())
+                    .child(icons::icon(Icon::ChevronDown, 11.0, theme.text_faint))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.settings_focus_sidebar_menu_open =
+                            !this.settings_focus_sidebar_menu_open;
+                        cx.notify();
+                    })),
             );
-        }
         let focus_card = self.settings_card(
             "Focus",
             Some(

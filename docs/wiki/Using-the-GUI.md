@@ -381,12 +381,12 @@ title bar names the focus; click its ✕ to clear it. The eye beside the
 back/forward arrows glows while focused; click it to end focus, then click it
 again to restore the previous selection. Settings → Workflow → Focus can hide
 the banner, and a restored focus shows it briefly before it dismisses itself.
-That same card chooses what happens to sidebar rows outside the focus:
-**Grey out** (the default) dims unrelated built-in perspectives, saved views,
-priorities, folders, projects and tags, and clicking a dimmed row explains that
-it has no work in the current focus with a toast instead of leaving the view;
-its right-click menu can still start a new focus. **Hide** removes those rows
-until focus clears. Inbox and Trash stay as global anchors, and reports stay
+That same card has a **Grey out / Hide** dropdown for sidebar rows outside the
+focus: **Grey out** (the default) dims unrelated built-in perspectives, saved
+views, priorities, folders, projects and tags, and clicking a dimmed row
+explains that it has no work in the current focus with a toast instead of
+leaving the view; its right-click menu can still start a new focus. **Hide**
+removes those rows until focus clears. Inbox and Trash stay as global anchors, and reports stay
 library-wide. Rail counts follow the focus: tags, folders, projects,
 priorities, Inbox and saved views count only what is inside it.
 
