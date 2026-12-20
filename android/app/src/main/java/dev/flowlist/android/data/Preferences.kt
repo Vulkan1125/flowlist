@@ -14,6 +14,8 @@ data class AppPreferences(
     val swipeActions: Boolean = true,
     val startTab: String = "inbox",
     val bottomBar: List<String> = listOf("inbox", "today", "forecast", "browse"),
+    /// Show the text labels under the bottom bar icons.
+    val bottomBarLabels: Boolean = true,
     val saveAllAttachments: Boolean = false,
     val forecastView: String = "month",
     /// Show only due dates in Forecast. Per device, like the Mac.
@@ -178,6 +180,7 @@ class PreferencesStore(context: Context) {
                 .filter { it.isNotBlank() }
                 .take(4)
                 .ifEmpty { listOf("inbox", "today", "forecast", "browse") },
+            bottomBarLabels = prefs.getBoolean("bottom_bar_labels", true),
             saveAllAttachments = prefs.getBoolean("save_all_attachments", false),
             forecastView = prefs.getString("forecast_view", "month") ?: "month",
             forecastDueOnly = prefs.getBoolean("forecast_due_only", false),
@@ -243,6 +246,7 @@ class PreferencesStore(context: Context) {
             .putBoolean("swipe_actions", value.swipeActions)
             .putString("start_tab", value.startTab)
             .putString("bottom_bar", value.bottomBar.take(4).joinToString("|"))
+            .putBoolean("bottom_bar_labels", value.bottomBarLabels)
             .putBoolean("save_all_attachments", value.saveAllAttachments)
             .putString("forecast_view", value.forecastView)
             .putBoolean("forecast_due_only", value.forecastDueOnly)

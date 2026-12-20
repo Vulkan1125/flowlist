@@ -14,6 +14,13 @@
   Inbox and Trash stay as global anchors and reports stay library-wide. The
   choice lives in the session (`focus_sidebar`) and survives relaunches.
 
+### Android
+
+- **Bottom bar labels can be hidden.** Settings → Appearance → Bottom bar
+  gains a **Show labels** switch, on by default. Turning it off removes the
+  names under the dock icons and tightens the dock height while keeping the
+  icon accessibility labels; the choice persists in device preferences.
+
 ### CLI
 
 - **Taskwarrior-matched urgency.** Due urgency now uses Taskwarrior's bounded

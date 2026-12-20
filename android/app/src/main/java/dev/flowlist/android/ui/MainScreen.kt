@@ -988,7 +988,7 @@ fun MainScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(70.dp)
+                            .height(if (preferences.bottomBarLabels) 70.dp else 56.dp)
                             .padding(horizontal = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -1001,6 +1001,7 @@ fun MainScreen(
                                 icon = item.icon,
                                 label = item.label,
                                 selected = selected,
+                                showLabel = preferences.bottomBarLabels,
                                 onClick = { openPerspective(item) },
                                 modifier = Modifier.weight(1f),
                             )
@@ -1009,6 +1010,7 @@ fun MainScreen(
                             icon = Icons.Outlined.Settings,
                             label = "Settings",
                             selected = tab == Tab.Settings && moreView == null && savedPerspective == null,
+                            showLabel = preferences.bottomBarLabels,
                             onClick = {
                                 tab = Tab.Settings
                                 settingsSection = null
@@ -3609,6 +3611,7 @@ private fun DockItem(
     icon: ImageVector,
     label: String,
     selected: Boolean,
+    showLabel: Boolean = true,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -3646,7 +3649,7 @@ private fun DockItem(
                 role = Role.Tab,
                 onClick = onClick,
             )
-            .padding(vertical = 8.dp),
+            .padding(vertical = if (showLabel) 8.dp else 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -3665,18 +3668,20 @@ private fun DockItem(
                 modifier = Modifier.size(22.dp),
             )
         }
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
-            ),
-            fontWeight = if (selected) FontWeight.W700 else FontWeight.W500,
-            color = tint,
-            maxLines = 1,
-            softWrap = false,
-        )
+        if (showLabel) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                ),
+                fontWeight = if (selected) FontWeight.W700 else FontWeight.W500,
+                color = tint,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 

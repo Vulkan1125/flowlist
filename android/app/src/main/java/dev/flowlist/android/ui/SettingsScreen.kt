@@ -2939,7 +2939,14 @@ private fun BottomBarSettings(
             style = MaterialTheme.typography.bodySmall,
             color = colors.faint,
         )
-        Spacer(modifier = Modifier.height(6.dp))
+        ToggleRow(
+            title = "Show labels",
+            detail = "Names under the bottom bar icons",
+            checked = preferences.bottomBarLabels,
+        ) {
+            onPreferencesChange(preferences.copy(bottomBarLabels = it))
+        }
+        Spacer(modifier = Modifier.height(2.dp))
         slots.forEachIndexed { index, item ->
             Row(
                 modifier = Modifier

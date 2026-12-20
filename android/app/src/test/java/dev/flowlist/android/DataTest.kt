@@ -99,6 +99,12 @@ class DataTest {
     }
 
     @Test
+    fun bottom_bar_labels_default_on_and_can_be_hidden() {
+        assertTrue(AppPreferences().bottomBarLabels)
+        assertFalse(AppPreferences().copy(bottomBarLabels = false).bottomBarLabels)
+    }
+
+    @Test
     fun project_icon_picker_matches_the_mac_set() {
         assertEquals(63, projectIconChoices.size)
         assertEquals(63, projectIconChoices.map { it.first }.toSet().size)

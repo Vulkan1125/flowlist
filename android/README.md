@@ -104,8 +104,9 @@ The core builder also reads `ANDROID_NDK_HOME`, `ANDROID_HOME` or
   (SIL OFL, see `third_party/Manrope-OFL.txt`), accent overline headers with a
   menu circle and separate circular Search/View buttons (View opens a
   sort/group/filter/select sheet; active options collapse to one slim clearable
-  pill), compact rounded task cards, a custom floating bottom dock, extended
-  New task FAB (which collapses to a round `+` while scrolling down and
+  pill), compact rounded task cards, a custom floating bottom dock (Settings →
+  Appearance → Bottom bar can show or hide the labels under its icons),
+  extended New task FAB (which collapses to a round `+` while scrolling down and
   expands on scroll up), bento Settings grid, compact Library project rows with
   folders collapsed by default, and a quiet single-animation Forecast calendar
   card: arrows flank the month title, plain-text Show week/month actions sit
