@@ -339,10 +339,15 @@ flowlist ready [--filter EXPR] [--limit N] [--format ...]
 flowlist timesheet [--weeks N] [--json]
 ```
 
-`next` lists open tasks by computed urgency, highest first (default page 25;
-`--limit 0` shows all). `ready` keeps only tasks available now (not deferred,
-blocked, closed or completed), ordering active tasks first and then urgency.
-Both accept `--json` and the table/report flags. `timesheet` shows the current
+`next` is a short actionable shortlist, not the whole backlog: it keeps only
+tasks available now (excluding deferred, waiting, blocked, sequential-blocked
+and closed/on-hold work), orders them by computed urgency, and shows up to 10
+rows scaled to terminal height (minimum 5). When more tasks match, the human
+report ends with `Showing N of M available tasks · use --limit 0 to see all`;
+`--limit N` overrides the page and `--limit 0` shows every match. JSON adds a
+top-level `total` count for `next`. `ready` keeps the full available-now list
+(started/active tasks first, then urgency; default limit 25). Both accept
+`--filter`, the table/report flags and `--json`. `timesheet` shows the current
 week by default, or `--weeks N`: completed tasks by completion time and open
 tasks by their `start` time, with week boundaries following `week_starts_on`.
 

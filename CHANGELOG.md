@@ -4,6 +4,12 @@
 
 ### CLI
 
+- **`next` is now a short actionable shortlist.** `flowlist next` excludes
+  deferred, waiting, blocked and closed/on-hold tasks, sorts the rest by
+  urgency and shows a page of up to 10 rows scaled to terminal height with a
+  `Showing N of M available tasks · use --limit 0 to see all` footer. `ready`
+  remains the full available-now report (active first, then urgency), and JSON
+  `next` includes the total available count.
 - **Real terminal charts for history and burndown.** History text mode now
   draws grouped Created/Completed bars with a rounded y-axis, period labels,
   legend and open-task sparkline. Burndown draws stacked Pending/Started/Done

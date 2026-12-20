@@ -112,7 +112,7 @@ per-command file (add the printed script to $PROFILE).")]
     /// List tasks from a perspective, project, tag or saved filter.
     #[command(alias = "ls")]
     List(ListArgs),
-    /// Most urgent open tasks, ordered by computed urgency.
+    /// Short actionable list of the most urgent tasks available now.
     Next(UrgencyReportArgs),
     /// Available open tasks, started tasks first, then urgency.
     Ready(UrgencyReportArgs),
@@ -630,6 +630,9 @@ pub struct ListArgs {
     /// Only tasks available now, with started tasks first (used by `ready`).
     #[arg(long)]
     pub ready: bool,
+    /// Internal: the short actionable `next` report.
+    #[arg(skip)]
+    pub next_shortlist: bool,
 }
 
 #[derive(Args, Debug, Clone, Default)]
@@ -706,7 +709,7 @@ pub struct UrgencyReportArgs {
     /// Restrict to tasks matching this filter expression.
     #[arg(long, value_name = "EXPR", allow_hyphen_values = true)]
     pub filter: Option<String>,
-    /// Maximum rows (default 25; 0 shows every match).
+    /// Maximum rows (default: up to 10 for next, 25 for ready; 0 shows every match).
     #[arg(long)]
     pub limit: Option<usize>,
     /// Output shape: text | table | tsv | json.
@@ -2470,7 +2473,7 @@ fn cmd_list(cli: &Cli, args: ListArgs, paint: &Paint) -> Result<()> {
             .filter(|group| !group.rows.is_empty())
             .collect();
     }
-    if args.active || args.ready {
+    if args.active || args.ready || args.next_shortlist {
         groups = groups
             .into_iter()
             .map(|mut group| {
@@ -2478,14 +2481,14 @@ fn cmd_list(cli: &Cli, args: ListArgs, paint: &Paint) -> Result<()> {
                     let Some(task) = db.tasks.get(&row.id) else {
                         return false;
                     };
-                    if args.ready {
+                    if args.ready || args.next_shortlist {
                         !task.completed
                             && availability::availability(db, &row.id, at).is_available()
                     } else {
                         !task.completed && task.started_at.is_some()
                     }
                 });
-                if args.ready {
+                if args.ready && !args.next_shortlist {
                     group.rows.sort_by(|left, right| {
                         let started = |id: &TaskId| {
                             db.tasks
@@ -2527,6 +2530,7 @@ fn cmd_list(cli: &Cli, args: ListArgs, paint: &Paint) -> Result<()> {
             .filter(|group| !group.rows.is_empty())
             .collect();
     }
+    let total_matches: usize = groups.iter().map(|group| group.rows.len()).sum();
     if let Some(limit) = args.limit {
         let mut remaining = limit;
         groups = groups
@@ -2540,6 +2544,12 @@ fn cmd_list(cli: &Cli, args: ListArgs, paint: &Paint) -> Result<()> {
                 (!group.rows.is_empty()).then_some(group)
             })
             .collect();
+    }
+    let shown_matches: usize = groups.iter().map(|group| group.rows.len()).sum();
+    if args.next_shortlist {
+        for group in &mut groups {
+            group.title = "Next".to_string();
+        }
     }
 
     if args.ids_only && args.count {
@@ -2574,14 +2584,20 @@ fn cmd_list(cli: &Cli, args: ListArgs, paint: &Paint) -> Result<()> {
     }
     let format = list_format(&args)?;
     if cli.json || format == ListFormat::Json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&render::groups_value(db, &groups))?
-        );
+        let mut value = render::groups_value(db, &groups);
+        if args.next_shortlist
+            && let Some(object) = value.as_object_mut()
+        {
+            object.insert("total".into(), json!(total_matches));
+        }
+        println!("{}", serde_json::to_string_pretty(&value)?);
         return Ok(());
     }
     if format == ListFormat::Table {
         print_table(db, &groups, at, paint, &requested_columns(&args)?);
+        if args.next_shortlist {
+            print_next_footer(paint, shown_matches, total_matches);
+        }
         return Ok(());
     }
     if format == ListFormat::Tsv {
@@ -2594,9 +2610,31 @@ fn cmd_list(cli: &Cli, args: ListArgs, paint: &Paint) -> Result<()> {
     }
 
     if !print_text_groups(db, &groups, at, paint) {
-        println!("{}", paint.dim("No tasks."));
+        println!(
+            "{}",
+            paint.dim(if args.next_shortlist {
+                "Nothing available to do right now."
+            } else {
+                "No tasks."
+            })
+        );
+    }
+    if args.next_shortlist {
+        print_next_footer(paint, shown_matches, total_matches);
     }
     Ok(())
+}
+
+fn print_next_footer(paint: &Paint, shown: usize, total: usize) {
+    if shown < total {
+        println!();
+        println!(
+            "{}",
+            paint.dim(&format!(
+                "Showing {shown} of {total} available tasks · use --limit 0 to see all"
+            ))
+        );
+    }
 }
 
 fn cmd_show(cli: &Cli, args: ShowArgs, paint: &Paint) -> Result<()> {
@@ -4259,6 +4297,15 @@ fn cmd_affix(cli: &Cli, args: TitleAffixArgs, prepend: bool, paint: &Paint) -> R
     Ok(())
 }
 
+fn next_page_limit() -> usize {
+    if !std::io::stdout().is_terminal() {
+        return 10;
+    }
+    terminal_size::terminal_size()
+        .map(|(_, height)| (height.0 as usize).saturating_sub(8).clamp(5, 10))
+        .unwrap_or(10)
+}
+
 fn cmd_urgency_report(
     cli: &Cli,
     args: UrgencyReportArgs,
@@ -4266,7 +4313,8 @@ fn cmd_urgency_report(
     paint: &Paint,
 ) -> Result<()> {
     let limit = match args.limit {
-        None => Some(25),
+        None if ready => Some(25),
+        None => Some(next_page_limit()),
         Some(0) => None,
         Some(value) => Some(value),
     };
@@ -4274,6 +4322,7 @@ fn cmd_urgency_report(
         filter: args.filter,
         include_completed: args.include_completed && !ready,
         ready,
+        next_shortlist: !ready,
         sort: "urgency".to_string(),
         group: Some("none".to_string()),
         limit,

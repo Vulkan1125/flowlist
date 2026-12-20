@@ -172,8 +172,10 @@ working domain and GUI. This page tracks what is implemented and verified.
       date and numeric ranges, urgency comparisons and UDA fields
 - [x] Filter-driven bulk `edit`/`done`/`remove` in one undo step, multi-id
       `edit`, tag add/remove, dependency add/remove and UDA set/clear
-- [x] `next` and `ready` urgency reports; `--sort urgency`, `--sort uda.<name>`
-      and `--columns urgency,uda:<name>`
+- [x] `next` short actionable urgency shortlist (available tasks only, terminal
+      page cap with `Showing N of M` footer, `--limit 0` for all) and `ready`
+      full available-now report (started first); `--sort urgency`,
+      `--sort uda.<name>` and `--columns urgency,uda:<name>`
 - [x] `summary` report grouped by project, folder or tag (open, overdue, due
       today, completed-in-window, average urgency), with `--filter`, `--days`,
       table/CSV/JSON output; `list --format csv` with RFC 4180 quoting

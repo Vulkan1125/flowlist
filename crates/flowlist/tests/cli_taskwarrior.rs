@@ -324,21 +324,23 @@ fn dependencies_block_ready_and_urgency_orders_next() {
     assert!(!ready.contains(&"Send brief".to_string()));
     assert!(!ready.contains(&"Future task".to_string()));
 
-    // The high-priority task is blocked and loses urgency; the open blocker
-    // sorts first and the low-priority task still outranks nothing else.
+    // `next` is the actionable shortlist: blocked and deferred tasks stay out,
+    // and the available blocker comes first.
     let next = report_titles(&root, &["next", "--limit", "0"]);
     let first = next.first().cloned().unwrap_or_default();
     assert!(
         first == "Approve brief" || first == "Water plants",
         "unexpected next order: {next:?}"
     );
-    assert!(next.contains(&"Send brief".to_string()));
+    assert!(!next.contains(&"Send brief".to_string()));
+    assert!(!next.contains(&"Future task".to_string()));
 
     // Completing the blocker unblocks the dependent.
     ok(&root, &["done", &blocker, "-q"]);
     let detail = json(&root, &["show", &waiting, "--json"]);
     assert_eq!(detail["availability_key"], "available");
     assert!(report_titles(&root, &["ready", "--limit", "0"]).contains(&"Send brief".to_string()));
+    assert!(report_titles(&root, &["next", "--limit", "0"]).contains(&"Send brief".to_string()));
     assert!(!next.is_empty());
     let _ = (low, deferred);
 
@@ -353,6 +355,44 @@ fn dependencies_block_ready_and_urgency_orders_next() {
     ok(&root, &["remove", &b, "-q"]);
     let trashed = run(&root, &["edit", &a, "--depends", &b]);
     assert_eq!(trashed.status.code(), Some(2));
+}
+
+#[test]
+fn next_is_a_short_actionable_shortlist() {
+    let (_dir, root) = library();
+    for index in 0..11 {
+        add(&root, &[&format!("Task {index}")]);
+    }
+    let blocker = add(&root, &["Blocker", "--priority", "high"]);
+    add(&root, &["Blocked", "--depends", &blocker]);
+    add(&root, &["Deferred", "--defer", "tomorrow"]);
+
+    let report = json(&root, &["next", "--format", "json"]);
+    assert_eq!(report["count"], 10);
+    assert_eq!(report["total"], 12);
+    let tasks = report["groups"][0]["tasks"].as_array().unwrap();
+    assert_eq!(tasks.len(), 10);
+    assert_eq!(tasks[0]["title"], "Blocker");
+    let titles: Vec<&str> = tasks
+        .iter()
+        .map(|task| task["title"].as_str().unwrap())
+        .collect();
+    assert!(!titles.contains(&"Blocked"), "{titles:?}");
+    assert!(!titles.contains(&"Deferred"), "{titles:?}");
+
+    let text = stdout(&ok(&root, &["next"]));
+    assert!(text.contains("Next · 10"), "{text}");
+    assert!(
+        text.contains("Showing 10 of 12 available tasks · use --limit 0 to see all"),
+        "{text}"
+    );
+
+    let all = json(&root, &["next", "--limit", "0", "--format", "json"]);
+    assert_eq!(all["count"], 12);
+    assert_eq!(all["total"], 12);
+    let limited = json(&root, &["next", "--limit", "2", "--format", "json"]);
+    assert_eq!(limited["count"], 2);
+    assert_eq!(limited["total"], 12);
 }
 
 #[test]
