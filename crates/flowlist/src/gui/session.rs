@@ -227,6 +227,34 @@ impl View {
     }
 }
 
+/// How the sidebar treats rows that fall outside the active Focus. A session
+/// preference, like Focus itself, so each device can choose what reads best.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FocusSidebar {
+    /// Keep every row in place and dim the ones with nothing in focus.
+    #[default]
+    GreyOut,
+    /// Leave only the rows that belong to the focused branches.
+    Hide,
+}
+
+impl FocusSidebar {
+    pub fn slug(self) -> &'static str {
+        match self {
+            FocusSidebar::GreyOut => "grey_out",
+            FocusSidebar::Hide => "hide",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            FocusSidebar::GreyOut => "Grey out",
+            FocusSidebar::Hide => "Hide",
+        }
+    }
+}
+
 /// A folder or project that temporarily scopes every perspective. Focus is a
 /// session choice, never part of the library.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -717,6 +745,10 @@ pub struct Session {
     /// Keep the focus banner visible while a focus is active.
     #[serde(default)]
     pub focus_banner: Option<bool>,
+    /// How rows outside the active focus appear in the sidebar: dimmed or
+    /// hidden. Absent means grey out, the original behavior.
+    #[serde(default)]
+    pub focus_sidebar: Option<FocusSidebar>,
     /// Show the small button titles under the header's icon controls.
     #[serde(default)]
     pub toolbar_labels: Option<bool>,
@@ -1069,6 +1101,7 @@ mod tests {
             focus_targets: vec![project.key(), folder.key()],
             last_focus_targets: vec![project.key()],
             focus_banner: Some(false),
+            focus_sidebar: Some(FocusSidebar::Hide),
             ..Session::default()
         };
         let restored: Session =
@@ -1076,6 +1109,13 @@ mod tests {
         assert_eq!(restored.focus_targets, vec![project.key(), folder.key()]);
         assert_eq!(restored.last_focus_targets, vec![project.key()]);
         assert_eq!(restored.focus_banner, Some(false));
+        assert_eq!(restored.focus_sidebar, Some(FocusSidebar::Hide));
+        let legacy: Session = serde_json::from_str("{}").unwrap();
+        assert_eq!(legacy.focus_sidebar, None);
+        assert_eq!(
+            legacy.focus_sidebar.unwrap_or_default(),
+            FocusSidebar::GreyOut
+        );
     }
 
     #[test]

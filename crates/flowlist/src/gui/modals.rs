@@ -37,7 +37,7 @@ use super::perspective::{
 };
 use super::platform_keys;
 use super::screen_picker;
-use super::session::RowLayout;
+use super::session::{FocusSidebar, RowLayout};
 use super::text::TextBuffer;
 use super::theme::{self, Appearance, PLAIN_ACCENTS, Theme, ThemeKind};
 use super::widgets::TipExt;
@@ -382,6 +382,8 @@ pub enum Modal {
         custom_notification_time: TextBuffer,
         /// Keep the Focus banner below the title bar.
         focus_banner: bool,
+        /// Dim or hide sidebar rows that fall outside the active Focus.
+        focus_sidebar: FocusSidebar,
         /// Show button titles under the header icons.
         toolbar_labels: bool,
         /// Colour Markdown headings, lists and marks in notes.
@@ -1036,6 +1038,7 @@ impl Modal {
                     .unwrap_or_default(),
             ),
             focus_banner: app.show_focus_banner,
+            focus_sidebar: app.focus_sidebar,
             toolbar_labels: app.show_toolbar_labels,
             notes_colors: app.notes_colors,
             inspector_notes_colors: app.inspector_notes_colors,
@@ -12605,6 +12608,10 @@ impl FlowlistApp {
                 ..
             })
         );
+        let focus_sidebar = match &self.modal {
+            Some(Modal::Settings { focus_sidebar, .. }) => *focus_sidebar,
+            _ => FocusSidebar::default(),
+        };
         let notes_colors = matches!(
             &self.modal,
             Some(Modal::Settings {
@@ -12759,31 +12766,119 @@ impl FlowlistApp {
                         })),
                 ),
         );
+        let mut focus_sidebar_modes = div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_1()
+            .p_0p5()
+            .rounded_md()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.clear);
+        for mode in [FocusSidebar::GreyOut, FocusSidebar::Hide] {
+            let active = focus_sidebar == mode;
+            focus_sidebar_modes = focus_sidebar_modes.child(
+                div()
+                    .on_children_prepainted(
+                        self.theme_probe(format!("focus-sidebar:{}", mode.slug())),
+                    )
+                    .child(
+                        div()
+                            .id(gpui::ElementId::Name(
+                                format!("focus-sidebar-{}", mode.slug()).into(),
+                            ))
+                            .h(px(24.))
+                            .px_3()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_sm()
+                            .bg(if active { theme.raised } else { theme.clear })
+                            .text_color(if active { theme.text } else { theme.text_dim })
+                            .text_xs()
+                            .when(active, |this| this.font_weight(gpui::FontWeight::SEMIBOLD))
+                            .cursor_pointer()
+                            .hover(|style| style.text_color(theme.text))
+                            .child(mode.label())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(Modal::Settings { focus_sidebar, .. }) = &mut this.modal
+                                {
+                                    *focus_sidebar = mode;
+                                }
+                                cx.notify();
+                            })),
+                    ),
+            );
+        }
         let focus_card = self.settings_card(
             "Focus",
-            Some("The eye stays available. A new focus shows briefly when the banner is off."),
+            Some(
+                "The eye stays available. A new focus shows briefly when the banner is off. \
+                 Hide mode removes unrelated rows only while a focus is active.",
+            ),
             div()
                 .flex()
-                .items_center()
-                .justify_between()
+                .flex_col()
                 .gap_2()
                 .child(
                     div()
-                        .flex_1()
-                        .text_sm()
-                        .child("Keep the Focus banner visible"),
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_sm()
+                                .child("Keep the Focus banner visible"),
+                        )
+                        .child(
+                            div()
+                                .on_children_prepainted(
+                                    self.theme_probe("focus-banner-toggle".to_string()),
+                                )
+                                .id("focus-banner-toggle")
+                                .child(widgets::switch(theme, focus_banner))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Some(Modal::Settings { focus_banner, .. }) =
+                                        &mut this.modal
+                                    {
+                                        *focus_banner = !*focus_banner;
+                                    }
+                                    cx.notify();
+                                })),
+                        ),
                 )
+                .child(widgets::divider(theme))
                 .child(
                     div()
-                        .on_children_prepainted(self.theme_probe("focus-banner-toggle".to_string()))
-                        .id("focus-banner-toggle")
-                        .child(widgets::switch(theme, focus_banner))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(Modal::Settings { focus_banner, .. }) = &mut this.modal {
-                                *focus_banner = !*focus_banner;
-                            }
-                            cx.notify();
-                        })),
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .gap_0p5()
+                                .child(div().text_sm().child("Irrelevant sidebar rows"))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .whitespace_normal()
+                                        .text_color(theme.text_faint)
+                                        .child(
+                                            "While focused, grey out perspectives, views, \
+                                             folders, projects, tags and priorities outside \
+                                             the focus, or hide them. Clicking a greyed row \
+                                             explains why it is unavailable.",
+                                        ),
+                                ),
+                        )
+                        .child(focus_sidebar_modes),
                 ),
         );
         div()

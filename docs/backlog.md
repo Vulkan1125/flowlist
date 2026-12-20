@@ -692,7 +692,10 @@ Follow-up from the Android ↔ Mac gap audit. Priorities for the next pass:
       task or stay active for a manual Done; single-action lists stay manual.
       The inspector, CLI, MCP and project JSON carry the setting.
 - [x] **Focus-aware rail counts** — Inbox, priority, tag, folder, project and
-      saved-view counts respect the active focus, and empty tags dim.
+      saved-view counts respect the active focus. Settings → Workflow → Focus
+      chooses grey out (dim unrelated perspectives, saved views, priorities,
+      folders, projects and tags; clicking one toasts why it is unavailable) or
+      hide them until focus clears.
 - [x] **Stalled projects and completed work** — an active project with no open
       tasks shows no rail badge; the project pane says “All caught up — no
       active tasks.” Completed roots can be revealed with a Completed (n) row

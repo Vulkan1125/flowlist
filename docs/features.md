@@ -504,7 +504,9 @@ working domain and GUI. This page tracks what is implemented and verified.
       last completed action marks the project Done or leaves it active with the
       tick badge. Single-action lists stay manual.
 - [x] Focus-aware rail counts for Inbox, priorities, tags, folders, projects
-      and saved views, with out-of-focus tags dimmed.
+      and saved views. Settings → Workflow → Focus chooses whether rows outside
+      the active focus are greyed out (clicking one explains the focus with a
+      toast) or hidden until focus clears; reports stay library-wide.
 - [x] Stalled projects have no rail badge; the project pane says “All caught
       up — no active tasks,” offers Mark done, and shows a Completed (n)
       shortcut with completed roots under their own heading. Projects with no

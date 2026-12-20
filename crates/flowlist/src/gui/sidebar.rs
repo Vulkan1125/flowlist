@@ -248,17 +248,23 @@ impl FlowlistApp {
     pub(super) fn sidebar_targets(&self) -> Vec<SidebarTarget> {
         let db = self.store.db();
         let options = &db.settings.sidebar;
+        let focus_hides = self.focus_sidebar_hides();
         let mut out = Vec::new();
         for perspective in BuiltinPerspective::ALL {
             let target = SidebarTarget::Builtin(perspective);
             if !SidebarOptions::can_hide(&target.key()) || !options.is_hidden(&target.key()) {
+                if focus_hides && !self.focus_perspective_relevant(perspective) {
+                    continue;
+                }
                 out.push(target);
             }
         }
         if self.is_open("section:priorities", true) {
             for priority in Priority::ALL {
                 let target = SidebarTarget::Priority(priority);
-                if !options.is_hidden(&target.key()) {
+                if !options.is_hidden(&target.key())
+                    && !(focus_hides && !self.focus_priority_relevant(priority))
+                {
                     out.push(target);
                 }
             }
@@ -268,6 +274,9 @@ impl FlowlistApp {
             for perspective in &saved {
                 let target = SidebarTarget::Custom(perspective.id.clone());
                 if options.is_hidden(&target.key()) {
+                    continue;
+                }
+                if focus_hides && !self.focus_custom_relevant(perspective) {
                     continue;
                 }
                 // A pinned view stays even when hide-empty would drop it.
@@ -300,11 +309,15 @@ impl FlowlistApp {
     fn container_targets(&self, parent: Option<FolderId>, out: &mut Vec<SidebarTarget>) {
         let db = self.store.db();
         let sidebar = &db.settings.sidebar;
+        let focus_hides = self.focus_sidebar_hides();
         for container in db.container_children(parent) {
             match container {
                 ContainerId::Folder(id) => {
                     let target = SidebarTarget::Folder(id.clone());
                     if sidebar.is_hidden(&target.key()) {
+                        continue;
+                    }
+                    if focus_hides && !self.focus_allows_folder(&id) {
                         continue;
                     }
                     let open = self.is_open(&format!("folder:{id}"), false);
@@ -317,6 +330,9 @@ impl FlowlistApp {
                 ContainerId::Project(id) => {
                     let target = SidebarTarget::Project(id.clone());
                     if sidebar.is_hidden(&target.key()) {
+                        continue;
+                    }
+                    if focus_hides && !self.focus_allows_project(&id) {
                         continue;
                     }
                     if db
@@ -334,10 +350,14 @@ impl FlowlistApp {
     fn tag_targets(&self, parent: Option<TagId>, out: &mut Vec<SidebarTarget>) {
         let db = self.store.db();
         let sidebar = &db.settings.sidebar;
+        let focus_hides = self.focus_sidebar_hides();
         let tags = db.tags_sorted_by_usage(parent.as_ref());
         for tag in tags {
             let target = SidebarTarget::Tag(tag.clone());
             if sidebar.is_hidden(&target.key()) {
+                continue;
+            }
+            if focus_hides && !self.focus_tag_relevant(&tag) {
                 continue;
             }
             let open = self.is_open(&format!("tag:{tag}"), true);
@@ -428,6 +448,14 @@ impl FlowlistApp {
             self.open_modal(modals::Modal::unlock(Some(container)), cx);
             return;
         }
+        // A dimmed row keeps its place in the rail for context, but opening
+        // it would land on an empty out-of-focus view. Explain the scope
+        // instead; the right-click menu can still start a new focus.
+        if !self.focus_targets.is_empty() && !self.sidebar_target_relevant(&target) {
+            self.toast = Some(self.focus_outside_message(&target));
+            cx.notify();
+            return;
+        }
         self.sidebar_selection.clear();
         let view = match &target {
             SidebarTarget::Builtin(perspective) => View::Builtin(*perspective),
@@ -446,6 +474,21 @@ impl FlowlistApp {
         cx.notify();
     }
 
+    /// A chevron on a dimmed focus row explains itself instead of toggling.
+    fn block_greyed_focus_toggle(
+        &mut self,
+        target: &SidebarTarget,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.focus_sidebar_greys() && !self.sidebar_target_relevant(target) {
+            self.toast = Some(self.focus_outside_message(target));
+            cx.notify();
+            true
+        } else {
+            false
+        }
+    }
+
     /// Open a folder row. Its chevron alone expands or folds the tree.
     pub(super) fn open_folder_row(&mut self, id: FolderId, cx: &mut Context<Self>) {
         self.sidebar_activate(SidebarTarget::Folder(id), cx);
@@ -455,6 +498,9 @@ impl FlowlistApp {
         let Some(target) = self.sidebar_cursor.clone() else {
             return false;
         };
+        if self.block_greyed_focus_toggle(&target, cx) {
+            return false;
+        }
         let (key, has_children) = match &target {
             SidebarTarget::Folder(id) => (
                 format!("folder:{id}"),
@@ -1433,6 +1479,7 @@ impl FlowlistApp {
         // across frames; they are hit targets, not values.
         self.sidebar_count_values.borrow_mut().clear();
         let options = self.store.db().settings.sidebar.clone();
+        let focus_hides = self.focus_sidebar_hides();
         // A project drag owns the sidebar highlight only while it is live.
         if !cx.has_active_drag() {
             self.sidebar_drag_target = None;
@@ -1475,6 +1522,9 @@ impl FlowlistApp {
         for perspective in BuiltinPerspective::ALL {
             let target = SidebarTarget::Builtin(perspective);
             if !SidebarOptions::can_hide(&target.key()) || !options.is_hidden(&target.key()) {
+                if focus_hides && !self.focus_perspective_relevant(perspective) {
+                    continue;
+                }
                 rail = rail.child(self.perspective_row(perspective, cx));
             }
         }
@@ -1482,6 +1532,7 @@ impl FlowlistApp {
         let visible: Vec<Priority> = Priority::ALL
             .into_iter()
             .filter(|priority| !options.is_hidden(&SidebarTarget::Priority(*priority).key()))
+            .filter(|priority| !(focus_hides && !self.focus_priority_relevant(*priority)))
             .collect();
         if !visible.is_empty() {
             rail = rail.child(self.sidebar_section("priorities", self.strings().priorities, cx));
@@ -1530,6 +1581,9 @@ impl FlowlistApp {
             .into_iter()
             .filter(|perspective| !options.is_hidden(&format!("custom:{}", perspective.id)))
             .filter(|perspective| {
+                if focus_hides && !self.focus_custom_relevant(perspective) {
+                    return false;
+                }
                 perspective.pinned
                     || !self.hide_empty_views
                     || self.perspective_has_tasks(perspective)
@@ -1575,14 +1629,19 @@ impl FlowlistApp {
             let db = self.store.db();
             let sidebar = &db.settings.sidebar;
             library_rows.iter().any(|row| match &row.container {
-                ContainerId::Folder(id) => !sidebar.is_hidden(&format!("folder:{id}")),
+                ContainerId::Folder(id) => {
+                    !sidebar.is_hidden(&format!("folder:{id}"))
+                        && (!focus_hides || self.focus_allows_folder(id))
+                }
                 ContainerId::Project(id) => {
-                    (db.locked.contains(&ContainerId::Project(id.clone()))
+                    let locked = db.locked.contains(&ContainerId::Project(id.clone()));
+                    (locked
                         || db
                             .projects
                             .get(id)
                             .is_some_and(|project| !project.is_archived()))
                         && !sidebar.is_hidden(&format!("project:{id}"))
+                        && (!focus_hides || locked || self.focus_allows_project(id))
                 }
             })
         };
@@ -1639,9 +1698,10 @@ impl FlowlistApp {
         let visible_tags = {
             let db = self.store.db();
             let sidebar = &db.settings.sidebar;
-            db.tags
-                .keys()
-                .any(|id| !sidebar.is_hidden(&format!("tag:{id}")))
+            db.tags.keys().any(|id| {
+                !sidebar.is_hidden(&format!("tag:{id}"))
+                    && (!focus_hides || self.focus_tag_relevant(id))
+            })
         };
         if visible_tags {
             lower = lower.child(self.sidebar_section("tags", self.strings().tags, cx));
@@ -1653,6 +1713,7 @@ impl FlowlistApp {
                         .tags_sorted_by_usage(None)
                         .into_iter()
                         .filter(|id| !sidebar.is_hidden(&format!("tag:{id}")))
+                        .filter(|id| !focus_hides || self.focus_tag_relevant(id))
                         .collect();
                     (
                         roots.is_empty(),
@@ -1915,7 +1976,7 @@ impl FlowlistApp {
         let show_count = !self.store.db().settings.sidebar.is_count_hidden(&key);
         let icon_color = if active { theme.accent } else { theme.text_dim };
         let cursor = self.sidebar_cursor_is(&SidebarTarget::Builtin(perspective));
-        let row = div()
+        let mut row = div()
             .id(super::sid(format!("perspective:{}", perspective.slug())))
             .flex()
             .items_center()
@@ -1955,30 +2016,23 @@ impl FlowlistApp {
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.sidebar_activate(SidebarTarget::Builtin(perspective), cx)
             }));
+        // Out-of-focus rows keep their context visible in the rail, dimmed.
+        if self.focus_sidebar_greys() && !self.focus_perspective_relevant(perspective) {
+            row = row.opacity(0.38);
+        }
         self.row_box(format!("builtin:{}", perspective.slug()), row)
     }
 
     fn priority_row(&self, priority: Priority, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let active = self.view == View::Priority(priority);
-        let count = self
-            .store
-            .db()
-            .tasks
-            .values()
-            .filter(|task| {
-                !task.completed
-                    && !task.is_trashed()
-                    && task.priority == Some(priority)
-                    && self.focus_allows_task(&task.id)
-            })
-            .count();
+        let count = self.focus_priority_count(priority);
         let key = SidebarTarget::Priority(priority).key();
         let show_count = !self.store.db().settings.sidebar.is_count_hidden(&key);
         let color = priority_color(theme, priority);
         let icon_color = if active { theme.accent } else { color };
         let cursor = self.sidebar_cursor_is(&SidebarTarget::Priority(priority));
-        let row = div()
+        let mut row = div()
             .id(super::sid(format!("priority:{}", priority.slug())))
             .flex()
             .items_center()
@@ -2018,6 +2072,9 @@ impl FlowlistApp {
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.sidebar_activate(SidebarTarget::Priority(priority), cx)
             }));
+        if self.focus_sidebar_greys() && !self.focus_priority_relevant(priority) {
+            row = row.opacity(0.38);
+        }
         self.row_box(format!("priority:{}", priority.slug()), row)
     }
 
@@ -2104,22 +2161,15 @@ impl FlowlistApp {
         let theme = self.theme;
         let active = self.view == View::Custom(row.id.clone());
         let icon_color = if active { theme.accent } else { theme.text_dim };
-        let count: usize = self
-            .store
-            .db()
-            .perspectives
-            .get(&row.id)
-            .map(|perspective| {
-                // A saved view's badge is its open-action count. Project
-                // headers can appear beside those actions, but counting them
-                // too would make one task read as two.
-                query::custom(self.store.db(), perspective, now())
-                    .iter()
-                    .flat_map(|group| group.rows.iter())
-                    .filter(|row| self.focus_allows_task(&row.id))
-                    .count()
-            })
+        // A saved view's badge is its open-action count. Project headers can
+        // appear beside those actions, but counting them too would make one
+        // task read as two.
+        let perspective = self.store.db().perspectives.get(&row.id);
+        let count = perspective
+            .map(|perspective| self.custom_perspective_count(perspective))
             .unwrap_or(0);
+        let dimmed = self.focus_sidebar_greys()
+            && perspective.is_some_and(|perspective| !self.focus_custom_relevant(perspective));
         let count_key = format!("custom:{}", row.id);
         let show_count = !self.store.db().settings.sidebar.is_count_hidden(&count_key);
         let id = row.id.clone();
@@ -2128,7 +2178,7 @@ impl FlowlistApp {
         let cursor = self.sidebar_cursor_is(&SidebarTarget::Custom(target_id.clone()));
         let row_boxes = self.sidebar_row_boxes.clone();
         let row_key = format!("custom:{}", row.id);
-        let row = div()
+        let mut row = div()
             .id(super::sid(format!("custom:{}", row.id)))
             .flex()
             .items_center()
@@ -2175,6 +2225,9 @@ impl FlowlistApp {
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.sidebar_activate(SidebarTarget::Custom(id.clone()), cx)
             }));
+        if dimmed {
+            row = row.opacity(0.38);
+        }
         // Saved perspectives are rows too, so probes can reach one by id
         // instead of guessing at a y offset below the built-in views.
         div()
@@ -2290,6 +2343,10 @@ impl FlowlistApp {
                         rows.push(self.locked_container_row(&container_id, depth, cx));
                         continue;
                     }
+                    let folder_relevant = self.focus_allows_folder(&id);
+                    if self.focus_sidebar_hides() && !folder_relevant {
+                        continue;
+                    }
                     // Folders start folded on every launch; opening one is a
                     // deliberate act and the in-session tree remembers it.
                     let open = self.is_open(&key, false);
@@ -2368,6 +2425,7 @@ impl FlowlistApp {
                         .child({
                             let toggle_boxes = self.sidebar_toggle_boxes.clone();
                             let toggle_box_key = format!("folder:{id}");
+                            let toggle_target = SidebarTarget::Folder(id.clone());
                             div()
                                 .on_children_prepainted(move |bounds, _, _| {
                                     if let Some(bounds) = bounds.first() {
@@ -2414,6 +2472,9 @@ impl FlowlistApp {
                                         ))
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             cx.stop_propagation();
+                                            if this.block_greyed_focus_toggle(&toggle_target, cx) {
+                                                return;
+                                            }
                                             this.toggle_expanded(toggle_key.clone(), false, cx);
                                         })),
                                 )
@@ -2478,12 +2539,7 @@ impl FlowlistApp {
                     if active {
                         row = row.bg(self.theme.selection).text_color(self.theme.accent);
                     }
-                    if !self.focus_targets.is_empty()
-                        && !self
-                            .focus_targets
-                            .iter()
-                            .any(|target| target.allows_folder(db, &id))
-                    {
+                    if self.focus_sidebar_greys() && !folder_relevant {
                         row = row.opacity(0.38);
                     }
                     let anchor_boxes = self.sidebar_row_boxes.clone();
@@ -2541,6 +2597,9 @@ impl FlowlistApp {
                         continue;
                     }
                     let focused = self.focus_allows_project(&id);
+                    if self.focus_sidebar_hides() && !focused {
+                        continue;
+                    }
                     let (done, total) = if focused {
                         db.project_progress(&id)
                     } else {
@@ -2738,12 +2797,7 @@ impl FlowlistApp {
                                 this.sidebar_activate(SidebarTarget::Project(view_id.clone()), cx);
                             }
                         }));
-                    if !self.focus_targets.is_empty()
-                        && !self
-                            .focus_targets
-                            .iter()
-                            .any(|target| target.allows_project(db, &id))
-                    {
+                    if self.focus_sidebar_greys() && !focused {
                         row = row.opacity(0.38);
                     }
                     let anchor_boxes = self.sidebar_row_boxes.clone();
@@ -2818,6 +2872,8 @@ impl FlowlistApp {
                 })
             })
             .collect::<Vec<_>>();
+        let focus_hides = self.focus_sidebar_hides();
+        let focus_greys = self.focus_sidebar_greys();
         let mut rows = Vec::new();
         for tag in tags {
             let Some(entity) = db.tags.get(&tag) else {
@@ -2827,9 +2883,14 @@ impl FlowlistApp {
             if sidebar.is_hidden(&key) {
                 continue;
             }
+            let usage = self.focus_tag_usage(&tag);
+            let irrelevant = !self.focus_targets.is_empty() && usage == 0;
+            // Hide mode drops the whole branch; grey mode keeps it dimmed.
+            if focus_hides && irrelevant {
+                continue;
+            }
             let open = self.is_open(&key, true);
             let children = !db.tag_children(&tag).is_empty();
-            let usage = self.focus_tag_usage(&tag);
             let show_count = !sidebar.is_count_hidden(&key);
             let name = if db.settings.home_tag.as_ref() == Some(&tag) {
                 format!("{} (home)", entity.name)
@@ -2843,6 +2904,7 @@ impl FlowlistApp {
             let drop_id = tag.clone();
             let active = self.view == View::Tag(tag.clone());
             let toggle_key = key.clone();
+            let toggle_target = SidebarTarget::Tag(tag.clone());
             let depth_pad = if parent.is_some() { 26.0 } else { 18.0 };
             let cursor = self.sidebar_cursor_is(&SidebarTarget::Tag(target_id.clone()));
             let mut row = div()
@@ -2894,6 +2956,9 @@ impl FlowlistApp {
                         ))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
+                            if this.block_greyed_focus_toggle(&toggle_target, cx) {
+                                return;
+                            }
                             this.toggle_expanded(toggle_key.clone(), true, cx);
                         }))
                         .into_any_element()
@@ -2954,7 +3019,7 @@ impl FlowlistApp {
             if active {
                 row = row.bg(self.theme.selection);
             }
-            if !self.focus_targets.is_empty() && usage == 0 {
+            if focus_greys && irrelevant {
                 row = row.opacity(0.38);
             }
             rows.push(self.row_box(key, row).into_any_element());

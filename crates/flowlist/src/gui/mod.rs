@@ -909,6 +909,8 @@ pub struct FlowlistApp {
     last_focus_targets: Vec<FocusTarget>,
     /// Keep the focus banner visible while focused.
     show_focus_banner: bool,
+    /// Show the sidebar rows outside the active focus dimmed or hidden.
+    focus_sidebar: session::FocusSidebar,
     /// Show button titles under the header's icon controls.
     show_toolbar_labels: bool,
     /// When the banner is disabled, a freshly enabled focus shows it briefly.
@@ -1534,6 +1536,7 @@ impl FlowlistApp {
             .filter_map(|key| FocusTarget::from_key(store.db(), key))
             .collect();
         let show_focus_banner = session.focus_banner.unwrap_or(true);
+        let focus_sidebar = session.focus_sidebar.unwrap_or_default();
         let show_toolbar_labels = session.toolbar_labels.unwrap_or(false);
         let default_layout = session.default_layout;
         let shared_layout_enabled = session.shared_layout_enabled;
@@ -1790,6 +1793,7 @@ impl FlowlistApp {
             focus_targets,
             last_focus_targets,
             show_focus_banner,
+            focus_sidebar,
             show_toolbar_labels,
             default_layout,
             shared_layout_enabled,
@@ -2700,6 +2704,7 @@ impl FlowlistApp {
                 .map(FocusTarget::key)
                 .collect(),
             focus_banner: Some(self.show_focus_banner),
+            focus_sidebar: Some(self.focus_sidebar),
             sidebar_expanded: self
                 .expanded
                 .iter()
@@ -2929,12 +2934,31 @@ impl FlowlistApp {
                 .any(|target| target.allows_project(self.store.db(), project))
     }
 
+    fn focus_allows_folder(&self, folder: &FolderId) -> bool {
+        self.focus_targets.is_empty()
+            || self
+                .focus_targets
+                .iter()
+                .any(|target| target.allows_folder(self.store.db(), folder))
+    }
+
     fn focus_allows_task(&self, task: &TaskId) -> bool {
         self.focus_targets.is_empty()
             || self
                 .focus_targets
                 .iter()
                 .any(|target| target.allows_task(self.store.db(), task))
+    }
+
+    /// True while a focus is active and the user chose to hide unrelated
+    /// sidebar rows instead of dimming them.
+    fn focus_sidebar_hides(&self) -> bool {
+        !self.focus_targets.is_empty() && self.focus_sidebar == session::FocusSidebar::Hide
+    }
+
+    /// True while a focus is active and unrelated rows stay visible, dimmed.
+    fn focus_sidebar_greys(&self) -> bool {
+        !self.focus_targets.is_empty() && self.focus_sidebar == session::FocusSidebar::GreyOut
     }
 
     /// Open tasks carrying this tag (or a descendant) inside the focus.
@@ -2948,6 +2972,141 @@ impl FlowlistApp {
                     && self.focus_allows_task(id)
             })
             .count()
+    }
+
+    fn focus_tag_relevant(&self, tag: &TagId) -> bool {
+        self.focus_targets.is_empty() || self.focus_tag_usage(tag) > 0
+    }
+
+    /// A perspective is relevant when it has something to show inside the
+    /// focus. Inbox and Trash are global anchors and always stay reachable.
+    fn focus_perspective_relevant(&self, perspective: BuiltinPerspective) -> bool {
+        if self.focus_targets.is_empty() {
+            return true;
+        }
+        match perspective {
+            BuiltinPerspective::Inbox | BuiltinPerspective::Trash => true,
+            _ => self.perspective_count(perspective) > 0,
+        }
+    }
+
+    fn focus_priority_count(&self, priority: Priority) -> usize {
+        let db = self.store.db();
+        db.tasks
+            .values()
+            .filter(|task| {
+                !task.completed
+                    && !task.is_trashed()
+                    && task.priority == Some(priority)
+                    && self.focus_allows_task(&task.id)
+            })
+            .count()
+    }
+
+    fn focus_priority_relevant(&self, priority: Priority) -> bool {
+        self.focus_targets.is_empty() || self.focus_priority_count(priority) > 0
+    }
+
+    fn custom_perspective_count(&self, perspective: &flowlist_core::model::Perspective) -> usize {
+        query::custom(self.store.db(), perspective, now())
+            .iter()
+            .flat_map(|group| group.rows.iter())
+            .filter(|row| self.focus_allows_task(&row.id))
+            .count()
+    }
+
+    fn focus_custom_relevant(&self, perspective: &flowlist_core::model::Perspective) -> bool {
+        if self.focus_targets.is_empty() {
+            return true;
+        }
+        query::custom(self.store.db(), perspective, now())
+            .iter()
+            .any(|group| {
+                group.rows.iter().any(|row| self.focus_allows_task(&row.id))
+                    || group
+                        .projects
+                        .iter()
+                        .any(|project| self.focus_allows_project(project))
+            })
+    }
+
+    /// Whether a sidebar row belongs to the active focus. Reports are
+    /// library-wide and ignore focus, so they always stay relevant.
+    fn sidebar_target_relevant(&self, target: &sidebar::SidebarTarget) -> bool {
+        if self.focus_targets.is_empty() {
+            return true;
+        }
+        let db = self.store.db();
+        match target {
+            sidebar::SidebarTarget::Builtin(perspective) => {
+                self.focus_perspective_relevant(*perspective)
+            }
+            sidebar::SidebarTarget::Custom(id) => db
+                .perspectives
+                .get(id)
+                .is_none_or(|perspective| self.focus_custom_relevant(perspective)),
+            sidebar::SidebarTarget::Report(_) => true,
+            sidebar::SidebarTarget::Folder(id) => self.focus_allows_folder(id),
+            sidebar::SidebarTarget::Project(id) => self.focus_allows_project(id),
+            sidebar::SidebarTarget::Tag(id) => self.focus_tag_relevant(id),
+            sidebar::SidebarTarget::Priority(priority) => self.focus_priority_relevant(*priority),
+        }
+    }
+
+    /// Plain-language explanation for clicking a dimmed focus row.
+    fn focus_outside_message(&self, target: &sidebar::SidebarTarget) -> String {
+        let db = self.store.db();
+        let (name, is_container) = match target {
+            sidebar::SidebarTarget::Builtin(perspective) => {
+                (perspective.label().to_string(), false)
+            }
+            sidebar::SidebarTarget::Custom(id) => (
+                db.perspectives
+                    .get(id)
+                    .map(|perspective| perspective.name.clone())
+                    .unwrap_or_else(|| "This view".to_string()),
+                false,
+            ),
+            sidebar::SidebarTarget::Report(session::ReportRef::Builtin(builtin)) => {
+                (builtin.label().to_string(), false)
+            }
+            sidebar::SidebarTarget::Report(session::ReportRef::Saved(id)) => (
+                db.reports
+                    .get(id)
+                    .map(|report| report.name.clone())
+                    .unwrap_or_else(|| "This report".to_string()),
+                false,
+            ),
+            sidebar::SidebarTarget::Folder(id) => (
+                db.folders
+                    .get(id)
+                    .map(|folder| folder.name.clone())
+                    .unwrap_or_else(|| "This folder".to_string()),
+                true,
+            ),
+            sidebar::SidebarTarget::Project(id) => (
+                db.projects
+                    .get(id)
+                    .map(|project| project.name.clone())
+                    .unwrap_or_else(|| "This project".to_string()),
+                true,
+            ),
+            sidebar::SidebarTarget::Tag(id) => (
+                db.tags
+                    .get(id)
+                    .map(|tag| tag.name.clone())
+                    .unwrap_or_else(|| "This tag".to_string()),
+                false,
+            ),
+            sidebar::SidebarTarget::Priority(priority) => {
+                (format!("{} priority", priority.label()), false)
+            }
+        };
+        if is_container {
+            format!("“{name}” is outside the current focus. Clear focus to open it.")
+        } else {
+            format!("“{name}” has no work in the current focus. Clear focus to open it.")
+        }
     }
 
     fn focus_groups(&self, groups: Vec<Group>) -> Vec<Group> {
@@ -9298,6 +9457,7 @@ impl FlowlistApp {
                 default_due_notification,
                 custom_notification_time,
                 focus_banner,
+                focus_sidebar,
                 toolbar_labels,
                 notes_colors,
                 inspector_notes_colors,
@@ -9456,6 +9616,7 @@ impl FlowlistApp {
                 if self.show_focus_banner {
                     self.focus_banner_until = None;
                 }
+                self.focus_sidebar = *focus_sidebar;
                 self.show_toolbar_labels = *toolbar_labels;
                 self.notes_colors = *notes_colors;
                 self.inspector_notes_colors = *inspector_notes_colors;
@@ -13243,6 +13404,7 @@ impl FlowlistApp {
                 .collect::<Vec<_>>(),
             "focus_banner_enabled": self.show_focus_banner,
             "focus_banner_transient": self.focus_banner_until.is_some(),
+            "focus_sidebar": self.focus_sidebar.slug(),
             "toolbar_labels": self.show_toolbar_labels,
             "header_height": if self.show_toolbar_labels { 66.0 } else { 46.0 },
             "modal": self.modal.as_ref().map(|modal| modal.title()),

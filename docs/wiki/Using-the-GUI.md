@@ -376,16 +376,19 @@ Right-click a project or folder and choose **Focus on …**, or type `focus on`
 in Quick Open. Cmd-click selects rows in the rail without opening them; right-click
 a selected row for **Focus on N selected**, status changes across the selected
 projects, or **Delete N selected**. Every perspective then shows only those
-branches, their descendants and their tasks. The sidebar dims everything outside
-the focus, and a full-width banner below the title bar names it. Click the
-banner's ✕ to clear it. The eye beside the back/forward arrows glows while
-focused; click it to end focus, then click it again to restore the previous
-selection. Settings → Workflow can hide the banner; the eye remains, and a
-restored focus shows the banner briefly before it dismisses itself. Rail counts
-follow the focus: tags, folders, projects, priorities, Inbox and saved views
-count only what is inside it, and tags with nothing in focus dim. Inbox and
-Trash stay in the rail, though an Inbox task is outside every focused branch.
-Opening a project or folder outside every focused branch leaves focus.
+branches, their descendants and their tasks. A full-width banner below the
+title bar names the focus; click its ✕ to clear it. The eye beside the
+back/forward arrows glows while focused; click it to end focus, then click it
+again to restore the previous selection. Settings → Workflow → Focus can hide
+the banner, and a restored focus shows it briefly before it dismisses itself.
+That same card chooses what happens to sidebar rows outside the focus:
+**Grey out** (the default) dims unrelated built-in perspectives, saved views,
+priorities, folders, projects and tags, and clicking a dimmed row explains that
+it has no work in the current focus with a toast instead of leaving the view;
+its right-click menu can still start a new focus. **Hide** removes those rows
+until focus clears. Inbox and Trash stay as global anchors, and reports stay
+library-wide. Rail counts follow the focus: tags, folders, projects,
+priorities, Inbox and saved views count only what is inside it.
 
 ## Views
 
@@ -613,8 +616,9 @@ eight sections on the left (`⌘1`…`⌘8` jump between them):
   **Use separate backgrounds for light and dark modes** reveals a second
   picker; otherwise one photo covers both.
 - **Sidebar** — a collapsible matrix of every rail item with **Hide** and **Hide count** boxes, indented under their heading. Every heading starts collapsed and opening one closes the rest. A ticked box hides the row and strikes its name through; hiding a row also greys out its count box, since a count on a hidden row makes no sense. Inbox, Today and Trash always stay and have no Hide box at all. Saved perspectives show their open count only when it is non-zero; empty ones leave the slot blank. **Hide empty custom views** drops a saved view from the rail while its filter matches nothing and brings it back as soon as a task does. **Enable reports** stays off by default and adds the REPORTS section (built-in and saved reports) to the sidebar when switched on.
-- **Workflow** — Vim mode, auto archive, the Focus banner, legacy subtasks and
-  the review/changed/completed windows.
+- **Workflow** — Vim mode, auto archive, the Focus banner, grey-out versus hide
+  for sidebar rows outside the active focus, legacy subtasks and the
+  review/changed/completed windows.
 - **Nearby** — the radius used by the Nearby view.
 - **Trash** — how many days deleted tasks stay restorable.
 - **Mobile** — the phone server, pairing code, addresses and paired devices.

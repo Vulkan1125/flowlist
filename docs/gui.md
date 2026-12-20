@@ -75,10 +75,18 @@ keeps but does not show.
 a project or folder's sidebar menu, or search for it in Quick Open. Cmd-click
 selects sidebar rows for general multi-actions; right-click a selected row for
 **Focus on N selected**, project status changes or batch delete. Every
-perspective, search and dashboard then shows only those branches; outside rows
-in the sidebar dim. A full-width banner under the title bar clears focus, and
-the eye beside the history arrows ends or restores it. Inbox and Trash remain
-global.
+perspective, search and dashboard then shows only those branches. A full-width
+banner under the title bar clears focus, and the eye beside the history arrows
+ends or restores it. Inbox and Trash remain global, and reports stay
+library-wide.
+
+Settings → Workflow → Focus controls what happens to the sidebar rows outside
+the active focus — built-in perspectives with no matching work, saved views,
+priority rows, folders, projects and tags. **Grey out** is the default: those
+rows stay in place dimmed, and clicking one shows a toast explaining that it
+has no work in the current focus instead of leaving the current view. Its
+right-click menu can still start a new focus. **Hide** removes the unrelated
+rows until focus clears; anchors and rows inside the focus stay.
 
 ### Content header
 

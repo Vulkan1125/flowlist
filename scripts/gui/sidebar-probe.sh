@@ -259,6 +259,58 @@ PY
   echo "FAIL: sheet sidebar setting $1 is not $2" >&2
   exit 1
 }
+wait_toast() {
+  for _ in $(seq 1 50); do
+    if python3 - "$state" "$1" <<'PY'
+import json, sys
+try:
+    toast = json.load(open(sys.argv[1])).get("toast") or ""
+except (OSError, ValueError):
+    toast = ""
+sys.exit(0 if sys.argv[2] in toast else 1)
+PY
+    then
+      return 0
+    fi
+    sleep 0.08
+  done
+  echo "FAIL: toast never contained '$1' (got '$(value toast)')" >&2
+  exit 1
+}
+scroll_to_theme() {
+  key=$1
+  for _ in $(seq 1 60); do
+    pos=$(python3 - "$state" "$key" <<'PY'
+import json, sys
+state = json.load(open(sys.argv[1]))
+box = (state.get("theme_boxes") or {}).get(sys.argv[2])
+if not box:
+    print("missing")
+else:
+    height = (state.get("window") or [1254, 1000])[1]
+    sheet = state.get("settings_size") or [700, 500]
+    top = (height - sheet[1]) / 2
+    y = box[1] + box[3] / 2
+    if y < top + 70:
+        print("up")
+    elif y > top + sheet[1] - 60:
+        print("down")
+    else:
+        print("ok")
+PY
+)
+    [ "$pos" = "ok" ] && return 0
+    "$helpers/flowctl" move $((WX + 600)) $((WY + 600))
+    if [ "$pos" = "up" ]; then
+      "$helpers/flowctl" scroll $((WX + 600)) $((WY + 600)) -4
+    else
+      "$helpers/flowctl" scroll $((WX + 600)) $((WY + 600)) 4
+    fi
+    sleep 0.2
+  done
+  echo "FAIL: theme box '$key' never scrolled into view" >&2
+  exit 1
+}
 
 launch
 wait_value view inbox
@@ -436,5 +488,116 @@ wait_lacks sidebar_visible "tag:${tag}"
 click_map sidebar_sections "tags"
 wait_has sidebar_visible "tag:${tag}"
 echo "15. The folded Tags section survives a relaunch"
+
+# Focus mode: a legacy session without focus_sidebar greys out rows that fall
+# outside the active project. Clicking any dimmed row explains the focus
+# instead of navigating.
+kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true
+python3 - "$lib/session.json" "$project" <<'PY'
+import json, sys
+json.dump({
+    "view": f"project:{sys.argv[2]}",
+    "focus_targets": [f"project:{sys.argv[2]}"],
+    "window": [1254.0, 1000.0],
+    "inspector": False,
+}, open(sys.argv[1], "w"))
+PY
+relaunch
+wait_value view "project:${project}"
+wait_has focus_targets "project:${project}"
+wait_value focus_sidebar grey_out
+wait_has sidebar_visible "builtin:flagged"
+wait_has sidebar_visible "tag:${busy_tag}"
+wait_has sidebar_visible "custom:${empty}"
+wait_has sidebar_visible "priority:high"
+click_map sidebar_toggles "folder:${folder}"
+wait_has sidebar_visible "project:${project}"
+wait_has sidebar_visible "project:${ticked}"
+
+click_map sidebar_rows "tag:${busy_tag}"
+wait_toast "Busy"
+wait_value view "project:${project}"
+click_map sidebar_rows "builtin:flagged"
+wait_toast "Flagged"
+wait_value view "project:${project}"
+click_map sidebar_rows "custom:${empty}"
+wait_toast "Nothing here"
+wait_value view "project:${project}"
+click_map sidebar_rows "project:${ticked}"
+wait_toast "Ticked off"
+wait_value view "project:${project}"
+click_map sidebar_rows "priority:high"
+wait_toast "High priority"
+wait_value view "project:${project}"
+echo "16. Greyed-out focus rows toast when clicked and leave the view alone"
+
+click_map sidebar_rows "tag:${tag}"
+wait_value view "tag:${tag}"
+wait_has focus_targets "project:${project}"
+click_map sidebar_rows "custom:${filled}"
+wait_value view "custom:${filled}"
+wait_has focus_targets "project:${project}"
+echo "17. Rows inside the focus still open without clearing it"
+
+# Settings switches that choice to Hide while the focus stays active.
+"$helpers/flowctl" key 43 cmd
+wait_value modal "Settings"
+wait_value settings_section appearance
+click_map settings_toggle_rows "settings-section-workflow"
+wait_value settings_section workflow
+scroll_to_theme "focus-sidebar:hide"
+click_map theme_boxes "focus-sidebar:hide"
+"$helpers/flowctl" key 36
+wait_value modal ""
+wait_value focus_sidebar hide
+python3 - "$lib/session.json" <<'PY'
+import json, sys
+session = json.load(open(sys.argv[1]))
+assert session.get("focus_sidebar") == "hide", session.get("focus_sidebar")
+PY
+wait_lacks sidebar_visible "tag:${busy_tag}"
+wait_lacks sidebar_visible "builtin:flagged"
+wait_lacks sidebar_visible "custom:${empty}"
+wait_lacks sidebar_visible "project:${ticked}"
+wait_lacks sidebar_visible "priority:high"
+wait_has sidebar_visible "tag:${tag}"
+wait_has sidebar_visible "custom:${filled}"
+wait_has sidebar_visible "project:${project}"
+wait_has sidebar_visible "builtin:inbox"
+wait_has sidebar_visible "builtin:trash"
+echo "18. Hide mode removes unrelated rows while keeping anchors and focus work"
+
+kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true
+relaunch
+wait_value focus_sidebar hide
+wait_value view "custom:${filled}"
+wait_lacks sidebar_visible "tag:${busy_tag}"
+wait_lacks sidebar_visible "builtin:flagged"
+wait_has sidebar_visible "tag:${tag}"
+wait_has sidebar_visible "builtin:inbox"
+wait_has sidebar_visible "builtin:trash"
+for _ in $(seq 1 50); do
+  eye=$(python3 - "$state" <<'PY'
+import json, sys
+try:
+    box = json.load(open(sys.argv[1])).get("focus_eye")
+except (OSError, ValueError):
+    box = None
+print("" if not box else f"{int(box[0] + box[2] / 2)} {int(box[1] + box[3] / 2)}")
+PY
+)
+  [ -n "$eye" ] && break
+  sleep 0.1
+done
+[ -n "$eye" ] || { echo "FAIL: focus eye never painted" >&2; exit 1; }
+set -- $eye
+"$helpers/flowctl" mouse $((WX + $1)) $((WY + $2))
+sleep 0.6
+wait_lacks focus_targets "project:${project}"
+wait_has sidebar_visible "tag:${busy_tag}"
+wait_has sidebar_visible "builtin:flagged"
+wait_has sidebar_visible "custom:${empty}"
+wait_has sidebar_visible "priority:high"
+echo "19. Hide mode survives a relaunch and hidden rows return when focus clears"
 
 echo "ALL SIDEBAR CHECKS PASSED"

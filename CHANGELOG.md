@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### GUI
+
+- **Focus sidebar visibility.** Settings → Workflow → Focus can now **grey
+  out** (the default) or **hide** irrelevant sidebar rows while a focus is
+  active: built-in perspectives with nothing in focus, saved views, priority
+  rows, folders, projects and tags. Greyed rows stay in place and clicking one
+  shows a toast explaining that it has no work in the current focus instead of
+  opening an empty view; its chevrons toast too, while the right-click menu
+  can still start a new focus. Hidden rows return as soon as focus clears.
+  Inbox and Trash stay as global anchors and reports stay library-wide. The
+  choice lives in the session (`focus_sidebar`) and survives relaunches.
+
 ### CLI
 
 - **Taskwarrior-matched urgency.** Due urgency now uses Taskwarrior's bounded

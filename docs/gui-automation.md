@@ -243,7 +243,8 @@ message. `focus_targets` lists the focused `project:` / `folder:` keys,
 `sidebar_selection` lists Cmd-clicked rows, `focus_banner` gives the banner box,
 and `focus_eye` gives the header eye. `last_focus_targets` is the restorable
 focus, and `focus_banner_enabled` / `focus_banner_transient` cover the Settings
-choice and the self-dismissing notice. `toolbar_labels` reports the header-title
+choice and the self-dismissing notice. `focus_sidebar` reports the focus rail
+mode, `grey_out` or `hide`. `toolbar_labels` reports the header-title
 setting and `header_height` is 66 with titles, 46 without. `batch` reports the
 multi-task inspector draft and `batch_boxes` gives its controls. `view_subtitle`
 reports the line under the view title. `view_form.description` carries the
@@ -397,8 +398,9 @@ library:
   its confirmation sheet, Undo, row opening and the empty state.
 - `scripts/gui/sidebar-probe.sh` checks folded-on-launch folders, section
   headings, tag ordering by usage, the live-project folder badge, title-bar
-  history, Settings visibility and count choices, and that those choices
-  survive a relaunch.
+  history, Settings visibility and count choices, focus grey-out and hide modes
+  (including greyed-row toasts, hidden-row filtering and relaunch persistence),
+  and that those choices survive a relaunch.
 - `scripts/gui/calendar-events-probe.sh` runs Forecast with the
   `FLOWLIST_TEST_CALENDAR` fixture and checks agenda event rows, month-grid
   chips, event-only Today/Tomorrow groups and hiding a whole calendar from the
