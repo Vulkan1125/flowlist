@@ -203,7 +203,9 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] Active work: `start`, `stop`, `list --active`, `timesheet`
 - [x] Task dependencies (`--depends`, `--remove-depends`, cycle checks,
       blocked-by-dependency availability, `blocked_by`/`blocking` JSON)
-- [x] Computed urgency polynomial with tunable `urgency.*` settings
+- [x] Taskwarrior-matched urgency polynomial (bounded 21-day due ramp, planned
+      term, direct-task tags/next, tunable `urgency.*` weights, deterministic
+      tie-breakers, per-term breakdown in `show`)
 - [x] User-defined attributes: `uda define|list|remove`, types string, numeric,
       uuid, date and duration, allowed values, defaults, filters, columns, sort
       and `--purge` (stored in `Task.udas`, definitions in settings)

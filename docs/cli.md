@@ -468,12 +468,22 @@ A task is blocked while any task in `depends` is open (not completed or
 trashed); `show --json` exposes `depends`, `blocking`, `blocked_by` (now
 including `kind: "dependency"`) and `urgency`. Cycles, self-dependencies,
 unknown ids and trashed dependencies are rejected in one undoable step.
-`next`/`ready` and `--sort urgency` use the urgency polynomial: due proximity
-and overdue, priority, flagged, blocking, blocked, waiting, active, age, tags,
-project, annotations and a `next` tag; weights live in settings under
-`urgency.*` (`priority_high`, `priority_medium`, `priority_low`, `due`,
-`flagged`, `blocking`, `blocked`, `waiting`, `active`, `age`, `age_max_days`,
-`tags`, `project`, `annotations`, `next`).
+
+`next`/`ready`, `--sort urgency` and reports use Taskwarrior's urgency
+polynomial: priority (6 / 3.9 / 1.8), flagged (2), active (4), due (12),
+planned (5 when the planned date has arrived), blocking (8), blocked (-5),
+waiting (-3), age (2 × days/365 capped), direct task tags (1 × 0.8/0.9/1 by
+count), project (1), annotations (1 × count factor) and a direct `next` tag
+(15). The due term follows Taskwarrior's 21-day ramp: 0.2 at 14 days before
+due, rising linearly to 1.0 at 7 days overdue and capped there, so the
+maximum due contribution is 12 (not unbounded). Inherited project/parent
+tags still drive filters but do not raise urgency. Equal scores sort by
+earlier due date, priority, flag, older creation time and id. Weights are
+tunable under `urgency.*` (`due`, `planned`, `priority_high`,
+`priority_medium`, `priority_low`, `flagged`, `blocking`, `blocked`,
+`waiting`, `active`, `age`, `age_max_days`, `tags`, `project`,
+`annotations`, `next`); `show` prints the non-zero terms and `show --json`
+includes the full `urgency_breakdown` object.
 
 UDAs support `string`, `numeric`, `uuid`, `date` and `duration` (stored as
 minutes). String UDAs may restrict values (`--values A,B,C`), and `--default`
@@ -688,9 +698,9 @@ Supported keys are `default_review_days`, `show_completed_days`, `changed_days`,
 `default_latest_start_notification`, `default_due_notification`,
 `default_custom_notification_time`, `auto_archive_closed_projects`,
 `column_header_align`, `column_value_align` and `urgency.<term>` keys
-(`due`, `priority_high`, `priority_medium`, `priority_low`, `flagged`,
-`blocking`, `blocked`, `waiting`, `active`, `age`, `age_max_days`, `tags`,
-`project`, `annotations`, `next`). `settings get --json` also includes `udas`.
+(`due`, `planned`, `priority_high`, `priority_medium`, `priority_low`,
+`flagged`, `blocking`, `blocked`, `waiting`, `active`, `age`, `age_max_days`,
+`tags`, `project`, `annotations`, `next`). `settings get --json` also includes `udas`.
 Times use `HH:MM`; `none`
 clears an optional time, tag, home tag or location. `home_tag` takes a tag path
 or id and makes that tag's location the centre Nearby measures from. Alignment keys take `left`, `center`

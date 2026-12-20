@@ -2495,15 +2495,9 @@ fn cmd_list(cli: &Cli, args: ListArgs, paint: &Paint) -> Result<()> {
                                 .get(id)
                                 .is_some_and(|task| task.started_at.is_some())
                         };
-                        let urgency = |id: &TaskId| {
-                            db.tasks
-                                .get(id)
-                                .map(|task| flowlist_core::urgency::score(db, task, at))
-                                .unwrap_or(f64::NEG_INFINITY)
-                        };
-                        started(&right.id)
-                            .cmp(&started(&left.id))
-                            .then_with(|| urgency(&right.id).total_cmp(&urgency(&left.id)))
+                        started(&right.id).cmp(&started(&left.id)).then_with(|| {
+                            flowlist_core::urgency::compare_ids(db, &left.id, &right.id, at)
+                        })
                     });
                 }
                 group
@@ -2808,10 +2802,22 @@ fn task_detail_text(
     let priority = (!priority_parts.is_empty()).then(|| priority_parts.join(" · "));
     push_detail_field(&mut lines, paint, "Priority", priority, all);
 
-    let urgency = format!(
-        "{:.2}",
-        flowlist_core::urgency::rounded(flowlist_core::urgency::score(db, task, at))
-    );
+    let breakdown = flowlist_core::urgency::breakdown(db, task, at);
+    let terms: Vec<String> = breakdown
+        .terms
+        .iter()
+        .filter(|term| term.value.abs() >= 0.005)
+        .map(|term| format!("{} {:.2}", term.name, term.value))
+        .collect();
+    let urgency = if terms.is_empty() {
+        format!("{:.2}", flowlist_core::urgency::rounded(breakdown.total))
+    } else {
+        format!(
+            "{:.2} = {}",
+            flowlist_core::urgency::rounded(breakdown.total),
+            terms.join(" · ")
+        )
+    };
     push_detail_field(&mut lines, paint, "Urgency", Some(urgency), all);
 
     let estimate = task.estimate_min.map(|minutes| {

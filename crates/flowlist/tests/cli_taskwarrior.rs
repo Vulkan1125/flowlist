@@ -417,6 +417,34 @@ fn urgency_settings_and_report_columns() {
         .collect();
     assert_eq!(tasks[0]["title"], "High one");
     assert!(tasks[0]["urgency"].as_f64().unwrap() > tasks[1]["urgency"].as_f64().unwrap());
+    let high_id = tasks[0]["id"].as_str().unwrap();
+    let detail = json(&root, &["show", high_id, "--json"]);
+    let breakdown = detail["urgency_breakdown"].as_object().unwrap();
+    assert!(breakdown["priority"].as_f64().unwrap() >= 6.0);
+    assert!(breakdown["due"].as_f64().unwrap() > 0.0);
+    assert_eq!(breakdown["planned"], 0.0);
+    for key in [
+        "due",
+        "planned",
+        "priority",
+        "flagged",
+        "active",
+        "blocking",
+        "blocked",
+        "waiting",
+        "age",
+        "tags",
+        "next",
+        "project",
+        "annotations",
+    ] {
+        assert!(breakdown.contains_key(key), "missing {key}: {breakdown:?}");
+    }
+
+    // A planned date in the past adds its own urgency contribution.
+    let planned_id = add(&root, &["Planned today", "--planned", "yesterday"]);
+    let planned_detail = json(&root, &["show", &planned_id, "--json"]);
+    assert_eq!(planned_detail["urgency_breakdown"]["planned"], 5.0);
 
     let table = stdout(&ok(
         &root,

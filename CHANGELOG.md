@@ -4,6 +4,13 @@
 
 ### CLI
 
+- **Taskwarrior-matched urgency.** Due urgency now uses Taskwarrior's bounded
+  21-day ramp (0.2 at 14 days before due, linear to 1.0 at 7 days overdue,
+  multiplied by the due coefficient, maximum 12) using the real due instant;
+  planned tasks whose date has arrived add +5; tag and `next` urgency use only
+  tags attached directly to the task; equal scores break ties by due date,
+  priority, flag, age and id. `flowlist show` prints the non-zero urgency
+  terms and `show --json` adds `urgency_breakdown`.
 - **`next` is now a short actionable shortlist.** `flowlist next` excludes
   deferred, waiting, blocked and closed/on-hold tasks, sorts the rest by
   urgency and shows a page of up to 10 rows scaled to terminal height with a

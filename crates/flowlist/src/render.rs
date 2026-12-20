@@ -136,8 +136,20 @@ pub fn task_detail_value(db: &Db, id: &TaskId) -> Value {
             }))
         })
         .collect();
+    let breakdown = flowlist_core::urgency::breakdown(db, task, now());
+    let terms: serde_json::Map<String, Value> = breakdown
+        .terms
+        .iter()
+        .map(|term| {
+            (
+                term.name.to_string(),
+                json!(flowlist_core::urgency::rounded(term.value)),
+            )
+        })
+        .collect();
     object.insert("parent_title".into(), json!(parent_title));
     object.insert("subtasks".into(), json!(subtasks));
+    object.insert("urgency_breakdown".into(), Value::Object(terms));
     value
 }
 

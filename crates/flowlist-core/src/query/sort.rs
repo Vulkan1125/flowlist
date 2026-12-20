@@ -154,13 +154,7 @@ pub fn sort_rows(db: &Db, rows: &mut [TaskRow], sort: SortBy) {
         }),
         SortBy::Urgency => {
             let at = crate::time::now();
-            let score = |id: &crate::ids::TaskId| {
-                db.tasks
-                    .get(id)
-                    .map(|task| crate::urgency::score(db, task, at))
-                    .unwrap_or(f64::NEG_INFINITY)
-            };
-            rows.sort_by(|a, b| score(&b.id).total_cmp(&score(&a.id)));
+            rows.sort_by(|a, b| crate::urgency::compare_ids(db, &a.id, &b.id, at));
         }
     }
 }
