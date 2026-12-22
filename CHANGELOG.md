@@ -16,6 +16,10 @@
 
 ### Android
 
+- **Fixed custom accent colours turning transparent.** Picked `#RRGGBB`
+  accents were loaded without their alpha byte, so icons, selected dock items
+  and accent buttons vanished on Android. Stored accent colours now load as
+  opaque, and theme colours defensively restore full alpha.
 - **Bottom bar labels can be hidden.** Settings → Appearance → Bottom bar
   gains a **Show labels** switch, on by default. Turning it off removes the
   names under the dock icons and tightens the dock height while keeping the

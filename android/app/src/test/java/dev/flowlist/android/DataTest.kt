@@ -36,8 +36,10 @@ import dev.flowlist.android.ui.parseRuleTree
 import dev.flowlist.android.ui.removeNode
 import dev.flowlist.android.ui.replaceNode
 import dev.flowlist.android.ui.toFilterJson
+import dev.flowlist.android.ui.AccentMode
 import dev.flowlist.android.ui.AppBackground
 import dev.flowlist.android.ui.ThemeSettings
+import dev.flowlist.android.data.parseAccentColor
 import dev.flowlist.android.ui.backgroundFor
 import dev.flowlist.android.ui.themeColors
 import dev.flowlist.android.ui.formatEstimate
@@ -540,6 +542,35 @@ class DataTest {
         )
         assertEquals(androidx.compose.ui.graphics.Color.Black, amoled.background)
         assertTrue(amoled.sheet.luminance() > amoled.background.luminance())
+    }
+
+    @Test
+    fun custom_accent_from_stored_hex_stays_opaque() {
+        assertEquals(0xFF1A8FA1.toInt(), parseAccentColor("#1A8FA1"))
+        assertEquals(0xFFB45A14.toInt(), parseAccentColor("b45a14"))
+        assertNull(parseAccentColor(""))
+        assertNull(parseAccentColor(null))
+
+        // Older builds read #RRGGBB as 0x00RRGGBB (alpha 0), which made every
+        // custom-accent surface transparent. Theme colors must stay opaque.
+        val light = themeColors(
+            ThemeSettings(
+                accentMode = AccentMode.Custom,
+                customAccentLight = 0x1A8FA1,
+            ),
+            dark = false,
+        )
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF1A8FA1), light.accent)
+        assertEquals(1f, light.accent.alpha)
+        val dark = themeColors(
+            ThemeSettings(
+                accentMode = AccentMode.Custom,
+                customAccentDark = parseAccentColor("#FFA66A"),
+            ),
+            dark = true,
+        )
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFFFA66A), dark.accent)
+        assertEquals(1f, dark.accent.alpha)
     }
 
     @Test

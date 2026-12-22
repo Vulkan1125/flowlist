@@ -25,8 +25,8 @@ class ThemeStore(context: Context) {
                 it.name == prefs.getString("accent_mode", null)
             } ?: AccentMode.Theme,
             customAccent = AccentPreset.fromKey(prefs.getString("accent", null)),
-            customAccentLight = prefs.getString("accent_light", null)?.removePrefix("#")?.toIntOrNull(16),
-            customAccentDark = prefs.getString("accent_dark", null)?.removePrefix("#")?.toIntOrNull(16),
+            customAccentLight = parseAccentColor(prefs.getString("accent_light", null)),
+            customAccentDark = parseAccentColor(prefs.getString("accent_dark", null)),
             amoled = prefs.getBoolean("amoled", false),
         )
     }
@@ -50,3 +50,11 @@ class ThemeStore(context: Context) {
             .commit()
     }
 }
+
+/** Stored accents are opaque `#RRGGBB`; give them full alpha for Compose. */
+internal fun parseAccentColor(value: String?): Int? =
+    value
+        ?.trim()
+        ?.removePrefix("#")
+        ?.toLongOrNull(16)
+        ?.let { (it and 0xFFFFFF).toInt() or 0xFF000000.toInt() }

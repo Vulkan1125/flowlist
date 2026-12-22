@@ -380,7 +380,7 @@ fun themeColors(settings: ThemeSettings, dark: Boolean): FlowColors {
         AccentMode.Theme -> Color(palette.accent)
         AccentMode.Custom -> {
             val picked = if (dark) settings.customAccentDark else settings.customAccentLight
-            picked?.let(::Color)
+            picked?.let { Color(it or 0xFF000000.toInt()) }
                 ?: Color(if (dark) settings.customAccent.dark else settings.customAccent.light)
         }
         AccentMode.Wallpaper -> {
