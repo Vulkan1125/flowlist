@@ -2,7 +2,7 @@
 # Phase 3 probe: a repeating task names the next occurrence, and deleting one
 # asks whether this occurrence or the whole series goes to Trash.
 set -eu
-root=/Users/mahendrabasala/Projects/flowlist
+root=$(cd "$(dirname "$0")/../.." && pwd)
 bin=$root/target/release/flowlist
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/flowlist-phase3.XXXXXX")
 lib=$tmp/lib

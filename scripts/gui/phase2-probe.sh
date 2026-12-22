@@ -2,7 +2,7 @@
 # Phase 2 probe: attachment website links and the folder-delete cascade,
 # plus folder dragging.
 set -eu
-root=/Users/mahendrabasala/Projects/flowlist
+root=$(cd "$(dirname "$0")/../.." && pwd)
 bin=$root/target/release/flowlist
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/flowlist-phase2.XXXXXX")
 lib=$tmp/lib
