@@ -325,9 +325,14 @@ dot, and one pin per located place with its plain place name (no `#`), a
 task-count badge, and a home icon for the home tag. Name pills move above or
 beside a pin if another pin or label would cover them, and always draw above
 the pins. Tap **Map** to return to the street map. Both views share pinch/drag
-pan and zoom, the −, + and Recenter buttons, **All places** to drop the radius
-and fit every located tag, and **Full map** with **Show list** to return (Back
-in full map returns to the list first). Tapping a pin or its name selects the
+pan and zoom, the −, + and Recenter buttons, **All places** to drop the
+radius while staying inside the origin's country, and **Full map** with
+**Show list** to return (Back in full map returns to the list first). When the
+origin and tags can be reverse-geocoded, **All places** keeps only tags in the
+same country and the header names it (for example **ALL PLACES · INDIA**);
+if country lookup is unavailable it falls back to a country-sized 1,500 km
+radius around the origin, so a far search such as Beijing never fits every
+place across the world. Tapping a pin or its name selects the
 tag, highlights the selected pin (a white pin with an accent rim in the street
 map, an accent pin in Radar), centres that pin in the map and scrolls its list
 row into view. Nearby remembers whether you last used Street or Radar, even
@@ -351,9 +356,12 @@ Tap **Search for a place or address** to search with Android's place lookup or
 pick a saved geotagged tag. Choosing a result temporarily centres Nearby on
 that place (shown in the search bar and as **Using searched place**); clear it
 with the × or jump to home or your phone with **Home** / **Use my location**.
-If location access is denied, Nearby says it is using the home or library
-location and offers **Allow location** and **Show all places** when nothing is
-within the radius.
+The map stays visible and centred on the searched place even when no tagged
+place is within the radius — the street map draws an accent dot there and
+Radar keeps the origin marker — with the empty message and **Show all places
+in …** below it. If location access is denied, Nearby says it is
+using the home or library location and offers **Allow location**. Clear the
+search with × to return to the home or phone origin.
 
 In **Trash**, swipe right to restore a task and left to delete it permanently;
 the delete swipe still asks before purging. Settings → Tasks → **Trash swipes**

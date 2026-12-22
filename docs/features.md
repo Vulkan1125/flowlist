@@ -576,7 +576,10 @@ working domain and GUI. This page tracks what is implemented and verified.
       tapping the scrim dismisses it. Nearby has one place-search bar above
       the map (the header search icon is hidden there);
       the sheet uses Android's place lookup plus saved geotagged tags for a
-      temporary origin. Opening Nearby asks for foreground location; the
+      temporary origin; the map stays centred on the searched place even when
+      nothing is nearby, and All places is limited to the origin's country
+      (with a country-sized fallback radius) instead of fitting the world.
+      Opening Nearby asks for foreground location; the
       header names the active source — phone, home tag, searched place or
       library location — with Home / **Use my location** / **Update**
       actions. Any located tag can be set as home from More → Tags (⋮ menu or

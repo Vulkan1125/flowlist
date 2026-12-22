@@ -1237,6 +1237,13 @@ private fun TaskList(
     }
 }
 
+private data class SearchedPlace(
+    val geo: GeoDto,
+    val name: String,
+    val countryCode: String? = null,
+    val countryName: String? = null,
+)
+
 @Composable
 private fun NearbyList(
     db: Db,
@@ -1249,11 +1256,13 @@ private fun NearbyList(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var deviceLocation by remember { mutableStateOf<GeoDto?>(null) }
-    var searchedPlace by remember { mutableStateOf<Pair<GeoDto, String>?>(null) }
+    var searchedPlace by remember { mutableStateOf<SearchedPlace?>(null) }
     var showPlaceSearch by remember { mutableStateOf(false) }
     var locationDenied by remember { mutableStateOf(false) }
     var permissionAsked by remember { mutableStateOf(false) }
     var allPlaces by remember { mutableStateOf(false) }
+    var originCountry by remember { mutableStateOf<PlaceInfo?>(null) }
+    var placeCountries by remember { mutableStateOf<Map<String, String?>>(emptyMap()) }
     var fullMap by remember { mutableStateOf(false) }
     val mapKind = if (nearbyMapKind == "radar") NearbyMapKind.Radar else NearbyMapKind.Street
     val changeMapKind: (NearbyMapKind) -> Unit = { kind ->
@@ -1338,12 +1347,12 @@ private fun NearbyList(
         .filter { it.location != null }
         .sortedBy { it.name.lowercase() }
         .map { (db.tagPath(it.id) ?: it.name) to it.location!! }
-    val searchedName = searchedPlace?.second
+    val searchedName = searchedPlace?.name
     val resolvingWithPhone = searchedPlace == null && preferPhone && deviceLocation != null
     val resolvingWithHome = searchedPlace == null && !resolvingWithPhone && homeLocation != null
     val searched = searchedPlace
     val origin = when {
-        searched != null -> searched.first
+        searched != null -> searched.geo
         resolvingWithPhone -> deviceLocation
         resolvingWithHome -> homeLocation
         deviceLocation != null -> deviceLocation
@@ -1360,9 +1369,41 @@ private fun NearbyList(
             .sortedBy { (_, km) -> km }
     }
     val nearby = located.filter { (_, km) -> km <= radius }
-    val shown = if (allPlaces) located else nearby
+    val allPlacesShown = remember(located, originCountry?.countryCode, placeCountries) {
+        scopeAllPlaces(located, originCountry?.countryCode, placeCountries)
+    }
+    val shown = if (allPlaces) allPlacesShown else nearby
     val places = shown.map { (tag, km) ->
         NearbyMapPlace(tag = tag, distanceKm = km, taskCount = db.tagUsageCount(tag.id))
+    }
+    LaunchedEffect(origin?.lat, origin?.lon, searchedPlace?.countryCode, searchedPlace?.countryName) {
+        val point = origin
+        if (point == null) {
+            originCountry = null
+            return@LaunchedEffect
+        }
+        val picked = searchedPlace
+        if (picked != null && picked.geo == point && !picked.countryCode.isNullOrBlank()) {
+            originCountry = PlaceInfo(picked.countryCode, picked.countryName)
+            return@LaunchedEffect
+        }
+        originCountry = null
+        reverseGeocodeCountry(context, point)?.let { originCountry = it }
+    }
+    LaunchedEffect(
+        allPlaces,
+        originCountry?.countryCode,
+        located.map { Triple(it.first.id, it.first.location?.lat, it.first.location?.lon) },
+    ) {
+        if (!allPlaces || originCountry == null) return@LaunchedEffect
+        val pending = located.map { it.first }.filter { it.id !in placeCountries }
+        if (pending.isEmpty()) return@LaunchedEffect
+        val resolved = mutableMapOf<String, String?>()
+        for (tag in pending) {
+            val location = tag.location ?: continue
+            resolved[tag.id] = reverseGeocodeCountry(context, location)?.countryCode
+        }
+        placeCountries = placeCountries + resolved
     }
     LaunchedEffect(origin, places.map { it.tag.id }, allPlaces) {
         if (places.none { it.tag.id == selectedTagId }) selectedTagId = null
@@ -1430,59 +1471,6 @@ private fun NearbyList(
                             },
                             color = colors.accent,
                         )
-                    }
-                }
-            }
-        } else if (places.isEmpty()) {
-            val body = when {
-                located.isEmpty() || allPlaces ->
-                    "Geotag a tag to place it on Nearby."
-                searchedName != null ->
-                    "No tagged places within ${radius.toInt()} km of $searchedName."
-                resolvingWithHome ->
-                    "No tagged places within ${radius.toInt()} km of home ($homeName)."
-                resolvingWithPhone ->
-                    "No tagged places within ${radius.toInt()} km of your phone."
-                else ->
-                    "No tagged places within ${radius.toInt()} km of the library location."
-            }
-            Box(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    SpotEmptyState(
-                        title = if (located.isEmpty() || allPlaces) {
-                            "No tagged places yet"
-                        } else {
-                            "Nothing nearby"
-                        },
-                        body = body,
-                        art = { NearbyIllustration() },
-                    )
-                    if (!allPlaces && located.isNotEmpty()) {
-                        TextButton(
-                            onClick = { allPlaces = true },
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
-                        ) {
-                            Text("Show all places", color = colors.accent)
-                        }
-                    }
-                    if (!resolvingWithPhone) {
-                        TextButton(
-                            onClick = {
-                                searchedPlace = null
-                                selectedTagId = null
-                                allPlaces = false
-                                choosePhoneLocation()
-                            },
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
-                        ) {
-                            Text("Use my location", color = colors.accent)
-                        }
                     }
                 }
             }
@@ -1570,132 +1558,206 @@ private fun NearbyList(
                     rounded = true,
                 )
             }
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(bottom = 20.dp),
-            ) {
-                item(key = "nearby-header") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+            val regionName = originCountry?.countryName?.takeIf { it.isNotBlank() }
+            if (places.isEmpty()) {
+                val body = when {
+                    located.isEmpty() ->
+                        "Geotag a tag to place it on Nearby."
+                    allPlaces && regionName != null ->
+                        "No tagged places in $regionName."
+                    allPlaces ->
+                        "No tagged places within ${ALL_PLACES_FALLBACK_KM.toInt()} km of this area."
+                    searchedName != null ->
+                        "No tagged places within ${radius.toInt()} km of $searchedName."
+                    resolvingWithHome ->
+                        "No tagged places within ${radius.toInt()} km of home ($homeName)."
+                    resolvingWithPhone ->
+                        "No tagged places within ${radius.toInt()} km of your phone."
+                    else ->
+                        "No tagged places within ${radius.toInt()} km of the library location."
+                }
+                val emptyTitle = when {
+                    located.isEmpty() -> "No tagged places yet"
+                    allPlaces && regionName != null -> "Nothing in $regionName"
+                    allPlaces -> "Nothing in this area"
+                    else -> "Nothing nearby"
+                }
+                Box(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (allPlaces) "ALL PLACES" else "WITHIN ${radius.toInt()} KM",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.faint,
-                            )
-                            Text(
-                                text = sourceLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.faint,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(top = 2.dp),
-                            )
+                        SpotEmptyState(
+                            title = emptyTitle,
+                            body = body,
+                            art = { NearbyIllustration() },
+                        )
+                        if (!allPlaces && located.isNotEmpty()) {
+                            TextButton(
+                                onClick = { allPlaces = true },
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    text = if (regionName != null) {
+                                        "Show all places in $regionName"
+                                    } else {
+                                        "Show all places"
+                                    },
+                                    color = colors.accent,
+                                )
+                            }
                         }
-                        if (homeLocation != null && !resolvingWithHome) {
+                        if (!resolvingWithPhone) {
                             TextButton(
                                 onClick = {
                                     searchedPlace = null
                                     selectedTagId = null
-                                    preferPhone = false
+                                    allPlaces = false
+                                    choosePhoneLocation()
+                                },
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+                            ) {
+                                Text("Use my location", color = colors.accent)
+                            }
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(bottom = 20.dp),
+                ) {
+                    item(key = "nearby-header") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = when {
+                                        allPlaces && regionName != null ->
+                                            "ALL PLACES · ${regionName.uppercase(Locale.getDefault())}"
+                                        allPlaces -> "ALL PLACES · NEARBY REGION"
+                                        else -> "WITHIN ${radius.toInt()} KM"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.faint,
+                                )
+                                Text(
+                                    text = sourceLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.faint,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
+                            }
+                            if (homeLocation != null && !resolvingWithHome) {
+                                TextButton(
+                                    onClick = {
+                                        searchedPlace = null
+                                        selectedTagId = null
+                                        preferPhone = false
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Home,
+                                        contentDescription = null,
+                                        tint = colors.accent,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(
+                                        text = "Home",
+                                        color = colors.accent,
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+                            }
+                            TextButton(
+                                onClick = {
+                                    searchedPlace = null
+                                    selectedTagId = null
+                                    choosePhoneLocation()
                                 },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Home,
-                                    contentDescription = null,
-                                    tint = colors.accent,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Spacer(modifier = Modifier.width(3.dp))
                                 Text(
-                                    text = "Home",
+                                    text = if (resolvingWithPhone) "Update" else "Use my location",
                                     color = colors.accent,
                                     style = MaterialTheme.typography.labelMedium,
                                 )
                             }
                         }
-                        TextButton(
-                            onClick = {
-                                searchedPlace = null
-                                selectedTagId = null
-                                choosePhoneLocation()
-                            },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        ) {
-                            Text(
-                                text = if (resolvingWithPhone) "Update" else "Use my location",
-                                color = colors.accent,
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                        }
                     }
-                }
-                items(places, key = { it.tag.id }) { place ->
-                    val tag = place.tag
-                    val selected = tag.id == selectedTagId
-                    val shape = FlowSmallCardShape
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 2.dp)
-                            .clip(shape)
-                            .background(if (selected) colors.accent.copy(alpha = 0.10f) else colors.card)
-                            .then(
-                                if (selected) {
-                                    Modifier.border(1.dp, colors.accent.copy(alpha = 0.55f), shape)
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .clickable {
-                                selectedTagId = tag.id
-                                focusNonce += 1
-                                onOpenTag(tag)
-                            }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val rowIsHome = tag.id == homeTagId
-                        Box(
+                    items(places, key = { it.tag.id }) { place ->
+                        val tag = place.tag
+                        val selected = tag.id == selectedTagId
+                        val shape = FlowSmallCardShape
+                        Row(
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(13.dp))
-                                .background(colors.accent.copy(alpha = 0.12f)),
-                            contentAlignment = Alignment.Center,
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 2.dp)
+                                .clip(shape)
+                                .background(if (selected) colors.accent.copy(alpha = 0.10f) else colors.card)
+                                .then(
+                                    if (selected) {
+                                        Modifier.border(1.dp, colors.accent.copy(alpha = 0.55f), shape)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .clickable {
+                                    selectedTagId = tag.id
+                                    focusNonce += 1
+                                    onOpenTag(tag)
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            val rowIsHome = tag.id == homeTagId
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(colors.accent.copy(alpha = 0.12f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (rowIsHome) Icons.Rounded.Home else Icons.Rounded.Place,
+                                    contentDescription = if (rowIsHome) "Home tag" else null,
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = tag.name,
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                    color = colors.ink,
+                                )
+                                Text(
+                                    text = nearbyDistanceLine(place, homeTagId),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.faint,
+                                )
+                            }
                             Icon(
-                                imageVector = if (rowIsHome) Icons.Rounded.Home else Icons.Rounded.Place,
-                                contentDescription = if (rowIsHome) "Home tag" else null,
-                                tint = colors.accent,
-                                modifier = Modifier.size(19.dp),
+                                imageVector = Icons.Outlined.ChevronRight,
+                                contentDescription = null,
+                                tint = colors.faint,
+                                modifier = Modifier.size(20.dp),
                             )
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = tag.name,
-                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                                color = colors.ink,
-                            )
-                            Text(
-                                text = nearbyDistanceLine(place, homeTagId),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.faint,
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Outlined.ChevronRight,
-                            contentDescription = null,
-                            tint = colors.faint,
-                            modifier = Modifier.size(20.dp),
-                        )
                     }
                 }
             }
@@ -1705,8 +1767,11 @@ private fun NearbyList(
     if (showPlaceSearch) {
         NearbyPlaceSearchSheet(
             savedPlaces = savedPlaces,
-            onSelect = { geo, name ->
-                searchedPlace = geo to name
+            onSelect = { geo, name, countryCode, countryName ->
+                searchedPlace = SearchedPlace(geo, name, countryCode, countryName)
+                originCountry = countryCode?.takeIf { it.isNotBlank() }?.let {
+                    PlaceInfo(it, countryName)
+                }
                 selectedTagId = null
                 allPlaces = false
                 showPlaceSearch = false

@@ -52,6 +52,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.flowlist.android.data.GeoDto
 import dev.flowlist.android.data.TagDto
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import org.maplibre.android.MapLibre
 import org.maplibre.android.annotations.Icon
 import org.maplibre.android.annotations.IconFactory
@@ -115,6 +116,9 @@ internal fun NearbyStreetMap(
     }
     val selectedMarkerIcon = remember(context, accentArgb) {
         runCatching { selectedStreetMarkerIcon(context, accentArgb) }.getOrNull()
+    }
+    val originMarkerIcon = remember(context, accentArgb) {
+        runCatching { originStreetMarkerIcon(context, accentArgb) }.getOrNull()
     }
 
     val mapView = remember {
@@ -183,6 +187,9 @@ internal fun NearbyStreetMap(
         styleLoaded.value,
         dark,
         homeTagId,
+        origin.lat,
+        origin.lon,
+        accentArgb,
         places.map { Triple(it.tag.id, it.tag.location?.lat, it.tag.location?.lon) },
     ) {
         markerTags.clear()
@@ -191,6 +198,9 @@ internal fun NearbyStreetMap(
         if (!styleLoaded.value) return@LaunchedEffect
         runCatching {
             map.removeAnnotations()
+            val originOptions = MarkerOptions().position(LatLng(origin.lat, origin.lon))
+            originMarkerIcon?.let { originOptions.icon(it) }
+            map.addMarker(originOptions)
             places.forEach { place ->
                 val location = place.tag.location ?: return@forEach
                 val options = MarkerOptions()
@@ -438,6 +448,23 @@ internal fun NearbyStreetMap(
  * The default MapLibre marker tinted to the Flowlist accent with a white halo,
  * so the selected pin stands out on both light and dark street maps.
  */
+private fun originStreetMarkerIcon(context: Context, accent: Int): Icon {
+    val factory = IconFactory.getInstance(context)
+    val density = context.resources.displayMetrics.density
+    val size = (28f * density).roundToInt().coerceAtLeast(28)
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bitmap)
+    val center = size / 2f
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    paint.color = AndroidColor.WHITE
+    canvas.drawCircle(center, center, size * 0.44f, paint)
+    paint.color = accent
+    canvas.drawCircle(center, center, size * 0.31f, paint)
+    paint.color = AndroidColor.WHITE
+    canvas.drawCircle(center, center, size * 0.10f, paint)
+    return factory.fromBitmap(bitmap)
+}
+
 private fun selectedStreetMarkerIcon(context: Context, accent: Int): Icon {
     val factory = IconFactory.getInstance(context)
     val base = factory.defaultMarker()

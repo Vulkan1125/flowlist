@@ -159,7 +159,10 @@ The core builder also reads `ANDROID_NDK_HOME`, `ANDROID_HOME` or
   with a **Radar** chip for the offline Compose schematic map. Both share
   pan/pinch zoom, ± and Recenter, origin dot, tappable pins with task counts,
   selected-pin highlighting, All places, Full map/Show list and list selection
-  sync; Radar labels each pin with its plain place name (home tag shows a home
+  sync; selecting a searched place keeps the map centred on it even when
+  nothing is nearby, All places is scoped to the origin's country (1,500 km
+  fallback when country lookup is unavailable), and the street map draws an
+  accent dot at the origin. Radar labels each pin with its plain place name (home tag shows a home
   icon), moves names that would be blocked by pins, draws names above pins and
   thins distance-ring labels when zoomed in. Nearby asks for foreground
   location on open, names the active source — phone, home tag, searched place

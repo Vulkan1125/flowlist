@@ -15,6 +15,7 @@ import dev.flowlist.android.ui.niceRingStepKm
 import dev.flowlist.android.ui.pixelsPerKm
 import dev.flowlist.android.ui.radarLabelPositions
 import dev.flowlist.android.ui.ringDistancesKm
+import dev.flowlist.android.ui.scopeAllPlaces
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -96,6 +97,40 @@ class NearbyMapTest {
         assertEquals("At home · 2 tasks", nearbyDistanceLine(home, "home"))
         assertEquals("Here · 0 tasks", nearbyDistanceLine(here, "home"))
         assertEquals("53 m away · 1 task", nearbyDistanceLine(away, "home"))
+    }
+
+    @Test
+    fun all_places_stays_in_the_origin_country_or_falls_back_to_a_regional_radius() {
+        val india = TagDto(id = "in", name = "India tag")
+        val chinaNear = TagDto(id = "cn-near", name = "Beijing trip")
+        val chinaFar = TagDto(id = "cn-far", name = "Shanghai office")
+        val unknownNear = TagDto(id = "unknown-near", name = "Unresolved nearby")
+        val unknownFar = TagDto(id = "unknown-far", name = "Unresolved far")
+        val located = listOf(
+            india to 100.0,
+            chinaNear to 900.0,
+            chinaFar to 2800.0,
+            unknownNear to 1200.0,
+            unknownFar to 2500.0,
+        )
+        val countries = mapOf(
+            "in" to "IN",
+            "cn-near" to "CN",
+            "cn-far" to "CN",
+            "unknown-near" to null,
+            "unknown-far" to null,
+        )
+        // Same country wins even beyond the fallback radius; another known
+        // country is dropped even when close.
+        assertEquals(
+            listOf("cn-near", "cn-far", "unknown-near"),
+            scopeAllPlaces(located, "CN", countries).map { it.first.id },
+        )
+        // Without country metadata, only the country-sized neighbourhood stays.
+        assertEquals(
+            listOf("in", "cn-near", "unknown-near"),
+            scopeAllPlaces(located, null, emptyMap()).map { it.first.id },
+        )
     }
 
     @Test

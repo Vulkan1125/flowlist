@@ -16,6 +16,13 @@
 
 ### Android
 
+- **Nearby search keeps its map and All places stays in one country.**
+  Searching a place now shows the map centred on it (with an accent origin
+  marker on the street map) even when no tagged place lies within the nearby
+  radius, instead of a plain empty screen. **All places** is limited to the
+  origin's country using reverse geocoding, with a 1,500 km fallback radius
+  when country lookup is unavailable, so searching Beijing no longer fits pins
+  across the world; the header names the country.
 - **Fixed custom accent colours turning transparent.** Picked `#RRGGBB`
   accents were loaded without their alpha byte, so icons, selected dock items
   and accent buttons vanished on Android. Stored accent colours now load as

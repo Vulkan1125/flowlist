@@ -217,6 +217,29 @@ internal fun formatNearbyDistance(km: Double): String {
     }
 }
 
+/**
+ * All places stays in the origin's country so a far-away search such as
+ * Beijing never tries to fit every saved place across the world. Until the
+ * reverse-geocoded countries arrive (or when Geocoder is unavailable), a
+ * country-sized fallback radius keeps the map centred on the origin.
+ */
+internal const val ALL_PLACES_FALLBACK_KM = 1500.0
+
+internal fun scopeAllPlaces(
+    located: List<Pair<TagDto, Double>>,
+    originCountry: String?,
+    placeCountries: Map<String, String?>,
+    fallbackKm: Double = ALL_PLACES_FALLBACK_KM,
+): List<Pair<TagDto, Double>> =
+    located.filter { (tag, km) ->
+        val tagCountry = placeCountries[tag.id]
+        if (!originCountry.isNullOrBlank() && !tagCountry.isNullOrBlank()) {
+            tagCountry.equals(originCountry, ignoreCase = true)
+        } else {
+            km <= fallbackKm
+        }
+    }
+
 internal fun nearbyDistanceLine(place: NearbyMapPlace, homeTagId: String?): String {
     val where = if (place.distanceKm < 0.05) {
         if (place.tag.id == homeTagId) "At home" else "Here"
@@ -1111,7 +1134,7 @@ internal fun NearbyPlaceSearchBar(
 @Composable
 internal fun NearbyPlaceSearchSheet(
     savedPlaces: List<Pair<String, GeoDto>>,
-    onSelect: (GeoDto, String) -> Unit,
+    onSelect: (GeoDto, String, String?, String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = flow
@@ -1254,7 +1277,14 @@ internal fun NearbyPlaceSearchSheet(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onSelect(GeoDto(place.lat, place.lon), place.name) }
+                                    .clickable {
+                                    onSelect(
+                                        GeoDto(place.lat, place.lon),
+                                        place.name,
+                                        place.countryCode,
+                                        place.countryName,
+                                    )
+                                }
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -1306,7 +1336,7 @@ internal fun NearbyPlaceSearchSheet(
                 ) {
                     savedPlaces.forEach { (name, geo) ->
                         Surface(
-                            onClick = { onSelect(geo, name) },
+                            onClick = { onSelect(geo, name, null, null) },
                             shape = CircleShape,
                             color = colors.field,
                             border = BorderStroke(1.dp, colors.hairline),

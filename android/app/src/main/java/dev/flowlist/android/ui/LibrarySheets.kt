@@ -1373,7 +1373,16 @@ private fun libraryFieldColors() = androidx.compose.material3.OutlinedTextFieldD
     unfocusedPlaceholderColor = flow.faint,
 )
 
-internal data class PlaceSuggestion(val name: String, val lat: Double, val lon: Double)
+internal data class PlaceSuggestion(
+    val name: String,
+    val lat: Double,
+    val lon: Double,
+    val countryCode: String? = null,
+    val countryName: String? = null,
+)
+
+/** Country metadata for a coordinate, used to keep All places in one country. */
+internal data class PlaceInfo(val countryCode: String?, val countryName: String?)
 
 internal suspend fun geocodePlaces(context: Context, query: String): List<PlaceSuggestion> =
     withContext(Dispatchers.IO) {
@@ -1391,7 +1400,37 @@ internal suspend fun geocodePlaces(context: Context, query: String): List<PlaceS
                             address.adminArea,
                             address.countryName,
                         ).joinToString(", ")
-                    PlaceSuggestion(name.ifBlank { query }, address.latitude, address.longitude)
+                    PlaceSuggestion(
+                        name = name.ifBlank { query },
+                        lat = address.latitude,
+                        lon = address.longitude,
+                        countryCode = address.countryCode
+                            ?.trim()
+                            ?.uppercase(Locale.ROOT)
+                            ?.takeIf { it.isNotEmpty() },
+                        countryName = address.countryName?.trim()?.takeIf { it.isNotEmpty() },
+                    )
                 }
         }.getOrDefault(emptyList())
+    }
+
+/** Reverse-geocode just the country for an origin or a located tag. */
+internal suspend fun reverseGeocodeCountry(context: Context, geo: GeoDto): PlaceInfo? =
+    withContext(Dispatchers.IO) {
+        if (!Geocoder.isPresent()) return@withContext null
+        runCatching {
+            @Suppress("DEPRECATION")
+            Geocoder(context, Locale.getDefault())
+                .getFromLocation(geo.lat, geo.lon, 1)
+                .orEmpty()
+                .firstOrNull()
+                ?.let { address ->
+                    val code = address.countryCode
+                        ?.trim()
+                        ?.uppercase(Locale.ROOT)
+                        ?.takeIf { it.isNotEmpty() }
+                    val name = address.countryName?.trim()?.takeIf { it.isNotEmpty() }
+                    if (code == null && name == null) null else PlaceInfo(code, name)
+                }
+        }.getOrNull()
     }
