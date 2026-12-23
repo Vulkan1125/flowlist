@@ -1716,13 +1716,32 @@ private fun NotificationSettings(
             offerOverlayAccess()
         }
     }
-    val needsNotificationPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-        android.content.pm.PackageManager.PERMISSION_GRANTED
-    val canFullScreen = Build.VERSION.SDK_INT < 34 ||
-        context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
-    val canExactAlarms = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-        context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+    fun needsNotificationPermissionNow(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+    fun fullScreenAllowedNow(): Boolean =
+        Build.VERSION.SDK_INT < 34 ||
+            context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
+    fun exactAlarmsAllowedNow(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+    var needsNotificationPermission by remember {
+        mutableStateOf(needsNotificationPermissionNow())
+    }
+    var canFullScreen by remember { mutableStateOf(fullScreenAllowedNow()) }
+    var canExactAlarms by remember { mutableStateOf(exactAlarmsAllowedNow()) }
+    var canDrawOverlays by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    // Permission screens are separate activities. Refresh when returning so a
+    // granted permission removes its action button without restarting the app.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        enabled = DueNotifications.enabled(context)
+        itemEnabled = ItemNotifications.enabled(context)
+        needsNotificationPermission = needsNotificationPermissionNow()
+        canFullScreen = fullScreenAllowedNow()
+        canExactAlarms = exactAlarmsAllowedNow()
+        canDrawOverlays = Settings.canDrawOverlays(context)
+    }
     SettingsCard("Item notifications") {
         ToggleRow(
             title = "Item notifications",
@@ -1841,7 +1860,7 @@ private fun NotificationSettings(
                     Text("Allow exact alarms", color = flow.accent)
                 }
             }
-            if (!Settings.canDrawOverlays(context)) {
+            if (!canDrawOverlays) {
                 TextButton(onClick = {
                     runCatching {
                         context.startActivity(

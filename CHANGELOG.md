@@ -16,6 +16,19 @@
 
 ### Android
 
+- **Notification permissions refresh on return.** Settings → Notifications
+  now rechecks exact-alarm, full-screen-intent, notification and
+  display-over-other-apps access every time the screen resumes, so granting
+  a permission removes its action button immediately instead of needing an
+  app restart.
+- **Full-screen preview stays open and matches the chosen icon.** The
+  Settings preview is excluded from Mac dismissal polling and repository
+  changes, so it no longer closes itself after a previous test dismissal.
+  The reminder and batch screens render the selected app icon badge, while
+  notifications use the chosen shape's silhouette for the status bar and
+  action icons and the full colour icon as the shade's large icon. Android's
+  system App info and notification-settings header still use the manifest
+  application icon because runtime launcher aliases cannot replace it.
 - **Nearby search keeps its map and All places stays in one country.**
   Searching a place now shows the map centred on it (with an accent origin
   marker on the street map) even when no tagged place lies within the nearby

@@ -157,14 +157,22 @@ object AppIcons {
         return apply(context, selection, autoTone)
     }
 
-    fun currentResId(context: Context): Int {
+    fun currentSelectionWithTone(context: Context): Pair<IconSelection, IconTone> {
         val selection = currentSelection(context)
-        val toneKey = prefs(context).getString("tone", null)
-            ?: selection.color.tone?.key
-            ?: IconTone.Slate.key
-        val shapeKey = selection.shape.key
-        return resourceId(context, "mipmap", "ic_launcher_${shapeKey}_${toneKey}")
-            ?: R.mipmap.ic_launcher_original_slate
+        val tone = prefs(context).getString("tone", null)
+            ?.let { key -> IconTone.entries.firstOrNull { it.key == key } }
+            ?: selection.color.tone
+            ?: IconTone.Slate
+        return selection to tone
+    }
+
+    fun currentResId(context: Context): Int {
+        val (selection, tone) = currentSelectionWithTone(context)
+        return resourceId(
+            context,
+            "mipmap",
+            "ic_launcher_${selection.shape.key}_${tone.key}",
+        ) ?: R.mipmap.ic_launcher_original_slate
     }
 
     fun foregroundResId(context: Context, shape: IconShape, tone: IconTone): Int =

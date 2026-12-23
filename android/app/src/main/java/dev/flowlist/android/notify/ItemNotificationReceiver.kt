@@ -8,7 +8,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import dev.flowlist.android.FlowlistApplication
 import dev.flowlist.android.MainActivity
-import dev.flowlist.android.R
 import dev.flowlist.android.data.FileStore
 import dev.flowlist.android.data.effectiveProject
 import kotlinx.coroutines.CoroutineScope
@@ -92,7 +91,7 @@ class ItemNotificationReceiver : BroadcastReceiver() {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
                 val notification = NotificationCompat.Builder(context, ItemNotifications.CHANNEL)
-                    .setSmallIcon(R.drawable.ic_stat_flowlist)
+                    .flowlistIcons(context)
                     .setContentTitle(title)
                     .setContentText(body)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(body))

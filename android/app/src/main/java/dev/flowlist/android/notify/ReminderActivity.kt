@@ -42,7 +42,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -92,6 +91,7 @@ import dev.flowlist.android.data.PreferencesStore
 import dev.flowlist.android.data.ThemeStore
 import dev.flowlist.android.ui.AppearanceMode
 import dev.flowlist.android.ui.AppBackground
+import dev.flowlist.android.ui.CurrentAppIconBadge
 import dev.flowlist.android.ui.FlowlistTheme
 import dev.flowlist.android.ui.flow
 import dev.flowlist.android.ui.reminderBackgroundFor
@@ -163,7 +163,7 @@ class ReminderActivity : ComponentActivity() {
         // already completed or snoozed this reminder, stand down before the
         // screen is taken over.
         val repository = (application as FlowlistApplication).repository
-        if (taskId == "test-reminder") {
+        if (isPreviewReminder(taskId)) {
             present(taskId, title, project, dueAt)
         } else {
             lifecycleScope.launch {
@@ -180,6 +180,7 @@ class ReminderActivity : ComponentActivity() {
     /// Builds the reminder once it is known to be current, or straight away
     /// for the Settings preview.
     private fun present(taskId: String, title: String, project: String?, dueAt: Long) {
+        val preview = isPreviewReminder(taskId)
         val theme = ThemeStore(this).load()
         val systemDark = (resources.configuration.uiMode and
             Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
@@ -221,26 +222,34 @@ class ReminderActivity : ComponentActivity() {
                     initialSnoozeMinutes = preferences.snoozeMinutes,
                     lightContent = lightContent,
                     onComplete = {
-                        CoroutineScope(Dispatchers.IO).launch {
-                            repository.dismissReminder(taskId)
-                        }
-                        lifecycleScope.launch {
-                            runCatching { repository.complete(taskId, true) }
+                        if (preview) {
                             finish()
+                        } else {
+                            CoroutineScope(Dispatchers.IO).launch {
+                                repository.dismissReminder(taskId)
+                            }
+                            lifecycleScope.launch {
+                                runCatching { repository.complete(taskId, true) }
+                                finish()
+                            }
                         }
                     },
                     onSnooze = { minutes ->
-                        CoroutineScope(Dispatchers.IO).launch {
-                            repository.dismissReminder(taskId)
+                        if (preview) {
+                            finish()
+                        } else {
+                            CoroutineScope(Dispatchers.IO).launch {
+                                repository.dismissReminder(taskId)
+                            }
+                            TaskReminders.snooze(
+                                this,
+                                taskId,
+                                title,
+                                project,
+                                minutes,
+                            )
+                            finish()
                         }
-                        TaskReminders.snooze(
-                            this,
-                            taskId,
-                            title,
-                            project,
-                            minutes,
-                        )
-                        finish()
                     },
                     onOpen = {
                         startActivity(
@@ -253,8 +262,10 @@ class ReminderActivity : ComponentActivity() {
                         finish()
                     },
                     onDismiss = {
-                        CoroutineScope(Dispatchers.IO).launch {
-                            repository.dismissReminder(taskId)
+                        if (!preview) {
+                            CoroutineScope(Dispatchers.IO).launch {
+                                repository.dismissReminder(taskId)
+                            }
                         }
                         finish()
                     },
@@ -263,21 +274,26 @@ class ReminderActivity : ComponentActivity() {
         }
 
         // While the alarm is on screen, watch for the Mac dismissing the same
-        // reminder so this window can stand down too.
-        lifecycleScope.launch {
-            while (isActive) {
-                delay(1500)
-                val dismissed = runCatching { repository.dismissedReminders() }
-                    .getOrDefault(emptySet())
-                if (taskId in dismissed) {
-                    finish()
-                    break
+        // reminder so this window can stand down too. The Settings preview is
+        // not a real task and must stay up until the user closes it.
+        if (!preview) {
+            lifecycleScope.launch {
+                while (isActive) {
+                    delay(1500)
+                    val dismissed = runCatching { repository.dismissedReminders() }
+                        .getOrDefault(emptySet())
+                    if (taskId in dismissed) {
+                        finish()
+                        break
+                    }
                 }
             }
         }
         onBackPressedDispatcher.addCallback(this) {
-            CoroutineScope(Dispatchers.IO).launch {
-                repository.dismissReminder(taskId)
+            if (!preview) {
+                CoroutineScope(Dispatchers.IO).launch {
+                    repository.dismissReminder(taskId)
+                }
             }
             finish()
         }
@@ -407,13 +423,8 @@ private fun ReminderHero(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(
-            imageVector = Icons.Outlined.NotificationsActive,
-            contentDescription = null,
-            tint = reminderInk.copy(alpha = 0.9f),
-            modifier = Modifier.size(32.dp),
-        )
-        Spacer(modifier = Modifier.height(20.dp))
+        CurrentAppIconBadge(size = 46.dp)
+        Spacer(modifier = Modifier.height(16.dp))
         Text(
             text = title,
             color = reminderInk,

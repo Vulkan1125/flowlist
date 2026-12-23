@@ -17,7 +17,6 @@ import com.google.android.gms.location.GeofencingRequest
 import com.google.android.gms.location.LocationServices
 import dev.flowlist.android.BuildConfig
 import dev.flowlist.android.MainActivity
-import dev.flowlist.android.R
 import dev.flowlist.android.data.Db
 import dev.flowlist.android.data.FileStore
 import dev.flowlist.android.data.tasksForTag
@@ -113,7 +112,7 @@ object NearbyReminders {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_flowlist)
+            .flowlistIcons(context)
             .setContentTitle(title)
             .setContentText(summary)
             .setStyle(NotificationCompat.BigTextStyle().bigText("$summary\n$details"))
@@ -146,7 +145,7 @@ object NearbyReminders {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_flowlist)
+            .flowlistIcons(context)
             .setContentTitle("Nearby reminders are on")
             .setContentText("You will hear about tasks when you arrive near a geotagged tag.")
             .setContentIntent(pending)

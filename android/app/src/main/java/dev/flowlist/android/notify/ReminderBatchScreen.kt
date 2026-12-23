@@ -19,7 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -33,6 +32,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.flowlist.android.ui.CurrentAppIconBadge
 import dev.flowlist.android.ui.flow
 import java.time.Instant
 import java.time.ZoneId
@@ -70,12 +70,7 @@ internal fun ReminderBatchScreen(
         ) {
             DismissRow(ink = faint, onDismiss = onDismiss)
             Spacer(modifier = Modifier.weight(1f))
-            Icon(
-                imageVector = Icons.Outlined.NotificationsActive,
-                contentDescription = null,
-                tint = ink.copy(alpha = 0.9f),
-                modifier = Modifier.size(32.dp),
-            )
+            CurrentAppIconBadge(size = 46.dp)
             Spacer(modifier = Modifier.height(18.dp))
             Text(
                 text = if (count == 1) "1 reminder due" else "$count reminders due",

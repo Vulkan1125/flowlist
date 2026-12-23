@@ -11,6 +11,7 @@ import dev.flowlist.android.data.TaskDto
 import dev.flowlist.android.data.StampDto
 import dev.flowlist.android.data.TaskAlertDto
 import dev.flowlist.android.notify.itemReminders
+import dev.flowlist.android.notify.isPreviewReminder
 import dev.flowlist.android.data.Ulid
 import dev.flowlist.android.data.tagBlocking
 import dev.flowlist.android.data.tagPath
@@ -508,6 +509,12 @@ class DataTest {
             repeatClockMessage("minutes", "defer_another", timed, dateOnly),
         )
         assertNull(repeatClockMessage("hours", "due_again", timed, null))
+    }
+
+    @Test
+    fun reminder_preview_is_not_a_real_task() {
+        assertTrue(isPreviewReminder("test-reminder"))
+        assertFalse(isPreviewReminder("01TASKID"))
     }
 
     @Test

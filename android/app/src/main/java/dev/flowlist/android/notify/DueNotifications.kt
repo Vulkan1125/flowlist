@@ -17,7 +17,6 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import dev.flowlist.android.MainActivity
-import dev.flowlist.android.R
 import dev.flowlist.android.data.FileStore
 import dev.flowlist.android.data.today
 import java.time.LocalDate
@@ -85,7 +84,7 @@ object DueNotifications {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_flowlist)
+            .flowlistIcons(context)
             .setContentTitle("Flowlist reminders are on")
             .setContentText("You will get a quiet summary when tasks are due.")
             .setContentIntent(pending)
@@ -140,7 +139,7 @@ class DueWorker(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = NotificationCompat.Builder(context, DueNotifications.CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_flowlist)
+            .flowlistIcons(context)
             .setContentTitle(summary)
             .setContentText(details.replace("\n", " · "))
             .setStyle(NotificationCompat.BigTextStyle().bigText(details))

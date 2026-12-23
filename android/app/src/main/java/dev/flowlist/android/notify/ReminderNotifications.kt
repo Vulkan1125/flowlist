@@ -6,7 +6,6 @@ import android.content.Intent
 import android.media.RingtoneManager
 import androidx.core.app.NotificationCompat
 import dev.flowlist.android.MainActivity
-import dev.flowlist.android.R
 import dev.flowlist.android.data.PreferencesStore
 
 /** Notification id for the summary card when several reminders are due. */
@@ -61,8 +60,9 @@ fun buildReminderNotification(
     val snooze = action(ReminderActionReceiver.ACTION_SNOOZE, taskId.hashCode() + 3)
     val snoozeLabel = if (snoozeMinutes == 60) "Snooze 1 hour" else "Snooze $snoozeMinutes mins"
     val text = if (project.isNullOrBlank()) "Reminder · Inbox" else "Reminder · $project"
+    val smallIcon = NotificationIcons.small(context)
     return NotificationCompat.Builder(context, TaskReminders.CHANNEL)
-        .setSmallIcon(R.drawable.ic_stat_flowlist)
+        .flowlistIcons(context)
         .setContentTitle(title)
         .setContentText(text)
         .setCategory(NotificationCompat.CATEGORY_ALARM)
@@ -75,8 +75,8 @@ fun buildReminderNotification(
         .setAutoCancel(true)
         .setContentIntent(content)
         .setFullScreenIntent(fullScreen, true)
-        .addAction(R.drawable.ic_stat_flowlist, "Dismiss", dismiss)
-        .addAction(R.drawable.ic_stat_flowlist, snoozeLabel, snooze)
+        .addAction(NotificationCompat.Action(smallIcon, "Dismiss", dismiss))
+        .addAction(NotificationCompat.Action(smallIcon, snoozeLabel, snooze))
         .build()
 }
 
@@ -95,7 +95,7 @@ fun buildBatchNotification(context: Context, count: Int): android.app.Notificati
     )
     val title = if (count == 1) "1 reminder due" else "$count reminders due"
     return NotificationCompat.Builder(context, TaskReminders.CHANNEL)
-        .setSmallIcon(R.drawable.ic_stat_flowlist)
+        .flowlistIcons(context)
         .setContentTitle(title)
         .setContentText("Open Flowlist to review them.")
         .setCategory(NotificationCompat.CATEGORY_ALARM)
