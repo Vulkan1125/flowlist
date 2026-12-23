@@ -63,7 +63,9 @@ tasks. `create_project` and `update_project` accept the same `attachments` and
 `capture`, `add_task` and `update_task` accept `alerts`, a compact string such
 as `due:-15m, defer, planned:+1h`. They also accept `removed_notifications`
 (default types to remove) and `custom_notifications` (absolute date/time
-strings). `update_project` accepts the same three fields.
+strings). `update_project` accepts the same three fields. Project fields such as
+`project` and `project_path` accept a project name, a `Folder/Project` path, or
+a full or unique short project id.
 
 `capture`, `add_task`, `update_task`, `create_project`, `update_project` and
 `create_folder` accept `fullscreen_reminder` to opt into full-screen reminders.

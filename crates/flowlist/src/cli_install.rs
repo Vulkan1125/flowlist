@@ -159,7 +159,12 @@ mod unix {
             return Status::Missing;
         };
         let path_dirs = path_dirs();
-        for (dir, on_path) in candidate_dirs(&path_dirs) {
+        let home = env::var_os("HOME").map(PathBuf::from);
+        for (dir, path_on) in candidate_dirs(&path_dirs) {
+            let on_path = path_on
+                || home
+                    .as_deref()
+                    .is_some_and(|home| shell_profile_has_dir(home, &dir));
             let link = dir.join("flowlist");
             if points_to(&link, &exe) {
                 return Status::Installed {
@@ -194,12 +199,17 @@ mod unix {
     pub(super) fn install() -> Result<Installed, String> {
         let exe = executable()?;
         let path_dirs = path_dirs();
+        let home = env::var_os("HOME").map(PathBuf::from);
         let mut last_error: Option<String> = None;
 
-        // Prefer a writable directory the shell already searches. User-local
-        // directories come first so we do not write into Homebrew's bin when it
-        // is not necessary.
-        for (dir, on_path) in candidate_dirs(&path_dirs) {
+        // Prefer a writable directory the user's shell already searches.
+        // Launchd starts the GUI with a minimal PATH, so shell profiles count
+        // too; otherwise the app would keep saying ~/.local/bin is not on PATH.
+        for (dir, path_on) in candidate_dirs(&path_dirs) {
+            let on_path = path_on
+                || home
+                    .as_deref()
+                    .is_some_and(|home| shell_profile_has_dir(home, &dir));
             if !on_path || !dir.is_dir() {
                 continue;
             }
@@ -221,10 +231,8 @@ mod unix {
         }
 
         // No PATH directory is writable. Fall back to ~/.local/bin and tell the
-        // caller that it still has to be added to PATH.
-        let home = env::var_os("HOME")
-            .map(PathBuf::from)
-            .ok_or_else(|| "HOME is not set".to_string())?;
+        // caller if the user's shell still has to be told about it.
+        let home = home.ok_or_else(|| "HOME is not set".to_string())?;
         let dir = home.join(".local").join("bin");
         fs::create_dir_all(&dir)
             .map_err(|error| format!("Could not create {}: {error}", dir.display()))?;
@@ -240,23 +248,105 @@ mod unix {
         })?;
         Ok(Installed {
             path: dir.join("flowlist"),
-            on_path: path_dirs.iter().any(|candidate| same_dir(candidate, &dir)),
+            on_path: path_dirs.iter().any(|candidate| same_dir(candidate, &dir))
+                || shell_profile_has_dir(&home, &dir),
             replaced,
         })
     }
 
-    /// Append a PATH line to `~/.zshrc` when the link lives outside PATH. Used
-    /// by the Settings sheet only; the CLI prints the line instead of editing a
-    /// shell profile without being asked.
+    /// True when a shell startup file already adds this folder to PATH. The
+    /// Settings sheet lives in a Finder-launched process whose PATH is only
+    /// `/usr/bin:/bin:/usr/sbin:/sbin`, not the user's login shell PATH.
+    fn shell_profile_has_dir(home: &Path, dir: &Path) -> bool {
+        shell_profiles(home).iter().any(|profile| {
+            fs::read_to_string(profile)
+                .map(|text| profile_mentions_dir(&text, dir, home))
+                .unwrap_or(false)
+        })
+    }
+
+    fn shell_profiles(home: &Path) -> Vec<PathBuf> {
+        let mut files = vec![
+            home.join(".zshrc"),
+            home.join(".zprofile"),
+            home.join(".zshenv"),
+            home.join(".bashrc"),
+            home.join(".bash_profile"),
+            home.join(".profile"),
+            home.join(".config/fish/config.fish"),
+            home.join(".config/fish/fish_variables"),
+        ];
+        if let Ok(entries) = fs::read_dir(home.join(".config/fish/conf.d")) {
+            let mut extra: Vec<PathBuf> = entries
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| {
+                    path.extension()
+                        .is_some_and(|extension| extension == "fish")
+                })
+                .collect();
+            extra.sort();
+            files.extend(extra);
+        }
+        files
+    }
+
+    fn profile_mentions_dir(text: &str, dir: &Path, home: &Path) -> bool {
+        let dir_text = dir.to_string_lossy();
+        if text.contains(dir_text.as_ref()) {
+            return true;
+        }
+        let Ok(relative) = dir.strip_prefix(home) else {
+            return false;
+        };
+        let relative = relative.to_string_lossy();
+        if relative.is_empty() {
+            return false;
+        }
+        ["$HOME/", "${HOME}/", "~/"]
+            .iter()
+            .any(|prefix| text.contains(&format!("{prefix}{relative}")))
+    }
+
+    /// Append a PATH line to the right shell startup file when the link lives
+    /// outside PATH. Used by the Settings sheet only; the CLI prints the line
+    /// instead of editing a shell profile without being asked.
     pub(super) fn add_to_path(dir: &Path) -> Result<String, String> {
         let home = env::var_os("HOME")
             .map(PathBuf::from)
             .ok_or_else(|| "HOME is not set".to_string())?;
-        let rc = home.join(".zshrc");
-        let line = format!("export PATH=\"{}:$PATH\"", dir.display());
+        let shell = env::var("SHELL").unwrap_or_default();
+        let shell_name = Path::new(&shell)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
+        let (rc, line) = match shell_name {
+            "fish" => (
+                home.join(".config").join("fish").join("config.fish"),
+                format!("fish_add_path \"{}\"", dir.display()),
+            ),
+            "bash" => {
+                let rc = if home.join(".bashrc").exists() {
+                    home.join(".bashrc")
+                } else {
+                    home.join(".bash_profile")
+                };
+                (rc, format!("export PATH=\"{}:$PATH\"", dir.display()))
+            }
+            _ => (
+                home.join(".zshrc"),
+                format!("export PATH=\"{}:$PATH\"", dir.display()),
+            ),
+        };
         let existing = fs::read_to_string(&rc).unwrap_or_default();
-        if existing.lines().any(|entry| entry.trim() == line) {
+        if existing.lines().any(|entry| entry.trim() == line)
+            || profile_mentions_dir(&existing, dir, &home)
+        {
             return Ok(rc.display().to_string());
+        }
+        if let Some(parent) = rc.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|error| format!("Could not create {}: {error}", parent.display()))?;
         }
         let mut text = existing;
         if !text.is_empty() && !text.ends_with('\n') {
@@ -341,6 +431,32 @@ mod unix {
                 dirs.iter()
                     .any(|(dir, _)| dir == Path::new("/opt/homebrew/bin"))
             );
+        }
+
+        #[test]
+        fn shell_profiles_count_as_being_on_path() {
+            let home = Path::new("/Users/tester");
+            let dir = home.join(".local/bin");
+            assert!(profile_mentions_dir(
+                "fish_add_path \"$HOME/.local/bin\"",
+                &dir,
+                home
+            ));
+            assert!(profile_mentions_dir(
+                "export PATH=\"/Users/tester/.local/bin:$PATH\"",
+                &dir,
+                home
+            ));
+            assert!(profile_mentions_dir(
+                "fish_add_path ~/.local/bin",
+                &dir,
+                home
+            ));
+            assert!(!profile_mentions_dir(
+                "export PATH=\"/usr/local/bin:$PATH\"",
+                &dir,
+                home
+            ));
         }
     }
 }

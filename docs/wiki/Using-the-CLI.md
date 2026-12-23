@@ -66,7 +66,7 @@ flowlist add 'Draft launch email #Work/Website ::Work/Launch due:tomorrow est:45
 | Token | Meaning |
 | --- | --- |
 | `#Tag`, `#Parent/Child` | Attach a tag; missing tags are created. |
-| `::Project`, `::Folder/Project` | File into a project; missing containers are created. |
+| `::Project`, `::Folder/Project` | File into a project; missing containers are created (an existing full or short project id is accepted too). |
 | `due:`, `defer:` | Natural-language dates (`due:(next friday 5pm)`) or compact offsets (`due:3d`). Dates float by default; append an IANA zone inside the expression (`due:(2026-12-20 09:00 America/New_York)`) to fix the exact moment. |
 | `planned:` | Planning date; never changes availability. Floats by default; append an IANA zone to fix it. |
 | `fsr:` | Full-screen reminder time (`fsr:1h30m`, `fsr:2d`); bare `fsr` follows due. |

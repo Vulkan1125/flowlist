@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### GUI
+
+- **Command line status respects the shell's PATH.** Settings → About →
+  Command line now checks zsh, bash and fish startup files as well as the
+  Finder-launched process PATH, so a `~/.local/bin` entry added with
+  `fish_add_path` or `export PATH` shows **On your PATH** instead of
+  **Installed, but its folder is not on PATH**. **Add to shell PATH** updates
+  the current shell's own startup file (fish, zsh or bash).
+
+### CLI
+
+- **Project references accept project ids.** Passing a project id (full or a
+  unique short id) to quick entry, MCP `capture`/`add_task`/`update_task` and
+  project lookups now resolves the existing project instead of creating a new
+  project named after the id.
+
 ## 0.17.0
 
 A Flowlist release with Taskwarrior-matched urgency and a short actionable `next` shortlist, real terminal charts for history and burndown, focus-aware sidebar visibility, and Android Mac-sync reliability, Nearby search, vault and reminder polish.

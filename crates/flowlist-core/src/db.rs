@@ -1495,6 +1495,9 @@ impl Db {
 
     pub fn find_project_by_path(&self, path: &str) -> Option<ProjectId> {
         let path = path.trim();
+        if path.is_empty() {
+            return None;
+        }
         if let Some((folder_path, name)) = path.rsplit_once('/') {
             let folder_id = self.find_folder_path(folder_path)?;
             return self
@@ -1506,7 +1509,17 @@ impl Db {
                 })
                 .map(|project| project.id.clone());
         }
-        self.find_project_by_name(path)
+        if let Some(id) = self.find_project_by_name(path) {
+            return Some(id);
+        }
+        // Accept an id or unique short id when no project has that name, so
+        // clients that pass an id to a project field do not accidentally
+        // create a new project named after the id.
+        let upper = path.to_ascii_uppercase();
+        if upper.len() >= 4 && upper.starts_with("01") {
+            return self.resolve_project(&upper).ok();
+        }
+        None
     }
 
     pub fn find_folder_path(&self, path: &str) -> Option<FolderId> {
@@ -2611,6 +2624,19 @@ mod tests {
             db.find_project_by_path("Work/Website"),
             Some(project.clone())
         );
+        db.validate().unwrap();
+    }
+
+    #[test]
+    fn project_ids_resolve_instead_of_creating_a_project_named_after_the_id() {
+        let mut db = Db::new();
+        let project = db.ensure_project_path("Android App").unwrap();
+        let id = project.to_string();
+        assert_eq!(db.find_project_by_path(&id), Some(project.clone()));
+        assert_eq!(db.find_project_by_path(&id[..10]), Some(project.clone()));
+        let count = db.projects.len();
+        assert_eq!(db.ensure_project_path(&id).unwrap(), project);
+        assert_eq!(db.projects.len(), count);
         db.validate().unwrap();
     }
 

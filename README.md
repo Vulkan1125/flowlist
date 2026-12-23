@@ -128,7 +128,7 @@ inside Flowlist. It parses as you type and shows where the task will land.
 | Syntax | Meaning |
 | --- | --- |
 | `#writing`, `#work/website` | tag, created if missing |
-| `::Website`, `::Work/Website` | project, created if missing |
+| `::Website`, `::Work/Website` | project, created if missing (existing id or short id accepted too) |
 | `due:friday`, `defer:tomorrow` | dates; wrap phrases with spaces in parentheses |
 | `est:45m`, `est:2h30m` | estimate |
 | `repeat:every week` | repeat rule |
