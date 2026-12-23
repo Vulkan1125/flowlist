@@ -8,7 +8,7 @@ decision or an owner-only Play Console action is listed under
 [Blockers for a Play listing](#blockers-for-a-play-listing).
 
 Package: `dev.flowlist.android`  
-Version in the tree: `0.16.0` (`versionCode 80`)
+Version in the tree: `0.17.0` (`versionCode 81`)
 
 ## Build requirements
 
@@ -22,7 +22,7 @@ Version in the tree: `0.16.0` (`versionCode 80`)
 | Debuggable flag off in release | `apkanalyzer manifest debuggable` returns `false` on the signed release APK | **Done** |
 | Release signing | Signed with `~/.config/flowlist/android-release.jks`, alias `flowlist` (keep this file and password safe; it becomes the Play upload key) | **Done locally** |
 | Base module size | 17 MB AAB, far below the 4 GB cumulative limit; no asset packs | **Done** |
-| Version code increments before each upload | `versionCode = 80` at present; bump for every Play upload and never reuse one | Release step |
+| Version code increments before each upload | `versionCode = 81` at present; bump for every Play upload and never reuse one | Release step |
 | New personal Play developer accounts | Closed test with 12 testers for 14 days before production access, if the account was created after 13 Nov 2023 | Account step |
 
 ### Verified commands (16 Dec 2026)
@@ -329,7 +329,7 @@ in the repository.
 | Blocker | Why it blocks | What is needed |
 | --- | --- | --- |
 | Play Console account & declarations | FGS `specialUse`, full-screen intent, content rating, data safety, app access, store listing and demo video must be completed by the account owner in Play Console. | Owner: enroll Play App Signing with the upload key, fill the declarations using the text above, record the FGS video, upload the Play AAB (`bundlePlayRelease`) to internal testing first. |
-| Fresh Play bundle and version code | `0.16.0` (`versionCode 80`) has a fresh signed `bundlePlayRelease` AAB at `android/dist/Flowlist-Android-0.16.0.aab` built by `android/scripts/release.sh`, covering Nearby, time zones, Archive, the icon picker, reports and the Support tile. | Release owner: upload the `0.16.0` AAB to Play Console; bump the version code again before every later upload and never reuse one. |
+| Fresh Play bundle and version code | `0.17.0` (`versionCode 81`) has a fresh signed `bundlePlayRelease` AAB at `android/dist/Flowlist-Android-0.17.0.aab` built by `android/scripts/release.sh`, covering Mac sync reliability across vaults and networks, Nearby search scoping, notification and icon polish, focus sidebar visibility, urgency and terminal charts. | Release owner: upload the `0.17.0` AAB to Play Console; bump the version code again before every later upload and never reuse one. |
 | Privacy policy listing URL | Every app on closed/open/production tracks must link a public, non-editable HTTPS privacy policy on the listing and in the app. The hosted policy (<https://vulkan1125.github.io/flowlist/privacy/>, verified HTTP 200) and in-app **Settings → About → Privacy** link are done. | Owner: paste the URL into the Play store listing and align the developer/entity name with the Play developer account. |
 | `specialUse` FGS approval | Reviewers may reject `specialUse` if they decide the reminder overlay is not a limited-scenario use case. | Owner submits with the text above; if rejected, disable the overlay service and rely on full-screen intent + high-priority notification. |
 | Store assets upload, contact email and new-account testing | Listing copy, icon, feature graphic, seven screenshots and alt text are ready in [`docs/play/`](play/listing.md). Play Console still needs the owner to enter a contact email and, for new personal accounts, run a closed test with 12 testers for 14 days. | Owner: paste the copy, upload the prepared graphics, enter the contact email, and run the closed test if required. |

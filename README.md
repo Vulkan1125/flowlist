@@ -38,7 +38,7 @@ Settings → Appearance.*
 
 ### Android
 
-1. Download `Flowlist-Android-0.16.0.apk` from the
+1. Download `Flowlist-Android-0.17.0.apk` from the
    [latest release](https://github.com/Vulkan1125/flowlist/releases/latest).
 2. Open the APK on the phone and allow installs from that app when Android
    asks. The APK is signed for sideloading and updates in place from About.

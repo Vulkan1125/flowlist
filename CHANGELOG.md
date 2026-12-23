@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.17.0
+
+A Flowlist release with Taskwarrior-matched urgency and a short actionable `next` shortlist, real terminal charts for history and burndown, focus-aware sidebar visibility, and Android Mac-sync reliability, Nearby search, vault and reminder polish.
 
 ### GUI
 
