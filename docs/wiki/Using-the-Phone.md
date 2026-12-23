@@ -256,17 +256,17 @@ open project or toggle its tags.
 
 ## Forecast
 
-Forecast opens on a **Todoist-style date strip**. The Month/Agenda selector uses
-roomy pills with clear space between them. Under the month name and its chevron,
-a single week strip shows how many tasks are due each day. The strip begins on
-the current week and does not scroll back before it; swipe left to move a week
-forward, through future months. Drag the strip down, or drag the pill below it,
-to open the full month grid; drag up on the pill to fold it back. The change
-animates smoothly. The month title and its chevron also toggle the grid. The
-grid opens on the month that was visible, and in full mode the **Today** button
-and previous/next month arrows appear and the calendar can move backwards. The
-full month grid scrolls with the task list, so a long day does not squash it.
-Tapping a day lists its tasks below the calendar. **Agenda** switches back to the
+Forecast opens on a row of seven rounded **date tiles** under the month
+eyebrow. Each tile shows the weekday, date and a dot when tasks are due; the
+selected current day is filled with the accent colour and a **Today** pill.
+Swipe the tiles left or right to move a week forward or back (the strip does
+not scroll before the current week). Tap **Show month** beside the month
+eyebrow, or drag the handle below the tiles, to open the full month grid; drag
+up on the handle or tap **Show week** to fold it back. In full mode swipe left
+or right across the month grid to change months. The change animates smoothly,
+and the full grid scrolls with the task list so a long day does not squash it.
+Tapping a day lists its tasks below the calendar; an off-today selection shows a
+**Today** shortcut beside the drag handle. **Agenda** switches back to the
 rolling list and hides the month heading and its controls; the choice is
 remembered across app restarts.
 

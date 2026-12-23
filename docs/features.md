@@ -556,6 +556,12 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] Android Settings support: a Support tile beside Privacy and About opens
       a Support Flowlist page with GitHub Sponsors plus a Get help card for
       reporting issues and opening the wiki.
+- [x] Android Forecast weekstrip redesign: seven rounded date tiles show the
+      weekday, date, task dot and a Today pill on the selected current day.
+      Swipe tiles to change weeks; the Show month/Show week pill or drag handle
+      toggles the month grid, which swipes between months without header
+      arrows. The section sits directly on the page, keeps a contextual Today
+      shortcut off-today, and exposes Previous/Next week/month TalkBack actions.
 - [x] Android Mac sync resilience: an empty vault no longer blocks sync and is
       preserved across Mac pulls; a vault with locked items pauses sync with a
       status in Settings and the drawer instead of showing the Mac offline.

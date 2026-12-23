@@ -319,6 +319,12 @@ Until then, Flowlist compensates with:
   Settings → Connection and the drawer say **Sync paused** when locked items
   keep the vault local, and the offline notice disappears as soon as sync
   succeeds or the vault pauses.
+- Android Forecast date tiles keep visible weekday/date text, label the selected
+  current day **Today**, and expose custom TalkBack actions for Previous week,
+  Next week, Previous month and Next month on the week strip and month grid.
+  The **Show month** / **Show week** pill is a labelled text button; the
+  contextual **Today** shortcut appears beside the drag handle whenever another
+  day is selected.
 
 ## Full-screen reminders
 

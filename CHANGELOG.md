@@ -36,6 +36,15 @@ A Flowlist release with Taskwarrior-matched urgency and a short actionable `next
 
 ### Android
 
+- **Forecast date-tile weekstrip.** The Forecast calendar now uses seven rounded
+  date tiles showing the weekday, date and a task dot, with a filled accent
+  tile and **Today** pill for the selected current day. The arrows beside the
+  month name are gone: swipe the tiles to change weeks, tap the month eyebrow's
+  **Show month** / **Show week** pill or drag the handle to toggle the full
+  month grid, and swipe the month grid to change months. The date section sits
+  directly on the page instead of inside a heavy card, the contextual **Today**
+  shortcut still appears off-today, and TalkBack offers Previous/Next week and
+  Previous/Next month actions.
 - **Browse header counts open projects.** The Browse subtitle now counts the
   active and on-hold projects shown in the list (including inside folders)
   instead of every closed or archived project in the library, so it matches
