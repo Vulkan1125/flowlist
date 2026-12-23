@@ -36,6 +36,10 @@ A Flowlist release with Taskwarrior-matched urgency and a short actionable `next
 
 ### Android
 
+- **Browse header counts open projects.** The Browse subtitle now counts the
+  active and on-hold projects shown in the list (including inside folders)
+  instead of every closed or archived project in the library, so it matches
+  the folder badges and no longer reports hidden done projects.
 - **Mac sync survives empty vaults and network changes.** A phone with a vault
   set up but no locked items skipped every Mac sync behind an early return and
   kept the offline notice stuck after a minute. Sync now runs while the vault

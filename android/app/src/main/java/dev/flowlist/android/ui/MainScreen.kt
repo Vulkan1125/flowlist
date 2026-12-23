@@ -4319,7 +4319,16 @@ private fun headerSubtitle(more: MoreView?, tab: Tab, db: Db?): String {
         )
 
         Tab.Forecast -> "Your month at a glance"
-        Tab.Browse -> "${db?.projects?.size ?: 0} projects"
+        Tab.Browse -> db?.let {
+            val open = it.projects.values.count { project ->
+                !project.archived && (project.status == "active" || project.status == "on_hold")
+            }
+            when (open) {
+                0 -> "No projects"
+                1 -> "1 project"
+                else -> "$open projects"
+            }
+        } ?: "Loading your library"
         Tab.Settings -> "Preferences"
     }
 }
