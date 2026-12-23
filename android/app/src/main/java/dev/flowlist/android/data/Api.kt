@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
@@ -63,6 +64,33 @@ class Api(
         val db = root["db"] as? JsonObject
             ?: throw ApiException("The Mac did not return a library.")
         return SnapshotPayload(snapshot = snapshot, db = db, revision = snapshot.revision)
+    }
+
+    /// Every network address this Mac exposes (LAN and Tailscale) as usable
+    /// base URLs. Older servers omit the list, so an empty result just leaves
+    /// the addresses already saved from pairing in place.
+    suspend fun infoBases(base: String): List<String> = withContext(Dispatchers.IO) {
+        val text = execute(
+            Request.Builder()
+                .url("${base.trimEnd('/')}/api/v1/info")
+                .get()
+                .build(),
+        )
+        val root = json.parseToJsonElement(text) as? JsonObject ?: return@withContext emptyList()
+        val port = root["port"]?.toString()?.trim('"')?.toIntOrNull()
+            ?: base.trimEnd('/').substringAfterLast(':').toIntOrNull()
+            ?: return@withContext emptyList()
+        val raw = (root["addresses"] as? JsonArray)?.mapNotNull { element ->
+            (element as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+        }.orEmpty()
+        raw.mapNotNull { value ->
+            val candidate = when {
+                value.startsWith("http://") || value.startsWith("https://") -> value
+                value.substringAfterLast(':').toIntOrNull() != null -> value
+                else -> "$value:$port"
+            }
+            normalizeBase(candidate)
+        }.distinct()
     }
 
     suspend fun info(base: String): Long = withContext(Dispatchers.IO) {

@@ -111,6 +111,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.flowlist.android.data.VaultInfoDto
+import dev.flowlist.android.data.blocksMacSync
 import dev.flowlist.android.data.VaultBiometric
 import dev.flowlist.android.data.AppPreferences
 import dev.flowlist.android.data.PhoneCalendar
@@ -484,6 +485,8 @@ private fun summary(
     }
     SettingsSection.Connection -> when {
         state.macPaired -> when {
+            state.snapshot?.vault.blocksMacSync() == true ->
+                "On this phone · sync paused for locked items"
             state.syncing -> "Syncing with Mac"
             state.online -> "Synced with Mac"
             else -> "On this phone · Mac offline"
@@ -2528,6 +2531,7 @@ private fun ConnectionSettings(
         }
         Spacer(modifier = Modifier.height(14.dp))
         if (state.macPaired) {
+            val syncPaused = state.snapshot?.vault.blocksMacSync() == true
             SettingsCard("Mac sync") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
@@ -2538,18 +2542,28 @@ private fun ConnectionSettings(
                         )
                         Text(
                             text = when {
+                                syncPaused -> "Sync paused · locked items stay on this phone"
                                 state.syncing -> "Syncing…"
                                 state.online -> "Synced with Mac"
                                 else -> "Mac offline · changes sync later"
                             },
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (state.online) colors.success else colors.warning,
+                            color = if (!syncPaused && state.online) colors.success else colors.warning,
                         )
                     }
                     TextButton(onClick = onSync) { Text("Sync now", color = colors.accent) }
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(lastSync(state), style = MaterialTheme.typography.labelSmall, color = colors.faint)
+                if (syncPaused) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Locked folders and projects stay encrypted on this phone. Unlock the vault and choose Remove lock to resume Mac sync.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.faint,
+                        lineHeight = 17.sp,
+                    )
+                }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = "Changes made on either device are combined when the Mac is reachable. This phone always keeps its own copy.",

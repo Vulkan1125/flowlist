@@ -31,6 +31,14 @@ data class VaultInfoDto(
     val locked: List<LockedContainerDto> = emptyList(),
 )
 
+/**
+ * A vault with locked items stays on this phone: pushing or pulling the shared
+ * library would either expose its contents or overwrite the placeholders.
+ * An empty vault (set up in Privacy but holding nothing) does not pause sync.
+ */
+fun VaultInfoDto?.blocksMacSync(): Boolean =
+    this != null && exists && locked.isNotEmpty()
+
 @Serializable
 data class LockedContainerDto(
     val kind: String = "",

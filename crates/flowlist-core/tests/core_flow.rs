@@ -5050,7 +5050,71 @@ fn vault_setup_from_settings_starts_unlocked_and_locks_immediately() {
 }
 
 #[test]
-fn locked_folder_encrypts_content_and_survives_unlock_edit_and_undo() {
+fn replace_synced_keeps_an_empty_vault_and_refuses_locked_items() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths.clone()).unwrap();
+    store.prepare_vault("correct horse battery").unwrap();
+    store.commit_prepared_vault().unwrap();
+    assert!(store.has_vault());
+    assert!(store.is_unlocked());
+
+    let (_remote_dir, remote_paths) = setup();
+    let mut remote = Store::open(remote_paths).unwrap();
+    add(&mut remote, "From the Mac");
+    let remote_db = remote.db().clone();
+    store.replace_synced(remote_db).unwrap();
+    assert!(store.has_vault());
+    assert!(store.is_unlocked());
+    assert!(
+        store
+            .db()
+            .tasks
+            .values()
+            .any(|task| task.title == "From the Mac")
+    );
+    assert!(
+        std::fs::read_to_string(paths.data())
+            .unwrap()
+            .contains("\"vault\"")
+    );
+
+    // Locking an item pauses Mac sync instead of exposing the locked records.
+    let project = add_project_in(&mut store, "Locked Project", None);
+    store
+        .lock_item(
+            flowlist_core::ids::ContainerId::Project(project.clone()),
+            None,
+        )
+        .unwrap();
+    assert!(!store.is_unlocked());
+    assert!(!store.db().projects.contains_key(&project));
+    assert!(!store.db().locked.is_empty());
+    let result = store.replace_synced(flowlist_core::db::Db::default());
+    assert!(result.is_err(), "locked items must block a Mac replace");
+    assert!(store.has_vault());
+    assert!(!store.db().locked.is_empty());
+}
+
+#[test]
+fn replace_synced_works_without_a_vault_or_with_a_locked_one() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths.clone()).unwrap();
+    let (_remote_dir, remote_paths) = setup();
+    let mut remote = Store::open(remote_paths).unwrap();
+    add(&mut remote, "Straight from the Mac");
+    store.replace_synced(remote.db().clone()).unwrap();
+    assert!(!store.has_vault());
+    assert!(
+        store
+            .db()
+            .tasks
+            .values()
+            .any(|task| task.title == "Straight from the Mac")
+    );
+}
+
+#[test]
+fn locking_a_folder_encrypts_content_and_survives_unlock_edit_and_undo() {
     let (_dir, paths) = setup();
     let mut store = Store::open(paths.clone()).unwrap();
     let folder = add_folder_in(&mut store, "Private Folder", None);

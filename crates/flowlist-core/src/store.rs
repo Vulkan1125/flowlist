@@ -1478,17 +1478,20 @@ impl Store {
 
     /// Replace the library with a synced peer snapshot. Unlike an import this
     /// accepts an empty library and starts a fresh undo history at the synced
-    /// state, so a pull from the Mac does not become something to undo. Local
-    /// locks are refused: the phone cannot mirror a Mac snapshot while it
-    /// still owns encrypted containers the Mac copy does not include.
+    /// state, so a pull from the Mac does not become something to undo.
+    /// A vault with no locked items is kept as-is so setting up the vault does
+    /// not stop Mac sync; a vault that actually hides locked items still stays
+    /// local and pauses sync until the lock is removed.
     pub fn replace_synced(&mut self, db: Db) -> Result<Outcome> {
         let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
         let (disk, warning) = self.load_latest_locked()?;
-        if disk.vault.is_some() {
+        let vault = disk.vault.clone();
+        if vault.is_some() && !disk.db.locked.is_empty() {
             return Err(Error::invalid(
-                "Remove the lock from this phone before syncing with a Mac.",
+                "Unlock the vault and remove its lock on this phone before syncing with a Mac.",
             ));
         }
+        let keep_unlocked = vault.is_some() && self.vault_key.is_some();
         db.validate()?;
         let revision = disk.revision.saturating_add(1);
         let data = DataFile {
@@ -1496,12 +1499,12 @@ impl Store {
             revision,
             updated_at: now(),
             db: db.clone(),
-            vault: None,
+            vault: vault.clone(),
             recovered_from: None,
             archive: None,
         };
         let archive = ArchiveFile::new();
-        let history = HistoryFile::from_snapshot("Synced with Mac", db.clone(), None, revision);
+        let history = HistoryFile::from_snapshot("Synced with Mac", db.clone(), vault, revision);
         let mut ledger = LedgerFile::default();
         ledger.ensure_bootstrapped(&db);
         persist::save_data_clean(&self.paths, &data)?;
@@ -1509,7 +1512,9 @@ impl Store {
         persist::save_archive_clean(&self.paths, &archive)?;
         persist::save_ledger(&self.paths, &ledger)?;
         persist::remove_archive_backups(&self.paths);
-        self.vault_key = None;
+        if !keep_unlocked {
+            self.vault_key = None;
+        }
         self.data = data;
         self.archive = archive;
         self.history = history;

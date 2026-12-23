@@ -54,6 +54,37 @@ class SessionStore(context: Context) {
             prefs.edit().putString("mac_base_url", value).apply()
         }
 
+    /// Every address the Mac advertised (LAN and Tailscale), with the one
+    /// currently working first. Sync fails over between them instead of
+    /// dropping whenever the phone changes network.
+    val macBases: List<String>
+        get() {
+            val saved = prefs.getString("mac_base_urls", null)
+                ?.split('\n')
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty()
+            return orderedMacBases(macBaseUrl, saved)
+        }
+
+    /// Remember which address answered last so the next sync tries it first.
+    fun setMacBase(base: String) {
+        val list = orderedMacBases(base, macBases)
+        prefs.edit()
+            .putString("mac_base_url", base)
+            .putString("mac_base_urls", list.joinToString("\n"))
+            .apply()
+    }
+
+    /// Add addresses the Mac reported later (for example Tailscale after the
+    /// phone paired over LAN) without changing the active address.
+    fun addMacBases(extra: List<String>) {
+        val list = orderedMacBases(macBaseUrl, macBases + extra)
+        prefs.edit()
+            .putString("mac_base_urls", list.joinToString("\n"))
+            .apply()
+    }
+
     var macToken: String?
         get() = prefs.getString("mac_token", null)
         set(value) {
@@ -102,9 +133,16 @@ class SessionStore(context: Context) {
             .apply()
     }
 
-    fun setMac(base: String, token: String, device: String) {
+    fun setMac(
+        base: String,
+        token: String,
+        device: String,
+        bases: List<String> = listOf(base),
+    ) {
+        val list = orderedMacBases(base, bases)
         prefs.edit()
             .putString("mac_base_url", base)
+            .putString("mac_base_urls", list.joinToString("\n"))
             .putString("mac_token", token)
             .putString("mac_device_name", device)
             .putLong("mac_revision", 0L)
@@ -116,6 +154,7 @@ class SessionStore(context: Context) {
     fun clearMac() {
         prefs.edit()
             .remove("mac_base_url")
+            .remove("mac_base_urls")
             .remove("mac_token")
             .remove("mac_device_name")
             .putLong("mac_revision", 0L)
@@ -131,6 +170,7 @@ class SessionStore(context: Context) {
         prefs.edit()
             .putBoolean("local", true)
             .putString("mac_base_url", baseUrl)
+            .putString("mac_base_urls", baseUrl)
             .putString("mac_token", token)
             .putString("mac_device_name", deviceName)
             .putLong("mac_revision", 0L)

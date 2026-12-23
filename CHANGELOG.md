@@ -16,6 +16,15 @@
 
 ### Android
 
+- **Mac sync survives empty vaults and network changes.** A phone with a vault
+  set up but no locked items skipped every Mac sync behind an early return and
+  kept the offline notice stuck after a minute. Sync now runs while the vault
+  is empty and preserves that vault across pulls; only a vault that actually
+  locks folders or projects pauses sync, with a clear **Sync paused** status in
+  Settings and the drawer. Existing pairings discover the Mac's LAN and
+  Tailscale addresses from `/api/v1/info`, sync tries every saved address and
+  remembers the one that answered, and offline notices clear as soon as the Mac
+  replies. Sync pushes always omit locked placeholders and decrypted items.
 - **Notification permissions refresh on return.** Settings → Notifications
   now rechecks exact-alarm, full-screen-intent, notification and
   display-over-other-apps access every time the screen resumes, so granting

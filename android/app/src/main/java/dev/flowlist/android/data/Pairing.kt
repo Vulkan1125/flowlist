@@ -6,6 +6,14 @@ import java.net.URLDecoder
 /** What a pairing QR carries: every reachable Mac address plus the six-digit code. */
 data class PairingScan(val addresses: List<String>, val code: String)
 
+/** Active address first, then every other address the Mac advertised. */
+fun orderedMacBases(active: String?, candidates: List<String>): List<String> {
+    val first = active?.trim().orEmpty()
+    return (listOfNotNull(first.takeIf { it.isNotEmpty() }) + candidates.map { it.trim() })
+        .filter { it.isNotEmpty() }
+        .distinct()
+}
+
 /**
  * Parses `flowlist://pair?code=123456&address=192.168.1.5:7777&address=...`.
  * The Mac repeats `address` for each interface so the phone can try the LAN

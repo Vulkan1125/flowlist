@@ -439,8 +439,12 @@ fn handle(request: Request) -> Result<Value, String> {
             Ok(snapshot_json(&state.store))
         }),
         Request::Db => with_state(|state| {
+            // Sync pushes only the clear library. Locked items and their
+            // placeholders never leave this device.
+            let (clear, _) =
+                flowlist_core::lock::extract_locked(&state.store.data().db).map_err(error_text)?;
             Ok(json!({
-                "db": state.store.data().db,
+                "db": flowlist_core::lock::without_locked_placeholders(&clear),
             }))
         }),
         Request::CleanupPlan {
@@ -881,6 +885,35 @@ mod tests {
     }
 
     #[test]
+    fn replace_keeps_an_empty_vault_across_synced_snapshots() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_string_lossy().to_string();
+        let _ = call(json!({ "op": "open", "path": root }));
+        let prepared = call(json!({
+            "op": "prepare_vault",
+            "passphrase": "correct horse battery"
+        }));
+        assert!(!prepared["recovery_key"].as_str().unwrap().is_empty());
+        let committed = call(json!({ "op": "commit_vault" }));
+        assert_eq!(committed["vault"]["exists"], true);
+
+        let replaced = call(json!({ "op": "replace", "db": {} }));
+        assert!(replaced.get("error").is_none(), "{replaced}");
+        assert_eq!(replaced["vault"]["exists"], true);
+        assert_eq!(replaced["vault"]["unlocked"], true);
+        assert!(replaced["db"]["tasks"].as_object().unwrap().is_empty());
+        assert_eq!(replaced["history"]["can_undo"], false);
+
+        let locked = call(json!({ "op": "lock_now" }));
+        assert_eq!(locked["vault"]["unlocked"], false);
+        let replaced_locked = call(json!({ "op": "replace", "db": {} }));
+        assert!(replaced_locked.get("error").is_none(), "{replaced_locked}");
+        assert_eq!(replaced_locked["vault"]["exists"], true);
+        assert_eq!(replaced_locked["vault"]["unlocked"], false);
+    }
+
+    #[test]
     fn vault_locks_and_unlocks_a_project_with_recovery_key() {
         let _guard = TEST_LOCK.lock().unwrap();
         let dir = tempfile::tempdir().unwrap();
@@ -953,6 +986,20 @@ mod tests {
                 .as_object()
                 .unwrap()
                 .contains_key(&project_id)
+        );
+        // Even while unlocked, the sync export never carries locked records or
+        // their placeholders.
+        let exported = call(json!({ "op": "db" }));
+        assert!(
+            !exported["db"]["projects"]
+                .as_object()
+                .unwrap()
+                .contains_key(&project_id),
+            "{exported}"
+        );
+        assert!(
+            !exported["db"].as_object().unwrap().contains_key("locked"),
+            "{exported}"
         );
 
         let locked_again = call(json!({ "op": "lock_now" }));

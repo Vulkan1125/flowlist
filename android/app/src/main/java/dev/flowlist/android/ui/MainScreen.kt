@@ -86,6 +86,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.text.selection.SelectionContainer
 import dev.flowlist.android.data.VaultResult
+import dev.flowlist.android.data.blocksMacSync
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.AlertDialog
@@ -1343,7 +1344,7 @@ fun MainScreen(
                     },
                 )
             }
-            if (offlineWarning && state.macPaired) {
+            if (offlineWarning && state.macPaired && !state.snapshot?.vault.blocksMacSync()) {
                 OfflineNotice(onRetry = { scope.launch { repository.sync() } })
             }
             if (activeProject != null) {
@@ -3404,12 +3405,14 @@ private fun LibraryDrawer(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val syncPaused = state.snapshot?.vault.blocksMacSync() == true
             Box(
                 modifier = Modifier
                     .size(6.dp)
                     .clip(CircleShape)
                     .background(
                         when {
+                            syncPaused -> colors.warning
                             state.macPaired && state.online -> colors.success
                             state.macPaired -> colors.warning
                             else -> colors.faint
@@ -3419,6 +3422,7 @@ private fun LibraryDrawer(
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = when {
+                    syncPaused -> "On this phone · sync paused for locked items"
                     state.macPaired && state.online -> "Synced with Mac"
                     state.macPaired -> "On this phone · Mac offline"
                     else -> "On this phone"

@@ -315,6 +315,10 @@ Until then, Flowlist compensates with:
   selected state, home tag and distance/task summary) and are real tappable
   targets; drawer gestures pause only inside the map box so the sidebar stays
   reachable everywhere else and its scrim dismisses on tap.
+- Android sync status is always stated in words as well as the dot colour:
+  Settings → Connection and the drawer say **Sync paused** when locked items
+  keep the vault local, and the offline notice disappears as soon as sync
+  succeeds or the vault pauses.
 
 ## Full-screen reminders
 

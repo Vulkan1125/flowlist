@@ -94,6 +94,7 @@ class Repository(context: Context) {
     /// Operations already applied locally but not yet accepted by the Mac.
     private var macOutbox: MutableList<PendingOp> = files.loadMacOutbox().toMutableList()
     private var lastMacRevision: Long = session.macRevision
+    private var macDiscoveryAt: Long = 0L
     private var migratedSnapshot: Snapshot? = null
 
     private val savedDir = File(appContext.filesDir, "attachments").apply { mkdirs() }
@@ -282,9 +283,24 @@ class Repository(context: Context) {
     /// Pair with a Mac. The phone always keeps its own library; pairing adds
     /// an optional sync target, and the first sync decides whether to adopt,
     /// merge or keep the phone copy.
-    suspend fun pair(input: String, code: String): Boolean {
-        val base = normalizeBase(input) ?: run {
-            _state.update { it.copy(error = "Enter the address shown on your Mac, including the port.") }
+    suspend fun pair(input: String, code: String): Boolean = pairWithFallbacks(listOf(input), code)
+
+    /// Tries each address from a pairing QR in order, so a LAN address that
+    /// is unreachable can fall through to Tailscale without another scan.
+    suspend fun pairAny(addresses: List<String>, code: String): Boolean {
+        if (addresses.isEmpty()) {
+            _state.update { it.copy(error = "That QR code didn't include a Mac address.") }
+            return false
+        }
+        return pairWithFallbacks(addresses, code)
+    }
+
+    private suspend fun pairWithFallbacks(addresses: List<String>, code: String): Boolean {
+        val candidates = addresses.mapNotNull { normalizeBase(it) }.distinct()
+        if (candidates.isEmpty()) {
+            _state.update {
+                it.copy(error = "Enter the address shown on your Mac, including the port.")
+            }
             return false
         }
         if (!session.local || !_state.value.paired) {
@@ -296,35 +312,40 @@ class Repository(context: Context) {
             .plus(android.os.Build.MODEL)
             .trim()
         _state.update { it.copy(syncing = true, error = null) }
-        return try {
-            val result = api.pair(base, code, name)
-            val device = result.deviceName.ifEmpty { name }
-            session.setMac(base, result.token, device)
-            session.macChoicePending = true
-            lastMacRevision = 0L
-            macOutbox.clear()
-            files.saveMacOutbox(macOutbox)
-            _state.update {
-                it.copy(paired = true, macPaired = true, server = base, syncing = false, error = null)
+        var last: Exception? = null
+        for (base in candidates) {
+            try {
+                val result = api.pair(base, code, name)
+                val device = result.deviceName.ifEmpty { name }
+                session.setMac(base, result.token, device, bases = candidates)
+                session.macChoicePending = true
+                lastMacRevision = 0L
+                macOutbox.clear()
+                files.saveMacOutbox(macOutbox)
+                _state.update {
+                    it.copy(
+                        paired = true,
+                        macPaired = true,
+                        server = base,
+                        syncing = false,
+                        error = null,
+                    )
+                }
+                sync()
+                return true
+            } catch (error: Exception) {
+                if (!isConnectivity(error)) {
+                    _state.update { it.copy(syncing = false, error = friendly(error)) }
+                    return false
+                }
+                last = error
             }
-            sync()
-            true
-        } catch (error: Exception) {
-            _state.update {
-                it.copy(syncing = false, error = friendly(error))
-            }
-            false
         }
-    }
-
-    /// Tries each address from a pairing QR in order, so a LAN address that
-    /// is unreachable can fall through to Tailscale without another scan.
-    suspend fun pairAny(addresses: List<String>, code: String): Boolean {
-        for (address in addresses) {
-            if (pair(address, code)) return true
-        }
-        if (addresses.isEmpty()) {
-            _state.update { it.copy(error = "That QR code didn't include a Mac address.") }
+        _state.update {
+            it.copy(
+                syncing = false,
+                error = friendly(last ?: ApiException("Not paired with a Mac.")),
+            )
         }
         return false
     }
@@ -381,13 +402,60 @@ class Repository(context: Context) {
         else -> false
     }
 
+    private fun macSyncPaused(): Boolean =
+        _state.value.snapshot?.vault.blocksMacSync() == true
+
+    /**
+     * Runs one request against the Mac, trying every paired address (usually
+     * LAN first, Tailscale next) and remembering the one that answered. A
+     * network switch therefore retries immediately instead of reporting the
+     * Mac offline until the next scheduled sync.
+     */
+    private suspend fun <T> onMac(block: suspend (base: String, token: String) -> T): T {
+        val token = session.macToken ?: throw ApiException("Not paired with a Mac.")
+        val active = session.macBaseUrl
+        val bases = session.macBases
+        if (bases.isEmpty()) throw ApiException("Not paired with a Mac.")
+        var last: Exception? = null
+        for (base in bases) {
+            try {
+                val value = block(base, token)
+                if (base != active) {
+                    session.setMacBase(base)
+                    _state.update { it.copy(server = base) }
+                }
+                if (System.currentTimeMillis() - macDiscoveryAt > 5 * 60_000L) {
+                    macDiscoveryAt = System.currentTimeMillis()
+                    runCatching {
+                        val found = api.infoBases(base)
+                        if (found.isNotEmpty()) session.addMacBases(found)
+                    }
+                }
+                return value
+            } catch (error: Exception) {
+                if (!isConnectivity(error)) throw error
+                last = error
+            }
+        }
+        throw last ?: ApiException("Not paired with a Mac.")
+    }
+
     private fun applySyncError(error: Exception) {
         val offline = isConnectivity(error)
+        val answered = error is ApiException
         _state.update {
             it.copy(
                 syncing = false,
-                online = if (offline) false else it.online,
-                offlineSince = if (offline) it.offlineSince ?: System.currentTimeMillis() else it.offlineSince,
+                online = when {
+                    offline -> false
+                    answered -> true
+                    else -> it.online
+                },
+                offlineSince = when {
+                    offline -> it.offlineSince ?: System.currentTimeMillis()
+                    answered -> null
+                    else -> it.offlineSince
+                },
                 error = if (offline) it.error else friendly(error),
             )
         }
@@ -412,13 +480,23 @@ class Repository(context: Context) {
                     }
                     return
                 }
-                if (_state.value.snapshot?.vault?.exists == true) {
-                    // Vault metadata lives only in the local encrypted library;
-                    // never push decrypted contents or placeholders to the Mac.
-                    _state.update { it.copy(syncing = false, online = true) }
+                if (macSyncPaused()) {
+                    // Locked items stay only in this phone's encrypted vault;
+                    // pause Mac sync instead of pushing or pulling around them.
+                    _state.update {
+                        it.copy(syncing = false, online = true, offlineSince = null)
+                    }
                     return
                 }
                 if (session.macChoicePending) {
+                    if (_state.value.syncChoice != null) {
+                        // The choice dialog already holds the latest counts;
+                        // avoid refetching the whole library every 20 seconds.
+                        _state.update {
+                            it.copy(syncing = false, online = true, offlineSince = null)
+                        }
+                        return
+                    }
                     ensureSyncChoiceLocked()
                     return
                 }
@@ -466,14 +544,15 @@ class Repository(context: Context) {
     /// prompt when both already match, and otherwise ask the user.
     private suspend fun ensureSyncChoiceLocked() {
         val base = session.macBaseUrl ?: return
-        val token = session.macToken ?: return
-        if (_state.value.snapshot?.vault?.exists == true) {
-            _state.update { it.copy(syncing = false, online = true) }
+        if (macSyncPaused()) {
+            _state.update {
+                it.copy(syncing = false, online = true, offlineSince = null)
+            }
             return
         }
         try {
             val localDb = localApi.dbJson()
-            val remote = api.snapshotPayload(base, token)
+            val remote = onMac { address, token -> api.snapshotPayload(address, token) }
             when {
                 localDb == remote.db -> {
                     lastMacRevision = remote.revision
@@ -485,7 +564,7 @@ class Repository(context: Context) {
                             online = true,
                             offlineSince = null,
                             lastSyncAt = System.currentTimeMillis(),
-                            server = base,
+                            server = session.macBaseUrl ?: base,
                             macPaired = true,
                             syncChoice = null,
                             error = null,
@@ -509,7 +588,7 @@ class Repository(context: Context) {
                             online = true,
                             offlineSince = null,
                             lastSyncAt = System.currentTimeMillis(),
-                            server = base,
+                            server = session.macBaseUrl ?: base,
                             macPaired = true,
                             syncChoice = null,
                             error = null,
@@ -517,7 +596,9 @@ class Repository(context: Context) {
                     }
                 }
                 remote.db.isEmptyLibrary() -> {
-                    val pushed = api.syncLibrary(base, token, localDb, mode = "replace")
+                    val pushed = onMac { address, token ->
+                        api.syncLibrary(address, token, localDb, mode = "replace")
+                    }
                     lastMacRevision = pushed.revision
                     session.macRevision = lastMacRevision
                     session.macChoicePending = false
@@ -527,7 +608,7 @@ class Repository(context: Context) {
                             online = true,
                             offlineSince = null,
                             lastSyncAt = System.currentTimeMillis(),
-                            server = base,
+                            server = session.macBaseUrl ?: base,
                             macPaired = true,
                             syncChoice = null,
                             error = null,
@@ -541,7 +622,7 @@ class Repository(context: Context) {
                             syncing = false,
                             online = true,
                             offlineSince = null,
-                            server = base,
+                            server = session.macBaseUrl ?: base,
                             macPaired = true,
                             error = null,
                         )
@@ -557,14 +638,26 @@ class Repository(context: Context) {
         mutex.withLock {
             if (!session.macPaired) return
             val base = session.macBaseUrl ?: return
-            val token = session.macToken ?: return
             _state.update { it.copy(syncing = true, error = null) }
             try {
+                if (macSyncPaused()) {
+                    _state.update {
+                        it.copy(
+                            syncing = false,
+                            online = true,
+                            offlineSince = null,
+                            syncChoice = null,
+                        )
+                    }
+                    return
+                }
                 flushLocalLocked()
                 val localDb = localApi.dbJson()
                 when (action) {
                     SyncChoiceAction.Merge -> {
-                        val payload = api.syncLibrary(base, token, localDb, mode = "merge")
+                        val payload = onMac { address, token ->
+                            api.syncLibrary(address, token, localDb, mode = "merge")
+                        }
                         val replaced = localApi.replace(payload.db)
                         persist(replaced)
                         lastMacRevision = payload.revision
@@ -585,14 +678,16 @@ class Repository(context: Context) {
                                 online = true,
                                 offlineSince = null,
                                 lastSyncAt = System.currentTimeMillis(),
-                                server = base,
+                                server = session.macBaseUrl ?: base,
                                 macPaired = true,
                                 error = null,
                             )
                         }
                     }
                     SyncChoiceAction.UseMac -> {
-                        val payload = api.snapshotPayload(base, token)
+                        val payload = onMac { address, token ->
+                            api.snapshotPayload(address, token)
+                        }
                         val replaced = localApi.replace(payload.db)
                         persist(replaced)
                         lastMacRevision = payload.revision
@@ -613,21 +708,25 @@ class Repository(context: Context) {
                                 online = true,
                                 offlineSince = null,
                                 lastSyncAt = System.currentTimeMillis(),
-                                server = base,
+                                server = session.macBaseUrl ?: base,
                                 macPaired = true,
                                 error = null,
                             )
                         }
                     }
                     SyncChoiceAction.UsePhone -> {
-                        val remote = api.snapshotPayload(base, token)
-                        val payload = api.syncLibrary(
-                            base,
-                            token,
-                            localDb,
-                            mode = "replace",
-                            baseRevision = remote.revision,
-                        )
+                        val remote = onMac { address, token ->
+                            api.snapshotPayload(address, token)
+                        }
+                        val payload = onMac { address, token ->
+                            api.syncLibrary(
+                                address,
+                                token,
+                                localDb,
+                                mode = "replace",
+                                baseRevision = remote.revision,
+                            )
+                        }
                         lastMacRevision = payload.revision
                         session.macRevision = lastMacRevision
                         session.macChoicePending = false
@@ -641,7 +740,7 @@ class Repository(context: Context) {
                                 online = true,
                                 offlineSince = null,
                                 lastSyncAt = System.currentTimeMillis(),
-                                server = base,
+                                server = session.macBaseUrl ?: base,
                                 macPaired = true,
                                 error = null,
                             )
@@ -649,26 +748,25 @@ class Repository(context: Context) {
                     }
                 }
             } catch (error: Exception) {
-                if (isConnectivity(error)) applySyncError(error) else {
-                    _state.update { it.copy(syncing = false, error = friendly(error)) }
-                }
+                applySyncError(error)
             }
         }
     }
 
     private suspend fun syncMacLocked() {
         val base = session.macBaseUrl ?: return
-        val token = session.macToken ?: return
         try {
             if (session.macFullPush) {
                 val localDb = localApi.dbJson()
-                val payload = api.syncLibrary(
-                    base,
-                    token,
-                    localDb,
-                    mode = "replace",
-                    baseRevision = lastMacRevision.takeIf { it > 0 },
-                )
+                val payload = onMac { address, token ->
+                    api.syncLibrary(
+                        address,
+                        token,
+                        localDb,
+                        mode = "replace",
+                        baseRevision = lastMacRevision.takeIf { it > 0 },
+                    )
+                }
                 lastMacRevision = payload.revision
                 session.macRevision = lastMacRevision
                 session.macFullPush = false
@@ -680,7 +778,7 @@ class Repository(context: Context) {
                         online = true,
                         offlineSince = null,
                         lastSyncAt = System.currentTimeMillis(),
-                        server = base,
+                        server = session.macBaseUrl ?: base,
                         macPaired = true,
                         error = null,
                     )
@@ -689,7 +787,9 @@ class Repository(context: Context) {
             }
             val batch = macOutbox.toList()
             if (batch.isNotEmpty()) {
-                val payload = api.sendOps(base, token, batch, baseRevision = lastMacRevision)
+                val payload = onMac { address, token ->
+                    api.sendOps(address, token, batch, baseRevision = lastMacRevision)
+                }
                 macOutbox.removeAll(batch.toSet())
                 files.saveMacOutbox(macOutbox)
                 val failure = payload.results.firstOrNull { !it.ok && it.error != null }?.error
@@ -717,14 +817,16 @@ class Repository(context: Context) {
                         online = true,
                         offlineSince = null,
                         lastSyncAt = System.currentTimeMillis(),
-                        server = base,
+                        server = session.macBaseUrl ?: base,
                         macPaired = true,
                     )
                 }
                 return
             }
             // Nothing queued: pull the Mac snapshot when its revision moved.
-            val payload = api.snapshotPayload(base, token)
+            val payload = onMac { address, token ->
+                api.snapshotPayload(address, token)
+            }
             if (lastMacRevision == 0L || payload.revision != lastMacRevision) {
                 val replaced = localApi.replace(payload.db)
                 persist(replaced)
@@ -746,7 +848,7 @@ class Repository(context: Context) {
                     online = true,
                     offlineSince = null,
                     lastSyncAt = System.currentTimeMillis(),
-                    server = base,
+                    server = session.macBaseUrl ?: base,
                     macPaired = true,
                 )
             }
@@ -758,7 +860,9 @@ class Repository(context: Context) {
                 macOutbox.clear()
                 files.saveMacOutbox(macOutbox)
                 try {
-                    val payload = api.snapshotPayload(base, token)
+                    val payload = onMac { address, token ->
+                        api.snapshotPayload(address, token)
+                    }
                     val replaced = localApi.replace(payload.db)
                     persist(replaced)
                     lastMacRevision = payload.revision
@@ -774,7 +878,7 @@ class Repository(context: Context) {
                             online = true,
                             offlineSince = null,
                             lastSyncAt = System.currentTimeMillis(),
-                            server = base,
+                            server = session.macBaseUrl ?: base,
                             macPaired = true,
                             error = "The Mac library changed before this change could sync. The newer Mac copy is now on this phone.",
                         )
@@ -891,17 +995,14 @@ class Repository(context: Context) {
             if (bytes.size > 40 * 1024 * 1024) {
                 throw IllegalStateException("Files are limited to 40 MB.")
             }
-            if (session.macPaired) {
-                val base = session.macBaseUrl
-                val token = session.macToken
-                if (base != null && token != null) {
-                    api.uploadFile(base, token, name, bytes)
-                } else {
-                    localApi.saveAttachment(name, bytes)
-                }
+            val uploaded = if (session.macPaired) {
+                runCatching {
+                    onMac { base, token -> api.uploadFile(base, token, name, bytes) }
+                }.getOrNull()
             } else {
-                localApi.saveAttachment(name, bytes)
+                null
             }
+            uploaded ?: localApi.saveAttachment(name, bytes)
         } catch (error: Exception) {
             _state.update { it.copy(error = friendly(error)) }
             null
@@ -910,18 +1011,18 @@ class Repository(context: Context) {
 
     /// Tell the Mac that this reminder was dismissed so its window can close.
     suspend fun dismissReminder(taskId: String) {
-        val base = session.macBaseUrl ?: return
-        val token = session.macToken ?: return
-        runCatching { api.dismissReminder(base, token, taskId) }
+        runCatching {
+            onMac { base, token -> api.dismissReminder(base, token, taskId) }
+        }
     }
 
     /// Reminder ids dismissed by the Mac (or this phone) in the last few
     /// minutes. Used by the full-screen reminder to stand down.
     suspend fun dismissedReminders(): Set<String> {
-        val base = session.macBaseUrl ?: return emptySet()
-        val token = session.macToken ?: return emptySet()
         return runCatching {
-            api.reminderDismissals(base, token).dismissals.map { it.taskId }.toSet()
+            onMac { base, token ->
+                api.reminderDismissals(base, token).dismissals.map { it.taskId }
+            }.toSet()
         }.getOrDefault(emptySet())
     }
 
@@ -1835,7 +1936,17 @@ class Repository(context: Context) {
 
     suspend fun lockVaultNow(): String? = applyVaultChange { localApi.lockNow() }
 
-    suspend fun removeVaultLock(): String? = applyVaultChange { localApi.removeLock() }
+    suspend fun removeVaultLock(): String? {
+        val hadLocked = _state.value.snapshot?.vault?.locked?.isNotEmpty() == true
+        val error = applyVaultChange { localApi.removeLock() }
+        if (error == null && hadLocked && session.macPaired) {
+            // The formerly locked records are back in the clear library and
+            // must be pushed to the Mac, not replaced by an older Mac pull.
+            session.macFullPush = true
+            sync()
+        }
+        return error
+    }
 
     private suspend fun applyVaultChange(change: suspend () -> Snapshot): String? =
         mutex.withLock {
@@ -1848,7 +1959,6 @@ class Repository(context: Context) {
                     it.copy(
                         snapshot = snapshot,
                         syncing = false,
-                        online = true,
                         error = null,
                         canUndo = snapshot.history?.canUndo == true,
                         canRedo = snapshot.history?.canRedo == true,
@@ -2032,9 +2142,7 @@ class Repository(context: Context) {
                 throw IllegalStateException("Files are limited to 40 MB.")
             }
             val path = if (session.macPaired) {
-                val base = session.macBaseUrl ?: throw ApiException("Not paired with a Mac.")
-                val token = session.macToken ?: throw ApiException("Not paired with a Mac.")
-                api.uploadFile(base, token, name, bytes)
+                onMac { base, token -> api.uploadFile(base, token, name, bytes) }
             } else {
                 localApi.saveAttachment(name, bytes)
             }
@@ -2090,12 +2198,10 @@ class Repository(context: Context) {
             }
             return true
         }
-        val base = session.macBaseUrl ?: return false
-        val token = session.macToken ?: return false
         return try {
             val file = savedFile(path)
             if (!file.exists()) {
-                val bytes = api.downloadFile(base, token, path)
+                val bytes = onMac { base, token -> api.downloadFile(base, token, path) }
                 val temp = File(file.parentFile, "${file.name}.part")
                 temp.writeBytes(bytes)
                 if (!temp.renameTo(file)) {
@@ -2152,10 +2258,8 @@ class Repository(context: Context) {
         val name = path.substringAfterLast('/').ifBlank { "attachment" }
         val file = File(directory, name)
         if (file.exists()) return file
-        val base = session.macBaseUrl ?: return null
-        val token = session.macToken ?: return null
         return try {
-            val bytes = api.downloadFile(base, token, path)
+            val bytes = onMac { base, token -> api.downloadFile(base, token, path) }
             file.writeBytes(bytes)
             file
         } catch (error: Exception) {
@@ -2182,9 +2286,7 @@ class Repository(context: Context) {
             val direct = if (path.startsWith("/")) File(path).takeIf { it.exists() } else null
             val saved = savedFile(path).takeIf { path in savedPaths && it.exists() }
             val file = direct ?: saved ?: run {
-                val base = session.macBaseUrl ?: return false
-                val token = session.macToken ?: return false
-                val bytes = api.downloadFile(base, token, path)
+                val bytes = onMac { base, token -> api.downloadFile(base, token, path) }
                 val dir = File(appContext.cacheDir, "attachments").apply { mkdirs() }
                 val name = path.substringAfterLast('/').ifBlank { "attachment" }
                 File(dir, name).apply { writeBytes(bytes) }
@@ -2531,7 +2633,7 @@ class Repository(context: Context) {
     /// Disconnect this phone from the Mac. The phone library stays intact and
     /// keeps working offline; the Mac's own library is untouched.
     suspend fun disconnectMac() {
-        val base = session.macBaseUrl
+        val bases = session.macBases
         val token = session.macToken
         mutex.withLock {
             session.clearMac()
@@ -2553,8 +2655,15 @@ class Repository(context: Context) {
         }
         // Revoke on the Mac after the phone has already switched to local-only,
         // so an unreachable server never leaves the screen waiting.
-        if (base != null && token != null) {
-            runCatching { api.unpair(base, token) }
+        if (token != null) {
+            for (base in bases) {
+                try {
+                    api.unpair(base, token)
+                    break
+                } catch (error: Exception) {
+                    if (!isConnectivity(error)) break
+                }
+            }
         }
     }
 

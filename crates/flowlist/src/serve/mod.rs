@@ -701,6 +701,7 @@ fn route(request: &Request, peer: SocketAddr, shared: &Shared) -> Response {
                     "schema_version": flowlist_core::persist::SCHEMA_VERSION,
                     "revision": revision,
                     "port": shared.port,
+                    "addresses": addresses(),
                 }),
             )
         }

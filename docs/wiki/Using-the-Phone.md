@@ -29,6 +29,17 @@ projects and tags behave identically.
   a **Waiting** mark and replay when the Mac is reachable. A capture keeps the
   id it was given offline, and retries are deduplicated, so nothing is added
   twice.
+- **Reliable reconnects:** pairing remembers every address the Mac advertises
+  (LAN and Tailscale). When one address stops answering — for example after
+  leaving Wi-Fi — sync immediately tries the next one and remembers whichever
+  worked, instead of waiting for the next scheduled sync or showing the Mac as
+  offline. Existing pairings pick up the Mac's current address list on their
+  next successful sync.
+- **Vault:** the vault is device-local. Setting one up does not stop Mac sync
+  while it holds no locked items, and the empty vault survives Mac pulls. Once
+  folders or projects are actually locked on the phone, Mac sync pauses and
+  Settings → Connection says so until the lock is removed; locked items and
+  their placeholders are never sent to the Mac.
 - **Undo:** the snackbar reverses the action you just took. It is scoped to the
   phone and never moves the Mac's global undo cursor.
 
@@ -108,8 +119,8 @@ Settings is grouped into cards:
 - **Tasks** — first day of the week, the default time used by the date sheet,
   haptics, swipe actions and the row metadata line.
 - **Notifications** — due reminders, permission state and a test notification.
-- **Connection** — the Mac address, live status, last sync, a manual sync and
-  unpairing.
+- **Connection** — the Mac address, live status (including a paused notice
+  when locked items stay on the phone), last sync, a manual sync and unpairing.
 - **About** — version and links.
 
 The sync badge is intentionally absent from the top bar. If the Mac has been

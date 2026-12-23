@@ -556,6 +556,12 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] Android Settings support: a Support tile beside Privacy and About opens
       a Support Flowlist page with GitHub Sponsors plus a Get help card for
       reporting issues and opening the wiki.
+- [x] Android Mac sync resilience: an empty vault no longer blocks sync and is
+      preserved across Mac pulls; a vault with locked items pauses sync with a
+      status in Settings and the drawer instead of showing the Mac offline.
+      Pairing stores LAN and Tailscale addresses, sync fails over between them
+      and remembers the working one, and the Mac advertises its addresses via
+      `/api/v1/info` so existing pairings discover the fallback too.
 - [x] Android Nearby map: the default street map uses MapLibre with keyless
       OpenFreeMap tiles (© OpenStreetMap · OpenFreeMap; light style or the
       OpenFreeMap dark style matching the app appearance) and no Google Maps

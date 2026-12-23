@@ -1,11 +1,24 @@
 package dev.flowlist.android
 
+import dev.flowlist.android.data.orderedMacBases
 import dev.flowlist.android.data.parsePairingQr
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PairingTest {
+    @Test
+    fun keepsTheWorkingAddressFirstAndTheRestAsFallbacks() {
+        assertEquals(
+            listOf("http://100.115.75.15:7777", "http://192.168.1.5:7777"),
+            orderedMacBases(
+                " http://100.115.75.15:7777 ",
+                listOf("http://192.168.1.5:7777", "http://100.115.75.15:7777"),
+            ),
+        )
+        assertEquals(emptyList<String>(), orderedMacBases(null, emptyList()))
+    }
+
     @Test
     fun parsesQrWithEveryAddress() {
         val scan = parsePairingQr(
