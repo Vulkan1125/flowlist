@@ -162,8 +162,8 @@ The core builder also reads `ANDROID_NDK_HOME`, `ANDROID_HOME` or
   sync; selecting a searched place keeps the map centred on it even when
   nothing is nearby, All places is scoped to the origin's country (1,500 km
   fallback when country lookup is unavailable), and the street map draws an
-  accent dot at the origin. Reminder screens, notification large icons and
-  status-bar silhouettes use the app icon chosen in Appearance; Android's App
+  accent dot at the origin. Reminder screens and status-bar silhouettes use
+  the app icon shape chosen in Appearance; Android's notification header, App
   info and notification-settings header remain the manifest base icon.
   Radar labels each pin with its plain place name (home tag shows a home
   icon), moves names that would be blocked by pins, draws names above pins and

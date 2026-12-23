@@ -26,7 +26,6 @@ import kotlin.math.roundToInt
  */
 internal object NotificationIcons {
     private val smallCache = mutableMapOf<String, IconCompat>()
-    private val largeCache = mutableMapOf<String, Bitmap>()
 
     fun small(context: Context): IconCompat {
         val (selection, tone) = AppIcons.currentSelectionWithTone(context)
@@ -37,15 +36,6 @@ internal object NotificationIcons {
             ?: IconCompat.createWithResource(context, R.drawable.ic_stat_flowlist)
         smallCache[key] = generated
         return generated
-    }
-
-    fun large(context: Context): Bitmap? {
-        val (selection, tone) = AppIcons.currentSelectionWithTone(context)
-        val key = "${selection.shape.key}:${tone.key}"
-        largeCache[key]?.let { return it }
-        val bitmap = runCatching { coloredIcon(context) }.getOrNull() ?: return null
-        largeCache[key] = bitmap
-        return bitmap
     }
 
     private fun silhouette(
@@ -100,20 +90,9 @@ internal object NotificationIcons {
         )
         return out
     }
-
-    private fun coloredIcon(context: Context): Bitmap? {
-        val drawable = ContextCompat.getDrawable(context, AppIcons.currentResId(context))
-            ?: return null
-        val size = 144
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        drawable.setBounds(0, 0, size, size)
-        drawable.draw(Canvas(bitmap))
-        return bitmap
-    }
 }
 
 internal fun NotificationCompat.Builder.flowlistIcons(context: Context): NotificationCompat.Builder {
     setSmallIcon(NotificationIcons.small(context))
-    NotificationIcons.large(context)?.let { setLargeIcon(it) }
     return this
 }
