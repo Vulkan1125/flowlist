@@ -79,9 +79,9 @@ fun AttachmentSection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "ATTACHMENTS",
-                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.7.sp),
-                fontWeight = FontWeight.Bold,
+                text = "Attachments",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
                 color = colors.faint,
             )
             if (attachments.isNotEmpty()) {
