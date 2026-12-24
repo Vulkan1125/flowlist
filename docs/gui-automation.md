@@ -61,11 +61,16 @@ Keyboard & Mouse Help, New Task, Select All/Deselect All, Show/Hide Inspector
 and Perspectives update the app through the same actions as the keyboard.
 
 `scripts/gui/board-probe.sh` covers the Mac Kanban surface: it opens a filtered
-board from the sidebar, moves cards with the keyboard, exercises Block WIP with
-its override sheet, adds a quick-entry card with the override chip, verifies
+board from the sidebar, cycles card colours with `Y`/`⇧Y`, sets a colour from
+the inspector swatch, moves cards with the keyboard, exercises Block WIP with
+its override sheet, adds a quick-entry card with the override switch, verifies
 Done completes and Space reopens back to the previous column, drags a card
-between columns, adds and renames a column, edits board swimlanes, reorders a
-column with `[`, undoes the reorder, and creates a new board with `⇧⌘B`.
+between columns, adds a column with a palette colour, checks the edit-board
+sheet shows `project:Android` instead of raw JSON and toggles a card field in
+the grid, edits board swimlanes, reorders a column with `[`, undoes the
+reorder, and creates a new board with `⇧⌘B`. Test state exposes
+`board_motion_active`/`board_motion_offsets` so spring moves can be observed;
+the probe waits for settled boxes before clicking.
 
 `scripts/gui/notes-probe.sh` opens the centered Notes editor, switches to Read
 mode, checks the live preview starts off and toggles it, changes the font size, pastes a URL to check that it attaches instead of

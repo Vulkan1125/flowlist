@@ -258,6 +258,7 @@ impl Server {
             "remove_board_column" => self.tool_remove_board_column(args),
             "move_card" => self.tool_move_card(args),
             "remove_card" => self.tool_remove_card(args),
+            "set_card_color" => self.tool_set_card_color(args),
             "get_settings" => self.tool_get_settings(args),
             "update_settings" => self.tool_update_settings(args),
             "review_list" => self.tool_review_list(args),
@@ -1916,6 +1917,26 @@ impl Server {
         }))
     }
 
+    fn tool_set_card_color(&mut self, args: &Value) -> Result<Value> {
+        let board = resolve_board_id(self.store.db(), &require_string(args, "board")?)?;
+        let task = self
+            .store
+            .db()
+            .resolve_task(&require_string(args, "task")?)?;
+        let color = require_string(args, "color")?;
+        let outcome = self.store.execute(CoreCommand::SetCardColor {
+            board: board.clone(),
+            task,
+            color: Some(color),
+        })?;
+        Ok(json!({
+            "message": outcome.message,
+            "label": outcome.label,
+            "affected": outcome.affected,
+            "board": render::board_value(self.store.db(), &board, now()),
+        }))
+    }
+
     // -------------------------------------------------------------- settings
 
     fn tool_get_settings(&mut self, _args: &Value) -> Result<Value> {
@@ -3014,6 +3035,18 @@ fn tool_definitions() -> Vec<Value> {
                     "task": s("Task id or prefix"),
                 }),
                 &["board", "task"],
+            ),
+        ),
+        tool(
+            "set_card_color",
+            "Set or clear a card's colour on a board. Tokens: red, orange, amber, green, teal, blue, indigo, purple, pink, gray, or #RRGGBB; none clears it.",
+            schema(
+                json!({
+                    "board": s("Board id, short id or name"),
+                    "task": s("Task id or prefix"),
+                    "color": s("Colour token, #RRGGBB, or none"),
+                }),
+                &["board", "task", "color"],
             ),
         ),
         tool(
@@ -4189,6 +4222,22 @@ mod tests {
             .unwrap();
         assert!(moved["message"].as_str().unwrap().contains("Doing"));
         assert_eq!(moved["board"]["columns"][1]["count"], 1);
+        let colored = server
+            .tool_set_card_color(&json!({
+                "board": board_id,
+                "task": task_id,
+                "color": "teal"
+            }))
+            .unwrap();
+        assert_eq!(colored["board"]["columns"][1]["cards"][0]["color"], "teal");
+        let cleared = server
+            .tool_set_card_color(&json!({
+                "board": board_id,
+                "task": task_id,
+                "color": "none"
+            }))
+            .unwrap();
+        assert!(cleared["board"]["columns"][1]["cards"][0]["color"].is_null());
 
         let second = server.tool_add_task(&json!({"title": "Second"})).unwrap();
         let second_id = second["id"].as_str().unwrap().to_string();

@@ -20,6 +20,7 @@ mod inspector;
 mod media;
 mod menu;
 mod modals;
+mod motion;
 mod nearby_map;
 mod notifications;
 mod perspective;
@@ -1196,6 +1197,10 @@ pub struct FlowlistApp {
     sidebar_menu_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
     /// Live drag target while a Kanban card is being dragged.
     board_drop_target: Option<board::BoardDropTarget>,
+    /// The Kanban card currently carried by the pointer, if any.
+    board_drag: Option<board::BoardDragState>,
+    /// Spring offsets for Kanban cards moving between or within columns.
+    board_motion: motion::SharedBoardMotion,
     /// Kanban column and card boxes on the last frame, keyed for GUI probes
     /// and collision-free drag targeting.
     board_column_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
@@ -1950,6 +1955,8 @@ impl FlowlistApp {
             sidebar_menu: None,
             sidebar_menu_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             board_drop_target: None,
+            board_drag: None,
+            board_motion: Rc::new(RefCell::new(motion::BoardMotionState::default())),
             board_column_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             board_card_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             view_closed_on_up: false,
@@ -13889,6 +13896,7 @@ impl FlowlistApp {
                                 "task": card.task.to_string(),
                                 "placed": card.placement.is_some(),
                                 "rank": card.placement.as_ref().map(|placement| placement.rank),
+                                "color": card.placement.as_ref().and_then(|placement| placement.color.clone()),
                             })).collect::<Vec<_>>(),
                         })).collect::<Vec<_>>(),
                     })
@@ -13907,6 +13915,14 @@ impl FlowlistApp {
             }));
         state["board_card_boxes"] = serde_json::json!(self.board_card_boxes.borrow().clone());
         state["board_column_boxes"] = serde_json::json!(self.board_column_boxes.borrow().clone());
+        state["board_motion_active"] = serde_json::json!(self.board_motion.borrow().is_animating());
+        state["board_motion_offsets"] = serde_json::json!(self.board_motion.borrow().offsets());
+        state["board_drag"] = serde_json::json!(self.board_drag.as_ref().map(|drag| {
+            serde_json::json!({
+                "board": drag.board.to_string(),
+                "task": drag.task.to_string(),
+            })
+        }));
         state["toast"] = serde_json::json!(self.toast);
         state["update"] = serde_json::json!(match &self.update {
             update::UpdateState::Idle => "idle",

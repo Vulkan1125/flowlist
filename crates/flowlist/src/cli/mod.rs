@@ -1386,6 +1386,9 @@ pub enum BoardCommand {
     AddTask(BoardAddTaskArgs),
     /// Remove a task's explicit placement from a board.
     RemoveTask { board: String, task: String },
+    /// Set or clear a card's colour on a board.
+    #[command(name = "card-color", alias = "colour")]
+    Color(BoardColorArgs),
 }
 
 #[derive(Args, Debug, Clone)]
@@ -1573,6 +1576,15 @@ pub struct BoardAddTaskArgs {
     /// Exceed a Block WIP limit deliberately.
     #[arg(long)]
     pub force: bool,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct BoardColorArgs {
+    pub board: String,
+    pub task: String,
+    /// red, orange, amber, green, teal, blue, indigo, purple, pink, gray, #RRGGBB or none.
+    #[arg(value_name = "COLOR")]
+    pub value: String,
 }
 
 #[derive(Args, Debug, Clone, Default)]
@@ -6665,6 +6677,13 @@ fn cmd_board(cli: &Cli, args: BoardArgs, paint: &Paint) -> Result<()> {
                         if card.placement.is_none() {
                             line.push_str(&format!("  {}", paint.dim("(default)")));
                         }
+                        if let Some(color) = card
+                            .placement
+                            .as_ref()
+                            .and_then(|placement| placement.color.as_deref())
+                        {
+                            line.push_str(&format!("  {}", paint.dim(&format!("color:{color}"))));
+                        }
                         inform!("{line}");
                     }
                 }
@@ -7035,6 +7054,28 @@ fn cmd_board(cli: &Cli, args: BoardArgs, paint: &Paint) -> Result<()> {
                         "label": outcome.label,
                         "affected": outcome.affected,
                         "message": outcome.message,
+                    }))?
+                );
+            } else if let Some(message) = outcome.message {
+                inform!("{}", paint.green(&message));
+            }
+        }
+        BoardCommand::Color(args) => {
+            let board_id = resolve_board(store.db(), &args.board)?;
+            let task_id = store.db().resolve_task(&args.task)?;
+            let outcome = store.execute(CoreCommand::SetCardColor {
+                board: board_id.clone(),
+                task: task_id,
+                color: Some(args.value),
+            })?;
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "label": outcome.label,
+                        "affected": outcome.affected,
+                        "message": outcome.message,
+                        "board": render::board_value(store.db(), &board_id, now()),
                     }))?
                 );
             } else if let Some(message) = outcome.message {

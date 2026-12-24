@@ -18,10 +18,12 @@ landed and verified.
       validation, export/import/merge and undo.
 - [x] CLI `flowlist board` commands and MCP board tools (see `docs/cli.md` and
       `docs/mcp.md`).
-- [x] Mac GPUI board UI: sidebar Boards section, board/column/card editors,
-      drag/drop with keyboard routes and tooltips, swimlanes, card fields,
-      WIP block override, Done completion/reopen, inspector integration and
-      session persistence (`scripts/gui/board-probe.sh`).
+- [x] Mac GPUI board UI: sidebar Boards section, redesigned full-width
+      board/column/card sheets, readable filter with live match count, column
+      and card colour palettes, drag preview ghost with dimmed source and
+      spring move/landing motion, keyboard routes and tooltips, swimlanes,
+      card fields, WIP block override, Done completion/reopen, inspector
+      integration and session persistence (`scripts/gui/board-probe.sh`).
 - [ ] Android board UI: paged columns, move-to sheet, drag/reorder, quick add,
       offline outbox sync, TalkBack actions, board editor.
 - [ ] Flow metrics: cycle-time/WIP-aging/cumulative-flow reports from

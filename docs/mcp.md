@@ -169,7 +169,7 @@ unchecked.
 | Tool | Purpose |
 | --- | --- |
 | `list_boards` | boards with column/card counts; `include_archived` adds archived boards |
-| `show_board` | ordered columns, WIP state and cards with per-board placements |
+| `show_board` | ordered columns, WIP state and cards with per-board placements, including optional card `color` |
 | `create_board` | create a board with a filter, columns (names or `{name, kind, wip_limit, wip_policy, color, description}` objects), optional Done column, swimlane metadata and card fields |
 | `update_board` | rename, description, filter, swimlanes, card fields, archive state, position or icon |
 | `delete_board` | delete a board and its placements |
@@ -177,6 +177,7 @@ unchecked.
 | `move_board_column` / `remove_board_column` | reorder columns; removing a non-empty column requires `move_to` |
 | `move_card` | move a task to a column/position; Done completes and moving out reopens; `force` overrides Block WIP |
 | `remove_card` | clear a task's explicit placement on a board |
+| `set_card_color` | set or clear a card's per-board colour (`red`…`gray`, `#RRGGBB`, or `none`) |
 
 Locked folders and projects stay hidden from every MCP tool, even when a CLI
 terminal session is unlocked. Full JSON exports preserve the encrypted vault;

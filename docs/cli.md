@@ -679,6 +679,7 @@ flowlist board move <BOARD> <TASK> <COLUMN> \
 flowlist board add-task <BOARD> <COLUMN> [TEXT] [quick-entry flags] \
   [--top|--bottom|--before TASK|--after TASK] [--force]
 flowlist board remove-task <BOARD> <TASK>
+flowlist board card-color <BOARD> <TASK> <COLOR|none>
 ```
 
 Flags:
@@ -708,13 +709,19 @@ Flags:
   one undoable command; it fails without creating a task if the new task does
   not match the board filter. `board remove-task` clears an explicit placement
   (a matching task falls back to the first column).
+- `board card-color` sets a card's colour on one board without changing the
+  task. It accepts `red`, `orange`, `amber`, `green`, `teal`, `blue`, `indigo`,
+  `purple`, `pink`, `gray`, a `#RRGGBB` value, or `none` to clear it. Colouring
+  a virtual first-column card materialises its placement (like a move) so the
+  colour stays board-specific and survives undo, vault locking and export.
 
 Every board/column/card mutation is one undoable command and appears in
 `flowlist log` (`Move “Task” to “Doing” on board “Sprint”`). `board list`,
 `board show`, `board add`, `board edit` and `board column ...` support `--json`
 with ids, columns, WIP state and cards. `board show --json` includes the full
-task value for each card. Locked tasks' board placements live in the encrypted
-vault and stay hidden until unlocked.
+task value for each card, including the per-board placement `color` (or null),
+and text `board show` appends `color:<value>` to coloured cards. Locked tasks'
+board placements live in the encrypted vault and stay hidden until unlocked.
 
 ## Review
 

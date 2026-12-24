@@ -456,6 +456,7 @@ pub fn board_value(db: &Db, id: &BoardId, at: chrono::DateTime<chrono::Utc>) -> 
                                     "title": task.title,
                                     "placed": placement.is_some(),
                                     "rank": placement.map(|placement| placement.rank),
+                                    "color": placement.and_then(|placement| placement.color.as_deref()),
                                     "entered_at": placement.map(|placement| placement.entered_at.to_rfc3339()),
                                     "previous_column": placement
                                         .and_then(|placement| placement.previous.as_ref())

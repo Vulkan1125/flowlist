@@ -40,14 +40,20 @@ Entities:
 Kanban boards are first-class entities in `model/board.rs`. A board's filter
 selects matching tasks; open matches without an explicit placement appear in the
 first column virtually. Moving a card writes a `CardPlacement` (column, rank,
-`entered_at`, remembered previous placement for Done). The single Done column
+`entered_at`, remembered previous placement for Done, and an optional
+per-board card colour token/hex). The single Done column
 completes tasks on entry and reopens them on exit through the normal
 `CompleteTasks` semantics, so repeats still spawn. `query/board.rs` renders
 columns in rank order and computes WIP counts/over-limit markers. Placements for
 tasks inside locked containers move into the encrypted vault payload when the
 library is locked. On the Mac, `gui/board.rs` renders the board surface over
 the same query/command layer: sidebar rows, horizontal column canvas, drag
-targets, keyboard moves, swimlanes and the board/column/card sheets. The
+targets, keyboard moves, swimlanes and the board/column/card sheets.
+`gui/motion.rs` wraps moving cards in a `SpringOffset` element that preserves
+their old painted position on layout changes and integrates a damped spring
+with `request_animation_frame`, so moves glide rather than jump; symmetric
+`filter::format_filter` renders saved filter trees back into readable
+expressions for the board editor. The
 sidebar and inspector panels are GPUI views over `Db`; every mutation still
 goes through `Store::execute`. `gui/menu.rs` installs the macOS menu bar and
 connects each menu item and key equivalent to the same view actions.

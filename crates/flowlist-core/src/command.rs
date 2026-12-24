@@ -732,6 +732,12 @@ pub enum Command {
         board: BoardId,
         task: TaskId,
     },
+    /// Set or clear a card's colour on a board.
+    SetCardColor {
+        board: BoardId,
+        task: TaskId,
+        color: Option<String>,
+    },
     CreateBoardTask {
         board: BoardId,
         column: ColumnId,
@@ -1317,6 +1323,11 @@ impl Command {
             ),
             Command::RemoveCardPlacement { board, task } => format!(
                 "Remove “{}” from board “{}”",
+                task_name(task).unwrap_or_else(|| "task".to_string()),
+                board_name(board).unwrap_or_else(|| "board".to_string())
+            ),
+            Command::SetCardColor { board, task, .. } => format!(
+                "Colour “{}” on board “{}”",
                 task_name(task).unwrap_or_else(|| "task".to_string()),
                 board_name(board).unwrap_or_else(|| "board".to_string())
             ),
@@ -3609,6 +3620,54 @@ impl Command {
                 outcome.affected.push(board.to_string());
                 outcome.message = Some(format!("Removed card from board “{board_name}”"));
             }
+            Command::SetCardColor { board, task, color } => {
+                let color = match color.as_deref() {
+                    Some(value) => crate::model::board::normalize_board_color(value)?,
+                    None => None,
+                };
+                let (board_name, task_title) = {
+                    let board_ref = db.board(&board)?;
+                    let task_ref = db.task(&task)?;
+                    if task_ref.is_trashed() {
+                        return Err(Error::invalid("cannot colour a trashed task"));
+                    }
+                    if !board_ref.placements.contains_key(&task)
+                        && !crate::query::perspective::matches(db, task_ref, &board_ref.filter, at)
+                    {
+                        return Err(Error::invalid("task is not on this board"));
+                    }
+                    (board_ref.name.clone(), task_ref.title.clone())
+                };
+                let had_placement = db.board(&board)?.placements.contains_key(&task);
+                if !had_placement && color.is_some() {
+                    materialize_first_column(db, &board, at)?;
+                }
+                if had_placement || color.is_some() {
+                    {
+                        let board_mut = db.board_mut(&board)?;
+                        let placement = board_mut
+                            .placements
+                            .get_mut(&task)
+                            .ok_or_else(|| Error::invalid("task is not on this board"))?;
+                        placement.color = color.clone();
+                        board_mut.modified_at = at;
+                    }
+                    db.touch();
+                }
+                outcome.affected.push(task.to_string());
+                outcome.affected.push(board.to_string());
+                outcome.message = Some(match color.as_deref() {
+                    Some(value) => {
+                        format!("Colour card “{task_title}” {value} on board “{board_name}”")
+                    }
+                    None if had_placement => {
+                        format!("Cleared card colour on “{task_title}” on board “{board_name}”")
+                    }
+                    None => format!(
+                        "Card “{task_title}” already uses the automatic colour on board “{board_name}”"
+                    ),
+                });
+            }
             Command::CreateBoardTask {
                 board,
                 column,
@@ -4144,6 +4203,7 @@ fn materialize_first_column(db: &mut Db, board_id: &BoardId, at: DateTime<Utc>) 
                     rank,
                     entered_at: at,
                     previous: None,
+                    color: None,
                 },
             };
             (card.task.clone(), placement)
@@ -4262,6 +4322,7 @@ fn place_card(
             rank,
             entered_at: at,
             previous: None,
+            color: None,
         },
     };
     let same_column = existing
@@ -4432,6 +4493,9 @@ fn move_cards_to_done(db: &mut Db, targets: BTreeMap<TaskId, Vec<BoardId>>, at: 
                     rank,
                     entered_at: at,
                     previous,
+                    color: existing
+                        .as_ref()
+                        .and_then(|placement| placement.color.clone()),
                 },
             );
             board.modified_at = at;
@@ -4463,6 +4527,7 @@ fn restore_cards_from_done(db: &mut Db, task_ids: &[TaskId], at: DateTime<Utc>) 
                         rank: previous.rank,
                         entered_at: at,
                         previous: None,
+                        color: placement.color.clone(),
                     },
                 );
                 board.modified_at = at;

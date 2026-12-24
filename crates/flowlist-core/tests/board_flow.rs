@@ -689,6 +689,13 @@ fn vault_hides_board_placements_for_locked_tasks() {
             force: false,
         })
         .unwrap();
+    store
+        .execute(Command::SetCardColor {
+            board: board_id.clone(),
+            task: task.clone(),
+            color: Some("teal".to_string()),
+        })
+        .unwrap();
     let prepared = store
         .prepare_first_lock(
             flowlist_core::ids::ContainerId::Project(project.clone()),
@@ -716,6 +723,13 @@ fn vault_hides_board_placements_for_locked_tasks() {
     let view = board_view_for(store.db(), &board_id, Utc::now()).unwrap();
     assert_eq!(view.columns[1].count, 1);
     assert_eq!(view.columns[1].cards[0].task, task);
+    assert_eq!(
+        view.columns[1].cards[0]
+            .placement
+            .as_ref()
+            .and_then(|placement| placement.color.as_deref()),
+        Some("teal")
+    );
 }
 
 #[test]
@@ -755,4 +769,153 @@ fn board_move_labels_and_priorities_are_undoable() {
     // Delete board via name resolution.
     let resolved = store.db().resolve_board("sprint").unwrap();
     assert_eq!(resolved, board_id);
+}
+
+#[test]
+fn card_colors_validate_and_survive_undo_and_export() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths).unwrap();
+    let (mut new_board, columns) = new_board();
+    new_board.filter = flowlist_core::model::FilterNode::All(vec![]);
+    let board_id = BoardId::from(
+        store
+            .execute(Command::CreateBoard(new_board))
+            .unwrap()
+            .created[0]
+            .clone(),
+    );
+    let task = add_task(&mut store, "Colour me");
+    let other = add_task(&mut store, "Not on board");
+
+    // Colouring a virtual first-column card materialises its placement and
+    // validates palette tokens, hex values and invalid input.
+    let outcome = store
+        .execute(Command::SetCardColor {
+            board: board_id.clone(),
+            task: task.clone(),
+            color: Some("teal".to_string()),
+        })
+        .unwrap();
+    assert!(outcome.message.unwrap().contains("teal"));
+    let view = board_view_for(store.db(), &board_id, Utc::now()).unwrap();
+    assert_eq!(view.columns[0].count, 2);
+    assert_eq!(
+        store.db().board(&board_id).unwrap().placements[&task]
+            .color
+            .as_deref(),
+        Some("teal")
+    );
+    assert_eq!(
+        flowlist_core::model::board::normalize_board_color("#a1b2c3").unwrap(),
+        Some("#A1B2C3".to_string())
+    );
+    assert!(
+        store
+            .execute(Command::SetCardColor {
+                board: board_id.clone(),
+                task: task.clone(),
+                color: Some("chartreuse".to_string()),
+            })
+            .is_err()
+    );
+    // A second task can be coloured without affecting the first.
+    store
+        .execute(Command::SetCardColor {
+            board: board_id.clone(),
+            task: other.clone(),
+            color: Some("red".to_string()),
+        })
+        .unwrap();
+    // A task outside a board's filter is refused.
+    let mut restricted = NewBoard::new("Flagged only");
+    restricted.filter =
+        flowlist_core::model::FilterNode::Condition(flowlist_core::model::Condition::Flagged {
+            value: true,
+        });
+    restricted.columns = vec![BoardColumn::new("Backlog")];
+    let restricted_id = BoardId::from(
+        store
+            .execute(Command::CreateBoard(restricted))
+            .unwrap()
+            .created[0]
+            .clone(),
+    );
+    assert!(
+        store
+            .execute(Command::SetCardColor {
+                board: restricted_id,
+                task: task.clone(),
+                color: Some("blue".to_string()),
+            })
+            .is_err()
+    );
+    let cleared = store
+        .execute(Command::SetCardColor {
+            board: board_id.clone(),
+            task: task.clone(),
+            color: None,
+        })
+        .unwrap();
+    assert!(cleared.message.unwrap().contains("Cleared"));
+    let exported = store.export_json().unwrap();
+    assert!(exported.contains("\"color\": \"red\""));
+    // Undo restores the colour, then moves still preserve it.
+    store.undo().unwrap();
+    assert_eq!(
+        store.db().board(&board_id).unwrap().placements[&task]
+            .color
+            .as_deref(),
+        Some("teal")
+    );
+    store
+        .execute(Command::MoveCard {
+            board: board_id.clone(),
+            task: task.clone(),
+            column: columns[1].id.clone(),
+            position: CardPosition::Top,
+            force: false,
+        })
+        .unwrap();
+    assert_eq!(
+        store.db().board(&board_id).unwrap().placements[&task]
+            .color
+            .as_deref(),
+        Some("teal")
+    );
+}
+
+#[test]
+fn filter_formatter_round_trips_a_project_filter() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths).unwrap();
+    let project = add_project(&mut store, "Android Work");
+    let mut new_board = NewBoard::new("Filtered");
+    new_board.columns = vec![BoardColumn::new("Backlog")];
+    let board_id = BoardId::from(
+        store
+            .execute(Command::CreateBoard(new_board))
+            .unwrap()
+            .created[0]
+            .clone(),
+    );
+    let filter =
+        flowlist_core::model::FilterNode::Any(vec![flowlist_core::model::FilterNode::Condition(
+            flowlist_core::model::Condition::Project { id: project },
+        )]);
+    store
+        .execute(Command::UpdateBoard {
+            id: board_id.clone(),
+            patch: BoardPatch {
+                filter: Some(filter.clone()),
+                ..BoardPatch::default()
+            },
+        })
+        .unwrap();
+    let board = store.db().board(&board_id).unwrap();
+    let formatted = flowlist_core::query::filter::format_filter(store.db(), &board.filter)
+        .expect("simple project filter formats");
+    assert_eq!(formatted, "project:\"Android Work\"");
+    let parsed =
+        flowlist_core::query::filter::parse_filter(&formatted, store.db(), Utc::now()).unwrap();
+    assert_eq!(parsed, filter);
 }

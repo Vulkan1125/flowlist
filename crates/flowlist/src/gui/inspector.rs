@@ -2090,6 +2090,10 @@ impl FlowlistApp {
         let has_notes = !notes.is_empty() || !attachments.is_empty();
         let notifications_target = NotificationTarget::Task(id.clone());
         let has_notifications = self.notifications_have_data(&notifications_target);
+        let board_card = match &self.view {
+            View::Board(board_id) => self.render_board_card_inspector(board_id, &id, cx),
+            _ => None,
+        };
 
         let title_content = div()
             .flex()
@@ -2209,6 +2213,15 @@ impl FlowlistApp {
                     ),
             )
             .child(self.inspector_section("task:title", "Title", true, title_content, cx))
+            .when_some(board_card, |this, content| {
+                this.child(self.inspector_section(
+                    "task:board-card",
+                    "Board card",
+                    true,
+                    content,
+                    cx,
+                ))
+            })
             .child(self.inspector_section("task:action", "Action", has_action, action_content, cx))
             .child(self.inspector_section(
                 "task:notes",

@@ -37,6 +37,10 @@ FLOWLIST_TEST_STATE="$state" "$bin" --data-dir "$lib" gui >"$tmp/out.log" 2>"$tm
 pid=$!
 for _ in $(seq 1 100); do [ -s "$state" ] && break; sleep 0.2; done
 sleep 1
+# Activate through AppKit as well as System Events: another Flowlist test
+# instance with the same process name can otherwise stay frontmost and menu
+# clicks land on it instead of this isolated library.
+"$helpers/window" "$pid" move 60 40 >/dev/null 2>&1 || true
 osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $pid) to true" 2>/dev/null || true
 sleep 0.5
 "$helpers/menubar" "$pid" >"$tmp/menus.tsv"
@@ -91,29 +95,15 @@ raise SystemExit(f"missing menu item {menu} > {item}")
 PY
 }
 click_menu() {
-	osascript <<EOF
-tell application "System Events"
-  set p to first process whose unix id is $pid
-  set frontmost of p to true
-  delay 0.15
-  click menu item "$2" of menu "$1" of menu bar item "$1" of menu bar 1 of p
-end tell
-EOF
+	"$helpers/menubar" "$pid" press "$1" "$2"
 	sleep 0.5
 }
 click_submenu() {
-	osascript <<EOF
-tell application "System Events"
-  set p to first process whose unix id is $pid
-  set frontmost of p to true
-  delay 0.15
-  click menu item "$3" of menu "$2" of menu item "$2" of menu "$1" of menu bar item "$1" of menu bar 1 of p
-end tell
-EOF
+	"$helpers/menubar" "$pid" press "$1" "$2" "$3"
 	sleep 0.5
 }
 press_escape() {
-	osascript -e 'tell application "System Events" to key code 53'
+	"$helpers/flowctl" key 53
 	sleep 0.4
 }
 

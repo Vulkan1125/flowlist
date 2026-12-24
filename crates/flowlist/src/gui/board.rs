@@ -1,16 +1,18 @@
 //! Kanban boards: the board surface, card drag targets, keyboard moves and
 //! the custom controls used by the board/column modals.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+use std::time::Duration;
 
 use gpui::{
-    AnyElement, Context, DragMoveEvent, Hsla, IntoElement, MouseButton, SharedString, Window, div,
-    prelude::*, px, rgb,
+    Animation, AnimationExt, AnyElement, Context, DragMoveEvent, Hsla, IntoElement, MouseButton,
+    SharedString, Window, div, ease_out_quint, prelude::*, px, rgb,
 };
 
-use flowlist_core::command::{BoardColumnPatch, BoardPatch, Command, NewBoard};
+use flowlist_core::command::Command;
 use flowlist_core::db::Db;
 use flowlist_core::ids::{BoardId, ColumnId, TaskId};
+use flowlist_core::model::board::CARD_COLORS;
 use flowlist_core::model::{
     Board, BoardCardField, BoardColumn, BoardColumnKind, BoardSwimlane, CardPosition,
     ColumnPosition, FilterNode, Priority, WipPolicy,
@@ -18,13 +20,15 @@ use flowlist_core::model::{
 use flowlist_core::query::{self, BoardCard, BoardColumnView};
 use flowlist_core::time::{Stamp, format_duration, human_date, local_date, now};
 
-use super::drag::{DragBoardCard, board_card_ghost};
+use super::drag::{DragBoardCard, GhostChip, board_card_ghost};
 use super::icons::{self, Icon};
+use super::motion::SpringOffset;
 use super::theme::{self, Theme};
 use super::widgets::TipExt;
 use super::{EditField, FlowlistApp, FocusArea, View, modals, widgets};
 
 const BOARD_COLUMN_WIDTH: f32 = 288.0;
+const BOARD_ADD_COLUMN_WIDTH: f32 = 118.0;
 const BOARD_GAP: f32 = 12.0;
 
 /// Where a dragged board card would land. The column cell highlights for any
@@ -34,6 +38,15 @@ pub(super) struct BoardDropTarget {
     pub board: BoardId,
     pub column: ColumnId,
     pub position: CardPosition,
+}
+
+/// The card currently lifted by the pointer, with the grab point inside it so
+/// a drop can land the card from exactly where the reader let go.
+#[derive(Clone, Debug)]
+pub(super) struct BoardDragState {
+    pub board: BoardId,
+    pub task: TaskId,
+    pub grab: [f32; 2],
 }
 
 #[derive(Clone, Debug)]
@@ -78,6 +91,18 @@ impl FlowlistApp {
             self.board_drop_target = None;
         }
 
+        if self.board_drag.is_some() && !cx.has_active_drag() {
+            self.board_drag = None;
+        }
+        let visible_keys: HashSet<String> = view
+            .columns
+            .iter()
+            .flat_map(|column| column.cards.iter())
+            .map(|card| board_motion_key(&board.id, &card.task))
+            .collect();
+        self.board_motion
+            .borrow_mut()
+            .retain(|key| visible_keys.contains(key));
         let total_cards: usize = view.columns.iter().map(|column| column.count).sum();
         let header = self.render_board_header(&board, &view, total_cards, cx);
         let body = if board.columns.is_empty() {
@@ -340,9 +365,9 @@ impl FlowlistApp {
     ) -> AnyElement {
         let theme = self.theme;
         let lanes = build_board_lanes(self.store.db(), board, view, at);
-        let total_width = view.columns.len() as f32 * (BOARD_COLUMN_WIDTH + BOARD_GAP)
-            + BOARD_COLUMN_WIDTH
-            + BOARD_GAP * 2.0;
+        let total_width = view.columns.len() as f32 * BOARD_COLUMN_WIDTH
+            + (view.columns.len() as f32 + 1.0) * BOARD_GAP
+            + BOARD_ADD_COLUMN_WIDTH;
         let mut headers = div()
             .flex()
             .flex_row()
@@ -364,19 +389,21 @@ impl FlowlistApp {
         headers = headers.child(
             div()
                 .id("board-add-column-tail")
-                .w(px(BOARD_COLUMN_WIDTH))
+                .w(px(BOARD_ADD_COLUMN_WIDTH))
                 .h(px(44.))
                 .flex()
                 .items_center()
                 .justify_center()
+                .gap_1()
                 .rounded_lg()
                 .border_1()
                 .border_color(theme.border_soft)
-                .text_sm()
+                .text_xs()
                 .text_color(theme.text_faint)
                 .cursor_pointer()
                 .hover(|style| style.bg(theme.hover).text_color(theme.text_dim))
-                .child("+ Add column")
+                .child(icons::icon(Icon::Plus, 11.0, theme.text_faint))
+                .child("Add column")
                 .on_click(cx.listener({
                     let board_id = board.id.clone();
                     move |this, _, _, cx| {
@@ -436,11 +463,11 @@ impl FlowlistApp {
                     cx,
                 ));
             }
-            row = row.child(div().w(px(BOARD_COLUMN_WIDTH)).flex_shrink_0());
+            row = row.child(div().w(px(BOARD_ADD_COLUMN_WIDTH)).flex_shrink_0());
             lanes_scroll = lanes_scroll.child(row);
         }
 
-        let mut canvas = div()
+        let canvas = div()
             .flex()
             .flex_col()
             .h_full()
@@ -521,7 +548,7 @@ impl FlowlistApp {
         };
         let is_done = column.column.kind == BoardColumnKind::Done;
 
-        let mut title = div()
+        let title = div()
             .id(gpui::SharedString::from(format!(
                 "board-column-title:{column_id}"
             )))
@@ -680,11 +707,19 @@ impl FlowlistApp {
             .px_2()
             .py_2()
             .rounded_lg()
-            .bg(theme.field.opacity(0.55))
+            .bg(if let Some(color) = accent {
+                color.opacity(0.08)
+            } else {
+                theme.field.opacity(0.55)
+            })
             .border_1()
-            .border_color(theme.border_soft);
+            .border_color(if let Some(color) = accent {
+                color.opacity(0.35)
+            } else {
+                theme.border_soft
+            });
         if let Some(color) = accent {
-            header = header.child(div().h(px(3.)).w(px(28.)).rounded_full().bg(color));
+            header = header.child(div().h(px(3.)).w(px(34.)).rounded_full().bg(color));
         }
         header = header.child(
             div()
@@ -762,7 +797,11 @@ impl FlowlistApp {
             .flex_col()
             .gap_2()
             .w(px(BOARD_COLUMN_WIDTH))
-            .min_h(px(if swimming { 96. } else { 280. }))
+            .min_h(px(if swimming {
+                if first_lane { 84. } else { 44. }
+            } else {
+                280.
+            }))
             .flex_shrink_0()
             .p_2()
             .rounded_lg()
@@ -775,7 +814,7 @@ impl FlowlistApp {
             .bg(if dropped {
                 theme.accent_soft
             } else {
-                theme.bg.opacity(0.55)
+                theme.clear
             })
             .on_drag_move::<DragBoardCard>(cx.listener({
                 let board_id = board_id.clone();
@@ -802,22 +841,28 @@ impl FlowlistApp {
             .on_drop::<DragBoardCard>(cx.listener({
                 let board_id = board_id.clone();
                 let column_id = column_id.clone();
-                move |this, payload: &DragBoardCard, _, cx| {
-                    this.drop_board_card(payload, &board_id, &column_id, cx);
+                move |this, payload: &DragBoardCard, window, cx| {
+                    this.drop_board_card(
+                        payload,
+                        &board_id,
+                        &column_id,
+                        window.mouse_position(),
+                        cx,
+                    );
                 }
             }));
 
         for card in cards {
             cell = cell.child(self.render_board_card(board, card, &column_id, cx));
         }
-        if cards.is_empty() {
+        if cards.is_empty() && first_lane {
             cell = cell.child(
                 div()
                     .py_3()
                     .text_center()
                     .text_xs()
                     .text_color(theme.text_faint)
-                    .child(if first_lane { "Drop cards here" } else { "" }),
+                    .child("Drop cards here"),
             );
         }
         if first_lane {
@@ -911,6 +956,20 @@ impl FlowlistApp {
         let changed = task.modified_at.format("%b %-d").to_string();
         let urgency = flowlist_core::urgency::score(db, task, at);
 
+        let custom_color = card
+            .placement
+            .as_ref()
+            .and_then(|placement| placement.color.as_deref())
+            .and_then(|color| board_color(theme, Some(color)));
+        let priority_tint = priority.map(|priority| theme::priority_color(theme, priority));
+        let accent = custom_color
+            .or(priority_tint)
+            .or_else(|| completed.then_some(theme.success));
+        let dragging_this = self
+            .board_drag
+            .as_ref()
+            .is_some_and(|drag| drag.board == board.id && drag.task == task_id);
+
         let drop_target = self
             .board_drop_target
             .as_ref()
@@ -925,13 +984,20 @@ impl FlowlistApp {
         );
 
         let fields = &board.card_fields;
-        let mut meta = div().flex().flex_wrap().items_center().gap_1p5().text_xs();
+        let mut meta = div().flex().flex_wrap().items_center().gap_1().text_xs();
         let mut has_meta = false;
+        let mut ghost_chips: Vec<GhostChip> = Vec::new();
+        let mut ghost_description: Option<String> = None;
         for field in fields {
             match field {
                 BoardCardField::Project => {
                     if let Some(project) = &project {
                         has_meta = true;
+                        ghost_chips.push(GhostChip {
+                            icon: Icon::Project,
+                            label: project.clone(),
+                            color: theme.text_faint,
+                        });
                         meta = meta.child(meta_chip(
                             theme,
                             Icon::Project,
@@ -943,6 +1009,11 @@ impl FlowlistApp {
                 BoardCardField::Tags => {
                     for tag in &tags {
                         has_meta = true;
+                        ghost_chips.push(GhostChip {
+                            icon: Icon::Tag,
+                            label: format!("#{tag}"),
+                            color: theme.text_faint,
+                        });
                         meta = meta.child(meta_chip(
                             theme,
                             Icon::Tag,
@@ -954,17 +1025,28 @@ impl FlowlistApp {
                 BoardCardField::Due => {
                     if let Some(stamp) = due {
                         has_meta = true;
+                        let color = board_due_color(stamp, &theme);
+                        ghost_chips.push(GhostChip {
+                            icon: Icon::DueDate,
+                            label: human_date(&stamp, at),
+                            color,
+                        });
                         meta = meta.child(meta_chip_colored(
                             theme,
                             Icon::DueDate,
                             human_date(&stamp, at),
-                            board_due_color(stamp, &theme),
+                            color,
                         ));
                     }
                 }
                 BoardCardField::Defer => {
                     if let Some(stamp) = defer.filter(|stamp| stamp.instant() > at) {
                         has_meta = true;
+                        ghost_chips.push(GhostChip {
+                            icon: Icon::DeferDate,
+                            label: human_date(&stamp, at),
+                            color: theme.text_faint,
+                        });
                         meta = meta.child(meta_chip(
                             theme,
                             Icon::DeferDate,
@@ -976,6 +1058,11 @@ impl FlowlistApp {
                 BoardCardField::Planned => {
                     if let Some(stamp) = planned {
                         has_meta = true;
+                        ghost_chips.push(GhostChip {
+                            icon: Icon::PlannedDate,
+                            label: human_date(&stamp, at),
+                            color: theme.text_faint,
+                        });
                         meta = meta.child(meta_chip(
                             theme,
                             Icon::PlannedDate,
@@ -992,17 +1079,23 @@ impl FlowlistApp {
                             Priority::Medium => "Medium",
                             Priority::Low => "Low",
                         };
-                        meta = meta.child(meta_chip_colored(
-                            theme,
-                            Icon::Flagged,
-                            label,
-                            theme::priority_color(theme, priority),
-                        ));
+                        let color = theme::priority_color(theme, priority);
+                        ghost_chips.push(GhostChip {
+                            icon: Icon::Flagged,
+                            label: label.to_string(),
+                            color,
+                        });
+                        meta = meta.child(meta_chip_colored(theme, Icon::Flagged, label, color));
                     }
                 }
                 BoardCardField::Flag => {
                     if flagged {
                         has_meta = true;
+                        ghost_chips.push(GhostChip {
+                            icon: Icon::Flagged,
+                            label: "Flagged".to_string(),
+                            color: theme.danger,
+                        });
                         meta = meta.child(meta_chip_colored(
                             theme,
                             Icon::Flagged,
@@ -1014,39 +1107,45 @@ impl FlowlistApp {
                 BoardCardField::Estimate => {
                     if let Some(minutes) = task.estimate_min {
                         has_meta = true;
-                        meta = meta.child(meta_chip(
-                            theme,
-                            Icon::Clock,
-                            format_duration(minutes),
-                            theme.text_faint,
-                        ));
+                        let label = format_duration(minutes);
+                        ghost_chips.push(GhostChip {
+                            icon: Icon::Clock,
+                            label: label.clone(),
+                            color: theme.text_faint,
+                        });
+                        meta = meta.child(meta_chip(theme, Icon::Clock, label, theme.text_faint));
                     }
                 }
                 BoardCardField::Checklist => {
                     if checklist_total > 0 {
                         has_meta = true;
-                        meta = meta.child(meta_chip(
-                            theme,
-                            Icon::ListChecks,
-                            format!("{checklist_done}/{checklist_total}"),
-                            theme.text_faint,
-                        ));
+                        let label = format!("{checklist_done}/{checklist_total}");
+                        ghost_chips.push(GhostChip {
+                            icon: Icon::ListChecks,
+                            label: label.clone(),
+                            color: theme.text_faint,
+                        });
+                        meta =
+                            meta.child(meta_chip(theme, Icon::ListChecks, label, theme.text_faint));
                     }
                 }
                 BoardCardField::Attachments => {
                     if !task.attachments.is_empty() {
                         has_meta = true;
-                        meta = meta.child(meta_chip(
-                            theme,
-                            Icon::Paperclip,
-                            task.attachments.len().to_string(),
-                            theme.text_faint,
-                        ));
+                        let label = task.attachments.len().to_string();
+                        ghost_chips.push(GhostChip {
+                            icon: Icon::Paperclip,
+                            label: label.clone(),
+                            color: theme.text_faint,
+                        });
+                        meta =
+                            meta.child(meta_chip(theme, Icon::Paperclip, label, theme.text_faint));
                     }
                 }
                 BoardCardField::Description => {
                     if !description.is_empty() {
                         has_meta = true;
+                        ghost_description = Some(description.clone());
                         meta = meta.child(
                             div()
                                 .w_full()
@@ -1059,6 +1158,11 @@ impl FlowlistApp {
                 }
                 BoardCardField::Created => {
                     has_meta = true;
+                    ghost_chips.push(GhostChip {
+                        icon: Icon::Calendar,
+                        label: created.clone(),
+                        color: theme.text_faint,
+                    });
                     meta = meta.child(meta_chip(
                         theme,
                         Icon::Calendar,
@@ -1068,6 +1172,11 @@ impl FlowlistApp {
                 }
                 BoardCardField::Changed => {
                     has_meta = true;
+                    ghost_chips.push(GhostChip {
+                        icon: Icon::Clock,
+                        label: changed.clone(),
+                        color: theme.text_faint,
+                    });
                     meta = meta.child(meta_chip(
                         theme,
                         Icon::Clock,
@@ -1077,11 +1186,13 @@ impl FlowlistApp {
                 }
                 BoardCardField::Urgency => {
                     has_meta = true;
-                    meta = meta.child(
-                        div()
-                            .text_color(theme.text_faint)
-                            .child(format!("U {urgency:.1}")),
-                    );
+                    let label = format!("U {urgency:.1}");
+                    ghost_chips.push(GhostChip {
+                        icon: Icon::ChartLine,
+                        label: label.clone(),
+                        color: theme.text_faint,
+                    });
+                    meta = meta.child(meta_chip(theme, Icon::ChartLine, label, theme.text_faint));
                 }
             }
         }
@@ -1103,14 +1214,16 @@ impl FlowlistApp {
                 theme,
                 completed,
                 theme.accent,
-                priority.map(|priority| theme::priority_color(theme, priority)),
+                priority_tint,
             ))
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.board_toggle_complete(checkbox_id.clone(), cx);
             }));
 
+        let card_group = SharedString::from(format!("board-card:{task_id}"));
         let remove_board = board.id.clone();
+        let remove_group = card_group.clone();
         let remove_button = card.placement.as_ref().map(|_| {
             let remove_id = task_id.clone();
             div()
@@ -1121,7 +1234,8 @@ impl FlowlistApp {
                 .justify_center()
                 .rounded_sm()
                 .cursor_pointer()
-                .opacity(0.55)
+                .opacity(if selected { 0.85 } else { 0.0 })
+                .group_hover(remove_group, |style| style.opacity(1.0))
                 .hover(|style| style.bg(theme.hover).opacity(1.0))
                 .flow_tip(
                     self,
@@ -1146,19 +1260,70 @@ impl FlowlistApp {
             theme.text
         };
         let card_id = task_id.clone();
-        let drag_payload = DragBoardCard::card(board.id.clone(), task_id.clone(), title.clone());
+        let width = self
+            .board_card_boxes
+            .borrow()
+            .get(&task_id.to_string())
+            .map(|bounds| bounds[2])
+            .filter(|width| *width > 80.0)
+            .unwrap_or(BOARD_COLUMN_WIDTH - 16.0);
+        let drag_payload = DragBoardCard {
+            board: board.id.clone(),
+            task: task_id.clone(),
+            title: title.clone(),
+            width,
+            accent,
+            tint: custom_color,
+            completed,
+            chips: ghost_chips,
+            description: ghost_description,
+        };
         let drag_board = board.id.clone();
-        let drag_column = column_id.clone();
         let drag_task = task_id.clone();
         let move_board = board.id.clone();
         let move_column = column_id.clone();
         let drop_board = board.id.clone();
         let drop_column = column_id.clone();
-        let card_group = format!("board-card:{task_id}");
-        let _ = card_group;
+        let app = cx.entity();
 
+        let mut content = div().relative().flex().flex_col().gap_1p5().w_full();
+        if accent.is_some() {
+            content = content.pl(px(5.));
+        }
+        content = content.child(
+            div()
+                .flex()
+                .items_start()
+                .gap_2()
+                .child(checkbox)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_sm()
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(title_color)
+                        .line_clamp(3)
+                        .when(completed, |this| this.line_through())
+                        .child(title.clone()),
+                )
+                .when_some(remove_button, |this, button| this.child(button)),
+        );
+        if has_meta {
+            content = content.child(meta);
+        }
+
+        let border_color = if selected {
+            theme.accent
+        } else if let Some(tint) = custom_color {
+            tint.opacity(0.55)
+        } else {
+            theme.border_soft
+        };
         let mut card_el = div()
             .id(gpui::SharedString::from(format!("board-card:{task_id}")))
+            .relative()
+            .overflow_hidden()
             .flex()
             .flex_col()
             .gap_1p5()
@@ -1166,29 +1331,39 @@ impl FlowlistApp {
             .p_2()
             .rounded_lg()
             .border_1()
-            .border_color(if selected {
-                theme.accent
-            } else {
-                theme.border_soft
-            })
+            .border_color(border_color)
             .bg(theme.raised)
-            .shadow(vec![gpui::BoxShadow {
-                color: gpui::hsla(
-                    0.,
-                    0.,
-                    0.,
-                    if theme.appearance() == theme::Appearance::Dark {
-                        0.18
-                    } else {
-                        0.06
-                    },
-                ),
-                offset: gpui::point(px(0.), px(1.)),
-                blur_radius: px(2.),
-                spread_radius: px(0.),
-            }])
+            .when(!dragging_this, |this| {
+                this.shadow(vec![gpui::BoxShadow {
+                    color: gpui::hsla(
+                        0.,
+                        0.,
+                        0.,
+                        if theme.appearance() == theme::Appearance::Dark {
+                            0.18
+                        } else {
+                            0.06
+                        },
+                    ),
+                    offset: gpui::point(px(0.), px(1.)),
+                    blur_radius: px(2.),
+                    spread_radius: px(0.),
+                }])
+            })
+            .when(dragging_this, |this| {
+                this.opacity(0.30)
+                    .border_dashed()
+                    .border_color(theme.accent.opacity(0.55))
+            })
             .cursor_pointer()
-            .hover(|style| style.border_color(theme.border))
+            .group(card_group)
+            .hover(move |style| {
+                style.border_color(if let Some(tint) = custom_color {
+                    tint
+                } else {
+                    theme.border
+                })
+            })
             .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
                 cx.stop_propagation();
                 let double = match event {
@@ -1206,6 +1381,13 @@ impl FlowlistApp {
                 cx.notify();
             }))
             .on_drag(drag_payload, move |payload, position, window, cx| {
+                let board = payload.board.clone();
+                let task = payload.task.clone();
+                let grab = [f32::from(position.x), f32::from(position.y)];
+                app.update(cx, |this, cx| {
+                    this.board_drag = Some(BoardDragState { board, task, grab });
+                    cx.notify();
+                });
                 board_card_ghost(payload, position, window, cx, theme)
             })
             .on_drag_move::<DragBoardCard>(cx.listener(
@@ -1234,65 +1416,66 @@ impl FlowlistApp {
                     }
                 },
             ))
-            .on_drop::<DragBoardCard>(cx.listener(move |this, payload: &DragBoardCard, _, cx| {
-                this.drop_board_card(payload, &drop_board, &drop_column, cx);
-            }));
-
-        if drop_before {
-            card_el = card_el.border_color(theme.accent);
+            .on_drop::<DragBoardCard>(cx.listener(
+                move |this, payload: &DragBoardCard, window, cx| {
+                    this.drop_board_card(
+                        payload,
+                        &drop_board,
+                        &drop_column,
+                        window.mouse_position(),
+                        cx,
+                    );
+                },
+            ));
+        if let Some(tint) = custom_color {
+            card_el = card_el.child(div().absolute().inset_0().bg(tint.opacity(0.09)));
         }
-        if drop_after {
-            card_el = card_el.border_color(theme.accent);
+        if let Some(accent) = accent {
+            card_el = card_el.child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .bottom_0()
+                    .w(px(4.))
+                    .bg(accent),
+            );
         }
-
-        card_el = card_el.child(
-            div()
-                .flex()
-                .items_start()
-                .gap_2()
-                .child(checkbox)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_sm()
-                        .font_weight(gpui::FontWeight::MEDIUM)
-                        .text_color(title_color)
-                        .line_clamp(3)
-                        .when(completed, |this| this.line_through())
-                        .child(title.clone()),
-                )
-                .when_some(remove_button, |this, button| this.child(button)),
-        );
-        if has_meta {
-            card_el = card_el.child(meta);
-        }
+        card_el = card_el.child(content);
 
         let key = task_id.to_string();
         let boxes = self.board_card_boxes.clone();
-        let mut wrapper = div();
-        if drop_before {
-            wrapper = wrapper.child(
-                div()
-                    .h(px(2.))
-                    .w_full()
-                    .rounded_full()
-                    .bg(theme.accent)
-                    .mb_0p5(),
+        let drop_line = |after: bool| {
+            let line_id = format!(
+                "board-drop-line:{}:{}:{}",
+                board.id,
+                task_id,
+                if after { "after" } else { "before" }
             );
-        }
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .h(px(2.5))
+                .when(after, |this| this.bottom(px(-5.)))
+                .when(!after, |this| this.top(px(-5.)))
+                .rounded_full()
+                .bg(theme.accent)
+                .with_animation(
+                    gpui::ElementId::Name(SharedString::from(line_id)),
+                    Animation::new(Duration::from_millis(220)).with_easing(ease_out_quint()),
+                    |element, delta| element.opacity(delta),
+                )
+        };
+        let mut wrapper = div().relative().w_full();
         wrapper = wrapper.child(card_el);
-        if drop_after {
-            wrapper = wrapper.child(
-                div()
-                    .h(px(2.))
-                    .w_full()
-                    .rounded_full()
-                    .bg(theme.accent)
-                    .mt_0p5(),
-            );
+        if drop_before {
+            wrapper = wrapper.child(drop_line(false));
         }
-        wrapper
+        if drop_after {
+            wrapper = wrapper.child(drop_line(true));
+        }
+        let measured = wrapper
             .on_children_prepainted(move |bounds, _, _| {
                 if let Some(bounds) = bounds.first() {
                     boxes.borrow_mut().insert(
@@ -1306,7 +1489,13 @@ impl FlowlistApp {
                     );
                 }
             })
-            .into_any_element()
+            .into_any_element();
+        SpringOffset::new(
+            board_motion_key(&board.id, &task_id),
+            self.board_motion.clone(),
+            measured,
+        )
+        .into_any_element()
     }
 
     // --------------------------------------------------------------- actions
@@ -1394,10 +1583,21 @@ impl FlowlistApp {
         payload: &DragBoardCard,
         board_id: &BoardId,
         column_id: &ColumnId,
+        pointer: gpui::Point<gpui::Pixels>,
         cx: &mut Context<Self>,
     ) {
         if &payload.board != board_id {
             return;
+        }
+        let drag = self.board_drag.take();
+        if let Some(drag) = drag {
+            let at = [
+                f32::from(pointer.x) - drag.grab[0],
+                f32::from(pointer.y) - drag.grab[1],
+            ];
+            self.board_motion
+                .borrow_mut()
+                .seed_landing(board_motion_key(board_id, &payload.task), at);
         }
         let position = self
             .board_drop_target
@@ -1548,6 +1748,24 @@ impl FlowlistApp {
             }
             "]" => {
                 self.board_move_current_column(&board_id, 1, cx);
+                true
+            }
+            "y" => {
+                if let Some(id) = self.selected_one() {
+                    if shift {
+                        self.execute(Command::SetCardColor {
+                            board: board_id.clone(),
+                            task: id,
+                            color: None,
+                        });
+                        cx.notify();
+                    } else {
+                        self.board_cycle_card_color(&board_id, id, cx);
+                    }
+                } else {
+                    self.toast = Some("Select a card first".to_string());
+                    cx.notify();
+                }
                 true
             }
             "delete" | "backspace" if shift => {
@@ -1747,7 +1965,88 @@ impl FlowlistApp {
 
     // ----------------------------------------------------------- modal support
 
-    /// Custom chips below the ordinary fields of board/column/card sheets.
+    /// A full-width, focused-labelled sheet field for the board, column and
+    /// card forms. Keeps the same modal focus and cursor plumbing as the
+    /// generic modal fields while looking like a proper form control.
+    fn board_modal_field(
+        &self,
+        cx: &mut Context<Self>,
+        index: usize,
+        label: &str,
+        placeholder: &str,
+        leading: Option<Icon>,
+        helper: Option<AnyElement>,
+    ) -> AnyElement {
+        let theme = self.theme;
+        let Some(modal) = self.modal.as_ref() else {
+            return div().into_any_element();
+        };
+        let Some(buffer) = modal.field(index) else {
+            return div().into_any_element();
+        };
+        let focused = self.modal_focus == index;
+        let field_error = self
+            .modal_field_error
+            .as_ref()
+            .filter(|(field, _)| *field == index)
+            .map(|(_, message)| message.clone());
+        let field = widgets::dialog_text_field_with_cursor(
+            theme,
+            buffer,
+            placeholder,
+            focused,
+            leading,
+            cx.listener(move |this, hit: &widgets::TextHit, _, cx| {
+                this.set_modal_cursor(index, hit.index, hit.extend, hit.click_count, cx);
+            }),
+        );
+        div()
+            .on_children_prepainted(self.view_probe(format!("modal-field:{index}")))
+            .id(gpui::SharedString::from(format!(
+                "board-modal-field:{index}"
+            )))
+            .flex()
+            .flex_col()
+            .gap(px(5.))
+            .w_full()
+            .child(
+                div()
+                    .text_xs()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(if focused { theme.text } else { theme.text_dim })
+                    .child(label.to_string()),
+            )
+            .child(field)
+            .when_some(helper, |this, helper| this.child(helper))
+            .when_some(field_error, |this, message| {
+                this.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
+                        .child(icons::icon(Icon::AlertCircle, 13.0, theme.danger))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_xs()
+                                .line_height(px(17.))
+                                .text_color(theme.danger)
+                                .whitespace_normal()
+                                .child(message),
+                        ),
+                )
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.modal_focus = index;
+                this.focus = FocusArea::Modal;
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    /// Board, column and card sheets, built as proper forms instead of a
+    /// column of compact toolbar fields with chips appended underneath.
     pub(super) fn render_board_modal_controls(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let db = self.store.db();
@@ -1756,13 +2055,97 @@ impl FlowlistApp {
         };
         match modal {
             modals::Modal::Board {
+                editing,
+                filter,
                 swimlane_by,
                 card_fields,
                 ..
             } => {
                 let current_swimlane = *swimlane_by;
                 let fields = card_fields.clone();
-                let mut swimlanes = div().flex().flex_wrap().items_center().gap_1();
+                let filter_text = filter.text().to_string();
+                let filter_helper = match parse_board_filter_text(db, &filter_text, now()) {
+                    Ok(parsed) => {
+                        let at = now();
+                        let count = db
+                            .tasks
+                            .values()
+                            .filter(|task| {
+                                !task.is_trashed()
+                                    && !task.completed
+                                    && flowlist_core::query::perspective::matches(
+                                        db, task, &parsed, at,
+                                    )
+                            })
+                            .count();
+                        div()
+                            .text_xs()
+                            .text_color(theme.text_faint)
+                            .child(if filter_text.trim().is_empty() {
+                                format!("Blank matches every open task · {count} match now.")
+                            } else {
+                                format!(
+                                    "{count} open task{} match right now.",
+                                    if count == 1 { "" } else { "s" }
+                                )
+                            })
+                            .into_any_element()
+                    }
+                    Err(message) => div()
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
+                        .text_xs()
+                        .text_color(theme.warning)
+                        .child(icons::icon(Icon::AlertCircle, 12.0, theme.warning))
+                        .child(message)
+                        .into_any_element(),
+                };
+
+                let mut form = div().flex().flex_col().gap_4().w_full();
+                if editing.is_none() {
+                    form = form.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .px_2()
+                            .py(px(7.))
+                            .rounded_md()
+                            .bg(theme.field.opacity(0.55))
+                            .text_xs()
+                            .text_color(theme.text_faint)
+                            .child(icons::icon(Icon::Board, 13.0, theme.accent))
+                            .child("New boards start with Backlog, Doing and Done columns."),
+                    );
+                }
+                form = form
+                    .child(self.board_modal_field(
+                        cx,
+                        0,
+                        "Name",
+                        "e.g. Android App",
+                        Some(Icon::Board),
+                        None,
+                    ))
+                    .child(self.board_modal_field(
+                        cx,
+                        1,
+                        "Description",
+                        "What is this board for? (optional)",
+                        None,
+                        None,
+                    ))
+                    .child(self.board_modal_field(
+                        cx,
+                        2,
+                        "Filter",
+                        "project:Android +urgent",
+                        Some(Icon::Search),
+                        Some(filter_helper),
+                    ));
+
+                let mut swimlanes = div().flex().flex_wrap().items_center().gap_1p5();
                 for choice in [
                     None,
                     Some(BoardSwimlane::Project),
@@ -1782,7 +2165,7 @@ impl FlowlistApp {
                             .id(gpui::SharedString::from(format!(
                                 "board-modal-swimlane:{slug}"
                             )))
-                            .child(widgets::toggle_chip(theme, label, active))
+                            .child(board_choice(theme, label, active))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if let Some(modals::Modal::Board { swimlane_by, .. }) =
                                     this.modal.as_mut()
@@ -1793,7 +2176,14 @@ impl FlowlistApp {
                             })),
                     );
                 }
-                let mut chips = div().flex().flex_wrap().items_center().gap_1();
+                form = form.child(board_form_section(
+                    theme,
+                    "Swimlanes",
+                    Some("Group cards into horizontal lanes."),
+                    swimlanes.into_any_element(),
+                ));
+
+                let mut chips = div().flex().flex_wrap().gap_1p5().w_full();
                 for field in BoardCardField::ALL {
                     let active = fields.contains(&field);
                     let slug = field.slug();
@@ -1801,7 +2191,35 @@ impl FlowlistApp {
                         div()
                             .on_children_prepainted(self.view_probe(format!("board-field:{slug}")))
                             .id(gpui::SharedString::from(format!("board-field:{slug}")))
-                            .child(widgets::toggle_chip(theme, card_field_label(field), active))
+                            .w(px(274.))
+                            .h(px(30.))
+                            .px_2()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(if active {
+                                theme.accent.opacity(0.55)
+                            } else {
+                                theme.border_soft
+                            })
+                            .bg(if active { theme.selection } else { theme.clear })
+                            .text_xs()
+                            .text_color(if active { theme.accent } else { theme.text_dim })
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.hover))
+                            .child(card_field_label(field))
+                            .child(if active {
+                                icons::icon(Icon::Check, 13.0, theme.accent).into_any_element()
+                            } else {
+                                div()
+                                    .size(px(12.))
+                                    .rounded_full()
+                                    .border_1()
+                                    .border_color(theme.border)
+                                    .into_any_element()
+                            })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if let Some(modals::Modal::Board { card_fields, .. }) =
                                     this.modal.as_mut()
@@ -1818,32 +2236,13 @@ impl FlowlistApp {
                             })),
                     );
                 }
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .child(field_section(
-                        theme,
-                        "Swimlanes",
-                        swimlanes.into_any_element(),
-                    ))
-                    .child(field_section(
-                        theme,
-                        "Card fields",
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.text_faint)
-                                    .child("Shown on cards in this order."),
-                            )
-                            .child(chips)
-                            .into_any_element(),
-                    ))
-                    .into_any_element()
+                form = form.child(board_form_section(
+                    theme,
+                    "Card fields",
+                    Some("Shown on cards, in this order."),
+                    chips.into_any_element(),
+                ));
+                form.into_any_element()
             }
             modals::Modal::BoardColumn {
                 editing,
@@ -1856,7 +2255,28 @@ impl FlowlistApp {
                 let editing = editing.clone();
                 let done = *done;
                 let board = board.clone();
-                let mut policies = div().flex().items_center().gap_1();
+                let color_value = self
+                    .modal
+                    .as_ref()
+                    .and_then(|modal| modal.field(2))
+                    .map(|buffer| buffer.text().trim().to_string())
+                    .unwrap_or_default();
+                let canonical_color =
+                    flowlist_core::model::board::normalize_board_color(&color_value)
+                        .ok()
+                        .flatten();
+
+                let mut form = div().flex().flex_col().gap_4().w_full();
+                form = form.child(self.board_modal_field(
+                    cx,
+                    0,
+                    "Name",
+                    "e.g. Review",
+                    Some(Icon::Board),
+                    None,
+                ));
+
+                let mut policies = div().flex().items_center().gap_1p5();
                 for policy in [WipPolicy::Block, WipPolicy::Warn] {
                     let (slug, label) = match policy {
                         WipPolicy::Block => ("block", "Block"),
@@ -1870,7 +2290,7 @@ impl FlowlistApp {
                             .id(gpui::SharedString::from(format!(
                                 "board-column-policy:{slug}"
                             )))
-                            .child(widgets::toggle_chip(theme, label, current_policy == policy))
+                            .child(board_choice(theme, label, current_policy == policy))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if let Some(modals::Modal::BoardColumn { wip_policy, .. }) =
                                     this.modal.as_mut()
@@ -1881,22 +2301,240 @@ impl FlowlistApp {
                             })),
                     );
                 }
-                let mut controls = div().flex().flex_col().gap_3().child(field_section(
-                    theme,
-                    "When the WIP limit is reached",
-                    policies.into_any_element(),
-                ));
+                let policy_note = match current_policy {
+                    WipPolicy::Block => "At the limit, a move asks before entering — or use Force.",
+                    WipPolicy::Warn => "At the limit, cards still enter and the count turns red.",
+                };
+                let wip_row = div()
+                    .flex()
+                    .items_start()
+                    .gap_3()
+                    .w_full()
+                    .child(
+                        div()
+                            .w(px(156.))
+                            .flex_shrink_0()
+                            .child(self.board_modal_field(
+                                cx,
+                                1,
+                                "WIP limit",
+                                "Unlimited",
+                                None,
+                                None,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(5.))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(theme.text_dim)
+                                    .child("When the limit is reached"),
+                            )
+                            .child(policies)
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.text_faint)
+                                    .child(policy_note),
+                            ),
+                    );
+                form = form.child(wip_row);
+
+                let active_color = canonical_color.as_deref().and_then(|color| {
+                    CARD_COLORS
+                        .iter()
+                        .find(|(name, _)| *name == color)
+                        .map(|(name, _)| *name)
+                });
+                let mut swatches = div().flex().flex_wrap().items_center().gap_1p5();
+                let clear_color = canonical_color.is_none() && color_value.trim().is_empty();
+                swatches = swatches.child(
+                    div()
+                        .on_children_prepainted(self.view_probe("board-column-color:auto".into()))
+                        .id("board-column-color:auto")
+                        .size(px(24.))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(clear_color, |this| {
+                            this.border_1()
+                                .border_color(theme.accent)
+                                .bg(theme.selection)
+                        })
+                        .cursor_pointer()
+                        .flow_tip(self, cx, theme, "No column colour")
+                        .child(
+                            div()
+                                .size(px(16.))
+                                .rounded_full()
+                                .border_1()
+                                .border_color(theme.border)
+                                .bg(theme.field)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(icons::icon(Icon::Close, 9.0, theme.text_faint)),
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(modals::Modal::BoardColumn { color, .. }) =
+                                this.modal.as_mut()
+                            {
+                                color.clear();
+                            }
+                            cx.notify();
+                        })),
+                );
+                for (name, _) in CARD_COLORS {
+                    let color = board_color(theme, Some(name));
+                    let active = active_color == Some(name);
+                    let token = name.to_string();
+                    swatches = swatches.child(
+                        div()
+                            .on_children_prepainted(
+                                self.view_probe(format!("board-column-color:{name}")),
+                            )
+                            .id(gpui::SharedString::from(format!(
+                                "board-column-color:{name}"
+                            )))
+                            .size(px(24.))
+                            .rounded_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .when(active, |this| {
+                                this.border_1()
+                                    .border_color(theme.accent)
+                                    .bg(theme.selection)
+                            })
+                            .cursor_pointer()
+                            .flow_tip(
+                                self,
+                                cx,
+                                theme,
+                                format!("Column colour: {}", board_color_label(Some(name))),
+                            )
+                            .child(
+                                div()
+                                    .size(px(16.))
+                                    .rounded_full()
+                                    .bg(color.unwrap_or(theme.accent)),
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(modals::Modal::BoardColumn { color, .. }) =
+                                    this.modal.as_mut()
+                                {
+                                    color.set(token.clone());
+                                }
+                                cx.notify();
+                            })),
+                    );
+                }
+                form = form
+                    .child(board_form_section(
+                        theme,
+                        "Column colour",
+                        Some("Header stripe and cards in this column."),
+                        swatches.into_any_element(),
+                    ))
+                    .child(
+                        self.board_modal_field(
+                            cx,
+                            2,
+                            "Custom colour",
+                            "#RRGGBB or a palette name",
+                            None,
+                            Some(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.text_faint)
+                                    .child(if color_value.is_empty() {
+                                        "No colour".to_string()
+                                    } else {
+                                        format!(
+                                            "Current: {}",
+                                            board_color_label(Some(&color_value))
+                                        )
+                                    })
+                                    .into_any_element(),
+                            ),
+                        ),
+                    )
+                    .child(self.board_modal_field(
+                        cx,
+                        3,
+                        "Description",
+                        "What belongs in this column? (optional)",
+                        None,
+                        None,
+                    ));
+
                 if editing.is_none() {
-                    let done_active = done;
-                    controls = controls.child(
+                    form = form.child(
                         div()
                             .on_children_prepainted(self.view_probe("board-column-done".into()))
                             .id("board-column-done")
-                            .child(widgets::toggle_chip(
-                                theme,
-                                "Done column — moves complete tasks",
-                                done_active,
-                            ))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .p_2p5()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(if done {
+                                theme.success.opacity(0.55)
+                            } else {
+                                theme.border_soft
+                            })
+                            .bg(if done {
+                                theme.success.opacity(0.08)
+                            } else {
+                                theme.field.opacity(0.45)
+                            })
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.hover))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_0p5()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .child(icons::icon(
+                                                Icon::Completed,
+                                                14.0,
+                                                if done {
+                                                    theme.success
+                                                } else {
+                                                    theme.text_faint
+                                                },
+                                            ))
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                                    .text_color(theme.text)
+                                                    .child("Done column"),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(theme.text_faint)
+                                            .child("Cards complete on entry and reopen on exit."),
+                                    ),
+                            )
+                            .child(widgets::switch(theme, done))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(modals::Modal::BoardColumn { done, .. }) =
                                     this.modal.as_mut()
@@ -1911,21 +2549,24 @@ impl FlowlistApp {
                         .boards
                         .get(&board)
                         .and_then(|board| board.column(&column_id).ok())
+                    && column.kind == BoardColumnKind::Done
                 {
-                    if column.kind == BoardColumnKind::Done {
-                        controls = controls.child(
-                            div()
-                                .px_2()
-                                .py_1()
-                                .rounded_md()
-                                .bg(theme.success.opacity(0.12))
-                                .text_xs()
-                                .text_color(theme.success)
-                                .child("Done column — cards complete on entry and reopen on exit."),
-                        );
-                    }
+                    form = form.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .px_2p5()
+                            .py_2()
+                            .rounded_md()
+                            .bg(theme.success.opacity(0.10))
+                            .child(icons::icon(Icon::Completed, 14.0, theme.success))
+                            .child(div().text_xs().text_color(theme.success).child(
+                                "Done column — cards complete on entry and reopen on exit.",
+                            )),
+                    );
                 }
-                controls.into_any_element()
+                form.into_any_element()
             }
             modals::Modal::DeleteBoardColumn {
                 board,
@@ -1958,14 +2599,25 @@ impl FlowlistApp {
                 } else if count == 0 {
                     controls = controls.child(
                         div()
+                            .p_2p5()
+                            .rounded_md()
+                            .bg(theme.field.opacity(0.5))
                             .text_sm()
                             .text_color(theme.text_dim)
                             .child("This column is empty. Removing it can be undone."),
                     );
                 } else if other_columns.is_empty() {
-                    controls = controls.child(div().text_sm().text_color(theme.danger).child(
-                        "Move these cards individually first — a Done column cannot receive them.",
-                    ));
+                    controls = controls.child(
+                        div()
+                            .p_2p5()
+                            .rounded_md()
+                            .bg(theme.danger.opacity(0.08))
+                            .text_sm()
+                            .text_color(theme.danger)
+                            .child(
+                                "Move these cards individually first — a Done column cannot receive them.",
+                            ),
+                    );
                 } else {
                     controls = controls.child(
                         div()
@@ -1989,8 +2641,8 @@ impl FlowlistApp {
                                 .flex()
                                 .items_center()
                                 .gap_2()
-                                .px_2()
-                                .py_1()
+                                .px_2p5()
+                                .py(px(8.))
                                 .rounded_md()
                                 .border_1()
                                 .border_color(if active {
@@ -2004,9 +2656,10 @@ impl FlowlistApp {
                                 .cursor_pointer()
                                 .hover(|style| style.bg(theme.hover))
                                 .child(if active {
-                                    icons::icon(Icon::Check, 12.0, theme.accent)
+                                    icons::icon(Icon::Check, 12.0, theme.accent).into_any_element()
                                 } else {
                                     icons::icon(Icon::CircleDashed, 12.0, theme.text_faint)
+                                        .into_any_element()
                                 })
                                 .child(target.name.clone())
                                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -2032,26 +2685,42 @@ impl FlowlistApp {
                     .into_any_element()
             }
             modals::Modal::DeleteBoard { name, .. } => div()
-                .p_2()
+                .flex()
+                .items_center()
+                .gap_2()
+                .p_2p5()
                 .rounded_md()
                 .border_1()
                 .border_color(theme.border)
                 .bg(theme.field)
-                .text_sm()
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(theme.text)
-                .child(name.clone())
+                .child(icons::icon(Icon::Trash, 15.0, theme.danger))
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(theme.text)
+                        .child(name.clone()),
+                )
                 .into_any_element(),
             modals::Modal::BoardWipOverride { message, .. } => div()
+                .flex()
+                .items_start()
+                .gap_2()
                 .p_3()
-                .rounded_md()
+                .rounded_lg()
                 .border_1()
-                .border_color(theme.warning)
-                .bg(theme.field)
-                .text_sm()
-                .text_color(theme.text_dim)
-                .whitespace_normal()
-                .child(message.clone())
+                .border_color(theme.warning.opacity(0.55))
+                .bg(theme.warning.opacity(0.10))
+                .child(icons::icon(Icon::AlertCircle, 16.0, theme.warning))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_sm()
+                        .text_color(theme.text_dim)
+                        .whitespace_normal()
+                        .child(message.clone()),
+                )
                 .into_any_element(),
             modals::Modal::BoardCard {
                 board,
@@ -2078,29 +2747,115 @@ impl FlowlistApp {
                             .unwrap_or(0)
                     })
                     .unwrap_or(0);
-                let mut controls =
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .child(div().text_xs().text_color(theme.text_faint).child(format!(
-                        "Lands in {column_name}{} · quick entry accepts ::Project +tag due:Friday",
-                        if let Some(limit) = limit {
-                            format!(" ({count}/{limit})")
-                        } else {
-                            String::new()
-                        }
-                    )));
+                let mut form = div().flex().flex_col().gap_3().w_full();
+                form = form
+                    .child(
+                        self.board_modal_field(
+                            cx,
+                            0,
+                            "Task",
+                            "What needs to be done?  ::Project  +tag  due:Friday",
+                            Some(Icon::Plus),
+                            Some(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.text_faint)
+                                    .child("Quick entry creates the task and places it here.")
+                                    .into_any_element(),
+                            ),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .p_2p5()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(theme.border_soft)
+                            .bg(theme.field.opacity(0.55))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(icons::icon(Icon::Board, 14.0, theme.accent))
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .text_color(theme.text)
+                                            .child(format!("Lands in “{column_name}”")),
+                                    ),
+                            )
+                            .when_some(limit, |this, limit| {
+                                this.child(
+                                    div()
+                                        .px_2()
+                                        .py_0p5()
+                                        .rounded_sm()
+                                        .bg(if count >= limit as usize {
+                                            theme.warning.opacity(0.14)
+                                        } else {
+                                            theme.hover
+                                        })
+                                        .text_xs()
+                                        .text_color(if count >= limit as usize {
+                                            theme.warning
+                                        } else if count == 0 {
+                                            theme.text_faint
+                                        } else {
+                                            theme.text_dim
+                                        })
+                                        .child(format!("{count}/{limit}")),
+                                )
+                            }),
+                    );
                 if let Some(limit) = limit {
-                    controls = controls.child(
+                    form = form.child(
                         div()
                             .on_children_prepainted(self.view_probe("board-card-force".into()))
                             .id("board-card-force")
-                            .child(widgets::toggle_chip(
-                                theme,
-                                format!("Override WIP limit of {limit}"),
-                                force,
-                            ))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .p_2p5()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(if force {
+                                theme.warning.opacity(0.6)
+                            } else {
+                                theme.border_soft
+                            })
+                            .bg(if force {
+                                theme.warning.opacity(0.08)
+                            } else {
+                                theme.clear
+                            })
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.hover))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_0p5()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_weight(gpui::FontWeight::MEDIUM)
+                                            .text_color(theme.text)
+                                            .child(format!("Override WIP limit of {limit}")),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(theme.text_faint)
+                                            .child("Add the card even when this column is full."),
+                                    ),
+                            )
+                            .child(widgets::switch(theme, force))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(modals::Modal::BoardCard { force, .. }) =
                                     this.modal.as_mut()
@@ -2111,10 +2866,236 @@ impl FlowlistApp {
                             })),
                     );
                 }
-                controls.into_any_element()
+                form.into_any_element()
             }
             _ => div().into_any_element(),
         }
+    }
+
+    fn board_cycle_card_color(
+        &mut self,
+        board_id: &BoardId,
+        task_id: TaskId,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(board) = self.store.db().boards.get(board_id) else {
+            return;
+        };
+        let current = board
+            .placements
+            .get(&task_id)
+            .and_then(|placement| placement.color.clone())
+            .and_then(|color| {
+                flowlist_core::model::board::normalize_board_color(&color)
+                    .ok()
+                    .flatten()
+            });
+        let next = match current {
+            None => Some(CARD_COLORS[0].0.to_string()),
+            Some(current) => CARD_COLORS
+                .iter()
+                .position(|(name, _)| *name == current)
+                .and_then(|index| CARD_COLORS.get(index + 1))
+                .map(|(name, _)| (*name).to_string()),
+        };
+        self.execute(Command::SetCardColor {
+            board: board_id.clone(),
+            task: task_id,
+            color: next,
+        });
+        cx.notify();
+    }
+
+    fn render_board_color_swatch(
+        &self,
+        cx: &mut Context<Self>,
+        board_id: &BoardId,
+        task_id: &TaskId,
+        token: Option<&'static str>,
+        active: bool,
+    ) -> AnyElement {
+        let theme = self.theme;
+        let slug = token.unwrap_or("auto");
+        let label = match token {
+            Some(token) => board_color_label(Some(token)),
+            None => "Automatic".to_string(),
+        };
+        let color = token.and_then(|token| board_color(theme, Some(token)));
+        let board = board_id.clone();
+        let task = task_id.clone();
+        let value = token.map(str::to_string);
+        div()
+            .on_children_prepainted(self.view_probe(format!("board-card-color:{slug}")))
+            .id(gpui::SharedString::from(format!("board-card-color:{slug}")))
+            .size(px(22.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .when(active, |this| {
+                this.border_1()
+                    .border_color(theme.accent)
+                    .bg(theme.selection)
+            })
+            .cursor_pointer()
+            .flow_tip(
+                self,
+                cx,
+                theme,
+                format!("Card colour: {label} (Y cycles, ⇧Y clears)"),
+            )
+            .child(
+                div()
+                    .size(px(14.))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(color.unwrap_or(theme.border))
+                    .bg(color.unwrap_or(theme.field))
+                    .when(color.is_none(), |this| {
+                        this.child(icons::icon(Icon::Close, 8.0, theme.text_faint))
+                    }),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.execute(Command::SetCardColor {
+                    board: board.clone(),
+                    task: task.clone(),
+                    color: value.clone(),
+                });
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    /// The selected card's controls while its board is the active view: which
+    /// column it sits in, its colour palette and a way to remove a placement.
+    pub(super) fn render_board_card_inspector(
+        &self,
+        board_id: &BoardId,
+        task_id: &TaskId,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let theme = self.theme;
+        let db = self.store.db();
+        let board = db.boards.get(board_id)?;
+        let view = query::board_view(db, board, now());
+        let column = view
+            .columns
+            .iter()
+            .find(|column| column.cards.iter().any(|card| &card.task == task_id))?;
+        let placement = board.placements.get(task_id);
+        let current_raw = placement.and_then(|placement| placement.color.as_deref());
+        let canonical = current_raw.and_then(|color| {
+            flowlist_core::model::board::normalize_board_color(color)
+                .ok()
+                .flatten()
+        });
+        let color_label = board_color_label(Some(current_raw.unwrap_or("auto")));
+        let mut swatches = div().flex().flex_wrap().items_center().gap(px(4.));
+        swatches = swatches.child(self.render_board_color_swatch(
+            cx,
+            board_id,
+            task_id,
+            None,
+            canonical.is_none() && current_raw.is_none(),
+        ));
+        for (name, _) in CARD_COLORS {
+            let active = canonical.as_deref() == Some(name);
+            swatches = swatches.child(self.render_board_color_swatch(
+                cx,
+                board_id,
+                task_id,
+                Some(name),
+                active,
+            ));
+        }
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(icons::icon(Icon::Board, 14.0, theme.accent))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_sm()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme.text)
+                            .child(board.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .px_1p5()
+                            .py_0p5()
+                            .rounded_sm()
+                            .bg(theme.field)
+                            .text_xs()
+                            .text_color(theme.text_dim)
+                            .child(column.column.name.clone()),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.text_faint)
+                            .child("Card colour"),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.text_dim)
+                            .child(color_label),
+                    ),
+            )
+            .child(swatches)
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.text_faint)
+                    .child("Y cycles card colour · ⇧Y clears it."),
+            );
+        if placement.is_some() {
+            let board = board_id.clone();
+            let task = task_id.clone();
+            body = body.child(
+                div()
+                    .on_children_prepainted(self.view_probe("board-card-remove".into()))
+                    .id("board-card-remove")
+                    .h(px(26.))
+                    .px_2()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap_1p5()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(theme.border_soft)
+                    .text_xs()
+                    .text_color(theme.text_dim)
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.hover).text_color(theme.text))
+                    .child(icons::icon(Icon::Trash, 11.0, theme.text_faint))
+                    .child("Remove from this board")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.execute(Command::RemoveCardPlacement {
+                            board: board.clone(),
+                            task: task.clone(),
+                        });
+                        cx.notify();
+                    })),
+            );
+        }
+        Some(body.into_any_element())
     }
 
     pub(super) fn render_board_inspector(
@@ -2256,8 +3237,8 @@ impl FlowlistApp {
                     .text_color(theme.text_faint)
                     .child("↑↓ or J/K select · H/L move between columns")
                     .child("Shift+J/K reorder · Space complete · N new card")
-                    .child("B edit board · C column · [ ] reorder column")
-                    .child("Drag cards to reorder or move them to Done."),
+                    .child("Y cycle card colour · ⇧Y clear · Drag to move")
+                    .child("B edit board · C column · [ ] reorder column"),
             )
             .into_any_element()
     }
@@ -2306,12 +3287,71 @@ fn card_field_label(field: BoardCardField) -> &'static str {
     }
 }
 
-fn field_section(theme: Theme, label: &'static str, body: AnyElement) -> AnyElement {
+fn parse_board_filter_text(
+    db: &Db,
+    raw: &str,
+    at: chrono::DateTime<chrono::Utc>,
+) -> std::result::Result<FilterNode, String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        Ok(FilterNode::default())
+    } else if raw.starts_with('{') {
+        serde_json::from_str::<FilterNode>(raw).map_err(|error| format!("Filter JSON: {error}"))
+    } else {
+        flowlist_core::query::filter::parse_filter(raw, db, at).map_err(|error| error.to_string())
+    }
+}
+
+fn board_choice(theme: Theme, label: impl Into<String>, active: bool) -> impl IntoElement {
+    div()
+        .h(px(28.))
+        .px_3()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_md()
+        .border_1()
+        .border_color(if active { theme.accent } else { theme.border })
+        .bg(if active { theme.selection } else { theme.field })
+        .text_xs()
+        .font_weight(if active {
+            gpui::FontWeight::SEMIBOLD
+        } else {
+            gpui::FontWeight::NORMAL
+        })
+        .text_color(if active { theme.accent } else { theme.text_dim })
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.hover))
+        .child(label.into())
+}
+
+fn board_form_section(
+    theme: Theme,
+    title: &'static str,
+    hint: Option<&'static str>,
+    body: AnyElement,
+) -> AnyElement {
     div()
         .flex()
         .flex_col()
-        .gap_1()
-        .child(div().text_xs().text_color(theme.text_faint).child(label))
+        .gap_1p5()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(theme.text_dim)
+                        .child(title),
+                )
+                .when_some(hint, |this, hint| {
+                    this.child(div().text_xs().text_color(theme.text_faint).child(hint))
+                }),
+        )
         .child(body)
         .into_any_element()
 }
@@ -2331,9 +3371,13 @@ fn meta_chip_colored(
         .flex()
         .items_center()
         .gap_1()
-        .text_xs()
+        .px(px(5.))
+        .py(px(1.5))
+        .rounded(px(5.))
+        .bg(color.opacity(0.10))
+        .text_size(px(11.))
         .text_color(color)
-        .child(icons::icon(icon, 11.0, color))
+        .child(icons::icon(icon, 10.0, color))
         .child(label.into())
 }
 
@@ -2349,27 +3393,70 @@ fn board_due_color(stamp: Stamp, theme: &Theme) -> Hsla {
     }
 }
 
-fn column_accent(theme: Theme, color: Option<&str>) -> Option<Hsla> {
-    let value = color?.trim().to_ascii_lowercase();
-    if value.is_empty() || value == "none" {
+fn board_motion_key(board: &BoardId, task: &TaskId) -> String {
+    format!("{board}:{task}")
+}
+
+fn board_color(theme: Theme, color: Option<&str>) -> Option<Hsla> {
+    let raw = color?.trim().to_ascii_lowercase();
+    if raw.is_empty() || matches!(raw.as_str(), "none" | "auto" | "default") {
         return None;
     }
-    if let Some(hex) = theme::parse_hex(&value) {
+    if let Some(hex) = theme::parse_hex(&raw) {
         return Some(rgb(hex).into());
     }
-    Some(match value.as_str() {
-        "red" | "danger" => rgb(0xE5484D).into(),
-        "orange" => rgb(0xF76B15).into(),
-        "amber" | "yellow" => rgb(0xF5A524).into(),
-        "green" | "success" => rgb(0x30A46C).into(),
-        "teal" | "cyan" => rgb(0x12A594).into(),
-        "blue" => rgb(0x0090FF).into(),
-        "indigo" => rgb(0x3E63DD).into(),
-        "violet" | "purple" => rgb(0x8E4EC6).into(),
-        "pink" | "rose" => rgb(0xE93D82).into(),
-        "gray" | "grey" | "slate" => rgb(0x8B8D98).into(),
-        _ => theme.accent,
-    })
+    let canonical = match raw.as_str() {
+        "red" | "danger" | "coral" => "red",
+        "orange" => "orange",
+        "amber" | "yellow" | "warning" => "amber",
+        "green" | "success" => "green",
+        "teal" | "cyan" => "teal",
+        "blue" | "info" => "blue",
+        "indigo" => "indigo",
+        "purple" | "violet" => "purple",
+        "pink" | "rose" => "pink",
+        "gray" | "grey" | "slate" => "gray",
+        _ => return Some(theme.accent),
+    };
+    CARD_COLORS
+        .iter()
+        .find(|(name, _)| *name == canonical)
+        .map(|(_, hex)| rgb(*hex).into())
+}
+
+fn column_accent(theme: Theme, color: Option<&str>) -> Option<Hsla> {
+    board_color(theme, color)
+}
+
+fn board_color_label(color: Option<&str>) -> String {
+    let Some(raw) = color.map(str::trim).filter(|raw| !raw.is_empty()) else {
+        return "Automatic".to_string();
+    };
+    let lower = raw.to_ascii_lowercase();
+    if matches!(lower.as_str(), "none" | "auto" | "default") {
+        return "Automatic".to_string();
+    }
+    if raw.starts_with('#') {
+        return raw.to_ascii_uppercase();
+    }
+    let name = match lower.as_str() {
+        "red" | "danger" | "coral" => "red",
+        "orange" => "orange",
+        "amber" | "yellow" | "warning" => "amber",
+        "green" | "success" => "green",
+        "teal" | "cyan" => "teal",
+        "blue" | "info" => "blue",
+        "indigo" => "indigo",
+        "purple" | "violet" => "purple",
+        "pink" | "rose" => "pink",
+        "gray" | "grey" | "slate" => "gray",
+        _ => return raw.to_string(),
+    };
+    let mut chars = name.chars();
+    match chars.next() {
+        Some(first) => format!("{}{}", first.to_ascii_uppercase(), chars.as_str()),
+        None => name.to_string(),
+    }
 }
 
 fn build_board_lanes(

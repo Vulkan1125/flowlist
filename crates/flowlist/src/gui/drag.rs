@@ -1,13 +1,15 @@
 //! Drag payloads and the floating ghost shown while dragging a task.
 
 use gpui::{
-    App, Context, CursorStyle, IntoElement, Pixels, Point, Render, Window, div, prelude::*, px,
+    App, Context, CursorStyle, Hsla, IntoElement, Pixels, Point, Render, Window, div, prelude::*,
+    px,
 };
 
 use flowlist_core::ids::{BoardId, ChecklistId, FolderId, HeadingId, ProjectId, TaskId};
 
 use super::icons::{self, Icon};
 use super::theme::Theme;
+use super::widgets;
 
 #[derive(Clone, Debug)]
 pub struct DragTask {
@@ -26,21 +28,153 @@ impl DragTask {
     }
 }
 
+/// One metadata label on a carried card.
+#[derive(Clone, Debug)]
+pub struct GhostChip {
+    pub icon: Icon,
+    pub label: String,
+    pub color: Hsla,
+}
+
 /// A Kanban card being dragged between columns or reordered within one.
+/// The carried copy keeps the card's face so the lift never looks like a
+/// different object.
 #[derive(Clone, Debug)]
 pub struct DragBoardCard {
     pub board: BoardId,
     pub task: TaskId,
     pub title: String,
+    pub width: f32,
+    pub accent: Option<Hsla>,
+    pub tint: Option<Hsla>,
+    pub completed: bool,
+    pub chips: Vec<GhostChip>,
+    pub description: Option<String>,
 }
 
-impl DragBoardCard {
-    pub fn card(board: BoardId, task: TaskId, title: impl Into<String>) -> Self {
-        Self {
-            board,
-            task,
-            title: title.into(),
+/// The card face painted under the pointer while a Kanban card is carried.
+pub struct BoardCardGhost {
+    payload: DragBoardCard,
+    theme: Theme,
+}
+
+impl Render for BoardCardGhost {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let payload = &self.payload;
+        let mut card = div()
+            .relative()
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .gap_1p5()
+            .w(px(payload.width))
+            .p_2()
+            .rounded_lg()
+            .border_1()
+            .border_color(
+                payload
+                    .tint
+                    .or(payload.accent)
+                    .map(|color| color.opacity(0.65))
+                    .unwrap_or(theme.border),
+            )
+            .bg(theme.raised)
+            .shadow(vec![
+                gpui::BoxShadow {
+                    color: gpui::hsla(0., 0., 0., 0.26),
+                    offset: gpui::point(px(0.), px(12.)),
+                    blur_radius: px(26.),
+                    spread_radius: px(-6.),
+                },
+                gpui::BoxShadow {
+                    color: gpui::hsla(0., 0., 0., 0.14),
+                    offset: gpui::point(px(0.), px(2.)),
+                    blur_radius: px(6.),
+                    spread_radius: px(0.),
+                },
+            ]);
+        if let Some(tint) = payload.tint {
+            card = card.child(div().absolute().inset_0().bg(tint.opacity(0.10)));
         }
+        if let Some(accent) = payload.accent {
+            card = card.child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .bottom_0()
+                    .w(px(4.))
+                    .bg(accent),
+            );
+        }
+        let mut content = div().relative().flex().flex_col().gap_1p5().w_full();
+        if payload.accent.is_some() {
+            content = content.pl(px(5.));
+        }
+        content = content.child(
+            div()
+                .flex()
+                .items_start()
+                .gap_2()
+                .child(widgets::checkbox(
+                    theme,
+                    payload.completed,
+                    theme.accent,
+                    None,
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_sm()
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(if payload.completed {
+                            theme.text_faint
+                        } else {
+                            theme.text
+                        })
+                        .line_clamp(3)
+                        .when(payload.completed, |this| this.line_through())
+                        .child(payload.title.clone()),
+                ),
+        );
+        if !payload.chips.is_empty() {
+            let mut meta = div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_1()
+                .text_size(px(11.));
+            for chip in &payload.chips {
+                meta = meta.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .px(px(5.))
+                        .py(px(1.5))
+                        .rounded(px(5.))
+                        .bg(chip.color.opacity(0.10))
+                        .text_color(chip.color)
+                        .child(icons::icon(chip.icon, 10.0, chip.color))
+                        .child(chip.label.clone()),
+                );
+            }
+            content = content.child(meta);
+        }
+        if let Some(description) = &payload.description {
+            content = content.child(
+                div()
+                    .text_xs()
+                    .text_color(theme.text_faint)
+                    .line_clamp(2)
+                    .child(description.clone()),
+            );
+        }
+        div()
+            .cursor(CursorStyle::ClosedHand)
+            .child(card.child(content))
     }
 }
 
@@ -409,12 +543,15 @@ pub fn checklist_ghost(
 /// Constructor used by a Kanban card's `.on_drag`.
 pub fn board_card_ghost(
     payload: &DragBoardCard,
-    position: Point<Pixels>,
+    _position: Point<Pixels>,
     _window: &mut Window,
     cx: &mut App,
     theme: Theme,
-) -> gpui::Entity<DragGhost> {
-    cx.new(|_| DragGhost::new(payload.title.clone(), Icon::Board, position, theme))
+) -> gpui::Entity<BoardCardGhost> {
+    cx.new(|_| BoardCardGhost {
+        payload: payload.clone(),
+        theme,
+    })
 }
 
 /// Constructor used by `.on_drag`.

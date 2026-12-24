@@ -730,15 +730,28 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] Vault integration: placements for locked tasks are encrypted inside the
       vault payload and hidden from clear snapshots; export/import/backup/merge
       and validation cover boards.
+- [x] Per-board card colours from a ten-tone palette (red, orange, amber,
+      green, teal, blue, indigo, purple, pink, gray) or a custom `#RRGGBB`,
+      stored on the card's placement so the same task can have a different
+      colour on each board; priority colours drive the default accent stripe
+      when no custom colour is set.
 - [x] CLI `flowlist board` command tree (list/show/add/edit/remove, column
-      add/edit/move/remove, move, add-task, remove-task) and matching MCP tools
-      with JSON board/card output.
+      add/edit/move/remove, move, add-task, remove-task, card-color) and
+      matching MCP tools with JSON board/card output including card colour.
 - [x] Mac GPUI board UI: sidebar **Boards** section with New board and
-      context menu, scrollable column canvas, card drag/reorder with before/
-      after insertion hints, keyboard card moves (H/L, Shift+J/K, N, Space),
-      board/column editors, WIP block override sheet, swimlanes, configurable
-      card fields, Done completion/reopen, undoing/removing cards, and an
-      inspector board summary that switches to the selected task.
+      context menu, scrollable column canvas, coloured column headers and card
+      accent stripes/tints, keyboard card moves (H/L, Shift+J/K, N, Space),
+      board/column/card sheets rebuilt as full-width forms with a readable
+      filter expression and live match count, swatch palettes for columns and
+      cards, a two-column card-field grid, switches for Done/WIP override, WIP
+      block override sheet, swimlanes, Done completion/reopen, undoing/removing
+      cards, and an inspector board summary that switches to the selected task
+      with a **Board card** colour section.
+- [x] Smooth spring card motion: keyboard/drop moves glide from the previous
+      place with a damped spring; drag lifts a full card preview while the
+      source slot dims and highlights the insertion line; the dropped card
+      lands from the pointer position. Motion respects the system Reduce
+      Motion setting.
 - [ ] Android board UI (paged columns, move-to sheet, drag/reorder, offline
       outbox actions, TalkBack semantics).
 

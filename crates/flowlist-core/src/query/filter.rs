@@ -45,6 +45,100 @@ fn invalid(message: impl Into<String>) -> Error {
     Error::invalid(format!("filter: {}", message.into()))
 }
 
+/// Render a saved filter back into the Taskwarrior-style expression the
+/// parser accepts. Returns `None` for rule trees that use editor-only
+/// conditions the CLI filter language cannot express; callers fall back to
+/// JSON in that case.
+pub fn format_filter(db: &Db, filter: &FilterNode) -> Option<String> {
+    match filter {
+        FilterNode::All(nodes) => {
+            let mut parts = Vec::with_capacity(nodes.len());
+            for node in nodes {
+                let text = format_filter(db, node)?;
+                if !text.is_empty() {
+                    parts.push(text);
+                }
+            }
+            Some(parts.join(" "))
+        }
+        FilterNode::Any(nodes) => {
+            let parts: Vec<String> = nodes
+                .iter()
+                .map(|node| format_filter(db, node))
+                .collect::<Option<Vec<_>>>()?;
+            if parts.is_empty() {
+                return None;
+            }
+            if parts.len() == 1 {
+                return parts.into_iter().next();
+            }
+            Some(
+                parts
+                    .into_iter()
+                    .map(|part| parenthesize(&part))
+                    .collect::<Vec<_>>()
+                    .join(" or "),
+            )
+        }
+        FilterNode::Not(node) => {
+            let inner = format_filter(db, node)?;
+            Some(format!("not {}", parenthesize(&inner)))
+        }
+        FilterNode::Condition(condition) => match condition {
+            Condition::Project { id } => {
+                let name = db.project_path(id);
+                Some(format!("project:{}", quote_filter_value(&name)))
+            }
+            Condition::InInbox => Some("project:".to_string()),
+            Condition::Tag {
+                id,
+                include_children,
+            } if *include_children => {
+                let tag = db.tags.get(id)?;
+                Some(format!("+{}", quote_filter_value(&db.tag_path(&tag.id))))
+            }
+            Condition::Flagged { value } => {
+                Some(format!("flagged:{}", if *value { "true" } else { "false" }))
+            }
+            Condition::Priority { value } => Some(format!("priority:{}", value.slug())),
+            Condition::VirtualTag { tag } => Some(format!("+{}", tag.label())),
+            Condition::Text { value } => Some(quote_filter_value(value)),
+            Condition::Status { value } => match value {
+                TaskStatus::Available => Some("status:available".to_string()),
+                TaskStatus::Blocked => Some("status:blocked".to_string()),
+                TaskStatus::Completed => Some("status:completed".to_string()),
+                TaskStatus::Deferred => Some("status:deferred".to_string()),
+                TaskStatus::Any => None,
+            },
+            Condition::Started { value } => {
+                Some(format!("started:{}", if *value { "true" } else { "false" }))
+            }
+            _ => None,
+        },
+        FilterNode::None(_) | FilterNode::Comment(_) | FilterNode::Disabled(_) => None,
+    }
+}
+
+fn parenthesize(part: &str) -> String {
+    if part.contains(' ') || part.contains(" or ") {
+        format!("({part})")
+    } else {
+        part.to_string()
+    }
+}
+
+fn quote_filter_value(value: &str) -> String {
+    if value.is_empty()
+        || value
+            .chars()
+            .any(|ch| ch.is_whitespace() || matches!(ch, '(' | ')' | '"' | '\''))
+    {
+        format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+    } else {
+        value.to_string()
+    }
+}
+
 fn tokenize(input: &str) -> Result<Vec<String>> {
     let chars: Vec<char> = input.chars().collect();
     let mut tokens = Vec::new();

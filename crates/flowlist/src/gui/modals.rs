@@ -1190,7 +1190,8 @@ impl Modal {
         {
             String::new()
         } else {
-            serde_json::to_string(&board.filter).unwrap_or_default()
+            flowlist_core::query::filter::format_filter(app.store.db(), &board.filter)
+                .unwrap_or_else(|| serde_json::to_string(&board.filter).unwrap_or_default())
         };
         Some(Modal::Board {
             editing: Some(id.clone()),
@@ -1462,8 +1463,8 @@ impl Modal {
             Modal::RemoveLock => "Decrypt locked items and turn off the vault.",
             Modal::Help => "",
             Modal::EmailImport { .. } => "",
-            Modal::Board { .. } => "Name, filter, swimlanes and card fields.",
-            Modal::BoardColumn { .. } => "Name, WIP limit, policy and colour.",
+            Modal::Board { .. } => "Name, filter, swimlanes and the fields shown on cards.",
+            Modal::BoardColumn { .. } => "Name, WIP limit, policy, colour and description.",
             Modal::DeleteBoard { .. } => "Tasks stay in the library; placements are removed.",
             Modal::DeleteBoardColumn { .. } => "Cards move to the column you choose.",
             Modal::BoardWipOverride { .. } => "Block WIP policy. Move anyway deliberately?",
@@ -2047,14 +2048,14 @@ impl Modal {
             Modal::Board { .. } => match index {
                 0 => "Name",
                 1 => "Description",
-                2 => "Filter (expression or JSON; blank matches every task)",
+                2 => "Filter",
                 _ => "",
             },
             Modal::BoardColumn { .. } => match index {
                 0 => "Name",
-                1 => "WIP limit (blank for unlimited)",
-                2 => "Colour token or #RRGGBB",
-                3 => "Description or policy",
+                1 => "WIP limit",
+                2 => "Custom colour",
+                3 => "Description",
                 _ => "",
             },
             Modal::DeleteBoard { .. }
@@ -2107,9 +2108,9 @@ impl Modal {
             Modal::Uninstall { .. } => 560.0,
             Modal::PlaceSearch { .. } => 560.0,
             Modal::NewTag { .. } => 500.0,
-            Modal::Board { .. } => 560.0,
-            Modal::BoardColumn { .. } => 500.0,
-            Modal::DeleteBoardColumn { .. } => 500.0,
+            Modal::Board { .. } => 620.0,
+            Modal::BoardColumn { .. } => 540.0,
+            Modal::DeleteBoardColumn { .. } => 520.0,
             Modal::BoardWipOverride { .. } => 520.0,
             Modal::BoardCard { .. } => 520.0,
             _ => 460.0,
@@ -2341,6 +2342,13 @@ impl FlowlistApp {
                 | Modal::RemoveLock
         );
         let modal_icon = match modal {
+            Modal::Board { .. } => Some((Icon::Board, theme.accent)),
+            Modal::BoardColumn { .. } => Some((Icon::ListChecks, theme.accent)),
+            Modal::BoardCard { .. } => Some((Icon::Plus, theme.accent)),
+            Modal::DeleteBoard { .. } | Modal::DeleteBoardColumn { .. } => {
+                Some((Icon::Trash, theme.danger))
+            }
+            Modal::BoardWipOverride { .. } => Some((Icon::AlertCircle, theme.warning)),
             Modal::LockSetup { .. } | Modal::VaultSetup { .. } => Some((Icon::Lock, theme.accent)),
             Modal::Unlock { .. } => Some((Icon::LockOpen, theme.accent)),
             Modal::RecoveryKey { .. } => None,
@@ -3721,6 +3729,9 @@ impl FlowlistApp {
                     body = body.child(self.render_place_search(cx));
                 } else if is_new_tag {
                     body = body.child(self.render_new_tag(cx));
+                } else if is_board_modal {
+                    // Board, column and card sheets build their own full-width
+                    // form controls in render_board_modal_controls below.
                 } else {
                     for index in 0..field_count {
                         body = body.child(self.render_modal_field(index, cx));
@@ -15609,6 +15620,7 @@ fn help_body(theme: super::theme::Theme) -> impl IntoElement {
                 ("H / L", "move the selected card between columns"),
                 ("⇧J / ⇧K", "reorder the selected card"),
                 ("Space", "complete or reopen the selected card"),
+                ("Y / ⇧Y", "cycle or clear the selected card's colour"),
                 ("B / C", "edit board / add a column"),
                 ("⇧C", "edit the selected card's column"),
                 ("[ / ]", "move that column left / right"),

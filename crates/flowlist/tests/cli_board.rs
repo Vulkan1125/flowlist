@@ -113,6 +113,31 @@ fn board_cli_crud_columns_move_wip_done_and_undo() {
         ],
     );
     assert!(moved["message"].as_str().unwrap().contains("Fix sync"));
+    let teal = json(
+        &root,
+        &[
+            "board",
+            "card-color",
+            "Android App",
+            &fix_id,
+            "teal",
+            "--json",
+        ],
+    );
+    assert_eq!(teal["board"]["columns"][1]["cards"][0]["color"], "teal");
+    let shown_colour =
+        String::from_utf8(ok(&root, &["board", "show", "Android App"]).stdout).unwrap();
+    assert!(shown_colour.contains("color:teal"), "{shown_colour}");
+    let invalid_colour = run(
+        &root,
+        &["board", "card-color", "Android App", &fix_id, "chartreuse"],
+    );
+    assert!(!invalid_colour.status.success());
+    let invalid_stderr = String::from_utf8_lossy(&invalid_colour.stderr);
+    assert!(
+        invalid_stderr.contains("unknown colour"),
+        "{invalid_stderr}"
+    );
     let blocked = run(
         &root,
         &[
@@ -142,6 +167,30 @@ fn board_cli_crud_columns_move_wip_done_and_undo() {
     let view = json(&root, &["--json", "board", "show", "Android App"]);
     assert_eq!(view["columns"][1]["count"], 2);
     assert_eq!(view["columns"][1]["over_wip"], true);
+    let hex = json(
+        &root,
+        &[
+            "board",
+            "card-color",
+            "Android App",
+            &docs_id,
+            "#ff8800",
+            "--json",
+        ],
+    );
+    assert_eq!(hex["board"]["columns"][1]["cards"][1]["color"], "#FF8800");
+    let cleared = json(
+        &root,
+        &[
+            "board",
+            "card-color",
+            "Android App",
+            &docs_id,
+            "none",
+            "--json",
+        ],
+    );
+    assert!(cleared["board"]["columns"][1]["cards"][1]["color"].is_null());
 
     // Moving into Done completes the task; moving out reopens it.
     ok(&root, &["board", "move", "Android App", &fix_id, "Done"]);

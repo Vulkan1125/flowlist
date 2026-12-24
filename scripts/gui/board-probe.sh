@@ -153,12 +153,25 @@ expect "doing WIP" "$(get_state 's["board"]["columns"][1]["wip_limit"]')" "1"
 render
 wait_state 'len(s.get("board_card_boxes", {})) == 2'
 
-echo "2. Select a card and move it right with the keyboard"
+echo "2. Select a card, colour it, and move it right with the keyboard"
 click_card "$t1"
 wait_state "s.get('selected_ids') == ['$t1']"
+"$helpers/flowctl" key 16
+wait_state 'any(card["task"] == "'"$t1"'" and card.get("color") == "red" for c in s["board"]["columns"] for card in c["cards"])'
+expect "Y cycles colour" "$(get_state 'next(card.get("color") for c in s["board"]["columns"] for card in c["cards"] if card["task"] == "'"$t1"'")')" "red"
+"$helpers/flowctl" key 16
+wait_state 'any(card["task"] == "'"$t1"'" and card.get("color") == "orange" for c in s["board"]["columns"] for card in c["cards"])'
+"$helpers/flowctl" key 16 shift
+wait_state 'all(card.get("color") is None for c in s["board"]["columns"] for card in c["cards"] if card["task"] == "'"$t1"'")'
+render
+wait_state '"board-card-color:teal" in s.get("view_boxes", {})'
+click_box view_boxes board-card-color:teal
+wait_state 'any(card["task"] == "'"$t1"'" and card.get("color") == "teal" for c in s["board"]["columns"] for card in c["cards"])'
+expect "swatch sets colour" "$(get_state 'next(card.get("color") for c in s["board"]["columns"] for card in c["cards"] if card["task"] == "'"$t1"'")')" "teal"
 "$helpers/flowctl" key 124
 wait_state '[c["name"] for c in s["board"]["columns"] if any(x["task"] == "'"$t1"'" for x in c["cards"])] == ["Doing"]'
 expect "undo label" "$(value toast)" "Moved “Task one” to “Doing” on board “Sprint”"
+wait_state 'any(card["task"] == "'"$t1"'" and card.get("color") == "teal" for c in s["board"]["columns"] for card in c["cards"])'
 
 echo "3. A Block WIP limit asks before the second card enters, then forces"
 render
@@ -217,20 +230,29 @@ ty=$(sed -n 2p "$tmp/drag" | cut -d' ' -f2)
 wait_state 'any(x["task"] == "'"$t1"'" for x in s["board"]["columns"][0]["cards"])'
 expect "dragged card back to Backlog" "$(get_state 's["board"]["columns"][0]["count"]')" "1"
 
-echo "7. C adds a column; B edits the board swimlanes"
+echo "7. C adds a column; B edits board swimlanes and card fields"
 "$helpers/flowctl" key 8
 wait_state 's.get("modal") == "New column"'
+render
+wait_state '"board-column-color:teal" in s.get("view_boxes", {})'
+click_box view_boxes board-column-color:teal
 paste 'Blocked'
 "$helpers/flowctl" key 36
 wait_state 's.get("modal") is None and len(s["board"]["columns"]) == 5 and s["board"]["columns"][4]["name"] == "Blocked"'
+expect "new column colour" "$(get_state 's["board"]["columns"][4]["color"]')" "teal"
 "$helpers/flowctl" key 11
 wait_state 's.get("modal") == "Edit board"'
+wait_state 's.get("modal_fields", [{}, {}, {}])[2].get("text") == "project:Android"'
+expect "readable filter" "$(get_state 's["modal_fields"][2]["text"]')" "project:Android"
 render
 wait_state '"board-modal-swimlane:flag" in s.get("view_boxes", {})'
 click_box view_boxes board-modal-swimlane:flag
+wait_state '"board-field:estimate" in s.get("view_boxes", {})'
+click_box view_boxes board-field:estimate
 "$helpers/flowctl" key 36
 wait_state 's.get("modal") is None and s["board"]["swimlane_by"] == "flag"'
 expect "swimlane" "$(get_state 's["board"]["swimlane_by"]')" "flag"
+expect "card fields include estimate" "$(get_state '"estimate" in s["board"]["card_fields"]')" "True"
 
 echo "8. Shift+C edits the selected card's column; [ reorders it"
 render
@@ -271,6 +293,8 @@ paste 'Roadmap'
 wait_state 's.get("modal") is None and s.get("board", {}).get("name") == "Roadmap"'
 expect "new board columns" "$(get_state '",".join(c["name"] for c in s["board"]["columns"])')" "Backlog,Doing,Done"
 
+wait_state 's.get("board_motion_active") is False'
+expect "card motion settled" "$(get_state 's["board_motion_active"]')" "False"
 "$helpers/flowctl" key 111
 sleep 0.6
 if [ ! -s "$shots/shot-00.png" ]; then

@@ -203,6 +203,69 @@ pub struct CardPlacement {
     /// Where the card was before being completed into a Done column.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous: Option<PreviousPlacement>,
+    /// Optional card colour: one of [`CARD_COLORS`] or `#RRGGBB`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+}
+
+/// The card and column colour palette. Each token resolves to the same tone
+/// in every theme family; the UI applies it as an accent stripe and tint.
+pub const CARD_COLORS: [(&str, u32); 10] = [
+    ("red", 0xE5484D),
+    ("orange", 0xF76B15),
+    ("amber", 0xF5A524),
+    ("green", 0x30A46C),
+    ("teal", 0x12A594),
+    ("blue", 0x0090FF),
+    ("indigo", 0x3E63DD),
+    ("purple", 0x8E4EC6),
+    ("pink", 0xE93D82),
+    ("gray", 0x8B8D98),
+];
+
+/// Validate and canonicalise a colour token, synonym or `#RRGGBB` value.
+/// Empty values, `none` and `auto` clear the colour.
+pub fn normalize_board_color(input: &str) -> Result<Option<String>> {
+    let raw = input.trim().to_ascii_lowercase();
+    if raw.is_empty() || matches!(raw.as_str(), "none" | "auto" | "default") {
+        return Ok(None);
+    }
+    if let Some(hex) = raw.strip_prefix('#') {
+        if hex.len() == 6 && hex.chars().all(|ch| ch.is_ascii_hexdigit()) {
+            return Ok(Some(format!("#{}", hex.to_ascii_uppercase())));
+        }
+        return Err(Error::invalid(format!(
+            "invalid colour “{input}”; use #RRGGBB or one of: {}",
+            CARD_COLORS
+                .iter()
+                .map(|(name, _)| *name)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )));
+    }
+    let canonical = match raw.as_str() {
+        "red" | "danger" | "coral" => "red",
+        "orange" => "orange",
+        "amber" | "yellow" | "warning" => "amber",
+        "green" | "success" => "green",
+        "teal" | "cyan" => "teal",
+        "blue" | "info" => "blue",
+        "indigo" => "indigo",
+        "purple" | "violet" => "purple",
+        "pink" | "rose" => "pink",
+        "gray" | "grey" | "slate" => "gray",
+        _ => {
+            return Err(Error::invalid(format!(
+                "unknown colour “{input}”; use one of: {} or #RRGGBB",
+                CARD_COLORS
+                    .iter()
+                    .map(|(name, _)| *name)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )));
+        }
+    };
+    Ok(Some(canonical.to_string()))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

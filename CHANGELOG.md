@@ -11,7 +11,9 @@
   moving a card in completes the task (spawning repeating occurrences) and
   moving it out reopens it. Completing/reopening elsewhere updates board
   placements; locked tasks' placements stay encrypted in the vault; boards
-  survive export/import/merge, validation and undo/redo.
+  survive export/import/merge, validation and undo/redo. Cards also carry an
+  optional per-board colour from a ten-tone palette or `#RRGGBB` (priority
+  colours drive the default accent stripe).
 
 ### GUI
 
@@ -37,9 +39,22 @@
   inspector lists its columns when no card is selected and switches to the
   normal task inspector for the selected card. Keyboard routes: arrows or
   J/K select, H/L moves between columns, Shift+J/K reorders, Space completes,
-  N adds a card, B edits the board, C adds a column, Shift+C edits the
-  selected card's column, `[`/`]` reorders it, Shift+Delete removes it, and
-  Shift+Cmd+B creates a board.
+  N adds a card, Y/Shift+Y cycles or clears the selected card's colour, B
+  edits the board, C adds a column, Shift+C edits the selected card's column,
+  `[`/`]` reorders it, Shift+Delete removes it, and Shift+Cmd+B creates a
+  board.
+- **Board editors, card colours and spring motion.** Rebuilt the New/Edit
+  board, column and card sheets as full-width forms: labelled fields, a
+  readable filter expression (`project:Android` instead of raw JSON) with a
+  live match count, swimlane and WIP-policy segment choices, a two-column
+  card-field checklist, column colour swatches with a custom hex field, and
+  switches for Done and WIP override. Columns and cards now use their colours
+  visibly (header stripe/tint, card stripe/tint and tinted metadata pills),
+  with a card-colour palette in the selected-card inspector. Card moves,
+  reorders and drop landings glide with a Quiet-style damped spring; dragging
+  lifts a full card preview while the original slot dims, the insertion line
+  fades in, and the dropped card flies from the pointer into its new place.
+  Motion respects system Reduce Motion.
 - **Command line status respects the shell's PATH.** Settings → About →
   Command line now checks zsh, bash and fish startup files as well as the
   Finder-launched process PATH, so a `~/.local/bin` entry added with
@@ -52,8 +67,9 @@
 - **`flowlist board` commands and MCP board tools.** Manage boards, columns and
   cards from the terminal or MCP: board CRUD, column add/edit/move/remove with
   WIP limits and colours, card moves with top/bottom/before/after placement and
-  `--force`, direct quick-entry `board add-task`, placement removal, JSON board
-  views and undo labels/journal entries for every move.
+  `--force`, direct quick-entry `board add-task`, placement removal,
+  per-board `board card-color` / `set_card_color`, JSON board views (including
+  card colour) and undo labels/journal entries for every change.
 - **Project references accept project ids.** Passing a project id (full or a
   unique short id) to quick entry, MCP `capture`/`add_task`/`update_task` and
   project lookups now resolves the existing project instead of creating a new

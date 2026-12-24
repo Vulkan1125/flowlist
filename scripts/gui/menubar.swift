@@ -61,6 +61,35 @@ let app = AXUIElementCreateApplication(pid)
 guard let menuBar = attribute(app, "AXMenuBar") else {
     exit(2)
 }
+
+// `menubar <pid> press <menu> <item> [submenu-item]` presses one menu item
+// through AXPress instead of a synthetic pointer click. AXPress reaches the
+// item even while another Flowlist test process holds the menu bar focus.
+if CommandLine.arguments.count >= 5, CommandLine.arguments[2] == "press" {
+    let wantMenu = CommandLine.arguments[3]
+    let wantItem = CommandLine.arguments[4]
+    let wantSub = CommandLine.arguments.count >= 6 ? CommandLine.arguments[5] : nil
+    for menuBarItem in children(menuBar as! AXUIElement) {
+        guard stringAttribute(menuBarItem, "AXTitle") == wantMenu,
+            let menu = children(menuBarItem).first,
+            let item = children(menu).first(where: { stringAttribute($0, "AXTitle") == wantItem })
+        else { continue }
+        let target: AXUIElement?
+        if let wantSub {
+            target = children(item).first.flatMap { submenu in
+                children(submenu).first(where: { stringAttribute($0, "AXTitle") == wantSub })
+            }
+        } else {
+            target = item
+        }
+        if let target {
+            let result = AXUIElementPerformAction(target, kAXPressAction as CFString)
+            exit(result == .success ? 0 : 1)
+        }
+    }
+    exit(1)
+}
+
 for menuBarItem in children(menuBar as! AXUIElement) {
     guard let title = stringAttribute(menuBarItem, "AXTitle"), !title.isEmpty else {
         continue

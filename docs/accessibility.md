@@ -291,23 +291,33 @@ control has a delayed tooltip:
 | New board | New board | `⇧⌘B` |
 | Column actions | Add card / Edit column / Move left / Move right / Remove column | keyboard routes above; every action is clickable and tooltipped |
 | Card remove × | Remove card from board | sidebar-style column/card actions; the task stays in the library |
+| Card colour | Card colour swatches in the inspector; `Y` cycles and `⇧Y` clears | `Y` / `⇧Y` while a card is selected |
+| Column colour | Colour swatches in the column sheet | swatches have tooltips and are reachable by click; the Custom colour field accepts a token or `#RRGGBB` |
 
-Dragging a card shows a floating ghost, highlights the destination column and
-paints a top or bottom accent line over the card it will land before/after.
-Dropping on a Block WIP column opens the same explicit override sheet as the
-keyboard move; the override is never automatic. Card fields (project, tags,
-dates, priority, flag, estimate, checklist, attachments, description, created,
-changed, urgency) are text or icon+text labels, so colour is never the only
-carrier of meaning. Done cards use a check icon and WIP over-limit chips use
-the danger colour plus the numeric count.
+Dragging a card lifts a full card preview under the pointer, dims the source
+slot with a dashed outline, highlights the destination column and paints a
+top or bottom accent line over the card it will land before/after. Cards glide
+between columns and reorder with a damped spring; the dropped card lands from
+the pointer position. The system Reduce Motion setting puts cards straight in
+place without skipping reorder logic. Dropping on a Block WIP column opens the
+same explicit override sheet as the keyboard move; the override is never
+automatic. Card fields (project, tags, dates, priority, flag, estimate,
+checklist, attachments, description, created, changed, urgency) are text or
+icon+text labels, so colour is never the only carrier of meaning. Custom card
+colours add a stripe and a soft tint; the inspector also names the current
+colour in text, and swatches have delayed tooltips. Done cards use a check
+icon and WIP over-limit chips use the danger colour plus the numeric count.
 
-The board and column sheets keep the ordinary field focus order (`Tab`/`Shift+Tab`)
-and show custom chips for swimlanes, card fields, WIP policy and Done status.
-The column removal sheet lists destination columns as selectable rows and
-explains when a Done column cannot receive cards. The board inspector lists
-columns, counts and WIP state in text, so VoiceOver users on a machine where
-GPUI's missing accessibility tree is not yet bridged can still inspect the
-same state through `flowlist board show --json` or the CLI.
+The board, column and card sheets use full-width labelled fields in the
+ordinary field focus order (`Tab`/`Shift+Tab`), readable filter expressions
+with a live match/mismatch line, segmented choices for swimlanes and WIP
+policy, switches for Done and WIP override, a two-column card-field checklist
+and labelled colour swatches. The column removal sheet lists destination
+columns as selectable rows and explains when a Done column cannot receive
+cards. The board inspector lists columns, counts and WIP state in text, and
+the selected-card inspector names its column and colour, so VoiceOver users on
+a machine where GPUI's missing accessibility tree is not yet bridged can still
+inspect the same state through `flowlist board show --json` or the CLI.
 
 ## Tooltip coverage
 
@@ -319,6 +329,8 @@ attached to every icon-only control:
 - sidebar disclosure arrows;
 - task completion circles, flags and subtask disclosures;
 - checklist tick boxes, reorder arrows and delete buttons;
+- board card and column colour swatches, and board card checkbox/remove
+  controls;
 - inspector flag, close, tag-remove, Due/Defer calendar and project-status
   controls;
 - every Forecast date cell and the priority filter chip.
