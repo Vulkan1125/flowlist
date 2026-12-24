@@ -201,6 +201,7 @@ fun TaskRow(
     dragging: Boolean = false,
     nestTarget: Boolean = false,
     rootTarget: Boolean = false,
+    nested: Boolean = false,
 ) {
     val colors = flow
     val selection = LocalTaskSelection.current
@@ -209,7 +210,7 @@ fun TaskRow(
     val onHold = !task.completed && task.blockedByProject != null
     val dimmed = sequenceBlocked || onHold
     val meta = LocalRowMetadata.current
-    val compact = LocalCompactRows.current
+    val compact = LocalCompactRows.current || nested
     val longPress = LocalTaskLongPress.current
     val clickModifier = if (longPress != null && selection == null) {
         Modifier.combinedClickable(
@@ -289,7 +290,7 @@ fun TaskRow(
                 Text(
                     text = task.title,
                     style = MaterialTheme.typography.bodyLarge.copy(
-                        fontWeight = FontWeight.W600,
+                        fontWeight = if (hasChildren) FontWeight.SemiBold else FontWeight.Medium,
                         fontSize = if (compact) 14.5.sp else 15.sp,
                         lineHeight = if (compact) 19.sp else 20.sp,
                     ),
@@ -357,10 +358,7 @@ fun TaskRow(
             }
             val details = buildList {
                 if (!meta.show) return@buildList
-                if (meta.progress && childCount > 0) {
-                    add(DetailPart.Label("[$childDone/$childCount]", colors.faint))
-                }
-                if (meta.project) task.projectName?.let { add(DetailPart.Label(it, colors.faint)) }
+                if (meta.project && !nested) task.projectName?.let { add(DetailPart.Label(it, colors.faint)) }
                 if (task.blockedByTag != null && !task.completed) {
                     add(DetailPart.Label("Blocked by #${task.blockedByTag}", colors.warning))
                 }
@@ -446,6 +444,43 @@ fun TaskRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            if (hasChildren && childCount > 0) {
+                Spacer(
+                    modifier = Modifier.height(
+                        if (meta.show && details.isNotEmpty()) 5.dp else 3.dp,
+                    ),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(3.dp)
+                            .clip(CircleShape)
+                            .background(colors.hairline),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth((childDone.toFloat() / childCount).coerceIn(0f, 1f))
+                                .height(3.dp)
+                                .clip(CircleShape)
+                                .background(colors.accent),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "$childDone/$childCount",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp,
+                        ),
+                        color = colors.faint,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
@@ -620,18 +655,72 @@ fun TaskTreeItem(
             )
         }
     }
-    if (expanded) {
-        kids.forEach { child ->
-            TaskTreeItem(
-                task = child,
-                children = children,
-                pending = pending,
-                swipeActions = swipeActions,
-                depth = depth + 1,
-                onToggle = onToggle,
-                onTrash = onTrash,
-                onClick = onClick,
+    if (expanded && kids.isNotEmpty()) {
+        SubtaskGroup(
+            tasks = kids,
+            children = children,
+            pending = pending,
+            onToggle = onToggle,
+            onTrash = onTrash,
+            onClick = onClick,
+        )
+    }
+}
+
+@Composable
+private fun SubtaskGroup(
+    tasks: List<TaskView>,
+    children: Map<String, List<TaskView>>,
+    pending: Boolean,
+    onToggle: (TaskView) -> Unit,
+    onTrash: (TaskView) -> Unit,
+    onClick: (TaskView) -> Unit,
+    insetStart: Dp = 28.dp,
+    insetEnd: Dp = 12.dp,
+) {
+    val colors = flow
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = insetStart, end = insetEnd, top = 2.dp, bottom = 2.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.field)
+            .border(1.dp, colors.hairline.copy(alpha = 0.7f), RoundedCornerShape(16.dp)),
+    ) {
+        tasks.forEachIndexed { index, child ->
+            val kids = if (child.singleActionProject) emptyList() else children[child.id].orEmpty()
+            var opened by rememberSaveable(child.id) { mutableStateOf(false) }
+            if (index > 0) {
+                HorizontalDivider(
+                    color = colors.hairline.copy(alpha = 0.55f),
+                    modifier = Modifier.padding(start = 42.dp),
+                )
+            }
+            TaskRow(
+                task = child.copy(pending = pending),
+                onToggle = { onToggle(child) },
+                onClick = { onClick(child) },
+                modifier = Modifier.background(colors.field),
+                depth = 0,
+                hasChildren = kids.isNotEmpty(),
+                childCount = kids.size,
+                childDone = kids.count { it.completed },
+                expanded = opened,
+                onToggleExpanded = { opened = !opened },
+                nested = true,
             )
+            if (opened && kids.isNotEmpty()) {
+                SubtaskGroup(
+                    tasks = kids,
+                    children = children,
+                    pending = pending,
+                    onToggle = onToggle,
+                    onTrash = onTrash,
+                    onClick = onClick,
+                    insetStart = 14.dp,
+                    insetEnd = 8.dp,
+                )
+            }
         }
     }
 }

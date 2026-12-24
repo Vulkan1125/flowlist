@@ -182,7 +182,10 @@ class PreferencesStore(context: Context) {
                 .ifEmpty { listOf("inbox", "today", "forecast", "browse") },
             bottomBarLabels = prefs.getBoolean("bottom_bar_labels", true),
             saveAllAttachments = prefs.getBoolean("save_all_attachments", false),
-            forecastView = prefs.getString("forecast_view", "agenda") ?: "agenda",
+            forecastView = when (prefs.getString("forecast_view", "agenda")) {
+                "agenda" -> "agenda"
+                else -> "week"
+            },
             forecastDueOnly = prefs.getBoolean("forecast_due_only", false),
             forecastPlanned = prefs.getBoolean("forecast_planned", true),
             forecastLatestStart = prefs.getBoolean("forecast_latest_start", false),

@@ -4272,7 +4272,7 @@ private fun headerSubtitle(more: MoreView?, tab: Tab, db: Db?): String {
             DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault()),
         )
 
-        Tab.Forecast -> "Your month at a glance"
+        Tab.Forecast -> "Your week and agenda"
         Tab.Browse -> db?.let {
             val open = it.projects.values.count { project ->
                 !project.archived && (project.status == "active" || project.status == "on_hold")

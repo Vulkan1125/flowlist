@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -41,6 +42,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -73,6 +75,7 @@ import dev.flowlist.android.data.forecastTaskDays
 import dev.flowlist.android.data.forecastUndated
 import dev.flowlist.android.data.taskViews
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -104,9 +107,11 @@ fun ForecastScreen(
     calendarHidden: Set<String> = emptySet(),
 ) {
     val colors = flow
-    val monthMode = view != "agenda"
+    val weekMode = view != "agenda"
     val today = LocalDate.now()
     var selectedKey by rememberSaveable { mutableStateOf(today.toString()) }
+    val agendaListState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     val selected = LocalDate.parse(selectedKey)
     val month = YearMonth.from(selected)
     val dayFormatter = remember { DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault()) }
@@ -143,10 +148,10 @@ fun ForecastScreen(
         first.minusDays(offset.toLong())
     }
     val gridEnd = remember(gridStart) { gridStart.plusDays(41) }
-    val eventsFrom = gridStart
-    val eventsTo = remember(monthMode, gridEnd, agendaHorizon) {
-        if (monthMode) gridEnd else maxOf(gridEnd, agendaHorizon)
-    }
+    val weekStart = remember(selected, weekStartsMonday) { startOfWeek(selected, weekStartsMonday) }
+    val weekEnd = remember(weekStart) { weekStart.plusDays(6) }
+    val eventsFrom = if (weekMode) weekStart.minusDays(7) else gridStart
+    val eventsTo = if (weekMode) weekEnd.plusDays(7) else maxOf(gridEnd, agendaHorizon)
     val phoneEvents by produceState(
         initialValue = emptyList<PhoneEvent>(),
         calendarEvents,
@@ -204,14 +209,15 @@ fun ForecastScreen(
                     .padding(3.dp),
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    SegmentPill("Month", monthMode) { onViewChange("month") }
-                    SegmentPill("Agenda", !monthMode) { onViewChange("agenda") }
+                    SegmentPill("Week", weekMode) { onViewChange("week") }
+                    SegmentPill("Agenda", !weekMode) { onViewChange("agenda") }
                 }
             }
         }
 
-        if (!monthMode) {
+        if (!weekMode) {
             LazyColumn(
+                state = agendaListState,
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 100.dp),
             ) {
@@ -224,7 +230,15 @@ fun ForecastScreen(
                         counts = counts,
                         onPrevious = { shiftMonth(-1) },
                         onNext = { shiftMonth(1) },
-                        onSelect = { selectedKey = it.toString() },
+                        onSelect = { date ->
+                            if (date in agendaDates) {
+                                selectedKey = date.toString()
+                                val targetIndex = 2 + agendaDates.indexOf(date)
+                                scope.launch {
+                                    agendaListState.animateScrollToItem(targetIndex)
+                                }
+                            }
+                        },
                     )
                 }
                 if (agendaDates.isEmpty() && tagged.isEmpty() && flagged.isEmpty()) {
@@ -309,33 +323,26 @@ fun ForecastScreen(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(top = 8.dp, bottom = 120.dp),
         ) {
-            item(key = "month-card") {
+            item(key = "week-card") {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp),
                 ) {
-                    MonthHeader(
-                        month = month,
+                    WeekHeader(
+                        weekStart = weekStart,
                         selected = selected,
                         today = today,
                         onToday = { selectedKey = today.toString() },
-                        onPrevious = { shiftMonth(-1) },
-                        onNext = { shiftMonth(1) },
+                        onPrevious = { selectedKey = selected.minusWeeks(1).toString() },
+                        onNext = { selectedKey = selected.plusWeeks(1).toString() },
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    WeekdayLabels(
-                        weekStartsMonday = weekStartsMonday,
-                        modifier = Modifier.padding(horizontal = 10.dp),
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    MonthGrid(
-                        month = month,
-                        weekStartsMonday = weekStartsMonday,
+                    Spacer(modifier = Modifier.height(8.dp))
+                    WeekStrip(
+                        weekStart = weekStart,
                         selected = selected,
+                        today = today,
                         counts = counts,
-                        onPrevious = { shiftMonth(-1) },
-                        onNext = { shiftMonth(1) },
                         onSelect = { selectedKey = it.toString() },
                     )
                 }
@@ -680,8 +687,8 @@ private fun SegmentPill(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun MonthHeader(
-    month: YearMonth,
+private fun WeekHeader(
+    weekStart: LocalDate,
     selected: LocalDate,
     today: LocalDate,
     onToday: () -> Unit,
@@ -689,7 +696,7 @@ private fun MonthHeader(
     onNext: () -> Unit,
 ) {
     val colors = flow
-    val formatter = remember { DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()) }
+    val label = remember(weekStart) { weekRangeLabel(weekStart) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -697,7 +704,7 @@ private fun MonthHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = month.format(formatter),
+            text = label,
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
             color = colors.ink,
             maxLines = 1,
@@ -724,17 +731,130 @@ private fun MonthHeader(
         }
         MonthNavButton(
             icon = Icons.Rounded.ChevronLeft,
-            description = "Previous month",
+            description = "Previous week",
             onClick = onPrevious,
             size = 28.dp,
         )
         Spacer(modifier = Modifier.width(4.dp))
         MonthNavButton(
             icon = Icons.Rounded.ChevronRight,
-            description = "Next month",
+            description = "Next week",
             onClick = onNext,
             size = 28.dp,
         )
+    }
+}
+
+@Composable
+private fun WeekStrip(
+    weekStart: LocalDate,
+    selected: LocalDate,
+    today: LocalDate,
+    counts: Map<LocalDate, Int>,
+    onSelect: (LocalDate) -> Unit,
+) {
+    val colors = flow
+    val weekdayFormatter = remember { DateTimeFormatter.ofPattern("EEEEE", Locale.getDefault()) }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        repeat(7) { index ->
+            val date = weekStart.plusDays(index.toLong())
+            val isSelected = date == selected
+            val isToday = date == today
+            val count = counts[date] ?: 0
+            val shape = RoundedCornerShape(18.dp)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(76.dp)
+                    .clip(shape)
+                    .background(if (isSelected) colors.accent else colors.card)
+                    .border(
+                        width = 1.dp,
+                        color = when {
+                            isSelected -> Color.Transparent
+                            isToday -> colors.accent.copy(alpha = 0.55f)
+                            else -> colors.hairline.copy(alpha = 0.75f)
+                        },
+                        shape = shape,
+                    )
+                    .clickable { onSelect(date) }
+                    .padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    text = date.format(weekdayFormatter).uppercase(Locale.getDefault()),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
+                    ),
+                    color = if (isSelected) colors.onAccent.copy(alpha = 0.82f) else colors.faint,
+                )
+                Spacer(modifier = Modifier.height(1.dp))
+                Text(
+                    text = "${date.dayOfMonth}",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
+                        lineHeight = 20.sp,
+                    ),
+                    color = when {
+                        isSelected -> colors.onAccent
+                        isToday -> colors.accent
+                        else -> colors.ink
+                    },
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Box(
+                    modifier = Modifier.height(16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when {
+                        isToday -> Text(
+                            text = "Today",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.sp,
+                                lineHeight = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = if (isSelected) colors.onAccent else colors.accent,
+                            maxLines = 1,
+                        )
+                        count > 0 -> Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isSelected) {
+                                        colors.onAccent.copy(alpha = 0.8f)
+                                    } else {
+                                        colors.accent.copy(alpha = 0.55f)
+                                    },
+                                ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun startOfWeek(date: LocalDate, weekStartsMonday: Boolean): LocalDate {
+    val first = if (weekStartsMonday) DayOfWeek.MONDAY else DayOfWeek.SUNDAY
+    return date.minusDays(((date.dayOfWeek.value - first.value + 7) % 7).toLong())
+}
+
+private fun weekRangeLabel(weekStart: LocalDate): String {
+    val end = weekStart.plusDays(6)
+    val locale = Locale.getDefault()
+    return if (YearMonth.from(weekStart) == YearMonth.from(end)) {
+        weekStart.format(DateTimeFormatter.ofPattern("d", locale)) + "–" +
+            end.format(DateTimeFormatter.ofPattern("d MMMM", locale))
+    } else {
+        val fmt = DateTimeFormatter.ofPattern("d MMM", locale)
+        weekStart.format(fmt) + " – " + end.format(fmt)
     }
 }
 
@@ -988,181 +1108,6 @@ private fun CompactMonthGrid(
                                             },
                                         ),
                                 )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MonthGrid(
-    month: YearMonth,
-    weekStartsMonday: Boolean,
-    selected: LocalDate,
-    counts: Map<LocalDate, Int>,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
-    onSelect: (LocalDate) -> Unit,
-) {
-    val colors = flow
-    val today = LocalDate.now()
-    AnimatedContent(
-        targetState = month,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 10.dp)
-            .semantics {
-                customActions = listOf(
-                    CustomAccessibilityAction("Previous month") {
-                        onPrevious()
-                        true
-                    },
-                    CustomAccessibilityAction("Next month") {
-                        onNext()
-                        true
-                    },
-                )
-            },
-        transitionSpec = {
-            val forward = targetState > initialState
-            val direction = if (forward) 1 else -1
-            (
-                slideInHorizontally(
-                    animationSpec = tween(240, easing = FastOutSlowInEasing),
-                ) { width -> direction * (width / 3) } +
-                    fadeIn(tween(170))
-                ) togetherWith (
-                slideOutHorizontally(
-                    animationSpec = tween(240, easing = FastOutSlowInEasing),
-                ) { width -> -direction * (width / 3) } +
-                    fadeOut(tween(170))
-                )
-        },
-        label = "forecast-month-grid",
-    ) { shownMonth ->
-        val startIndex = if (weekStartsMonday) 1 else 7
-        val firstOffset = (shownMonth.atDay(1).dayOfWeek.value - startIndex + 7) % 7
-        val weeks = (firstOffset + shownMonth.lengthOfMonth() + 6) / 7
-        val gridStart = shownMonth.atDay(1).minusDays(firstOffset.toLong())
-        val shape = RoundedCornerShape(18.dp)
-        val separator = colors.hairline.copy(alpha = 0.75f)
-        val selectedTint = colors.accent.copy(alpha = if (colors.dark) 0.28f else 0.16f)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(colors.card)
-                .border(1.dp, colors.hairline.copy(alpha = 0.85f), shape),
-        ) {
-            repeat(weeks) { week ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
-                ) {
-                    repeat(7) { column ->
-                        val date = gridStart.plusDays((week * 7 + column).toLong())
-                        val inMonth = YearMonth.from(date) == shownMonth
-                        val isToday = date == today
-                        val isSelected = date == selected
-                        val count = counts[date] ?: 0
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .alpha(if (inMonth) 1f else 0.42f)
-                                .background(
-                                    if (isSelected) selectedTint else Color.Transparent,
-                                )
-                                .drawBehind {
-                                    val stroke = 1.dp.toPx()
-                                    if (column < 6) {
-                                        drawLine(
-                                            color = separator,
-                                            start = Offset(size.width - stroke / 2f, 0f),
-                                            end = Offset(size.width - stroke / 2f, size.height),
-                                            strokeWidth = stroke,
-                                        )
-                                    }
-                                    if (week < weeks - 1) {
-                                        drawLine(
-                                            color = separator,
-                                            start = Offset(0f, size.height - stroke / 2f),
-                                            end = Offset(size.width, size.height - stroke / 2f),
-                                            strokeWidth = stroke,
-                                        )
-                                    }
-                                }
-                                .clickable { onSelect(date) }
-                                .padding(horizontal = 3.dp, vertical = 4.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .background(if (isToday) colors.accent else Color.Transparent),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = "${date.dayOfMonth}",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 11.sp,
-                                            lineHeight = 13.sp,
-                                            fontWeight = if (isToday || isSelected) {
-                                                FontWeight.SemiBold
-                                            } else {
-                                                FontWeight.Normal
-                                            },
-                                        ),
-                                        color = when {
-                                            isToday -> colors.onAccent
-                                            inMonth -> colors.ink
-                                            else -> colors.faint
-                                        },
-                                    )
-                                }
-                                Spacer(modifier = Modifier.weight(1f))
-                                if (count > 0) {
-                                    Text(
-                                        text = count.toString(),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 9.sp,
-                                            lineHeight = 11.sp,
-                                        ),
-                                        color = if (isSelected) colors.accent else colors.faint,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.weight(1f))
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                repeat(count.coerceAtMost(2)) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(4.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                if (isSelected || isToday) {
-                                                    colors.accent.copy(alpha = 0.85f)
-                                                } else {
-                                                    colors.accent.copy(
-                                                        alpha = if (inMonth) 0.42f else 0.22f,
-                                                    )
-                                                },
-                                            ),
-                                    )
-                                }
                             }
                         }
                     }

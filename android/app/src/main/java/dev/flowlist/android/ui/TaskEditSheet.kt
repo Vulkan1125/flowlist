@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreVert
@@ -1230,6 +1231,15 @@ fun TaskEditSheet(
             Spacer(modifier = Modifier.height(6.dp))
             if (stepMode != StepMode.OneOff) {
                 var firstIncomplete: String? = null
+                if (orderedSubtasks.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(colors.field)
+                        .border(1.dp, colors.hairline.copy(alpha = 0.7f), RoundedCornerShape(18.dp))
+                        .padding(horizontal = 10.dp, vertical = 2.dp),
+                ) {
                 orderedSubtasks.forEachIndexed { index, child ->
                 key(child.id) {
                     val blockedBy = if (stepMode == StepMode.Sequential && !child.completed) {
@@ -1420,10 +1430,11 @@ fun TaskEditSheet(
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = "⠿",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.faint,
+                            Icon(
+                                imageVector = Icons.Rounded.DragHandle,
+                                contentDescription = "Drag to reorder",
+                                tint = colors.faint,
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     }
@@ -1435,9 +1446,20 @@ fun TaskEditSheet(
                         firstIncomplete = child.title
                     }
                 }
+                }
+                }
             }
             }
             if (stepMode == StepMode.OneOff) {
+            if (task.checklist.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(colors.field)
+                    .border(1.dp, colors.hairline.copy(alpha = 0.7f), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 10.dp, vertical = 2.dp),
+            ) {
             task.checklist.forEachIndexed { index, item ->
                     val oneOffDragging = oneOffDragId == item.id
                     val rowHeightPx = if (oneOffRowHeight > 0f) {
@@ -1521,26 +1543,21 @@ fun TaskEditSheet(
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = "⠿",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.faint,
+                            Icon(
+                                imageVector = Icons.Rounded.DragHandle,
+                                contentDescription = "Drag to reorder",
+                                tint = colors.faint,
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     }
                 }
             }
+            }
+            }
 
             Spacer(modifier = Modifier.height(8.dp))
             if (addingSubtask) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { addingSubtask = false; subtaskTitle = "" }) {
-                        Text("Cancel", color = colors.faint)
-                    }
-                    TextButton(onClick = { submitSubtask() }) {
-                        Text("Add", color = colors.accent)
-                    }
-                }
                 OutlinedTextField(
                     value = subtaskTitle,
                     onValueChange = { subtaskTitle = it },
@@ -1571,30 +1588,54 @@ fun TaskEditSheet(
                         .fillMaxWidth()
                         .focusRequester(subtaskFocus),
                 )
-            } else {
+                Spacer(modifier = Modifier.height(6.dp))
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { addingSubtask = true }
-                        .padding(vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        Icons.Rounded.Add,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = if (stepMode == StepMode.OneOff) {
-                            "Add one-off"
-                        } else {
-                            "Add subtask"
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.faint,
-                    )
+                    TextButton(onClick = { addingSubtask = false; subtaskTitle = "" }) {
+                        Text("Cancel", color = colors.faint)
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    TextButton(onClick = { submitSubtask() }) {
+                        Text("Add", color = colors.accent)
+                    }
+                }
+            } else {
+                Surface(
+                    onClick = { addingSubtask = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.card,
+                    contentColor = colors.ink,
+                    border = BorderStroke(1.dp, colors.hairline.copy(alpha = 0.85f)),
+                    tonalElevation = 0.dp,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (stepMode == StepMode.OneOff) {
+                                "Add one-off"
+                            } else {
+                                "Add subtask"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.ink,
+                        )
+                    }
                 }
             }
             }

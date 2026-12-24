@@ -406,6 +406,9 @@ Until then, Flowlist compensates with:
   separates read-only **Info** (only fields that are set, with no Save
   button) from the editable **Edit** form, so TalkBack users can review a task
   without passing through every control.
+- Android tasks with subtasks show a progress bar and count, expand into a
+  grouped indented panel, and expose drag-handle icons with “Drag to reorder”
+  labels in the inspector.
 - Android attachments use explicit **Choose file** and **Add link** buttons,
   readable link domains/file types, offline status text, and labelled overflow
   menus; the Attachments perspective rows are labelled cards with task titles
@@ -417,9 +420,10 @@ Until then, Flowlist compensates with:
 - Android Forecast date tiles keep visible weekday/date text, label the selected
   current day **Today**, and expose custom TalkBack actions for Previous week,
   Next week, Previous month and Next month on the week strip and month grid;
-  both the Month header and compact Agenda month card have labelled
-  previous/next month buttons, and Forecast hides the New task button so no
-  date or agenda card is covered.
+  the Week header has labelled previous/next week buttons, the compact Agenda
+  month card has labelled previous/next month buttons, and Forecast hides the
+  New task button so no date or agenda card is covered. Tapping a compact
+  month date with tasks scrolls the agenda to that day; empty dates do nothing.
   The **Show month** / **Show week** pill is a labelled text button; the
   contextual **Today** shortcut appears beside the drag handle whenever another
   day is selected.
