@@ -57,6 +57,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -129,12 +130,17 @@ fun ForecastScreen(
     onProject: (dev.flowlist.android.data.ProjectDto) -> Unit,
     calendarEvents: Boolean = false,
     calendarHidden: Set<String> = emptySet(),
+    onCalendarExpandedChange: (Boolean) -> Unit = {},
 ) {
     val colors = flow
     val monthMode = view != "agenda"
     val today = LocalDate.now()
     var selectedKey by rememberSaveable { mutableStateOf(today.toString()) }
     var expanded by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(expanded) { onCalendarExpandedChange(expanded) }
+    DisposableEffect(Unit) {
+        onDispose { onCalendarExpandedChange(false) }
+    }
     val selected = LocalDate.parse(selectedKey)
     val month = YearMonth.from(selected)
     val dayFormatter = remember { DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault()) }
@@ -1189,23 +1195,22 @@ private fun MonthGrid(
                                 }
                             }
                             Spacer(modifier = Modifier.weight(1f))
-                            Row(
-                                modifier = Modifier.height(4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 repeat(count.coerceAtMost(2)) {
                                     Box(
                                         modifier = Modifier
-                                            .width(9.dp)
-                                            .height(3.dp)
+                                            .fillMaxWidth()
+                                            .height(4.dp)
                                             .clip(CircleShape)
                                             .background(
                                                 if (isSelected || isToday) {
-                                                    colors.accent
+                                                    colors.accent.copy(alpha = 0.85f)
                                                 } else {
                                                     colors.accent.copy(
-                                                        alpha = if (inMonth) 0.55f else 0.3f,
+                                                        alpha = if (inMonth) 0.42f else 0.22f,
                                                     )
                                                 },
                                             ),

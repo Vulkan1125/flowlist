@@ -357,6 +357,7 @@ fun MainScreen(
     var captureProject by remember { mutableStateOf<String?>(null) }
     var captureAttachment by remember { mutableStateOf<String?>(null) }
     var captureAttachmentLabel by remember { mutableStateOf<String?>(null) }
+    var forecastCalendarExpanded by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(initialCapture) {
         if (initialCapture) {
             captureInitial = ""
@@ -981,7 +982,7 @@ fun MainScreen(
             }
         },
         floatingActionButton = {
-            if (tab != Tab.Settings) {
+            if (tab != Tab.Settings && !(tab == Tab.Forecast && forecastCalendarExpanded)) {
                 val compact = fabCompact.value
                 ExtendedFloatingActionButton(
                     text = {
@@ -1535,6 +1536,7 @@ fun MainScreen(
                     },
                     calendarEvents = preferences.calendarEvents,
                     calendarHidden = preferences.calendarHidden,
+                    onCalendarExpandedChange = { forecastCalendarExpanded = it },
                 )
                 Tab.Browse -> BrowseList(
                     snapshot = snapshot,
@@ -2099,6 +2101,17 @@ fun MainScreen(
                 )
             },
             onUploadAttachment = { uri -> repository.uploadSharedFile(uri) },
+            savedAttachments = state.savedAttachments,
+            onOpenAttachment = { path ->
+                scope.launch {
+                    if (!repository.openAttachment(path)) {
+                        toasts.show(
+                            message = "Couldn't open that attachment",
+                            duration = SnackbarDuration.Short,
+                        )
+                    }
+                }
+            },
             defaultReviewDays = snapshot?.db?.settings?.defaultReviewDays ?: 7,
             onDismiss = { projectEditor = null },
             onSave = { name, folder, status, kind, notes, reviewDays, icon, fullscreen, completeWithLastAction, archived, due, defer, planned, tagIds, attachmentPaths, alerts, removedNotifications, customNotifications ->
@@ -5439,17 +5452,48 @@ private fun ProjectPage(
                         .padding(top = 8.dp),
                 )
             }
-            Text(
-                text = "Review now",
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.accent,
-                modifier = Modifier
-                    .padding(top = 12.dp)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .background(colors.accent.copy(alpha = 0.14f))
-                    .clickable(onClick = onReview)
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
-            )
+            Row(
+                modifier = Modifier.padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Review now",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.accent,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(colors.accent.copy(alpha = 0.14f))
+                        .clickable(onClick = onReview)
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                )
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(colors.field)
+                        .border(
+                            1.dp,
+                            colors.hairline.copy(alpha = 0.8f),
+                            RoundedCornerShape(percent = 50),
+                        )
+                        .clickable(onClick = onAddHeading)
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "Add heading",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.ink,
+                    )
+                }
+            }
         }
         Row(
             modifier = Modifier
@@ -5460,7 +5504,6 @@ private fun ProjectPage(
         ) {
             ProjectToggle("Completed", showCompleted, onToggleCompleted)
             ProjectToggle("Available", availableOnly, onToggleAvailable)
-            ProjectChip("Add heading", onClick = onAddHeading)
         }
         val emptyText = when {
             roots.isEmpty() && completedRoots > 0 -> "All caught up."

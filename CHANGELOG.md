@@ -99,6 +99,9 @@ A Flowlist release with Taskwarrior-matched urgency and a short actionable `next
 
 ### Android
 
+- **Project heading action.** **Add heading** moved out of the filter-chip row
+  into the project card beside **Review now**, with a plus icon and its own
+  outlined pill style so it no longer reads like a filter.
 - **Selection-first task interaction.** Touch-and-hold on a task now enters
   selection mode and selects that task instead of starting a drag. Moving is
   explicit: the selection bar gains a **Move** action that opens a searchable
@@ -111,6 +114,11 @@ A Flowlist release with Taskwarrior-matched urgency and a short actionable `next
   subtasks, notes preview and attachments) and is read-only, so it no longer
   shows a Save button; **Edit** keeps all editable fields, the title field and
   Save.
+- **Attachments overhaul.** Task Info/Edit, the project editor and the
+  Attachments perspective now share one grouped card design: icon tiles,
+  readable link domains or file types, offline status, and a single overflow
+  menu per attachment for rename/save/remove. Adding uses explicit **Choose
+  file** and **Add link** buttons, with a clear empty state.
 - **Notes redesign.** The full-screen notes view is now a dedicated editor
   with a top bar, word-count subtitle, focused writing/preview canvas and a
   formatting dock that stays visible above the keyboard. The normal notes
@@ -119,11 +127,12 @@ A Flowlist release with Taskwarrior-matched urgency and a short actionable `next
 - **Forecast month grid.** The expanded full-month calendar now uses a
   macOS-style continuous grid: one rounded bordered surface with hairline
   separators, three-letter weekday headings, day numbers in the corner, an
-  accent circle for today, a soft tint for the selected day, event bars with a
-  count, and labelled previous/next month buttons beside the month title.
-  Switching months slides and fades the grid, and every month shows
-  adjacent-month dates in muted leading/trailing cells (for example 30 before
-  the 1st, and 1, 2, 3 after the 31st).
+  accent circle for today, a soft tint for the selected day, full-width event
+  pills with a count, and labelled previous/next month buttons beside the month
+  title. The New task button steps aside while the month grid is open so it
+  never covers dates. Switching months slides and fades the grid, and every
+  month shows adjacent-month dates in muted leading/trailing cells (for example
+  30 before the 1st, and 1, 2, 3 after the 31st).
 - **Single-line task rows.** Rows now hug their content instead of reserving a
   blank metadata line, so a one-line task no longer looks like two lines tall.
 - **Forecast date-tile weekstrip.** The Forecast calendar now uses seven rounded

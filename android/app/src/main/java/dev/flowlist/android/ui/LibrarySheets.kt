@@ -136,6 +136,8 @@ fun ProjectEditorSheet(
     noteColors: Boolean = true,
     onNoteTextSizeChange: ((Int) -> Unit)? = null,
     onUploadAttachment: suspend (Uri) -> String?,
+    savedAttachments: Set<String> = emptySet(),
+    onOpenAttachment: (String) -> Unit = {},
     defaultReviewDays: Int = 7,
     onDismiss: () -> Unit,
     onSave: (
@@ -496,60 +498,20 @@ fun ProjectEditorSheet(
                         label = if (selectedTags.isEmpty()) "Add tags" else "Change tags",
                         onClick = { showTagPicker = true },
                     )
-                    LibraryLabel("Attachments")
-                    attachments.forEach { path ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            val isLink = path.startsWith("http://") || path.startsWith("https://")
-                            Icon(
-                                imageVector = if (isLink) Icons.Outlined.Link else Icons.Outlined.AttachFile,
-                                contentDescription = null,
-                                tint = colors.faint,
-                                modifier = Modifier.size(17.dp),
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = attachmentDisplayName(path),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.ink,
-                                maxLines = 1,
-                                modifier = Modifier.weight(1f),
-                            )
-                            IconButton(
-                                onClick = { attachments = attachments - path },
-                                modifier = Modifier.size(30.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Remove attachment",
-                                    tint = colors.faint,
-                                    modifier = Modifier.size(15.dp),
-                                )
-                            }
-                        }
-                    }
-                    if (attachmentError != null) {
-                        Text(
-                            text = attachmentError!!,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.danger,
-                        )
-                    }
-                    FlowMenuRow(
-                        text = "Add attachment",
-                        options = listOf(
-                            FlowDropdownOption(label = "Choose file") {
-                                filePicker.launch(arrayOf("*/*"))
-                            },
-                            FlowDropdownOption(label = "Add link") {
-                                linkText = ""
-                                linkName = ""
-                                linkOpen = true
-                            },
-                        ),
-                        modifier = Modifier.padding(top = 4.dp),
+                    AttachmentSection(
+                        attachments = attachments,
+                        savedAttachments = savedAttachments,
+                        showSaveState = true,
+                        onOpen = onOpenAttachment,
+                        onRemove = { path -> attachments = attachments - path },
+                        onChooseFile = { filePicker.launch(arrayOf("*/*")) },
+                        onAddLink = {
+                            linkText = ""
+                            linkName = ""
+                            linkOpen = true
+                        },
+                        error = attachmentError,
+                        modifier = Modifier.padding(top = 8.dp),
                     )
                     LibraryLabel("Completion")
                     Row(

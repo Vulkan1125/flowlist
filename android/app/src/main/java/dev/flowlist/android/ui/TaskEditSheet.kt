@@ -567,6 +567,7 @@ fun TaskEditSheet(
                     reminderMatchDue = reminderMatchDue,
                     tagNames = tags.filter { it.id in selectedTags }.map { it.name },
                     attachments = task.attachments,
+                    savedAttachments = savedAttachments,
                     notes = notes,
                     noteColors = noteColors,
                     subtasks = if (stepMode == StepMode.OneOff) {
@@ -598,110 +599,40 @@ fun TaskEditSheet(
                     .padding(top = 10.dp),
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
-            Label("Attachments")
-            task.attachments.forEach { path ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            if (canPreviewAttachment(path)) {
-                                onPreviewAttachment(path)
-                            } else {
-                                onOpenAttachment(path)
-                            }
-                        }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val isLink = path.startsWith("http://") || path.startsWith("https://")
-                    if (isLink) {
-                        SiteFavicon(path, colors.faint)
+            Spacer(modifier = Modifier.height(16.dp))
+            AttachmentSection(
+                attachments = task.attachments,
+                savedAttachments = savedAttachments,
+                showSaveState = true,
+                onOpen = { path ->
+                    if (canPreviewAttachment(path)) {
+                        onPreviewAttachment(path)
                     } else {
-                        Icon(
-                            imageVector = Icons.Outlined.AttachFile,
-                            contentDescription = null,
-                            tint = colors.faint,
-                            modifier = Modifier.size(17.dp),
-                        )
+                        onOpenAttachment(path)
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = attachmentDisplayName(path),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.ink,
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f),
-                    )
-                    val saved = path in savedAttachments
-                    if (!isLink) {
-                        IconButton(
-                            onClick = {
-                                if (saved) onRemoveSavedAttachment(path) else onSaveAttachment(path)
-                            },
-                            modifier = Modifier.size(30.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (saved) {
-                                    Icons.Rounded.DownloadDone
-                                } else {
-                                    Icons.Rounded.Download
-                                },
-                                contentDescription = if (saved) {
-                                    "Remove offline copy"
-                                } else {
-                                    "Save for offline"
-                                },
-                                tint = if (saved) colors.accent else colors.faint,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
+                },
+                onToggleSaved = { path, _ ->
+                    if (path in savedAttachments) {
+                        onRemoveSavedAttachment(path)
+                    } else {
+                        onSaveAttachment(path)
                     }
-                    if (isLink) {
-                        IconButton(
-                            onClick = {
-                                renamingLink = path
-                                linkText = attachmentUrl(path)
-                                linkName = path.substringAfter('\t', "").trim()
-                                linkOpen = true
-                            },
-                            modifier = Modifier.size(30.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Edit,
-                                contentDescription = "Rename link",
-                                tint = colors.faint,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = { onRemoveAttachment(path) },
-                        modifier = Modifier.size(30.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Remove attachment",
-                            tint = colors.faint,
-                            modifier = Modifier.size(15.dp),
-                        )
-                    }
-                }
-            }
-            FlowMenuRow(
-                text = "Add attachment",
-                options = listOf(
-                    FlowDropdownOption(label = "Choose file") {
-                        onAddAttachment()
-                    },
-                    FlowDropdownOption(label = "Add link") {
-                        renamingLink = null
-                        linkText = ""
-                        linkName = ""
-                        linkOpen = true
-                    },
-                ),
-                modifier = Modifier.padding(top = 4.dp),
+                },
+                onRenameLink = { path ->
+                    renamingLink = path
+                    linkText = attachmentUrl(path)
+                    linkName = path.substringAfter('\t', "").trim()
+                    linkOpen = true
+                },
+                onRemove = onRemoveAttachment,
+                onChooseFile = onAddAttachment,
+                onAddLink = {
+                    renamingLink = null
+                    linkText = ""
+                    linkName = ""
+                    linkOpen = true
+                },
+                modifier = Modifier.fillMaxWidth(),
             )
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -2399,6 +2330,7 @@ private fun TaskInfoTab(
     reminderMatchDue: Boolean,
     tagNames: List<String>,
     attachments: List<String>,
+    savedAttachments: Set<String>,
     notes: String,
     noteColors: Boolean,
     subtasks: List<Pair<String, Boolean>>,
@@ -2607,59 +2539,19 @@ private fun TaskInfoTab(
             }
         }
         if (attachments.isNotEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(colors.field)
-                    .border(1.dp, colors.hairline.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-            ) {
-                Text(
-                    text = "Attachments",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.faint,
-                    modifier = Modifier.padding(vertical = 4.dp),
-                )
-                attachments.forEach { path ->
-                    val isLink = path.startsWith("http://") || path.startsWith("https://")
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable {
-                                if (canPreviewAttachment(path)) {
-                                    onPreviewAttachment(path)
-                                } else {
-                                    onOpenAttachment(path)
-                                }
-                            }
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (isLink) {
-                            SiteFavicon(path, colors.faint)
-                        } else {
-                            Icon(
-                                imageVector = Icons.Outlined.AttachFile,
-                                contentDescription = null,
-                                tint = colors.faint,
-                                modifier = Modifier.size(17.dp),
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = attachmentDisplayName(path),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.ink,
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
+            AttachmentSection(
+                attachments = attachments,
+                savedAttachments = savedAttachments,
+                showSaveState = true,
+                onOpen = { path ->
+                    if (canPreviewAttachment(path)) {
+                        onPreviewAttachment(path)
+                    } else {
+                        onOpenAttachment(path)
                     }
-                }
-            }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }

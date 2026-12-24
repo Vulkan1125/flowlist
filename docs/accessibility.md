@@ -406,6 +406,10 @@ Until then, Flowlist compensates with:
   separates read-only **Info** (only fields that are set, with no Save
   button) from the editable **Edit** form, so TalkBack users can review a task
   without passing through every control.
+- Android attachments use explicit **Choose file** and **Add link** buttons,
+  readable link domains/file types, offline status text, and labelled overflow
+  menus; the Attachments perspective rows are labelled cards with task titles
+  and attachment summaries.
 - Android notes formatting controls are grouped in wrapped rows instead of a
   clipped horizontal scroller, and the full-screen notes view has a labelled
   close button, Write/Preview toggle, word-count subtitle and a formatting
@@ -414,7 +418,7 @@ Until then, Flowlist compensates with:
   current day **Today**, and expose custom TalkBack actions for Previous week,
   Next week, Previous month and Next month on the week strip and month grid;
   the expanded month grid also has labelled previous/next month buttons beside
-  its title.
+  its title; opening it hides the New task button so no date is covered.
   The **Show month** / **Show week** pill is a labelled text button; the
   contextual **Today** shortcut appears beside the drag handle whenever another
   day is selected.

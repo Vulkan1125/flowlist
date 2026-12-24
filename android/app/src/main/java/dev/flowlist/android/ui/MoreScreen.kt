@@ -103,6 +103,7 @@ import dev.flowlist.android.data.TagDto
 import dev.flowlist.android.data.tagPath
 import dev.flowlist.android.data.TaskView
 import dev.flowlist.android.data.archivedProjects
+import dev.flowlist.android.data.attachmentDisplayName
 import dev.flowlist.android.data.attachmentTasks
 import dev.flowlist.android.data.changedTasks
 import dev.flowlist.android.data.geotaggedTaskCount
@@ -987,62 +988,107 @@ fun MoreDestination(
                 items(section.tasks, key = { it.id }) { task ->
                     val selection = LocalTaskSelection.current
                     val selected = selection?.ids?.contains(task.id) == true
-                    Row(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(
-                                if (selected) colors.accent.copy(alpha = 0.10f) else Color.Transparent,
-                            )
-                            .clickable {
-                                if (selection != null) {
-                                    selection.toggle(task.id)
-                                } else {
-                                    onTask(task)
-                                }
-                            }
-                            .padding(horizontal = 20.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .padding(horizontal = 12.dp, vertical = 3.dp),
                     ) {
-                        if (selection != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(
+                                    if (selected) colors.accent.copy(alpha = 0.10f) else colors.card,
+                                )
+                                .border(
+                                    1.dp,
+                                    if (selected) colors.accent.copy(alpha = 0.4f) else colors.hairline.copy(alpha = 0.7f),
+                                    RoundedCornerShape(18.dp),
+                                )
+                                .clickable {
+                                    if (selection != null) {
+                                        selection.toggle(task.id)
+                                    } else {
+                                        onTask(task)
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (selection != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .border(
+                                            1.5.dp,
+                                            if (selected) colors.accent else colors.hairline,
+                                            CircleShape,
+                                        )
+                                        .background(if (selected) colors.accent else Color.Transparent),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = "Selected",
+                                            tint = colors.onAccent,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                            }
                             Box(
                                 modifier = Modifier
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .border(
-                                        1.5.dp,
-                                        if (selected) colors.accent else colors.hairline,
-                                        CircleShape,
-                                    )
-                                    .background(if (selected) colors.accent else Color.Transparent),
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(colors.accent.copy(alpha = 0.12f)),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                if (selected) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = "Selected",
-                                        tint = colors.onAccent,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Outlined.AttachFile,
+                                    contentDescription = null,
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(18.dp),
+                                )
                             }
-                            Spacer(modifier = Modifier.width(12.dp))
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                task.title,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.ink,
-                            )
-                            Text(
-                                text = task.attachments.joinToString(" · ") {
-                                    it.substringAfterLast('/')
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.faint,
-                            )
+                            Spacer(modifier = Modifier.width(11.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = task.title,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = colors.ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(modifier = Modifier.height(1.dp))
+                                val names = task.attachments.map { attachmentDisplayName(it) }
+                                Text(
+                                    text = if (names.size == 1) {
+                                        names.first()
+                                    } else {
+                                        "${names.size} attachments · ${names.first()}"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.faint,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (selection == null) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = colors.faint.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
-
                 }
                 }
             }

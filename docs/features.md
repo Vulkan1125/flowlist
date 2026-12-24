@@ -579,16 +579,24 @@ working domain and GUI. This page tracks what is implemented and verified.
       tags, notifications, subtasks, notes preview, attachments) and is
       read-only with no Save button; **Edit** exposes the full editable form,
       title field and Save.
+- [x] Android attachments overhaul: task Info/Edit, project editor and the
+      Attachments perspective use grouped card rows with icon tiles, link
+      domains/file types, offline status, a single overflow menu for
+      rename/save/remove, explicit Choose file and Add link buttons and a clear
+      empty state.
+- [x] Android project Add heading sits in the project card beside Review now
+      as an outlined plus action instead of a filter chip.
 - [x] Android notes: full-screen notes has a dedicated top bar, word-count
       subtitle, focused writing/preview canvas and a formatting dock visible
       above the keyboard; the normal notes toolbar uses two explicit rows so
       all formatting icons are visible without horizontal scrolling.
 - [x] Android Forecast full-month grid: macOS-style continuous bordered grid
       with hairline separators, Mon–Sun headings, corner day numbers, today
-      accent circle, soft selected-cell tint, event bars/counts, and labelled
-      previous/next month buttons. Month changes slide/fade and leading/
-      trailing cells show adjacent-month dates in muted text; the week strip
-      is unchanged.
+      accent circle, soft selected-cell tint, full-width event pills with
+      counts, labelled previous/next month buttons, and the New task button
+      hidden while expanded so it never covers dates. Month changes slide/fade
+      and leading/trailing cells show adjacent-month dates in muted text; the
+      week strip is unchanged.
 - [x] Android task rows hug single-line content instead of reserving an empty
       metadata line.
 - [x] Android Forecast weekstrip redesign: seven rounded date tiles show the
