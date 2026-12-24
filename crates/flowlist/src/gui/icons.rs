@@ -20,6 +20,7 @@ pub enum Icon {
     Completed,
     Nearby,
     Perspective,
+    Board,
     Folder,
     FolderOpen,
     Project,
@@ -128,7 +129,7 @@ pub enum Icon {
 }
 
 impl Icon {
-    pub const ALL: [Icon; 114] = [
+    pub const ALL: [Icon; 115] = [
         Icon::Inbox,
         Icon::Projects,
         Icon::Forecast,
@@ -138,6 +139,7 @@ impl Icon {
         Icon::Completed,
         Icon::Nearby,
         Icon::Perspective,
+        Icon::Board,
         Icon::Folder,
         Icon::FolderOpen,
         Icon::Project,
@@ -256,6 +258,7 @@ impl Icon {
             Icon::Completed => "icons/completed.svg",
             Icon::Nearby => "icons/nearby.svg",
             Icon::Perspective => "icons/perspective.svg",
+            Icon::Board => "icons/board.svg",
             Icon::Folder => "icons/folder.svg",
             Icon::FolderOpen => "icons/folder-open.svg",
             Icon::Project => "icons/project.svg",
@@ -390,6 +393,9 @@ impl Icon {
             }
             Icon::Perspective => {
                 r#"<path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/>"#
+            }
+            Icon::Board => {
+                r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="M15 3v18"/>"#
             }
             Icon::Folder => {
                 r#"<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>"#
@@ -734,7 +740,7 @@ mod tests {
 
     #[test]
     fn icon_set_is_complete_and_unique() {
-        assert_eq!(Icon::ALL.len(), 114);
+        assert_eq!(Icon::ALL.len(), 115);
         let mut paths: Vec<&str> = Icon::ALL.iter().map(|icon| icon.path()).collect();
         paths.sort_unstable();
         paths.dedup();

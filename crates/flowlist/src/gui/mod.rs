@@ -6,6 +6,7 @@
 
 mod background;
 mod blur;
+mod board;
 mod calendar;
 mod charts;
 mod content;
@@ -59,14 +60,17 @@ use gpui::{
 };
 
 use flowlist_core::command::{
-    Command, ContainerPlacement, NewProject, NewTask, Outcome, ProjectPatch, SettingsPatch,
-    TagPatch, TaskPatch, TaskPlacement,
+    BoardColumnPatch, BoardPatch, Command, ContainerPlacement, NewBoard, NewProject, NewTask,
+    Outcome, ProjectPatch, SettingsPatch, TagPatch, TaskPatch, TaskPlacement,
 };
 use flowlist_core::db::{ContainerPosition, DateConflict, Db, OrderKey, Position};
-use flowlist_core::ids::{ChecklistId, ContainerId, FolderId, HeadingId, ProjectId, TagId, TaskId};
+use flowlist_core::ids::{
+    BoardId, ChecklistId, ColumnId, ContainerId, FolderId, HeadingId, ProjectId, TagId, TaskId,
+};
 use flowlist_core::model::{
-    BuiltinPerspective, GroupBy, Priority, ProjectKind, ProjectStatus, RepeatEnd, SortBy,
-    TagStatus, TaskAlert, tag::Geo,
+    BoardCardField, BoardColumn, BoardColumnKind, BoardSwimlane, BuiltinPerspective, CardPosition,
+    FilterNode, GroupBy, Priority, ProjectKind, ProjectStatus, RepeatEnd, SortBy, TagStatus,
+    TaskAlert, WipPolicy, tag::Geo,
 };
 use flowlist_core::parse::{parse_duration, parse_quick, parse_stamp};
 use flowlist_core::paths::DataPaths;
@@ -77,7 +81,7 @@ use flowlist_core::{export, taskpaper};
 
 use crate::app_icon::{self, AppIcon, AppIconColor};
 use background::AbstractStyle;
-use drag::{DragFolder, DragProject, DragTask};
+use drag::{DragBoardCard, DragFolder, DragProject, DragTask};
 use icons::Icon;
 
 pub use session::{FocusTarget, Session, View};
@@ -1189,6 +1193,12 @@ pub struct FlowlistApp {
     sidebar_menu: Option<sidebar::SidebarMenu>,
     /// Boxes for the items in the open sidebar menu, keyed by item id.
     sidebar_menu_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
+    /// Live drag target while a Kanban card is being dragged.
+    board_drop_target: Option<board::BoardDropTarget>,
+    /// Kanban column and card boxes on the last frame, keyed for GUI probes
+    /// and collision-free drag targeting.
+    board_column_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
+    board_card_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
     /// A sheet to open after the current one commits, used when an edit needs
     /// a follow-up date confirmation.
     pending_modal: Option<modals::Modal>,
@@ -1935,6 +1945,9 @@ impl FlowlistApp {
             title_visible: Rc::new(Cell::new(true)),
             sidebar_menu: None,
             sidebar_menu_boxes: Rc::new(RefCell::new(BTreeMap::new())),
+            board_drop_target: None,
+            board_column_boxes: Rc::new(RefCell::new(BTreeMap::new())),
+            board_card_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             view_closed_on_up: false,
             priority_closed_on_up: false,
             suggestion_index: 0,
@@ -3048,7 +3061,7 @@ impl FlowlistApp {
                 .perspectives
                 .get(id)
                 .is_none_or(|perspective| self.focus_custom_relevant(perspective)),
-            sidebar::SidebarTarget::Report(_) => true,
+            sidebar::SidebarTarget::Report(_) | sidebar::SidebarTarget::Board(_) => true,
             sidebar::SidebarTarget::Folder(id) => self.focus_allows_folder(id),
             sidebar::SidebarTarget::Project(id) => self.focus_allows_project(id),
             sidebar::SidebarTarget::Tag(id) => self.focus_tag_relevant(id),
@@ -3104,6 +3117,13 @@ impl FlowlistApp {
             sidebar::SidebarTarget::Priority(priority) => {
                 (format!("{} priority", priority.label()), false)
             }
+            sidebar::SidebarTarget::Board(id) => (
+                db.boards
+                    .get(id)
+                    .map(|board| board.name.clone())
+                    .unwrap_or_else(|| "This board".to_string()),
+                false,
+            ),
         };
         if is_container {
             format!("“{name}” is outside the current focus. Clear focus to open it.")
@@ -3459,6 +3479,7 @@ impl FlowlistApp {
                 },
                 None => Vec::new(),
             },
+            View::Board(_) => Vec::new(),
         };
 
         if let Some(sort) = self.sort {
@@ -3765,6 +3786,19 @@ impl FlowlistApp {
                     rank: 1,
                 });
             }
+        }
+        for board in db.boards.values() {
+            entries.push(QuickOpenEntry {
+                label: board.name.clone(),
+                detail: if board.archived {
+                    "Board (archived)".to_string()
+                } else {
+                    "Board".to_string()
+                },
+                icon: Icon::Board,
+                action: QuickOpenAction::Open(sidebar::SidebarTarget::Board(board.id.clone())),
+                rank: 1,
+            });
         }
         if !self.focus_targets.is_empty() {
             entries.push(QuickOpenEntry {
@@ -4195,6 +4229,7 @@ impl FlowlistApp {
         self.editing = None;
         self.field_error = None;
         self.draft_task = None;
+        self.board_drop_target = None;
         self.focus = FocusArea::Content;
         self.save_session();
     }
@@ -4376,6 +4411,11 @@ impl FlowlistApp {
         match self.store.undo() {
             Ok(outcome) => {
                 self.toast = Some(outcome.label);
+                if !view_exists(self.store.db(), &self.view) {
+                    self.view = View::Builtin(BuiltinPerspective::Inbox);
+                    self.selected.clear();
+                    self.anchor = None;
+                }
                 self.prune_selection();
                 self.save_session();
             }
@@ -4388,6 +4428,11 @@ impl FlowlistApp {
         match self.store.redo() {
             Ok(outcome) => {
                 self.toast = Some(outcome.label);
+                if !view_exists(self.store.db(), &self.view) {
+                    self.view = View::Builtin(BuiltinPerspective::Inbox);
+                    self.selected.clear();
+                    self.anchor = None;
+                }
                 self.prune_selection();
                 self.save_session();
             }
@@ -5287,6 +5332,11 @@ impl FlowlistApp {
             }
             sidebar::SidebarTarget::Tag(id) => {
                 let modal = modals::Modal::delete_tag(self, &id);
+                self.open_modal(modal, cx);
+                return;
+            }
+            sidebar::SidebarTarget::Board(id) => {
+                let modal = modals::Modal::delete_board(self, id);
                 self.open_modal(modal, cx);
                 return;
             }
@@ -8241,7 +8291,7 @@ impl FlowlistApp {
             View::Folder(id) => Some(modals::EntityRef::Folder(id.clone())),
             View::Tag(id) => Some(modals::EntityRef::Tag(id.clone())),
             View::Custom(id) => Some(modals::EntityRef::Perspective(id.clone())),
-            View::Builtin(_) | View::Priority(_) | View::Report(_) => None,
+            View::Builtin(_) | View::Priority(_) | View::Report(_) | View::Board(_) => None,
         }
     }
 
@@ -10009,6 +10059,225 @@ impl FlowlistApp {
                     self.pending_modal = Some(modals::Modal::email_import(next));
                 }
             }
+            modals::Modal::Board {
+                editing,
+                name,
+                description,
+                filter,
+                swimlane_by,
+                card_fields,
+            } => {
+                let name = name.text().trim().to_string();
+                if name.is_empty() {
+                    return Err("A board needs a name".to_string());
+                }
+                let description = description.text().trim().to_string();
+                let raw_filter = filter.text().trim().to_string();
+                let parsed_filter = if raw_filter.is_empty() {
+                    FilterNode::default()
+                } else if raw_filter.starts_with('{') {
+                    serde_json::from_str::<FilterNode>(&raw_filter)
+                        .map_err(|error| format!("Filter JSON: {error}"))?
+                } else {
+                    flowlist_core::query::filter::parse_filter(&raw_filter, self.store.db(), now())
+                        .map_err(|error| format!("Filter: {error}"))?
+                };
+                let fields: Vec<BoardCardField> = BoardCardField::ALL
+                    .iter()
+                    .copied()
+                    .filter(|field| card_fields.contains(field))
+                    .collect();
+                if let Some(id) = editing {
+                    self.execute(Command::UpdateBoard {
+                        id: id.clone(),
+                        patch: BoardPatch {
+                            name: Some(name),
+                            description: Some(description),
+                            filter: Some(parsed_filter),
+                            swimlane_by: Some(*swimlane_by),
+                            card_fields: Some(fields),
+                            ..Default::default()
+                        },
+                    });
+                } else {
+                    let mut new_board = NewBoard::new(name);
+                    new_board.description = description;
+                    new_board.filter = parsed_filter;
+                    new_board.swimlane_by = *swimlane_by;
+                    new_board.card_fields = fields;
+                    new_board.columns = vec![
+                        BoardColumn::new("Backlog"),
+                        BoardColumn::new("Doing"),
+                        BoardColumn::done("Done"),
+                    ];
+                    if let Some(outcome) = self.execute(Command::CreateBoard(new_board)) {
+                        if let Some(created) = outcome.created.first()
+                            && let Ok(id) = self.store.db().resolve_board(created)
+                        {
+                            self.set_view(View::Board(id));
+                        }
+                    }
+                }
+            }
+            modals::Modal::BoardColumn {
+                board,
+                editing,
+                name,
+                wip_limit,
+                wip_policy,
+                color,
+                description,
+                done,
+            } => {
+                let name = name.text().trim().to_string();
+                if name.is_empty() {
+                    return Err("A column needs a name".to_string());
+                }
+                let wip_text = wip_limit.text().trim().to_string();
+                let wip_limit = if wip_text.is_empty() || wip_text.eq_ignore_ascii_case("none") {
+                    None
+                } else {
+                    let value = wip_text
+                        .parse::<u32>()
+                        .map_err(|_| "WIP limit must be a positive whole number".to_string())?;
+                    if value == 0 {
+                        return Err("WIP limit must be at least 1".to_string());
+                    }
+                    Some(value)
+                };
+                let color_text = color.text().trim().to_string();
+                let color = if color_text.is_empty() || color_text.eq_ignore_ascii_case("none") {
+                    None
+                } else {
+                    Some(color_text)
+                };
+                let description = description.text().trim().to_string();
+                if let Some(column_id) = editing {
+                    self.execute(Command::UpdateBoardColumn {
+                        board: board.clone(),
+                        column: column_id.clone(),
+                        patch: BoardColumnPatch {
+                            name: Some(name),
+                            wip_limit: Some(wip_limit),
+                            wip_policy: Some(*wip_policy),
+                            color: Some(color),
+                            description: Some(description),
+                        },
+                    });
+                } else {
+                    let mut column = if *done {
+                        BoardColumn::done(name)
+                    } else {
+                        BoardColumn::new(name)
+                    };
+                    column.wip_limit = wip_limit;
+                    column.wip_policy = *wip_policy;
+                    column.color = color;
+                    column.description = description;
+                    self.execute(Command::AddBoardColumn {
+                        board: board.clone(),
+                        column,
+                        position: flowlist_core::model::ColumnPosition::End,
+                    });
+                }
+            }
+            modals::Modal::DeleteBoard { id, .. } => {
+                self.execute(Command::DeleteBoard { id: id.clone() });
+                if self.view == View::Board(id.clone()) {
+                    self.set_view(View::Builtin(BuiltinPerspective::Inbox));
+                }
+            }
+            modals::Modal::DeleteBoardColumn {
+                board,
+                column,
+                move_to,
+                ..
+            } => {
+                let count = self
+                    .store
+                    .db()
+                    .boards
+                    .get(board)
+                    .map(|board_ref| {
+                        flowlist_core::query::board_view(self.store.db(), board_ref, now())
+                            .columns
+                            .iter()
+                            .find(|entry| &entry.column.id == column)
+                            .map(|entry| entry.count)
+                            .unwrap_or(0)
+                    })
+                    .unwrap_or(0);
+                if count > 0 && move_to.is_none() {
+                    return Err("Choose a column to move the cards to".to_string());
+                }
+                self.execute(Command::RemoveBoardColumn {
+                    board: board.clone(),
+                    column: column.clone(),
+                    move_to: move_to.clone(),
+                });
+            }
+            modals::Modal::BoardWipOverride {
+                board,
+                task,
+                column,
+                position,
+                ..
+            } => {
+                self.execute(Command::MoveCard {
+                    board: board.clone(),
+                    task: task.clone(),
+                    column: column.clone(),
+                    position: position.clone(),
+                    force: true,
+                });
+            }
+            modals::Modal::BoardCard {
+                board,
+                column,
+                text,
+                force,
+            } => {
+                let raw = text.text().trim().to_string();
+                if raw.is_empty() {
+                    return Err("Type a title for the card".to_string());
+                }
+                if !*force
+                    && let Some(board_ref) = self.store.db().boards.get(board)
+                    && let Ok(target) = board_ref.column(column)
+                    && target.wip_policy == WipPolicy::Block
+                    && let Some(limit) = target.wip_limit
+                {
+                    let count = flowlist_core::query::board_view(self.store.db(), board_ref, now())
+                        .columns
+                        .iter()
+                        .find(|entry| &entry.column.id == column)
+                        .map(|entry| entry.count)
+                        .unwrap_or(0);
+                    if count >= limit as usize {
+                        return Err(format!(
+                            "Column “{}” is at its WIP limit of {limit}. Turn on “Override WIP limit” to add anyway.",
+                            target.name
+                        ));
+                    }
+                }
+                let entry = parse_quick(&raw, now()).map_err(|error| error.to_string())?;
+                let task = entry.into_new_task();
+                if let Some(outcome) = self.execute(Command::CreateBoardTask {
+                    board: board.clone(),
+                    column: column.clone(),
+                    task,
+                    position: CardPosition::Bottom,
+                    force: *force,
+                }) {
+                    if let Some(created) = outcome
+                        .created
+                        .first()
+                        .and_then(|raw| self.store.db().resolve_task(raw).ok())
+                    {
+                        self.select_only(created);
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -11055,6 +11324,14 @@ impl FlowlistApp {
             return;
         }
 
+        if matches!(self.view, View::Board(_))
+            && self.focus == FocusArea::Content
+            && self.handle_board_key(stroke, cx)
+        {
+            window.focus(&self.focus_handle);
+            return;
+        }
+
         if self.vim_mode && self.handle_vim_key(stroke, cx) {
             window.focus(&self.focus_handle);
             return;
@@ -11088,6 +11365,9 @@ impl FlowlistApp {
                 }
                 "p" if mods.shift => {
                     self.open_modal(modals::Modal::new_perspective(self), cx);
+                }
+                "b" if mods.shift => {
+                    self.open_modal(modals::Modal::new_board(), cx);
                 }
                 "f" => {
                     // ⌘⇧F flips search between this view and the whole
@@ -11998,6 +12278,12 @@ impl FlowlistApp {
                 }
                 return;
             }
+            sidebar::SidebarTarget::Board(id) => {
+                if let Some(modal) = modals::Modal::edit_board(self, &id) {
+                    self.open_modal(modal, cx);
+                }
+                return;
+            }
             sidebar::SidebarTarget::Builtin(_)
             | sidebar::SidebarTarget::Priority(_)
             | sidebar::SidebarTarget::Report(_) => {
@@ -12767,6 +13053,7 @@ fn view_exists(db: &Db, view: &View) -> bool {
         View::Report(session::ReportRef::Saved(id)) => {
             db.settings.sidebar.show_reports && db.reports.contains_key(id)
         }
+        View::Board(id) => db.boards.contains_key(id),
     }
 }
 
@@ -13561,6 +13848,56 @@ impl FlowlistApp {
         // Inserted after the macro: the full field list is already at the
         // json! recursion limit, so new debug fields go in one at a time.
         state["project_badges"] = serde_json::json!(project_badges);
+        let board_state = match &self.view {
+            View::Board(id) => self
+                .store
+                .db()
+                .boards
+                .get(id)
+                .map(|board| {
+                    let view = query::board_view(self.store.db(), board, now());
+                    serde_json::json!({
+                        "id": board.id.to_string(),
+                        "name": board.name,
+                        "description": board.description,
+                        "filter": serde_json::to_value(&board.filter).unwrap_or(serde_json::Value::Null),
+                        "swimlane_by": board.swimlane_by.map(|value| value.slug()),
+                        "card_fields": board.card_fields.iter().map(|field| field.slug()).collect::<Vec<_>>(),
+                        "archived": board.archived,
+                        "columns": view.columns.iter().map(|column| serde_json::json!({
+                            "id": column.column.id.to_string(),
+                            "name": column.column.name,
+                            "kind": column.column.kind.slug(),
+                            "wip_limit": column.column.wip_limit,
+                            "wip_policy": match column.column.wip_policy {
+                                flowlist_core::model::WipPolicy::Block => "block",
+                                flowlist_core::model::WipPolicy::Warn => "warn",
+                            },
+                            "color": column.column.color,
+                            "count": column.count,
+                            "over_wip": column.over_wip,
+                            "cards": column.cards.iter().map(|card| serde_json::json!({
+                                "task": card.task.to_string(),
+                                "placed": card.placement.is_some(),
+                                "rank": card.placement.as_ref().map(|placement| placement.rank),
+                            })).collect::<Vec<_>>(),
+                        })).collect::<Vec<_>>(),
+                    })
+                })
+                .unwrap_or(serde_json::Value::Null),
+            _ => serde_json::Value::Null,
+        };
+        state["board"] = board_state;
+        state["board_drop_target"] =
+            serde_json::json!(self.board_drop_target.as_ref().map(|target| {
+                serde_json::json!({
+                    "board": target.board.to_string(),
+                    "column": target.column.to_string(),
+                    "position": format!("{:?}", target.position),
+                })
+            }));
+        state["board_card_boxes"] = serde_json::json!(self.board_card_boxes.borrow().clone());
+        state["board_column_boxes"] = serde_json::json!(self.board_column_boxes.borrow().clone());
         state["toast"] = serde_json::json!(self.toast);
         state["update"] = serde_json::json!(match &self.update {
             update::UpdateState::Idle => "idle",

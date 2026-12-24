@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use flowlist_core::db::Db;
-use flowlist_core::ids::{FolderId, PerspectiveId, ProjectId, ReportId, TagId, TaskId};
+use flowlist_core::ids::{BoardId, FolderId, PerspectiveId, ProjectId, ReportId, TagId, TaskId};
 use flowlist_core::model::{
     BuiltinPerspective, FilterNode, Priority, ReportKind, ReportPeriod, SummaryBy,
 };
@@ -114,6 +114,7 @@ pub enum View {
     Custom(PerspectiveId),
     Priority(Priority),
     Report(ReportRef),
+    Board(BoardId),
 }
 
 impl View {
@@ -126,6 +127,7 @@ impl View {
             View::Custom(id) => format!("custom:{id}"),
             View::Priority(priority) => format!("priority:{}", priority.slug()),
             View::Report(report) => report.key(),
+            View::Board(id) => format!("board:{id}"),
         }
     }
 
@@ -141,6 +143,7 @@ impl View {
             "custom" => db.resolve_perspective(id).ok().map(View::Custom),
             "priority" => Priority::from_slug(id).map(View::Priority),
             "report" => ReportRef::from_key(db, key).map(View::Report),
+            "board" => db.resolve_board(id).ok().map(View::Board),
             _ => None,
         }
     }
@@ -175,6 +178,18 @@ impl View {
                 .get(id)
                 .map(|report| report.name.clone())
                 .unwrap_or_else(|| "Report".to_string()),
+            View::Board(id) => db
+                .boards
+                .get(id)
+                .map(|board| board.name.clone())
+                .unwrap_or_else(|| "Board".to_string()),
+        }
+    }
+
+    pub fn board_id(&self) -> Option<BoardId> {
+        match self {
+            View::Board(id) => Some(id.clone()),
+            _ => None,
         }
     }
 
@@ -200,6 +215,7 @@ impl View {
             View::Custom(_) => "",
             View::Priority(_) => "",
             View::Report(_) => "",
+            View::Board(_) => "",
         }
     }
 
@@ -214,7 +230,7 @@ impl View {
                     | BuiltinPerspective::Review
                     | BuiltinPerspective::Nearby
             )
-        ) && !matches!(self, View::Report(_))
+        ) && !matches!(self, View::Report(_) | View::Board(_))
     }
 
     pub fn shows_capture(&self) -> bool {

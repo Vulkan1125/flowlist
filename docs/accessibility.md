@@ -242,6 +242,49 @@ A rename sheet opens with the whole name selected. Typing replaces it, one
 caret. Dragging inside any sheet text field selects a range, and `⌘A`, `⌘C`
 and `⌘X` work as usual.
 
+## Kanban boards
+
+Boards are reached from the **Boards** sidebar section (arrow keys + Enter) or
+Quick Open, and the New board button and `⇧⌘B` open the board sheet from
+anywhere. The board view keeps the shared task selection and inspector: click a
+card or use the arrow keys/J/K to select it, and the task inspector opens for
+editing. Every board action has a keyboard route and every icon-only board
+control has a delayed tooltip:
+
+| Control | Tooltip | Keyboard |
+| --- | --- | --- |
+| Card selection | Select a card | `↑`/`↓` or `J`/`K` |
+| Move card between columns | Move card left/right | `H`/`L` or `←`/`→` |
+| Reorder card in a column | Move card up/down | `⇧J`/`⇧K` |
+| Complete/reopen card | Complete or reopen task | `Space` or `x` |
+| Edit title | Edit task title | `Enter` or `e` |
+| Add card | Add card to the selected column | `N` |
+| Edit board | Edit board | `B` |
+| Add column | Add column | `C` |
+| Edit selected column | Edit column | `⇧C` |
+| Reorder selected column | Move column left/right | `[` / `]` |
+| Remove selected column | Remove column | `⇧⌫` |
+| New board | New board | `⇧⌘B` |
+| Column actions | Add card / Edit column / Move left / Move right / Remove column | keyboard routes above; every action is clickable and tooltipped |
+| Card remove × | Remove card from board | sidebar-style column/card actions; the task stays in the library |
+
+Dragging a card shows a floating ghost, highlights the destination column and
+paints a top or bottom accent line over the card it will land before/after.
+Dropping on a Block WIP column opens the same explicit override sheet as the
+keyboard move; the override is never automatic. Card fields (project, tags,
+dates, priority, flag, estimate, checklist, attachments, description, created,
+changed, urgency) are text or icon+text labels, so colour is never the only
+carrier of meaning. Done cards use a check icon and WIP over-limit chips use
+the danger colour plus the numeric count.
+
+The board and column sheets keep the ordinary field focus order (`Tab`/`Shift+Tab`)
+and show custom chips for swimlanes, card fields, WIP policy and Done status.
+The column removal sheet lists destination columns as selectable rows and
+explains when a Done column cannot receive cards. The board inspector lists
+columns, counts and WIP state in text, so VoiceOver users on a machine where
+GPUI's missing accessibility tree is not yet bridged can still inspect the
+same state through `flowlist board show --json` or the CLI.
+
 ## Tooltip coverage
 
 Tooltips stay hidden for three seconds after hover begins, and clicking

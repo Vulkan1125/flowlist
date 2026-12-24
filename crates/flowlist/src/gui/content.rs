@@ -470,6 +470,18 @@ impl FlowlistApp {
         self.task_sections.borrow_mut().clear();
         self.empty_note.borrow_mut().take();
 
+        if let Some(board_id) = self.view.board_id() {
+            return div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .bg(content_bg)
+                .overflow_hidden()
+                .child(self.render_board_view(&board_id, window, cx));
+        }
+
         // Map snapshots are large. Keep the pane cheap when Nearby is not the
         // current view; returning to Nearby paints a fresh one.
         let has_map = {

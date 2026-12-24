@@ -657,6 +657,8 @@ impl FlowlistApp {
         } else if let View::Project(id) = self.view.clone() {
             self.render_project_inspector(&id, window, cx)
                 .into_any_element()
+        } else if let View::Board(id) = self.view.clone() {
+            self.render_board_inspector(&id, cx)
         } else {
             self.render_empty_inspector().into_any_element()
         };

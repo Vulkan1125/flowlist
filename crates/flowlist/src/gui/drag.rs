@@ -4,7 +4,7 @@ use gpui::{
     App, Context, CursorStyle, IntoElement, Pixels, Point, Render, Window, div, prelude::*, px,
 };
 
-use flowlist_core::ids::{ChecklistId, FolderId, HeadingId, ProjectId, TaskId};
+use flowlist_core::ids::{BoardId, ChecklistId, FolderId, HeadingId, ProjectId, TaskId};
 
 use super::icons::{self, Icon};
 use super::theme::Theme;
@@ -22,6 +22,24 @@ impl DragTask {
             id,
             label: label.into(),
             tag: false,
+        }
+    }
+}
+
+/// A Kanban card being dragged between columns or reordered within one.
+#[derive(Clone, Debug)]
+pub struct DragBoardCard {
+    pub board: BoardId,
+    pub task: TaskId,
+    pub title: String,
+}
+
+impl DragBoardCard {
+    pub fn card(board: BoardId, task: TaskId, title: impl Into<String>) -> Self {
+        Self {
+            board,
+            task,
+            title: title.into(),
         }
     }
 }
@@ -386,6 +404,17 @@ pub fn checklist_ghost(
     theme: Theme,
 ) -> gpui::Entity<DragGhost> {
     cx.new(|_| DragGhost::new(payload.label.clone(), Icon::Check, position, theme))
+}
+
+/// Constructor used by a Kanban card's `.on_drag`.
+pub fn board_card_ghost(
+    payload: &DragBoardCard,
+    position: Point<Pixels>,
+    _window: &mut Window,
+    cx: &mut App,
+    theme: Theme,
+) -> gpui::Entity<DragGhost> {
+    cx.new(|_| DragGhost::new(payload.title.clone(), Icon::Board, position, theme))
 }
 
 /// Constructor used by `.on_drag`.

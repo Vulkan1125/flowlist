@@ -74,6 +74,7 @@ pub struct Strings {
     pub priorities: &'static str,
     pub saved: &'static str,
     pub reports: &'static str,
+    pub boards: &'static str,
     pub library: &'static str,
     pub tags: &'static str,
     pub general: &'static str,
@@ -102,6 +103,7 @@ pub struct Strings {
     pub new_folder: &'static str,
     pub new_tag: &'static str,
     pub new_view: &'static str,
+    pub new_board: &'static str,
     pub no_transparency: &'static str,
     pub no_transparency_hint: &'static str,
 }
@@ -111,6 +113,7 @@ const ENGLISH: Strings = Strings {
     priorities: "PRIORITIES",
     saved: "SAVED",
     reports: "REPORTS",
+    boards: "BOARDS",
     library: "LIBRARY",
     tags: "TAGS",
     general: "GENERAL",
@@ -139,6 +142,7 @@ const ENGLISH: Strings = Strings {
     new_folder: "Folder",
     new_tag: "Tag",
     new_view: "View",
+    new_board: "Board",
     no_transparency: "No transparency",
     no_transparency_hint: "Solid window chrome, no desktop blur. Applies immediately.",
 };
@@ -148,6 +152,7 @@ const PT_BR: Strings = Strings {
     priorities: "PRIORIDADES",
     saved: "SALVAS",
     reports: "RELATÓRIOS",
+    boards: "QUADROS",
     library: "BIBLIOTECA",
     tags: "ETIQUETAS",
     general: "GERAL",
@@ -176,6 +181,7 @@ const PT_BR: Strings = Strings {
     new_folder: "Pasta",
     new_tag: "Etiqueta",
     new_view: "Vista",
+    new_board: "Quadro",
     no_transparency: "Sem transparência",
     no_transparency_hint: "Janela sólida, sem desfoque do fundo. Aplica na hora.",
 };

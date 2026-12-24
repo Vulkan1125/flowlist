@@ -18,6 +18,7 @@ scripts/gui/settings-probe.sh
 scripts/gui/layout-probe.sh
 scripts/gui/group-fold-probe.sh
 scripts/gui/notes-probe.sh
+scripts/gui/board-probe.sh
 ```
 
 The script skips on non-macOS hosts and when `swiftc` is missing. It needs
@@ -50,6 +51,13 @@ files a plain thought into the Inbox, files a dated thought into Forecast,
 checks that the dated task left the Inbox, closes with `Enter`, returns focus
 to Finder, confirms the panel keeps layer 3 while Finder is in front, and
 checks that `Esc` closes it without moving the main view.
+
+`scripts/gui/board-probe.sh` covers the Mac Kanban surface: it opens a filtered
+board from the sidebar, moves cards with the keyboard, exercises Block WIP with
+its override sheet, adds a quick-entry card with the override chip, verifies
+Done completes and Space reopens back to the previous column, drags a card
+between columns, adds and renames a column, edits board swimlanes, reorders a
+column with `[`, undoes the reorder, and creates a new board with `⇧⌘B`.
 
 `scripts/gui/notes-probe.sh` opens the centered Notes editor, switches to Read
 mode, checks the live preview starts off and toggles it, changes the font size, pastes a URL to check that it attaches instead of

@@ -45,7 +45,11 @@ completes tasks on entry and reopens them on exit through the normal
 `CompleteTasks` semantics, so repeats still spawn. `query/board.rs` renders
 columns in rank order and computes WIP counts/over-limit markers. Placements for
 tasks inside locked containers move into the encrypted vault payload when the
-library is locked.
+library is locked. On the Mac, `gui/board.rs` renders the board surface over
+the same query/command layer: sidebar rows, horizontal column canvas, drag
+targets, keyboard moves, swimlanes and the board/column/card sheets. The
+sidebar and inspector panels are GPUI views over `Db`; every mutation still
+goes through `Store::execute`.
 
 The database (`db.rs`) stores maps plus explicit ordering arrays
 (`Project::task_order`, `Task::child_order`, `Folder::child_order`, `Db::root`).

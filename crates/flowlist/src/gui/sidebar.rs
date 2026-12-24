@@ -6,7 +6,7 @@ use gpui::{
 };
 
 use flowlist_core::db::Db;
-use flowlist_core::ids::{ContainerId, FolderId, PerspectiveId, ProjectId, TagId};
+use flowlist_core::ids::{BoardId, ContainerId, FolderId, PerspectiveId, ProjectId, TagId};
 use flowlist_core::model::{
     BuiltinPerspective, IconSpec, Perspective, Priority, ProjectStatus, SidebarOptions,
 };
@@ -30,6 +30,7 @@ pub(super) enum SidebarTarget {
     Project(ProjectId),
     Tag(TagId),
     Priority(Priority),
+    Board(BoardId),
 }
 
 impl SidebarTarget {
@@ -44,6 +45,7 @@ impl SidebarTarget {
             SidebarTarget::Project(id) => format!("project:{id}"),
             SidebarTarget::Tag(id) => format!("tag:{id}"),
             SidebarTarget::Priority(priority) => format!("priority:{}", priority.slug()),
+            SidebarTarget::Board(id) => format!("board:{id}"),
         }
     }
 }
@@ -297,6 +299,11 @@ impl FlowlistApp {
                 out.push(SidebarTarget::Report(ReportRef::Saved(report.id.clone())));
             }
         }
+        if self.is_open("section:boards", true) {
+            for board in ordered_boards(db) {
+                out.push(SidebarTarget::Board(board));
+            }
+        }
         if self.is_open("section:library", true) {
             self.container_targets(None, &mut out);
         }
@@ -378,6 +385,7 @@ impl FlowlistApp {
             View::Custom(id) => SidebarTarget::Custom(id.clone()),
             View::Priority(priority) => SidebarTarget::Priority(*priority),
             View::Report(report) => SidebarTarget::Report(report.clone()),
+            View::Board(id) => SidebarTarget::Board(id.clone()),
         };
         let key = target.key();
         if SidebarOptions::can_hide(&key) && self.store.db().settings.sidebar.is_hidden(&key) {
@@ -465,6 +473,7 @@ impl FlowlistApp {
             SidebarTarget::Project(id) => View::Project(id.clone()),
             SidebarTarget::Tag(id) => View::Tag(id.clone()),
             SidebarTarget::Priority(priority) => View::Priority(*priority),
+            SidebarTarget::Board(id) => View::Board(id.clone()),
         };
         self.open_view(view, cx);
         self.save_session();
@@ -847,6 +856,105 @@ impl FlowlistApp {
                             },
                         ));
                     }
+                }
+                SidebarTarget::Board(id) => {
+                    let open_target = SidebarTarget::Board(id.clone());
+                    let edit_id = id.clone();
+                    let column_board = id.clone();
+                    let card_board = id.clone();
+                    let archive_id = id.clone();
+                    let delete_id = id.clone();
+                    let name = db
+                        .boards
+                        .get(&id)
+                        .map(|board| board.name.clone())
+                        .unwrap_or_else(|| "board".to_string());
+                    let archived = db.boards.get(&id).is_some_and(|board| board.archived);
+                    items.push(self.sidebar_menu_item(
+                        "menu-open-board".to_string(),
+                        format!("Open “{name}”"),
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| this.sidebar_activate(open_target.clone(), cx),
+                    ));
+                    items.push(self.sidebar_menu_item(
+                        "menu-edit-board".to_string(),
+                        "Edit board…".to_string(),
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| {
+                            if let Some(modal) = modals::Modal::edit_board(this, &edit_id) {
+                                this.open_modal(modal, cx);
+                            }
+                        },
+                    ));
+                    items.push(self.sidebar_menu_item(
+                        "menu-board-add-column".to_string(),
+                        "Add column…".to_string(),
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| {
+                            this.open_modal(
+                                modals::Modal::new_board_column(column_board.clone()),
+                                cx,
+                            );
+                        },
+                    ));
+                    let first_column = db
+                        .boards
+                        .get(&id)
+                        .and_then(|board| board.columns.first().map(|column| column.id.clone()));
+                    if let Some(column) = first_column {
+                        items.push(self.sidebar_menu_item(
+                            "menu-board-add-card".to_string(),
+                            "Add card…".to_string(),
+                            false,
+                            false,
+                            cx,
+                            move |this, cx| {
+                                this.open_modal(
+                                    modals::Modal::board_card(card_board.clone(), column.clone()),
+                                    cx,
+                                );
+                            },
+                        ));
+                    }
+                    items.push(self.sidebar_menu_divider());
+                    items.push(self.sidebar_menu_item(
+                        "menu-board-archive".to_string(),
+                        if archived {
+                            "Unarchive board".to_string()
+                        } else {
+                            "Archive board".to_string()
+                        },
+                        false,
+                        false,
+                        cx,
+                        move |this, cx| {
+                            this.execute(flowlist_core::command::Command::UpdateBoard {
+                                id: archive_id.clone(),
+                                patch: flowlist_core::command::BoardPatch {
+                                    archived: Some(!archived),
+                                    ..Default::default()
+                                },
+                            });
+                            cx.notify();
+                        },
+                    ));
+                    items.push(self.sidebar_menu_item(
+                        "menu-delete-board".to_string(),
+                        "Delete board".to_string(),
+                        true,
+                        false,
+                        cx,
+                        move |this, cx| {
+                            let modal = modals::Modal::delete_board(this, delete_id.clone());
+                            this.open_modal(modal, cx);
+                        },
+                    ));
                 }
                 SidebarTarget::Custom(id) => {
                     let open_target = SidebarTarget::Custom(id.clone());
@@ -1622,6 +1730,26 @@ impl FlowlistApp {
             }
         }
 
+        let board_rows: Vec<SlideBoardRow> = ordered_boards(self.store.db())
+            .into_iter()
+            .filter_map(|id| {
+                self.store.db().boards.get(&id).map(|board| SlideBoardRow {
+                    id: board.id.clone(),
+                    name: board.name.clone(),
+                    icon: board.icon.clone(),
+                    archived: board.archived,
+                })
+            })
+            .collect();
+        if !board_rows.is_empty() {
+            lower = lower.child(self.sidebar_section("boards", self.strings().boards, cx));
+            if self.is_open("section:boards", true) {
+                for row in board_rows {
+                    lower = lower.child(self.board_row(row, cx));
+                }
+            }
+        }
+
         // Dropping a project on the heading takes it out of its folder.
         let library_rows = self.store.db().flatten_containers();
         let library_empty = library_rows.is_empty();
@@ -1779,6 +1907,7 @@ impl FlowlistApp {
             let measured: Vec<(&'static str, f32)> = [
                 ("saved", strings.saved),
                 ("reports", strings.reports),
+                ("boards", strings.boards),
                 ("library", strings.library),
                 ("tags", strings.tags),
             ]
@@ -1879,7 +2008,19 @@ impl FlowlistApp {
                             this.open_modal(super::modals::Modal::new_perspective(this), cx)
                         }))
                         .into_any_element(),
-                )),
+                ))
+                .child(
+                    div()
+                        .id("new-board")
+                        .child(widgets::ghost_button_with_icon(
+                            theme,
+                            Icon::Board,
+                            self.strings().new_board,
+                        ))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.open_modal(super::modals::Modal::new_board(), cx)
+                        })),
+                ),
         )
     }
 
@@ -2076,6 +2217,89 @@ impl FlowlistApp {
             row = row.opacity(0.38);
         }
         self.row_box(format!("priority:{}", priority.slug()), row)
+    }
+
+    fn board_row(&self, row: SlideBoardRow, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let active = self.view == View::Board(row.id.clone());
+        let target = SidebarTarget::Board(row.id.clone());
+        let cursor = self.sidebar_cursor_is(&target);
+        let count = self
+            .store
+            .db()
+            .boards
+            .get(&row.id)
+            .map(|board| {
+                query::board_view(self.store.db(), board, now())
+                    .columns
+                    .iter()
+                    .map(|column| column.count)
+                    .sum::<usize>()
+            })
+            .unwrap_or(0);
+        let icon_color = if active { theme.accent } else { theme.text_dim };
+        let key = format!("board:{}", row.id);
+        let row_boxes = self.sidebar_row_boxes.clone();
+        let click_target = target.clone();
+        let menu_target = target.clone();
+        let count_key = format!("board:{}", row.id);
+        let show_count = !self.store.db().settings.sidebar.is_count_hidden(&count_key);
+        let mut element = div()
+            .id(super::sid(format!("sidebar-board:{}", row.id)))
+            .flex()
+            .items_center()
+            .gap_2()
+            .h(px(28.))
+            .mx_2()
+            .px_2()
+            .rounded_md()
+            .bg(if active { theme.selection } else { theme.clear })
+            .when(cursor, |this| this.bg(theme.hover))
+            .text_color(if active { theme.accent } else { theme.text_dim })
+            .cursor_pointer()
+            .hover(|style| style.bg(theme.hover))
+            .child(
+                div()
+                    .w(px(18.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(match &row.icon {
+                        Some(icon) => widgets::icon_spec(icon, 14.0, icon_color),
+                        None => icons::icon(Icon::Board, 14.0, icon_color).into_any_element(),
+                    }),
+            )
+            .child(self.row_name(row.name))
+            .when(show_count && count > 0, |this| {
+                this.child(self.count_box(count_key, count, widgets::count(theme, count)))
+            })
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
+                    this.open_sidebar_menu(menu_target.clone(), event.position, cx)
+                }),
+            )
+            .on_click(
+                cx.listener(move |this, _, _, cx| this.sidebar_activate(click_target.clone(), cx)),
+            );
+        if row.archived {
+            element = element.opacity(0.55);
+        }
+        div()
+            .on_children_prepainted(move |bounds, _, _| {
+                if let Some(bounds) = bounds.first() {
+                    row_boxes.borrow_mut().insert(
+                        key.clone(),
+                        [
+                            f32::from(bounds.origin.x),
+                            f32::from(bounds.origin.y),
+                            f32::from(bounds.size.width),
+                            f32::from(bounds.size.height),
+                        ],
+                    );
+                }
+            })
+            .child(element)
     }
 
     fn report_row(&self, report: ReportRef, cx: &mut Context<Self>) -> impl IntoElement {
@@ -3062,6 +3286,20 @@ fn tag_group_label(label: &'static str, theme: super::theme::Theme) -> gpui::Div
 }
 
 /// Saved views in rail order: pinned first, then creation order, then name.
+#[derive(Clone)]
+struct SlideBoardRow {
+    id: BoardId,
+    name: String,
+    icon: Option<IconSpec>,
+    archived: bool,
+}
+
+fn ordered_boards(db: &Db) -> Vec<BoardId> {
+    let mut boards: Vec<&flowlist_core::model::Board> = db.boards.values().collect();
+    boards.sort_by_key(|board| (board.position, board.name.to_lowercase()));
+    boards.into_iter().map(|board| board.id.clone()).collect()
+}
+
 fn ordered_perspectives(db: &Db) -> Vec<Perspective> {
     let mut views: Vec<Perspective> = db.perspectives.values().cloned().collect();
     views.sort_by(|a, b| {

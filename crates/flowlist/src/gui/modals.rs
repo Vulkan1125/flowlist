@@ -14,12 +14,13 @@ use gpui::{
 use flowlist_core::command::Command;
 use flowlist_core::db::DateConflict;
 use flowlist_core::ids::{
-    ContainerId, FolderId, HeadingId, PerspectiveId, ProjectId, TagId, TaskId,
+    BoardId, ColumnId, ContainerId, FolderId, HeadingId, PerspectiveId, ProjectId, TagId, TaskId,
 };
 use flowlist_core::model::{
-    AlertEvent, AvailabilityFilter, BuiltinPerspective, Condition, DateField, DateRangeFilter,
-    DateUnit, DueWindow, FilterStatus, GroupBy, IconSpec, ItemKindFilter, Priority, ProjectIcon,
-    ProjectKind, ProjectStatusFilter, SidebarOptions, SortBy, TagStatusFilter, TaskStatus,
+    AlertEvent, AvailabilityFilter, BoardCardField, BoardSwimlane, BuiltinPerspective,
+    CardPosition, Condition, DateField, DateRangeFilter, DateUnit, DueWindow, FilterStatus,
+    GroupBy, IconSpec, ItemKindFilter, Priority, ProjectIcon, ProjectKind, ProjectStatusFilter,
+    SidebarOptions, SortBy, TagStatusFilter, TaskStatus, WipPolicy,
 };
 use flowlist_core::query;
 use flowlist_core::time::now;
@@ -471,6 +472,47 @@ pub enum Modal {
     },
     ResetLock,
     RemoveLock,
+    Board {
+        editing: Option<BoardId>,
+        name: TextBuffer,
+        description: TextBuffer,
+        filter: TextBuffer,
+        swimlane_by: Option<BoardSwimlane>,
+        card_fields: Vec<BoardCardField>,
+    },
+    BoardColumn {
+        board: BoardId,
+        editing: Option<ColumnId>,
+        name: TextBuffer,
+        wip_limit: TextBuffer,
+        wip_policy: WipPolicy,
+        color: TextBuffer,
+        description: TextBuffer,
+        done: bool,
+    },
+    DeleteBoard {
+        id: BoardId,
+        name: String,
+    },
+    DeleteBoardColumn {
+        board: BoardId,
+        column: ColumnId,
+        name: String,
+        move_to: Option<ColumnId>,
+    },
+    BoardWipOverride {
+        board: BoardId,
+        task: TaskId,
+        column: ColumnId,
+        position: CardPosition,
+        message: String,
+    },
+    BoardCard {
+        board: BoardId,
+        column: ColumnId,
+        text: TextBuffer,
+        force: bool,
+    },
     Help,
 }
 
@@ -1131,6 +1173,114 @@ impl Modal {
         }
     }
 
+    pub fn new_board() -> Self {
+        Modal::Board {
+            editing: None,
+            name: TextBuffer::empty(),
+            description: TextBuffer::empty(),
+            filter: TextBuffer::empty(),
+            swimlane_by: None,
+            card_fields: flowlist_core::model::default_card_fields(),
+        }
+    }
+
+    pub fn edit_board(app: &FlowlistApp, id: &BoardId) -> Option<Self> {
+        let board = app.store.db().boards.get(id)?;
+        let filter = if matches!(&board.filter, flowlist_core::model::FilterNode::All(nodes) if nodes.is_empty())
+        {
+            String::new()
+        } else {
+            serde_json::to_string(&board.filter).unwrap_or_default()
+        };
+        Some(Modal::Board {
+            editing: Some(id.clone()),
+            name: TextBuffer::new(board.name.clone()),
+            description: TextBuffer::new(board.description.clone()),
+            filter: TextBuffer::new(filter),
+            swimlane_by: board.swimlane_by,
+            card_fields: board.card_fields.clone(),
+        })
+    }
+
+    pub fn new_board_column(board: BoardId) -> Self {
+        Modal::BoardColumn {
+            board,
+            editing: None,
+            name: TextBuffer::empty(),
+            wip_limit: TextBuffer::empty(),
+            wip_policy: WipPolicy::Block,
+            color: TextBuffer::empty(),
+            description: TextBuffer::empty(),
+            done: false,
+        }
+    }
+
+    pub fn edit_board_column(
+        app: &FlowlistApp,
+        board: &BoardId,
+        column: &ColumnId,
+    ) -> Option<Self> {
+        let board = app.store.db().boards.get(board)?;
+        let column = board.column(column).ok()?;
+        Some(Modal::BoardColumn {
+            board: board.id.clone(),
+            editing: Some(column.id.clone()),
+            name: TextBuffer::new(column.name.clone()),
+            wip_limit: TextBuffer::new(
+                column
+                    .wip_limit
+                    .map(|limit| limit.to_string())
+                    .unwrap_or_default(),
+            ),
+            wip_policy: column.wip_policy,
+            color: TextBuffer::new(column.color.clone().unwrap_or_default()),
+            description: TextBuffer::new(column.description.clone()),
+            done: column.kind == flowlist_core::model::BoardColumnKind::Done,
+        })
+    }
+
+    pub fn delete_board(app: &FlowlistApp, id: BoardId) -> Self {
+        let name = app
+            .store
+            .db()
+            .boards
+            .get(&id)
+            .map(|board| board.name.clone())
+            .unwrap_or_else(|| "Board".to_string());
+        Modal::DeleteBoard { id, name }
+    }
+
+    pub fn delete_board_column(
+        app: &FlowlistApp,
+        board: &BoardId,
+        column: &ColumnId,
+    ) -> Option<Self> {
+        let board_ref = app.store.db().boards.get(board)?;
+        let column_ref = board_ref.column(column).ok()?;
+        let move_to = board_ref
+            .columns
+            .iter()
+            .find(|entry| {
+                &entry.id != column && entry.kind != flowlist_core::model::BoardColumnKind::Done
+            })
+            .map(|entry| entry.id.clone());
+        Some(Modal::DeleteBoardColumn {
+            board: board.clone(),
+            column: column.clone(),
+            name: column_ref.name.clone(),
+            move_to,
+        })
+    }
+
+    pub fn board_card(board: BoardId, column: ColumnId) -> Self {
+        Modal::BoardCard {
+            board,
+            column,
+            text: TextBuffer::empty(),
+            force: false,
+        }
+    }
+
     pub fn title(&self) -> &'static str {
         match self {
             Modal::Rename { .. } => "Rename",
@@ -1189,6 +1339,24 @@ impl Modal {
             Modal::RemoveLock => "Remove lock?",
             Modal::Help => "Keyboard & mouse",
             Modal::EmailImport { .. } => "Create task from email",
+            Modal::Board { editing, .. } => {
+                if editing.is_some() {
+                    "Edit board"
+                } else {
+                    "New board"
+                }
+            }
+            Modal::BoardColumn { editing, .. } => {
+                if editing.is_some() {
+                    "Edit column"
+                } else {
+                    "New column"
+                }
+            }
+            Modal::DeleteBoard { .. } => "Delete board",
+            Modal::DeleteBoardColumn { .. } => "Remove column",
+            Modal::BoardWipOverride { .. } => "WIP limit reached",
+            Modal::BoardCard { .. } => "Add card",
         }
     }
 
@@ -1294,6 +1462,12 @@ impl Modal {
             Modal::RemoveLock => "Decrypt locked items and turn off the vault.",
             Modal::Help => "",
             Modal::EmailImport { .. } => "",
+            Modal::Board { .. } => "Name, filter, swimlanes and card fields.",
+            Modal::BoardColumn { .. } => "Name, WIP limit, policy and colour.",
+            Modal::DeleteBoard { .. } => "Tasks stay in the library; placements are removed.",
+            Modal::DeleteBoardColumn { .. } => "Cards move to the column you choose.",
+            Modal::BoardWipOverride { .. } => "Block WIP policy. Move anyway deliberately?",
+            Modal::BoardCard { .. } => "Quick entry accepts ::Project, +tag and due:Friday.",
         }
     }
 
@@ -1337,6 +1511,12 @@ impl Modal {
             Modal::ChangePassphrase { .. } => "Change",
             Modal::ResetLock => "Delete locked items",
             Modal::RemoveLock => "Remove lock",
+            Modal::Board { editing: None, .. } => "Create",
+            Modal::BoardColumn { editing: None, .. } => "Add column",
+            Modal::DeleteBoard { .. } => "Delete",
+            Modal::DeleteBoardColumn { .. } => "Remove column",
+            Modal::BoardWipOverride { .. } => "Move anyway",
+            Modal::BoardCard { .. } => "Add card",
             _ => "Save",
         }
     }
@@ -1397,6 +1577,11 @@ impl Modal {
             Modal::ChangePassphrase { .. } => 2,
             Modal::Help => 0,
             Modal::EmailImport { .. } => 4,
+            Modal::Board { .. } => 3,
+            Modal::BoardColumn { .. } => 4,
+            Modal::DeleteBoard { .. } | Modal::DeleteBoardColumn { .. } => 0,
+            Modal::BoardWipOverride { .. } => 0,
+            Modal::BoardCard { .. } => 1,
         }
     }
 
@@ -1536,6 +1721,34 @@ impl Modal {
             },
             Modal::PlaceSearch { query, .. } => (index == 0).then_some(query),
             Modal::Help => None,
+            Modal::Board {
+                name,
+                description,
+                filter,
+                ..
+            } => match index {
+                0 => Some(name),
+                1 => Some(description),
+                2 => Some(filter),
+                _ => None,
+            },
+            Modal::BoardColumn {
+                name,
+                wip_limit,
+                color,
+                description,
+                ..
+            } => match index {
+                0 => Some(name),
+                1 => Some(wip_limit),
+                2 => Some(color),
+                3 => Some(description),
+                _ => None,
+            },
+            Modal::DeleteBoard { .. }
+            | Modal::DeleteBoardColumn { .. }
+            | Modal::BoardWipOverride { .. } => None,
+            Modal::BoardCard { text, .. } => (index == 0).then_some(text),
         }
     }
 
@@ -1675,6 +1888,34 @@ impl Modal {
             },
             Modal::PlaceSearch { query, .. } => (index == 0).then_some(query),
             Modal::Help => None,
+            Modal::Board {
+                name,
+                description,
+                filter,
+                ..
+            } => match index {
+                0 => Some(name),
+                1 => Some(description),
+                2 => Some(filter),
+                _ => None,
+            },
+            Modal::BoardColumn {
+                name,
+                wip_limit,
+                color,
+                description,
+                ..
+            } => match index {
+                0 => Some(name),
+                1 => Some(wip_limit),
+                2 => Some(color),
+                3 => Some(description),
+                _ => None,
+            },
+            Modal::DeleteBoard { .. }
+            | Modal::DeleteBoardColumn { .. }
+            | Modal::BoardWipOverride { .. } => None,
+            Modal::BoardCard { text, .. } => (index == 0).then_some(text),
         }
     }
 
@@ -1803,6 +2044,29 @@ impl Modal {
             },
             Modal::Help => "",
             Modal::EmailImport { .. } => "",
+            Modal::Board { .. } => match index {
+                0 => "Name",
+                1 => "Description",
+                2 => "Filter (expression or JSON; blank matches every task)",
+                _ => "",
+            },
+            Modal::BoardColumn { .. } => match index {
+                0 => "Name",
+                1 => "WIP limit (blank for unlimited)",
+                2 => "Colour token or #RRGGBB",
+                3 => "Description or policy",
+                _ => "",
+            },
+            Modal::DeleteBoard { .. }
+            | Modal::DeleteBoardColumn { .. }
+            | Modal::BoardWipOverride { .. } => "",
+            Modal::BoardCard { .. } => {
+                if index == 0 {
+                    "Task text"
+                } else {
+                    ""
+                }
+            }
         }
     }
 
@@ -1843,6 +2107,11 @@ impl Modal {
             Modal::Uninstall { .. } => 560.0,
             Modal::PlaceSearch { .. } => 560.0,
             Modal::NewTag { .. } => 500.0,
+            Modal::Board { .. } => 560.0,
+            Modal::BoardColumn { .. } => 500.0,
+            Modal::DeleteBoardColumn { .. } => 500.0,
+            Modal::BoardWipOverride { .. } => 520.0,
+            Modal::BoardCard { .. } => 520.0,
             _ => 460.0,
         }
     }
@@ -2086,6 +2355,15 @@ impl FlowlistApp {
         let is_tag_location = matches!(modal, Modal::TagLocation { .. });
         let is_place_search = matches!(modal, Modal::PlaceSearch { .. });
         let is_new_tag = matches!(modal, Modal::NewTag { .. });
+        let is_board_modal = matches!(
+            modal,
+            Modal::Board { .. }
+                | Modal::BoardColumn { .. }
+                | Modal::DeleteBoard { .. }
+                | Modal::DeleteBoardColumn { .. }
+                | Modal::BoardWipOverride { .. }
+                | Modal::BoardCard { .. }
+        );
         let mut header = div().flex().items_start().justify_between().child(
             div()
                 .flex()
@@ -3625,6 +3903,9 @@ impl FlowlistApp {
             if is_perspective {
                 body = body.child(self.render_perspective_controls(cx));
             }
+            if is_board_modal {
+                body = body.child(self.render_board_modal_controls(cx));
+            }
             if is_import {
                 body = body.child(self.render_import_controls(cx));
             }
@@ -4154,6 +4435,13 @@ impl FlowlistApp {
     fn render_modal_field(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
         let placeholder = match self.modal.as_ref() {
             Some(Modal::Heading { .. }) if index == 0 => "e.g. Q1 Tasks or Design Specs",
+            Some(Modal::Board { editing: None, .. }) if index == 0 => "e.g. Android App",
+            Some(Modal::Board { .. }) if index == 2 => "e.g. project:Android +urgent",
+            Some(Modal::BoardColumn { editing: None, .. }) if index == 0 => "e.g. Review",
+            Some(Modal::BoardColumn { .. }) if index == 1 => "e.g. 3",
+            Some(Modal::BoardCard { .. }) if index == 0 => {
+                "What needs to be done?  ::Project  #tag  due:Friday"
+            }
             _ => "",
         };
         self.render_modal_field_with(index, placeholder, false, None, cx)
@@ -15312,6 +15600,20 @@ fn help_body(theme: super::theme::Theme) -> impl IntoElement {
                 ),
                 ("⇥", "next field in the open section"),
                 ("1…9", "Plain accent preset while Appearance is open"),
+            ],
+        ),
+        (
+            "Boards",
+            vec![
+                ("N", "new card in the selected column"),
+                ("H / L", "move the selected card between columns"),
+                ("⇧J / ⇧K", "reorder the selected card"),
+                ("Space", "complete or reopen the selected card"),
+                ("B / C", "edit board / add a column"),
+                ("⇧C", "edit the selected card's column"),
+                ("[ / ]", "move that column left / right"),
+                ("⇧⌫", "remove that column"),
+                ("⇧⌘B", "new board"),
             ],
         ),
         (

@@ -15,6 +15,18 @@
 
 ### GUI
 
+- **Kanban board interface.** The Mac app now has a **Boards** section in the
+  sidebar and a proper board surface with horizontally scrolling columns,
+  WIP counts and policy markers, swimlanes, configurable card fields and
+  cards that drag between columns or reorder with insertion hints. Board,
+  column and card editors keep quick entry, Done completion/reopen, WIP
+  Block override confirmation and the shared command/undo rules. A board
+  inspector lists its columns when no card is selected and switches to the
+  normal task inspector for the selected card. Keyboard routes: arrows or
+  J/K select, H/L moves between columns, Shift+J/K reorders, Space completes,
+  N adds a card, B edits the board, C adds a column, Shift+C edits the
+  selected card's column, `[`/`]` reorders it, Shift+Delete removes it, and
+  Shift+Cmd+B creates a board.
 - **Command line status respects the shell's PATH.** Settings → About →
   Command line now checks zsh, bash and fish startup files as well as the
   Finder-launched process PATH, so a `~/.local/bin` entry added with

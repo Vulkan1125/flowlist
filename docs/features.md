@@ -720,8 +720,12 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] CLI `flowlist board` command tree (list/show/add/edit/remove, column
       add/edit/move/remove, move, add-task, remove-task) and matching MCP tools
       with JSON board/card output.
-- [ ] Mac GPUI board UI (sidebar Boards section, drag/drop, keyboard move
-      routes, board editor, swimlanes, inspector integration).
+- [x] Mac GPUI board UI: sidebar **Boards** section with New board and
+      context menu, scrollable column canvas, card drag/reorder with before/
+      after insertion hints, keyboard card moves (H/L, Shift+J/K, N, Space),
+      board/column editors, WIP block override sheet, swimlanes, configurable
+      card fields, Done completion/reopen, undoing/removing cards, and an
+      inspector board summary that switches to the selected task.
 - [ ] Android board UI (paged columns, move-to sheet, drag/reorder, offline
       outbox actions, TalkBack semantics).
 
