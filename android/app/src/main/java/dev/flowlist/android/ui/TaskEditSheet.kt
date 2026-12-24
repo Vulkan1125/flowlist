@@ -472,6 +472,55 @@ fun TaskEditSheet(
                         modifier = Modifier.weight(1f),
                     )
                 }
+                Box {
+                    Surface(
+                        onClick = { moreActions = true },
+                        modifier = Modifier.size(40.dp),
+                        shape = CircleShape,
+                        color = colors.card,
+                        contentColor = colors.ink,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "More actions",
+                                tint = colors.ink,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    DropdownMenu(
+                        expanded = moreActions,
+                        onDismissRequest = { moreActions = false },
+                        containerColor = colors.raised,
+                        shape = RoundedCornerShape(20.dp),
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Convert to project", color = colors.ink) },
+                            onClick = {
+                                moreActions = false
+                                onConvertToProject()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Move to Trash", color = colors.danger) },
+                            onClick = {
+                                moreActions = false
+                                confirmDelete = true
+                            },
+                        )
+                        if (task.repeat != null) {
+                            DropdownMenuItem(
+                                text = { Text("Delete whole series", color = colors.danger) },
+                                onClick = {
+                                    moreActions = false
+                                    confirmSeries = true
+                                },
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.width(6.dp))
                 Surface(
                     onClick = onDismiss,
                     modifier = Modifier.size(40.dp),
@@ -1802,20 +1851,16 @@ fun TaskEditSheet(
             }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
-            dateError?.let { message ->
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.danger,
-                    modifier = Modifier.padding(bottom = 8.dp),
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (inspectorTab == "edit") {
+            if (inspectorTab == "edit") {
+                Spacer(modifier = Modifier.height(24.dp))
+                dateError?.let { message ->
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.danger,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
                 Button(
                     onClick = {
                         val edit = TaskEdit(
@@ -1870,62 +1915,10 @@ fun TaskEditSheet(
                         disabledContentColor = colors.faint,
                     ),
                     modifier = Modifier
-                        .weight(1f)
+                        .fillMaxWidth()
                         .height(50.dp),
                 ) {
                     Text("Save")
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                }
-                Box {
-                    Surface(
-                        onClick = { moreActions = true },
-                        modifier = Modifier.size(50.dp),
-                        shape = CircleShape,
-                        color = colors.field,
-                        contentColor = colors.ink,
-                        border = BorderStroke(1.dp, colors.hairline.copy(alpha = 0.7f)),
-                        tonalElevation = 0.dp,
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.MoreVert,
-                                contentDescription = "More actions",
-                                tint = colors.ink,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                    }
-                    DropdownMenu(
-                        expanded = moreActions,
-                        onDismissRequest = { moreActions = false },
-                        containerColor = colors.raised,
-                        shape = RoundedCornerShape(20.dp),
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Convert to project", color = colors.ink) },
-                            onClick = {
-                                moreActions = false
-                                onConvertToProject()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Move to Trash", color = colors.danger) },
-                            onClick = {
-                                moreActions = false
-                                confirmDelete = true
-                            },
-                        )
-                        if (task.repeat != null) {
-                            DropdownMenuItem(
-                                text = { Text("Delete whole series", color = colors.danger) },
-                                onClick = {
-                                    moreActions = false
-                                    confirmSeries = true
-                                },
-                            )
-                        }
-                    }
                 }
             }
         }
