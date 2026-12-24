@@ -17,7 +17,7 @@ data class AppPreferences(
     /// Show the text labels under the bottom bar icons.
     val bottomBarLabels: Boolean = true,
     val saveAllAttachments: Boolean = false,
-    val forecastView: String = "month",
+    val forecastView: String = "agenda",
     /// Show only due dates in Forecast. Per device, like the Mac.
     val forecastDueOnly: Boolean = false,
     /// Show planned dates in Forecast. Mac treats an absent choice as yes.
@@ -182,7 +182,7 @@ class PreferencesStore(context: Context) {
                 .ifEmpty { listOf("inbox", "today", "forecast", "browse") },
             bottomBarLabels = prefs.getBoolean("bottom_bar_labels", true),
             saveAllAttachments = prefs.getBoolean("save_all_attachments", false),
-            forecastView = prefs.getString("forecast_view", "month") ?: "month",
+            forecastView = prefs.getString("forecast_view", "agenda") ?: "agenda",
             forecastDueOnly = prefs.getBoolean("forecast_due_only", false),
             forecastPlanned = prefs.getBoolean("forecast_planned", true),
             forecastLatestStart = prefs.getBoolean("forecast_latest_start", false),

@@ -81,6 +81,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -247,7 +248,7 @@ fun TaskRow(
                 top = if (compact) 6.dp else 9.dp,
                 bottom = if (compact) 6.dp else 9.dp,
             ),
-        verticalAlignment = Alignment.Top,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         if (selection != null) {
             Box(
@@ -468,6 +469,7 @@ fun SwipeTaskRow(
     dragging: Boolean = false,
     nestTarget: Boolean = false,
     rootTarget: Boolean = false,
+    horizontalPadding: Dp = 12.dp,
 ) {
     val colors = flow
     val selection = LocalTaskSelection.current
@@ -516,7 +518,7 @@ fun SwipeTaskRow(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 3.dp)
+            .padding(horizontal = horizontalPadding, vertical = 3.dp)
             .then(
                 if (!dragging) Modifier.clip(RoundedCornerShape(18.dp)) else Modifier,
             )
@@ -574,6 +576,7 @@ fun TaskTreeItem(
     onToggle: (TaskView) -> Unit,
     onTrash: (TaskView) -> Unit,
     onClick: (TaskView) -> Unit,
+    horizontalPadding: Dp = 12.dp,
 ) {
     val kids = if (task.singleActionProject) emptyList() else children[task.id].orEmpty()
     var opened by rememberSaveable(task.id) { mutableStateOf(false) }
@@ -593,12 +596,13 @@ fun TaskTreeItem(
             childDone = kids.count { it.completed },
             expanded = expanded,
             onToggleExpanded = toggleExpanded,
+            horizontalPadding = horizontalPadding,
         )
     } else {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 3.dp)
+                .padding(horizontal = horizontalPadding, vertical = 3.dp)
                 .clip(RoundedCornerShape(18.dp))
                 .background(colors.card),
         ) {

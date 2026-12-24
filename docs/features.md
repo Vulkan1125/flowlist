@@ -590,15 +590,16 @@ working domain and GUI. This page tracks what is implemented and verified.
       subtitle, focused writing/preview canvas and a formatting dock visible
       above the keyboard; the normal notes toolbar uses two explicit rows so
       all formatting icons are visible without horizontal scrolling.
-- [x] Android Forecast full-month grid: macOS-style continuous bordered grid
-      with hairline separators, Mon–Sun headings, corner day numbers, today
-      accent circle, soft selected-cell tint, full-width event pills with
-      counts, labelled previous/next month buttons, and the New task button
-      hidden while expanded so it never covers dates. Month changes slide/fade
-      and leading/trailing cells show adjacent-month dates in muted text; the
-      week strip is unchanged.
+- [x] Android Forecast Month and Agenda views: **Month** is a native full-month
+      grid with hairline separators, today accent circle, soft selected day,
+      event pills/counts and the selected day's agenda below. **Agenda**
+      (default for new installs) pairs a compact month overview card with
+      task dots and a vertical timeline of date badges, Today/Next week/Overdue
+      labels and task cards. Month changes slide/fade, adjacent-month dates stay
+      visible in muted text, and the New task button is hidden on Forecast so
+      it never covers dates or rows.
 - [x] Android task rows hug single-line content instead of reserving an empty
-      metadata line.
+      metadata line, and content is vertically centred in its card.
 - [x] Android Forecast weekstrip redesign: seven rounded date tiles show the
       weekday, date, task dot and a Today pill on the selected current day.
       Swipe tiles to change weeks; the Show month/Show week pill or drag handle

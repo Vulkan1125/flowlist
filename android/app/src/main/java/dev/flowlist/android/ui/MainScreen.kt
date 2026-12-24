@@ -357,7 +357,6 @@ fun MainScreen(
     var captureProject by remember { mutableStateOf<String?>(null) }
     var captureAttachment by remember { mutableStateOf<String?>(null) }
     var captureAttachmentLabel by remember { mutableStateOf<String?>(null) }
-    var forecastCalendarExpanded by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(initialCapture) {
         if (initialCapture) {
             captureInitial = ""
@@ -982,7 +981,7 @@ fun MainScreen(
             }
         },
         floatingActionButton = {
-            if (tab != Tab.Settings && !(tab == Tab.Forecast && forecastCalendarExpanded)) {
+            if (tab != Tab.Settings && tab != Tab.Forecast) {
                 val compact = fabCompact.value
                 ExtendedFloatingActionButton(
                     text = {
@@ -1536,7 +1535,6 @@ fun MainScreen(
                     },
                     calendarEvents = preferences.calendarEvents,
                     calendarHidden = preferences.calendarHidden,
-                    onCalendarExpandedChange = { forecastCalendarExpanded = it },
                 )
                 Tab.Browse -> BrowseList(
                     snapshot = snapshot,

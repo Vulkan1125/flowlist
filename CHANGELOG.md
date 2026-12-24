@@ -124,17 +124,17 @@ A Flowlist release with Taskwarrior-matched urgency and a short actionable `next
   formatting dock that stays visible above the keyboard. The normal notes
   toolbar uses two explicit rows instead of a clipped horizontal scroller, so
   every formatting control is visible.
-- **Forecast month grid.** The expanded full-month calendar now uses a
-  macOS-style continuous grid: one rounded bordered surface with hairline
-  separators, three-letter weekday headings, day numbers in the corner, an
-  accent circle for today, a soft tint for the selected day, full-width event
-  pills with a count, and labelled previous/next month buttons beside the month
-  title. The New task button steps aside while the month grid is open so it
-  never covers dates. Switching months slides and fades the grid, and every
-  month shows adjacent-month dates in muted leading/trailing cells (for example
-  30 before the 1st, and 1, 2, 3 after the 31st).
+- **Forecast Month and Agenda views.** **Month** shows a native full-month
+  grid with hairline separators, an accent circle for today, a soft selected
+  day, event pills with counts and the selected day's tasks below. **Agenda**
+  (now the default for new installs) shows a compact month overview card with
+  task dots above a vertical timeline: date badges, Today/Next week/Overdue
+  labels, day headings and task cards. Month changes slide/fade, adjacent
+  dates stay visible in muted text, and the New task button no longer covers
+  the Forecast screen.
 - **Single-line task rows.** Rows now hug their content instead of reserving a
-  blank metadata line, so a one-line task no longer looks like two lines tall.
+  blank metadata line, so a one-line task no longer looks like two lines tall,
+  and task content is vertically centred inside its card.
 - **Forecast date-tile weekstrip.** The Forecast calendar now uses seven rounded
   date tiles showing the weekday, date and a task dot, with a filled accent
   tile and **Today** pill for the selected current day. The arrows beside the

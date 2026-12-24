@@ -417,8 +417,9 @@ Until then, Flowlist compensates with:
 - Android Forecast date tiles keep visible weekday/date text, label the selected
   current day **Today**, and expose custom TalkBack actions for Previous week,
   Next week, Previous month and Next month on the week strip and month grid;
-  the expanded month grid also has labelled previous/next month buttons beside
-  its title; opening it hides the New task button so no date is covered.
+  both the Month header and compact Agenda month card have labelled
+  previous/next month buttons, and Forecast hides the New task button so no
+  date or agenda card is covered.
   The **Show month** / **Show week** pill is a labelled text button; the
   contextual **Today** shortcut appears beside the drag handle whenever another
   day is selected.
