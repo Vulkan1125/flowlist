@@ -29,6 +29,7 @@ use super::drag::{
     review_resize_ghost,
 };
 use super::icons::{self, Icon};
+use super::motion::SpringOffset;
 use super::platform_keys;
 use super::widgets::TipExt;
 use super::{
@@ -465,12 +466,13 @@ impl FlowlistApp {
         // Rebuilt as rows paint, so the test state lists only what is on
         // screen, including the subtasks an expanded parent reveals.
         self.content_rows.borrow_mut().clear();
-        self.content_row_boxes.borrow_mut().clear();
-        self.heading_boxes.borrow_mut().clear();
         self.task_sections.borrow_mut().clear();
         self.empty_note.borrow_mut().take();
 
         if let Some(board_id) = self.view.board_id() {
+            self.content_motion.borrow_mut().retain(|_| false);
+            self.content_row_boxes.borrow_mut().retain(|_, _| false);
+            self.heading_boxes.borrow_mut().retain(|_, _| false);
             return div()
                 .flex()
                 .flex_col()
@@ -656,6 +658,37 @@ impl FlowlistApp {
                 .render_groups(&groups, &requirements, cx)
                 .into_any_element(),
         };
+        let task_ids: BTreeSet<String> = self
+            .content_rows
+            .borrow()
+            .iter()
+            .map(|(id, _, _, _)| id.clone())
+            .collect();
+        let heading_ids: BTreeSet<String> = if let View::Project(project) = &self.view
+            && let Some(project) = self.store.db().projects.get(project)
+        {
+            project
+                .headings
+                .iter()
+                .map(|heading| heading.id.to_string())
+                .collect()
+        } else {
+            BTreeSet::new()
+        };
+        self.content_row_boxes
+            .borrow_mut()
+            .retain(|key, _| task_ids.contains(key));
+        self.heading_boxes
+            .borrow_mut()
+            .retain(|key, _| heading_ids.contains(key));
+        let mut keep: BTreeSet<String> = task_ids
+            .into_iter()
+            .map(|id| format!("task:{id}"))
+            .collect();
+        keep.extend(heading_ids.iter().map(|id| format!("heading:{id}")));
+        self.content_motion
+            .borrow_mut()
+            .retain(|key| keep.contains(key));
         list = list.child(body);
 
         let mut stack = div()
@@ -3340,8 +3373,7 @@ impl FlowlistApp {
         let reorder_key_move = reorder_key.clone();
         let reorder_before = heading.id.clone();
         let reorder_project = project.clone();
-        let heading_key = heading.id.to_string();
-        let slide = self.reorder_offset(&heading_key);
+        let heading_key = format!("heading:{}", heading.id);
         let anchor = Rc::new(Cell::new(None::<gpui::Bounds<gpui::Pixels>>));
         let anchor_sink = anchor.clone();
         let row = div()
@@ -3381,7 +3413,6 @@ impl FlowlistApp {
                     cx.notify();
                     return;
                 }
-                this.begin_reorder_animation(cx);
                 this.task_section_hover = None;
                 this.execute(Command::SetTaskHeading {
                     id: payload.id.clone(),
@@ -3407,12 +3438,6 @@ impl FlowlistApp {
                     cx.notify();
                     return;
                 }
-                this.begin_heading_reorder_animation(
-                    &reorder_project,
-                    &payload.id,
-                    Some(&reorder_before),
-                    cx,
-                );
                 this.execute(Command::MoveHeading {
                     project: reorder_project.clone(),
                     heading: payload.id.clone(),
@@ -3532,22 +3557,11 @@ impl FlowlistApp {
             } else {
                 theme.separator()
             }));
-        let row = match slide {
-            Some((offset, seq)) => row
-                .with_animation(
-                    gpui::ElementId::Name(format!("flip-heading:{}:{}", heading.id, seq).into()),
-                    Animation::new(std::time::Duration::from_millis(220))
-                        .with_easing(ease_out_quint()),
-                    move |element, delta| element.top(px(offset * (1.0 - delta))),
-                )
-                .into_any_element(),
-            None => row.into_any_element(),
-        };
         // Measure the heading row itself, not its first child. The drag
         // section lookup uses these boxes, so a row's full height matters.
         let boxes = self.heading_boxes.clone();
         let key = heading.id.to_string();
-        div()
+        let measured = div()
             .on_children_prepainted(move |bounds, _, _| {
                 if let Some(bounds) = bounds.first() {
                     boxes.borrow_mut().insert(
@@ -3562,7 +3576,8 @@ impl FlowlistApp {
                 }
             })
             .child(row)
-            .into_any_element()
+            .into_any_element();
+        SpringOffset::new(heading_key, self.content_motion.clone(), measured).into_any_element()
     }
 
     /// A thin gap before a heading (or after the last one) that accepts a
@@ -3634,12 +3649,6 @@ impl FlowlistApp {
                     cx.notify();
                     return;
                 }
-                this.begin_heading_reorder_animation(
-                    &drop_project,
-                    &payload.id,
-                    move_before.as_ref(),
-                    cx,
-                );
                 this.execute(Command::MoveHeading {
                     project: drop_project.clone(),
                     heading: payload.id.clone(),
@@ -5453,7 +5462,6 @@ impl FlowlistApp {
         // Hover reveals the quiet row actions without leaving a ghost icon
         // in every line of the list.
         let row_group = format!("task-row:{id}");
-        let slide = self.reorder_offset(id.as_str());
         let title_color = if completed {
             theme.text_faint
         } else if availability.is_available() {
@@ -6369,17 +6377,6 @@ impl FlowlistApp {
                 }
             }))
             .child(content);
-        let base = match slide {
-            Some((offset, seq)) => base
-                .with_animation(
-                    gpui::ElementId::Name(format!("flip-task:{}:{}", id, seq).into()),
-                    Animation::new(std::time::Duration::from_millis(220))
-                        .with_easing(ease_out_quint()),
-                    move |element, delta| element.top(px(offset * (1.0 - delta))),
-                )
-                .into_any_element(),
-            None => base.into_any_element(),
-        };
         self.task_sections
             .borrow_mut()
             .insert(id.to_string(), section.clone().flatten());
@@ -6391,7 +6388,7 @@ impl FlowlistApp {
         ));
         let boxes = self.content_row_boxes.clone();
         let key = id.to_string();
-        div()
+        let measured = div()
             .on_children_prepainted(move |bounds, _, _| {
                 if let Some(bounds) = bounds.first() {
                     boxes.borrow_mut().insert(
@@ -6406,6 +6403,8 @@ impl FlowlistApp {
                 }
             })
             .child(base)
+            .into_any_element();
+        SpringOffset::new(format!("task:{id}"), self.content_motion.clone(), measured)
             .into_any_element()
     }
 

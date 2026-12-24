@@ -298,8 +298,10 @@ Dragging a card lifts a full card preview under the pointer, dims the source
 slot with a dashed outline, highlights the destination column and paints a
 top or bottom accent line over the card it will land before/after. Cards glide
 between columns and reorder with a damped spring; the dropped card lands from
-the pointer position. The system Reduce Motion setting puts cards straight in
-place without skipping reorder logic. Dropping on a Block WIP column opens the
+the pointer position. Task rows and project headings use the same spring when
+reordered, indented/outdented or moved between headings, including rows they
+pass on the way. Scrolling never starts a spring. The system Reduce Motion
+setting puts cards and rows straight in place without skipping reorder logic. Dropping on a Block WIP column opens the
 same explicit override sheet as the keyboard move; the override is never
 automatic. Card fields (project, tags, dates, priority, flag, estimate,
 checklist, attachments, description, created, changed, urgency) are text or

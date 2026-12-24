@@ -50,11 +50,17 @@
   card-field checklist, column colour swatches with a custom hex field, and
   switches for Done and WIP override. Columns and cards now use their colours
   visibly (header stripe/tint, card stripe/tint and tinted metadata pills),
-  with a card-colour palette in the selected-card inspector. Card moves,
-  reorders and drop landings glide with a Quiet-style damped spring; dragging
-  lifts a full card preview while the original slot dims, the insertion line
-  fades in, and the dropped card flies from the pointer into its new place.
-  Motion respects system Reduce Motion.
+  with a card-colour palette in the selected-card inspector. Priority stripes
+  are slim inset rounded bars with breathing room rather than edge-to-edge
+  borders. Card moves, reorders and drop landings glide with a Quiet-style
+  damped spring; dragging lifts a full card preview while the original slot
+  dims, the insertion line fades in, and the dropped card flies from the
+  pointer into its new place. Motion respects system Reduce Motion.
+- **List motion.** Reordering tasks, reordering project headings, indenting
+  or outdenting and moving tasks between headings now use the same damped
+  spring: moved rows, headings and the rows they pass glide from their old
+  places instead of jumping. Keyboard and drag moves share the motion, and
+  scrolling never starts a layout spring.
 - **Command line status respects the shell's PATH.** Settings → About →
   Command line now checks zsh, bash and fish startup files as well as the
   Finder-launched process PATH, so a `~/.local/bin` entry added with

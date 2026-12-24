@@ -49,11 +49,12 @@ tasks inside locked containers move into the encrypted vault payload when the
 library is locked. On the Mac, `gui/board.rs` renders the board surface over
 the same query/command layer: sidebar rows, horizontal column canvas, drag
 targets, keyboard moves, swimlanes and the board/column/card sheets.
-`gui/motion.rs` wraps moving cards in a `SpringOffset` element that preserves
-their old painted position on layout changes and integrates a damped spring
-with `request_animation_frame`, so moves glide rather than jump; symmetric
-`filter::format_filter` renders saved filter trees back into readable
-expressions for the board editor. The
+`gui/motion.rs` wraps moving cards, task rows and project headings in a
+`SpringOffset` element that preserves their old painted position on local
+layout changes (subtracting ancestor scroll offsets) and integrates a damped
+spring with `request_animation_frame`, so moves glide rather than jump;
+symmetric `filter::format_filter` renders saved filter trees back into
+readable expressions for the board editor. The
 sidebar and inspector panels are GPUI views over `Db`; every mutation still
 goes through `Store::execute`. `gui/menu.rs` installs the macOS menu bar and
 connects each menu item and key equivalent to the same view actions.

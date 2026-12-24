@@ -89,14 +89,14 @@ struct CardMotion {
     moving: bool,
 }
 
-/// Per-board-card spring offsets, shared between the app and card elements.
+/// Per-element spring offsets, shared between the app and painted rows/cards.
 #[derive(Default)]
-pub struct BoardMotionState {
+pub struct MotionState {
     cards: HashMap<String, CardMotion>,
     landing: Option<(String, [f32; 2])>,
 }
 
-impl BoardMotionState {
+impl MotionState {
     pub fn retain(&mut self, keep: impl Fn(&str) -> bool) {
         self.cards.retain(|key, _| keep(key));
         if let Some((key, _)) = &self.landing
@@ -124,19 +124,19 @@ impl BoardMotionState {
     }
 }
 
-pub type SharedBoardMotion = Rc<RefCell<BoardMotionState>>;
+pub type SharedMotion = Rc<RefCell<MotionState>>;
 
 /// A wrapper that gives its child a spring offset whenever its layout moves.
 /// The child still reserves its final layout space; only its drawn position
 /// (and hitboxes) glide from the previous place to the new one.
 pub struct SpringOffset {
     key: String,
-    state: SharedBoardMotion,
+    state: SharedMotion,
     child: AnyElement,
 }
 
 impl SpringOffset {
-    pub fn new(key: impl Into<String>, state: SharedBoardMotion, child: AnyElement) -> Self {
+    pub fn new(key: impl Into<String>, state: SharedMotion, child: AnyElement) -> Self {
         Self {
             key: key.into(),
             state,
@@ -176,7 +176,16 @@ impl Element for SpringOffset {
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
-        let final_pos = [f32::from(bounds.origin.x), f32::from(bounds.origin.y)];
+        // Scroll offsets are part of `bounds.origin`. Subtract the current
+        // ancestor offset so scrolling does not look like a layout move; only
+        // an actual change of place starts a spring. Landing seeds arrive in
+        // window coordinates and are converted against the final bounds below.
+        let origin_offset = window.element_offset();
+        let final_pos = [
+            f32::from(bounds.origin.x - origin_offset.x),
+            f32::from(bounds.origin.y - origin_offset.y),
+        ];
+        let absolute_origin = [f32::from(bounds.origin.x), f32::from(bounds.origin.y)];
         let now = Instant::now();
         let reduce = reduce_motion();
         let offset = {
@@ -207,7 +216,7 @@ impl Element for SpringOffset {
                     changed = true;
                 }
                 if let Some(at) = landing {
-                    motion.spring.p = [at[0] - final_pos[0], at[1] - final_pos[1]];
+                    motion.spring.p = [at[0] - absolute_origin[0], at[1] - absolute_origin[1]];
                     motion.spring.v = [0.0, 0.0];
                     motion.last_layout = final_pos;
                     changed = true;

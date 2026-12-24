@@ -860,12 +860,6 @@ struct QuickOpenEntry {
 
 /// A short FLIP pass after a drag reorder: the painted rows keep their old
 /// positions for one beat, then ease into the new layout.
-struct ReorderAnimation {
-    started: Instant,
-    offsets: BTreeMap<String, f32>,
-    seq: u64,
-}
-
 /// A credential-store operation that temporarily owns the Nearby key
 /// controls. Keychain work always runs off the UI thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1041,9 +1035,6 @@ pub struct FlowlistApp {
     /// Which section each painted task row belongs to, for the drag section
     /// highlight and the floating target chip.
     task_sections: Rc<RefCell<BTreeMap<String, Option<HeadingId>>>>,
-    /// The reorder pass currently easing rows into their new places.
-    reorder_animation: Option<ReorderAnimation>,
-    reorder_seq: u64,
     /// Forecast project row boxes, keyed by project id.
     content_project_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
     /// Site favicons keyed by host, fetched once per session.
@@ -1200,7 +1191,9 @@ pub struct FlowlistApp {
     /// The Kanban card currently carried by the pointer, if any.
     board_drag: Option<board::BoardDragState>,
     /// Spring offsets for Kanban cards moving between or within columns.
-    board_motion: motion::SharedBoardMotion,
+    board_motion: motion::SharedMotion,
+    /// Spring offsets for task rows and headings in the list views.
+    content_motion: motion::SharedMotion,
     /// Kanban column and card boxes on the last frame, keyed for GUI probes
     /// and collision-free drag targeting.
     board_column_boxes: Rc<RefCell<BTreeMap<String, [f32; 4]>>>,
@@ -1877,8 +1870,6 @@ impl FlowlistApp {
             content_row_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             heading_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             task_sections: Rc::new(RefCell::new(BTreeMap::new())),
-            reorder_animation: None,
-            reorder_seq: 0,
             content_project_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             favicons: Rc::new(RefCell::new(BTreeMap::new())),
             favicon_requests: Rc::new(RefCell::new(BTreeSet::new())),
@@ -1956,7 +1947,8 @@ impl FlowlistApp {
             sidebar_menu_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             board_drop_target: None,
             board_drag: None,
-            board_motion: Rc::new(RefCell::new(motion::BoardMotionState::default())),
+            board_motion: Rc::new(RefCell::new(motion::MotionState::default())),
+            content_motion: Rc::new(RefCell::new(motion::MotionState::default())),
             board_column_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             board_card_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             view_closed_on_up: false,
@@ -4226,6 +4218,10 @@ impl FlowlistApp {
         let key = view.key();
         let saved_options = self.view_options.contains_key(&key);
         self.view = view;
+        // A view change is not a reorder: clear spring offsets before the new
+        // rows paint so shared task ids do not glide from another view.
+        self.content_motion.borrow_mut().retain(|_| false);
+        self.board_motion.borrow_mut().retain(|_| false);
         self.report_donut_selected = None;
         self.report_bucket_selected = None;
         self.restore_view_options();
@@ -7311,176 +7307,6 @@ impl FlowlistApp {
         }
     }
 
-    /// The signed offset a row starts its reorder slide from, while the FLIP
-    /// window is open.
-    fn reorder_offset(&self, key: &str) -> Option<(f32, u64)> {
-        let animation = self.reorder_animation.as_ref()?;
-        if animation.started.elapsed() > Duration::from_millis(280) {
-            return None;
-        }
-        animation
-            .offsets
-            .get(key)
-            .copied()
-            .filter(|offset| offset.abs() > 0.5)
-            .map(|offset| (offset, animation.seq))
-    }
-
-    /// A heading reorder can predict its row offsets from the painted boxes
-    /// and the old section height, so the moved section and the rows between
-    /// start in their old places on the very first frame instead of jumping
-    /// and then sliding.
-    fn begin_heading_reorder_animation(
-        &mut self,
-        project: &ProjectId,
-        heading: &HeadingId,
-        before: Option<&HeadingId>,
-        cx: &mut Context<Self>,
-    ) {
-        const HEADING_GAP: f32 = 9.0;
-        let db = self.store.db();
-        let Some(project_data) = db.projects.get(project) else {
-            return;
-        };
-        let order = project_data.headings.clone();
-        let Some(index) = order.iter().position(|item| &item.id == heading) else {
-            return;
-        };
-        if before.is_none() && order.last().map(|item| &item.id) == Some(heading) {
-            return;
-        }
-        let headings = self.heading_boxes.borrow().clone();
-        let tasks = self.content_row_boxes.borrow().clone();
-        let Some(moved) = headings.get(&heading.to_string()).copied() else {
-            return;
-        };
-        let moved_y = moved[1];
-        let mut section_bottom = moved_y + moved[3];
-        let mut moved_task_keys = BTreeSet::new();
-        for task in db.tasks.values() {
-            if task.project.as_ref() == Some(project) && task.heading.as_ref() == Some(heading) {
-                if let Some(boxes) = tasks.get(&task.id.to_string()) {
-                    section_bottom = section_bottom.max(boxes[1] + boxes[3]);
-                    moved_task_keys.insert(task.id.to_string());
-                }
-            }
-        }
-        let next_y = order[index + 1..]
-            .iter()
-            .find_map(|item| headings.get(&item.id.to_string()).map(|boxes| boxes[1]));
-        let section_h = next_y
-            .map(|y| (y - moved_y - HEADING_GAP).max(moved[3]))
-            .unwrap_or((section_bottom - moved_y).max(moved[3]));
-        let last_bottom = headings
-            .values()
-            .chain(tasks.values())
-            .map(|boxes| boxes[1] + boxes[3])
-            .fold(0.0, f32::max);
-        let (target_y, to_end) = match before {
-            Some(before) => {
-                let Some(target) = headings.get(&before.to_string()) else {
-                    return;
-                };
-                (target[1], false)
-            }
-            None => ((last_bottom - section_h).max(moved_y), true),
-        };
-        if (target_y - moved_y).abs() < 1.0 && !to_end {
-            return;
-        }
-        let down = target_y > moved_y;
-        let moved_offset = if down {
-            moved_y - target_y + if to_end { 0.0 } else { section_h }
-        } else {
-            moved_y - target_y
-        };
-        let mut moved_keys = moved_task_keys.clone();
-        moved_keys.insert(heading.to_string());
-        let mut offsets = BTreeMap::new();
-        offsets.insert(heading.to_string(), moved_offset);
-        for key in &moved_task_keys {
-            offsets.insert(key.clone(), moved_offset);
-        }
-        if down {
-            let start = moved_y + section_h;
-            let end = if to_end { last_bottom } else { target_y };
-            for (key, boxes) in headings.iter().chain(tasks.iter()) {
-                if moved_keys.contains(key) {
-                    continue;
-                }
-                if boxes[1] >= start - 0.5 && boxes[1] < end - 0.5 {
-                    offsets.entry(key.clone()).or_insert(section_h);
-                }
-            }
-        } else {
-            for (key, boxes) in headings.iter().chain(tasks.iter()) {
-                if moved_keys.contains(key) {
-                    continue;
-                }
-                if boxes[1] >= target_y - 0.5 && boxes[1] < moved_y - 0.5 {
-                    offsets.entry(key.clone()).or_insert(-section_h);
-                }
-            }
-        }
-        let seq = self.reorder_seq.wrapping_add(1);
-        self.reorder_seq = seq;
-        self.reorder_animation = Some(ReorderAnimation {
-            started: Instant::now(),
-            offsets,
-            seq,
-        });
-        cx.notify();
-    }
-
-    /// Capture the painted rows, then compare them with the layout after the
-    /// move lands and start a short FLIP slide. Called just before a drag drop
-    /// executes its command.
-    fn begin_reorder_animation(&mut self, cx: &mut Context<Self>) {
-        let old_tasks = self.content_row_boxes.borrow().clone();
-        let old_headings = self.heading_boxes.borrow().clone();
-        let seq = self.reorder_seq.wrapping_add(1);
-        self.reorder_seq = seq;
-        let tasks = self.content_row_boxes.clone();
-        let headings = self.heading_boxes.clone();
-        cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(16))
-                .await;
-            this.update(cx, |this, cx| {
-                let new_tasks = tasks.borrow().clone();
-                let new_headings = headings.borrow().clone();
-                let mut offsets = BTreeMap::new();
-                for (key, old) in &old_tasks {
-                    if let Some(new) = new_tasks.get(key) {
-                        let offset = old[1] - new[1];
-                        if offset.abs() > 0.5 {
-                            offsets.insert(key.clone(), offset);
-                        }
-                    }
-                }
-                for (key, old) in &old_headings {
-                    if let Some(new) = new_headings.get(key) {
-                        let offset = old[1] - new[1];
-                        if offset.abs() > 0.5 {
-                            offsets.insert(key.clone(), offset);
-                        }
-                    }
-                }
-                if offsets.is_empty() {
-                    return;
-                }
-                this.reorder_animation = Some(ReorderAnimation {
-                    started: Instant::now(),
-                    offsets,
-                    seq,
-                });
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
-
     /// A drop fires during mouse-up while the window is mid-frame, so a plain
     /// `notify` records the change without scheduling the redraw that shows it.
     /// Notify again from a background tick, once the frame has finished. This
@@ -7678,7 +7504,6 @@ impl FlowlistApp {
             cx.notify();
             return;
         }
-        self.begin_reorder_animation(cx);
         self.task_section_hover = None;
         let conflicts =
             flowlist_core::command::date_conflicts_for_move(self.store.db(), &ids, &placement);
@@ -7821,7 +7646,6 @@ impl FlowlistApp {
             cx.notify();
             return;
         }
-        self.begin_reorder_animation(cx);
         self.task_section_hover = None;
         let conflicts =
             flowlist_core::command::date_conflicts_for_move(self.store.db(), &ids, &placement);
@@ -13917,6 +13741,9 @@ impl FlowlistApp {
         state["board_column_boxes"] = serde_json::json!(self.board_column_boxes.borrow().clone());
         state["board_motion_active"] = serde_json::json!(self.board_motion.borrow().is_animating());
         state["board_motion_offsets"] = serde_json::json!(self.board_motion.borrow().offsets());
+        state["content_motion_active"] =
+            serde_json::json!(self.content_motion.borrow().is_animating());
+        state["content_motion_offsets"] = serde_json::json!(self.content_motion.borrow().offsets());
         state["board_drag"] = serde_json::json!(self.board_drag.as_ref().map(|drag| {
             serde_json::json!({
                 "board": drag.board.to_string(),
@@ -14355,6 +14182,17 @@ impl FlowlistApp {
         state["content_group_titles"] =
             serde_json::json!(self.content_group_titles.borrow().clone());
         state["content_row_boxes"] = serde_json::json!(self.content_row_boxes.borrow().clone());
+        state["heading_boxes"] = serde_json::json!(self.heading_boxes.borrow().clone());
+        state["task_sections"] = serde_json::json!(
+            self.task_sections
+                .borrow()
+                .iter()
+                .map(|(id, heading)| (
+                    id.clone(),
+                    heading.as_ref().map(|heading| heading.to_string())
+                ))
+                .collect::<BTreeMap<_, _>>()
+        );
         state["content_projects"] = serde_json::json!(self.content_project_boxes.borrow().clone());
         state["batch_boxes"] = serde_json::json!(self.batch_boxes.borrow().clone());
         state["notification_boxes"] = serde_json::json!(self.notification_boxes.borrow().clone());

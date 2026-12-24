@@ -101,16 +101,17 @@ impl Render for BoardCardGhost {
             card = card.child(
                 div()
                     .absolute()
-                    .left_0()
-                    .top_0()
-                    .bottom_0()
-                    .w(px(4.))
+                    .left(px(6.))
+                    .top(px(9.))
+                    .bottom(px(9.))
+                    .w(px(3.))
+                    .rounded_full()
                     .bg(accent),
             );
         }
         let mut content = div().relative().flex().flex_col().gap_1p5().w_full();
         if payload.accent.is_some() {
-            content = content.pl(px(5.));
+            content = content.pl(px(4.));
         }
         content = content.child(
             div()

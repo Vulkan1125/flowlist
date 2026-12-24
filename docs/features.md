@@ -750,8 +750,12 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] Smooth spring card motion: keyboard/drop moves glide from the previous
       place with a damped spring; drag lifts a full card preview while the
       source slot dims and highlights the insertion line; the dropped card
-      lands from the pointer position. Motion respects the system Reduce
-      Motion setting.
+      lands from the pointer position. Priority stripes are slim inset
+      rounded bars. Motion respects the system Reduce Motion setting.
+- [x] Spring list motion: reordering tasks with `⇧J`/`⇧K` or drag, reordering
+      project headings, indenting/outdenting and moving tasks between headings
+      glide rows, headings and displaced neighbours from their old places.
+      Scrolling is excluded from layout motion, and Reduce Motion snaps.
 - [ ] Android board UI (paged columns, move-to sheet, drag/reorder, offline
       outbox actions, TalkBack semantics).
 

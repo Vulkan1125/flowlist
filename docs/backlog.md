@@ -24,6 +24,9 @@ landed and verified.
       spring move/landing motion, keyboard routes and tooltips, swimlanes,
       card fields, WIP block override, Done completion/reopen, inspector
       integration and session persistence (`scripts/gui/board-probe.sh`).
+- [x] List spring motion: task reorder (keyboard/drag), heading reorder and
+      moving tasks between headings animate with the shared damped spring;
+      scrolling is stable (`scripts/gui/content-motion-probe.sh`).
 - [ ] Android board UI: paged columns, move-to sheet, drag/reorder, quick add,
       offline outbox sync, TalkBack actions, board editor.
 - [ ] Flow metrics: cycle-time/WIP-aging/cumulative-flow reports from

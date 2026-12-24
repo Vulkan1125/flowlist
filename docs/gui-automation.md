@@ -72,6 +72,13 @@ reorder, and creates a new board with `⇧⌘B`. Test state exposes
 `board_motion_active`/`board_motion_offsets` so spring moves can be observed;
 the probe waits for settled boxes before clicking.
 
+`scripts/gui/content-motion-probe.sh` seeds a project with two headings and
+checks that `⇧J` task reorder, dragging a heading past another and dragging a
+task into the other heading all run the spring, change the expected order, and
+settle with `content_motion_active` false. Test state exposes
+`content_motion_active`/`content_motion_offsets`, `heading_boxes` and
+`task_sections` for this probe.
+
 `scripts/gui/notes-probe.sh` opens the centered Notes editor, switches to Read
 mode, checks the live preview starts off and toggles it, changes the font size, pastes a URL to check that it attaches instead of
 landing in the note, repeats the paste to check duplicates are skipped, then
