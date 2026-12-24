@@ -254,6 +254,19 @@ working domain and GUI. This page tracks what is implemented and verified.
       that section is open); the header reserves room for them when they are
       visible. It shows the app name, a search field and an **Add task** button
       with a plus icon, which focuses capture from any view.
+- [x] Native macOS menu bar: **Flowlist**, **File**, **Edit**, **View**,
+      **Perspectives**, **Organize**, **Window** and **Help** menus with
+      working actions and key equivalents. File covers new task/project/folder/
+      tag/board, Quick Open, import, Show Library in Finder and Close Window;
+      Edit covers undo/redo, cut/copy/paste/delete, select/deselect all,
+      TaskPaper copy, duplicate, title/note editing, flag, status and find;
+      View covers history, sidebar/inspector visibility, appearance/theme
+      switching, toolbar labels, subtask expansion and full screen;
+      Perspectives lists every built-in view with its shortcut; Organize
+      covers subtasks, sibling creation, indent/outdent and vertical moves;
+      Window covers minimize, zoom, Quick Capture, main window and bring all
+      to front; Help opens the shortcut sheet and project links. The sidebar
+      show/hide state is saved with the session.
 - [x] Back and forward arrows sit beside the app name in the title bar and
       walk the views the window came through (`⌘[` / `⌘]`). Going from the
       Archive to a project and pressing back returns to the Archive; a new

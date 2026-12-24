@@ -24,6 +24,30 @@ reach them without the mouse.
 | Moon / sun | Switch to dark/light mode (⌘T) | `⌘T`, or `t` in vim mode |
 | Info (i) | Toggle inspector (i) | `i` or `⌘I` |
 
+### macOS menu bar
+
+The app installs a native macOS menu bar with the application menu plus
+**File**, **Edit**, **View**, **Perspectives**, **Organize**, **Window** and
+**Help**. Every item calls the same action as its keyboard shortcut, and every
+standard command has a keyboard route:
+
+| Menu | Key items and shortcuts |
+| --- | --- |
+| Flowlist | About Flowlist, Check for Updates…, Settings… (`⌘,`), Services, Hide Flowlist (`⌘H`), Hide Others (`⌥⌘H`), Show All, Quit Flowlist (`⌘Q`) |
+| File | New Task (`⌘N`), New Project (`⇧⌘N`), New Folder (`⌥⌘N`), New Tag (`⌃⌘N`), New Board (`⇧⌘B`), Quick Open… (`⌘O`), Import Library… (`⇧⌘O`), Show Library in Finder, Close Window (`⌘W`) |
+| Edit | Undo (`⌘Z`), Redo (`⇧⌘Z`), Cut/Copy/Paste (`⌘X`/`⌘C`/`⌘V`), Delete (`⌘⌫`), Select All (`⌘A`), Deselect All (`⇧⌘A`), Copy as TaskPaper (`⇧⌘E`), Duplicate, Edit Title, Edit Note, Set/Clear Flag (`⌘D`), Status submenu, Find… (`⌘F`), Toggle Search Scope (`⇧⌘F`) |
+| View | Go Back/Forward (`⌘[`/`⌘]`), Show/Hide Sidebar (`⌥⌘S`), Show/Hide Inspector (`⌥⌘I`), Appearance submenu (`⌘T`, `⇧⌘T`, `⌥⌘T`, Show Toolbar Labels), Expand/Collapse Subtasks |
+| Perspectives | Quick Open…, New Saved Perspective… (`⇧⌘P`), every built-in perspective with its existing shortcut (`⌘1` Inbox, `⌘2` Projects, `⌘3` Forecast, `⌘4` Flagged, `⌘5` Review, `⌘6` Tags, `⌘7` Completed, `⌘8` Nearby, `⌘9` Trash, `⌘0` Changed), plus Today, Attachments, Archive and Full-screen |
+| Organize | New Subtask, New Sibling Above/Below, Indent, Outdent, Move Up/Down |
+| Window | Minimize (`⌘M`), Zoom, Quick Capture (`⌃⌥Space`), Main Window, Bring All to Front; the system window list and window-management items appear below them |
+| Help | Keyboard & Mouse Help (`⌘?`), GitHub Repository, Wiki & Documentation, Release Notes, Report an Issue, Sponsor Flowlist |
+
+Menu actions respect modal sheets and text fields: copy/cut/paste/select-all
+work on the active field or Quick Open query, undo/redo reaches the open Notes
+editor, and model-changing commands stay out of the way while a sheet is open.
+Clipboard and font shortcuts that are not in the menu remain on their existing
+routes.
+
 ### Quick capture panel
 
 `⌘O` opens Quick Open, a keyboard-first navigation palette for perspectives,

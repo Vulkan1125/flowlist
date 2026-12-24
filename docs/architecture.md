@@ -49,7 +49,8 @@ library is locked. On the Mac, `gui/board.rs` renders the board surface over
 the same query/command layer: sidebar rows, horizontal column canvas, drag
 targets, keyboard moves, swimlanes and the board/column/card sheets. The
 sidebar and inspector panels are GPUI views over `Db`; every mutation still
-goes through `Store::execute`.
+goes through `Store::execute`. `gui/menu.rs` installs the macOS menu bar and
+connects each menu item and key equivalent to the same view actions.
 
 The database (`db.rs`) stores maps plus explicit ordering arrays
 (`Project::task_order`, `Task::child_order`, `Folder::child_order`, `Db::root`).

@@ -19,6 +19,7 @@ scripts/gui/layout-probe.sh
 scripts/gui/group-fold-probe.sh
 scripts/gui/notes-probe.sh
 scripts/gui/board-probe.sh
+scripts/gui/menu-probe.sh
 ```
 
 The script skips on non-macOS hosts and when `swiftc` is missing. It needs
@@ -51,6 +52,13 @@ files a plain thought into the Inbox, files a dated thought into Forecast,
 checks that the dated task left the Inbox, closes with `Enter`, returns focus
 to Finder, confirms the panel keeps layer 3 while Finder is in front, and
 checks that `Esc` closes it without moving the main view.
+
+`scripts/gui/menu-probe.sh` reads the native menu bar through Accessibility and
+checks the application, File, Edit, View, Perspectives, Organize, Window and
+Help menus, their key equivalents, and that clicks on New Board, Show/Hide
+Sidebar, Set/Clear Flag, Copy as TaskPaper, Toggle Light/Dark Appearance,
+Keyboard & Mouse Help, New Task, Select All/Deselect All, Show/Hide Inspector
+and Perspectives update the app through the same actions as the keyboard.
 
 `scripts/gui/board-probe.sh` covers the Mac Kanban surface: it opens a filtered
 board from the sidebar, moves cards with the keyboard, exercises Block WIP with

@@ -1583,7 +1583,7 @@ impl FlowlistApp {
         }
     }
 
-    fn selected_board_column(&self, board_id: &BoardId) -> Option<ColumnId> {
+    pub(super) fn selected_board_column(&self, board_id: &BoardId) -> Option<ColumnId> {
         let id = self.selected_one()?;
         let db = self.store.db();
         let board = db.boards.get(board_id)?;
@@ -1594,7 +1594,7 @@ impl FlowlistApp {
             .map(|column| column.column.id)
     }
 
-    fn board_first_column(&self, board_id: &BoardId) -> Option<ColumnId> {
+    pub(super) fn board_first_column(&self, board_id: &BoardId) -> Option<ColumnId> {
         self.store
             .db()
             .boards

@@ -15,6 +15,19 @@
 
 ### GUI
 
+- **Native macOS menu bar.** Added the application menu and **File**, **Edit**,
+  **View**, **Perspectives**, **Organize**, **Window** and **Help** menus with
+  working actions and key equivalents. File covers new task/project/folder/tag/
+  board, Quick Open, import, Show Library in Finder and Close Window; Edit
+  covers undo/redo, cut/copy/paste/delete, select/deselect all, TaskPaper copy,
+  duplicate, title/note editing, flag, project/task status and find; View adds
+  saved sidebar visibility, inspector toggle, appearance/theme switching,
+  toolbar labels, subtask expansion and full screen; Perspectives lists every
+  built-in view with its shortcut; Organize adds subtasks, siblings,
+  indent/outdent and vertical moves; Window adds minimize, zoom, Quick Capture,
+  main window and bring all to front; Help adds the shortcut sheet and project
+  links. Copy/cut/paste/select-all and undo/redo stay context-aware for text
+  fields, Quick Open and modal sheets.
 - **Kanban board interface.** The Mac app now has a **Boards** section in the
   sidebar and a proper board surface with horizontally scrolling columns,
   WIP counts and policy markers, swimlanes, configurable card fields and

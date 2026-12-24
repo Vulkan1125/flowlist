@@ -18,6 +18,7 @@ mod i18n;
 mod icons;
 mod inspector;
 mod media;
+mod menu;
 mod modals;
 mod nearby_map;
 mod notifications;
@@ -1259,6 +1260,8 @@ pub struct FlowlistApp {
     expanded: BTreeSet<String>,
     collapsed_groups: BTreeSet<String>,
     show_inspector: bool,
+    /// Keep the left rail visible; View > Show/Hide Sidebar toggles it.
+    show_sidebar: bool,
     /// A project picked from a folder header, shown in the inspector without
     /// leaving the folder view.
     inspector_project: Option<ProjectId>,
@@ -1607,6 +1610,7 @@ impl FlowlistApp {
         // A brand-new session has no saved window and opens with the
         // inspector visible. Later launches remember the last choice.
         let show_inspector = session.inspector.unwrap_or(true) || session.window.is_none();
+        let show_sidebar = session.show_sidebar.unwrap_or(true);
         let vim_mode = session.vim_mode.unwrap_or(true);
         let due_notifications = session.notifications.unwrap_or(false);
         let keep_running_for_reminders = session.keep_running_for_reminders.unwrap_or(false);
@@ -1967,6 +1971,7 @@ impl FlowlistApp {
                 .cloned()
                 .collect(),
             show_inspector,
+            show_sidebar,
             inspector_project: None,
             show_completed,
             keep_completed_subtasks,
@@ -2631,6 +2636,7 @@ impl FlowlistApp {
             view: Some(self.view.key()),
             selected: self.selected.iter().map(|id| id.to_string()).collect(),
             inspector: Some(self.show_inspector),
+            show_sidebar: Some(self.show_sidebar),
             theme: Some(self.theme.kind().slug().to_string()),
             appearance: Some(self.theme.appearance().slug().to_string()),
             language: Some(self.language.slug().to_string()),
@@ -3695,6 +3701,9 @@ impl FlowlistApp {
     }
 
     fn visible_ids(&self) -> Vec<TaskId> {
+        if let Some(board_id) = self.view.board_id() {
+            return self.board_task_ids(&board_id);
+        }
         self.current_groups()
             .into_iter()
             .flat_map(|group| group.rows.into_iter().map(|row| row.id))
@@ -14193,6 +14202,7 @@ impl FlowlistApp {
                 "results": self.quick_open_entries().len(),
             })
         }));
+        state["show_sidebar"] = serde_json::json!(self.show_sidebar);
         state["sidebar_visible"] = serde_json::json!(
             self.sidebar_targets()
                 .iter()
@@ -14684,7 +14694,7 @@ impl FlowlistApp {
     fn render_header(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let window_width = self.window_size.map_or(1254.0, |(width, _)| width);
-        let (search_left, search_width) = search_slot(window_width);
+        let (search_left, search_width) = search_slot_for(window_width, self.show_sidebar);
         let can_back = self.can_go_back();
         let can_forward = self.can_go_forward();
         let header_height = if self.show_toolbar_labels { 66. } else { 46. };
@@ -15210,9 +15220,10 @@ impl FlowlistApp {
         // inspector or the sidebar points at the wrong place. Unlike search,
         // the toast follows the visible pane, so closing the inspector
         // re-centres it instead of leaving it left of middle.
-        let (band_left, band_width) = pane_band(
+        let (band_left, band_width) = pane_band_for(
             self.window_size.map_or(1254.0, |(width, _)| width),
             self.show_inspector,
+            self.show_sidebar,
         );
         div()
             .absolute()
@@ -15395,6 +15406,7 @@ impl Render for FlowlistApp {
                     cx.notify();
                 }),
             );
+        let mut root = menu::attach_actions(root, cx);
         if let Some(path) = self.active_wallpaper() {
             root = root.child(
                 div().absolute().size_full().overflow_hidden().child(
@@ -15412,7 +15424,9 @@ impl Render for FlowlistApp {
             root = root.child(self.render_focus_banner(cx));
         }
         let mut body = div().flex().flex_1().min_h_0();
-        body = body.child(self.render_sidebar(window, cx));
+        if self.show_sidebar {
+            body = body.child(self.render_sidebar(window, cx));
+        }
         body = body.child(self.render_content(window, cx));
         if self.show_inspector {
             body = body.child(self.render_inspector(window, cx));
@@ -15959,6 +15973,9 @@ pub fn run(paths: DataPaths, open_task: Option<String>, open_emails: Vec<PathBuf
         #[cfg(not(target_os = "macos"))]
         cx.bind_keys([gpui::KeyBinding::new("ctrl-q", Quit, None)]);
         cx.on_action(|_: &Quit, cx: &mut App| cx.quit());
+        #[cfg(target_os = "macos")]
+        menu::install(cx);
+        #[cfg(not(target_os = "macos"))]
         cx.set_menus(vec![gpui::Menu {
             name: "Flowlist".into(),
             items: vec![gpui::MenuItem::action("Quit Flowlist", Quit)],
@@ -16208,8 +16225,8 @@ fn set_search_loading(modal: &mut Option<modals::Modal>, new_tag: bool, loading:
     }
 }
 
-fn pane_band(window_width: f32, reserve_inspector: bool) -> (f32, f32) {
-    let left = SIDEBAR_WIDTH;
+fn pane_band_for(window_width: f32, reserve_inspector: bool, show_sidebar: bool) -> (f32, f32) {
+    let left = if show_sidebar { SIDEBAR_WIDTH } else { 0.0 };
     let reserved = if reserve_inspector {
         INSPECTOR_WIDTH
     } else {
@@ -16219,20 +16236,32 @@ fn pane_band(window_width: f32, reserve_inspector: bool) -> (f32, f32) {
     (left, width)
 }
 
+fn pane_band(window_width: f32, reserve_inspector: bool) -> (f32, f32) {
+    pane_band_for(window_width, reserve_inspector, true)
+}
+
 fn content_band(window_width: f32) -> (f32, f32) {
     pane_band(window_width, true)
 }
 
 /// The title-bar search sits centered on the content pane, not on the whole
 /// window, and clears the action cluster at the right edge.
-fn search_slot(window_width: f32) -> (f32, f32) {
+fn search_slot_for(window_width: f32, show_sidebar: bool) -> (f32, f32) {
     const FIELD_MAX: f32 = 420.0;
     const PANE_INSET: f32 = 16.0;
 
-    let (pane_left, pane_width) = content_band(window_width);
+    let (pane_left, pane_width) = if show_sidebar {
+        content_band(window_width)
+    } else {
+        (0.0, (window_width - INSPECTOR_WIDTH).max(0.0))
+    };
     let width = FIELD_MAX.min((pane_width - 2.0 * PANE_INSET).max(0.0));
     let left = pane_left + (pane_width - width) / 2.0;
     (left, width)
+}
+
+fn search_slot(window_width: f32) -> (f32, f32) {
+    search_slot_for(window_width, true)
 }
 
 #[cfg(test)]

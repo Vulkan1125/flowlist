@@ -568,6 +568,9 @@ pub struct Session {
     pub selected: Vec<String>,
     #[serde(default)]
     pub inspector: Option<bool>,
+    /// Show the left sidebar. Absent means visible.
+    #[serde(default)]
+    pub show_sidebar: Option<bool>,
     #[serde(default)]
     pub theme: Option<String>,
     #[serde(default)]
