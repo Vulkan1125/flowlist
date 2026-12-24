@@ -1295,19 +1295,36 @@ impl FlowlistApp {
                 .flex()
                 .items_start()
                 .gap_2()
-                .child(checkbox)
+                .child(
+                    div()
+                        .h(px(20.))
+                        .flex()
+                        .items_center()
+                        .flex_shrink_0()
+                        .child(checkbox),
+                )
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .text_sm()
+                        .line_height(px(20.))
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(title_color)
                         .line_clamp(3)
                         .when(completed, |this| this.line_through())
                         .child(title.clone()),
                 )
-                .when_some(remove_button, |this, button| this.child(button)),
+                .when_some(remove_button, |this, button| {
+                    this.child(
+                        div()
+                            .h(px(20.))
+                            .flex()
+                            .items_center()
+                            .flex_shrink_0()
+                            .child(button),
+                    )
+                }),
         );
         if has_meta {
             content = content.child(meta);
@@ -2948,6 +2965,9 @@ impl FlowlistApp {
             .child(
                 div()
                     .size(px(14.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
                     .rounded_full()
                     .border_1()
                     .border_color(color.unwrap_or(theme.border))

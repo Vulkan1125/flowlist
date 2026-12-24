@@ -118,17 +118,25 @@ impl Render for BoardCardGhost {
                 .flex()
                 .items_start()
                 .gap_2()
-                .child(widgets::checkbox(
-                    theme,
-                    payload.completed,
-                    theme.accent,
-                    None,
-                ))
+                .child(
+                    div()
+                        .h(px(20.))
+                        .flex()
+                        .items_center()
+                        .flex_shrink_0()
+                        .child(widgets::checkbox(
+                            theme,
+                            payload.completed,
+                            theme.accent,
+                            None,
+                        )),
+                )
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .text_sm()
+                        .line_height(px(20.))
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(if payload.completed {
                             theme.text_faint
