@@ -1,6 +1,9 @@
 package dev.flowlist.android.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -35,6 +38,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -57,6 +62,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -116,6 +124,43 @@ fun ForecastScreen(
     var selectedKey by rememberSaveable { mutableStateOf(today.toString()) }
     val agendaListState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    var agendaCalendarExpanded by rememberSaveable { mutableStateOf(true) }
+    var agendaJumping by remember { mutableStateOf(false) }
+    val agendaScrollAccum = remember { mutableFloatStateOf(0f) }
+    val agendaScrollConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (source != NestedScrollSource.UserInput || agendaJumping) return Offset.Zero
+                val dy = consumed.y
+                if (dy < -0.5f) {
+                    if (agendaScrollAccum.floatValue > 0f) agendaScrollAccum.floatValue = 0f
+                    if (agendaCalendarExpanded) {
+                        agendaScrollAccum.floatValue =
+                            (agendaScrollAccum.floatValue + dy).coerceAtLeast(-140f)
+                        if (agendaScrollAccum.floatValue < -44f) {
+                            agendaCalendarExpanded = false
+                            agendaScrollAccum.floatValue = 0f
+                        }
+                    }
+                } else if (dy > 0.5f) {
+                    if (agendaScrollAccum.floatValue < 0f) agendaScrollAccum.floatValue = 0f
+                    if (!agendaCalendarExpanded) {
+                        agendaScrollAccum.floatValue =
+                            (agendaScrollAccum.floatValue + dy).coerceAtMost(90f)
+                        if (agendaScrollAccum.floatValue > 28f) {
+                            agendaCalendarExpanded = true
+                            agendaScrollAccum.floatValue = 0f
+                        }
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
     val selected = LocalDate.parse(selectedKey)
     val month = YearMonth.from(selected)
     val dayFormatter = remember { DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault()) }
@@ -198,6 +243,13 @@ fun ForecastScreen(
         selectedKey = if (YearMonth.from(today) == next) today.toString() else next.atDay(1).toString()
     }
 
+    LaunchedEffect(weekMode) {
+        if (!weekMode) {
+            agendaCalendarExpanded = true
+            agendaScrollAccum.floatValue = 0f
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -222,27 +274,55 @@ fun ForecastScreen(
         if (!weekMode) {
             Column(modifier = Modifier.weight(1f)) {
                 Spacer(modifier = Modifier.height(8.dp))
-                CompactMonthCard(
-                    month = month,
-                    selected = selected,
-                    today = today,
-                    weekStartsMonday = weekStartsMonday,
-                    counts = counts,
-                    onPrevious = { shiftMonth(-1) },
-                    onNext = { shiftMonth(1) },
-                    onSelect = { date ->
-                        if (date in agendaDates) {
-                            selectedKey = date.toString()
-                            val targetIndex = 1 + agendaDates.indexOf(date)
-                            scope.launch {
-                                agendaListState.animateScrollToItem(targetIndex)
+                AnimatedVisibility(
+                    visible = agendaCalendarExpanded,
+                    enter = expandVertically(tween(220)) + fadeIn(tween(180)),
+                    exit = shrinkVertically(tween(220)) + fadeOut(tween(120)),
+                ) {
+                    CompactMonthCard(
+                        month = month,
+                        selected = selected,
+                        today = today,
+                        weekStartsMonday = weekStartsMonday,
+                        counts = counts,
+                        onPrevious = { shiftMonth(-1) },
+                        onNext = { shiftMonth(1) },
+                        onSelect = { date ->
+                            if (date in agendaDates) {
+                                selectedKey = date.toString()
+                                val targetIndex = 1 + agendaDates.indexOf(date)
+                                scope.launch {
+                                    agendaJumping = true
+                                    try {
+                                        agendaListState.animateScrollToItem(targetIndex)
+                                    } finally {
+                                        agendaJumping = false
+                                    }
+                                }
                             }
-                        }
-                    },
-                )
+                        },
+                    )
+                }
+                AnimatedVisibility(
+                    visible = !agendaCalendarExpanded,
+                    enter = expandVertically(tween(200)) + fadeIn(tween(160)),
+                    exit = shrinkVertically(tween(180)) + fadeOut(tween(100)),
+                ) {
+                    CollapsedMonthBar(
+                        month = month,
+                        selected = selected,
+                        today = today,
+                        onExpand = {
+                            agendaCalendarExpanded = true
+                            agendaScrollAccum.floatValue = 0f
+                        },
+                    )
+                }
                 LazyColumn(
                     state = agendaListState,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .nestedScroll(agendaScrollConnection),
                     contentPadding = PaddingValues(bottom = 100.dp),
                 ) {
                     if (agendaDates.isEmpty() && tagged.isEmpty() && flagged.isEmpty()) {
@@ -964,6 +1044,56 @@ private fun WeekdayLabels(
                 modifier = Modifier.weight(1f),
             )
         }
+    }
+}
+
+@Composable
+private fun CollapsedMonthBar(
+    month: YearMonth,
+    selected: LocalDate,
+    today: LocalDate,
+    onExpand: () -> Unit,
+) {
+    val colors = flow
+    val monthFormatter = remember { DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()) }
+    val selectedFormatter = remember { DateTimeFormatter.ofPattern("d MMM", Locale.getDefault()) }
+    val subtitle = if (selected == today) "Today" else selected.format(selectedFormatter)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(colors.card)
+            .border(1.dp, colors.hairline.copy(alpha = 0.85f), RoundedCornerShape(18.dp))
+            .clickable(onClick = onExpand)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = month.format(monthFormatter),
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.SemiBold,
+            ),
+            color = colors.ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = if (selected == today) colors.accent else colors.faint,
+            maxLines = 1,
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Icon(
+            imageVector = Icons.Rounded.ExpandMore,
+            contentDescription = "Expand calendar",
+            tint = colors.faint,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 

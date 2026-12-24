@@ -131,9 +131,11 @@ A Flowlist release with Taskwarrior-matched urgency and a short actionable `next
   scrollable vertical timeline: date badges, Today/Next week/Overdue labels,
   day headings and task cards. Tapping a date in the compact month scrolls
   only the agenda to that day when it has tasks and does nothing otherwise, so
-  the calendar stays visible. Month changes slide/fade, adjacent dates stay
-  visible in muted text, the header subtitle reads “Your week and agenda”, and
-  the New task button no longer covers Forecast.
+  the calendar stays visible during the jump. Manually scrolling down
+  collapses the calendar into a slim sticky month bar with the selected date;
+  scrolling up or tapping the bar expands it again. Month changes slide/fade,
+  adjacent dates stay visible in muted text, the header subtitle reads
+  “Your week and agenda”, and the New task button no longer covers Forecast.
 - **Single-line task rows and subtasks.** Rows hug their content instead of
   reserving a blank metadata line, and content is vertically centred inside
   its card. Normal task titles use medium weight; tasks with subtasks use

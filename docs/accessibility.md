@@ -424,7 +424,9 @@ Until then, Flowlist compensates with:
   the compact Agenda month card has labelled previous/next month buttons, and
   Forecast hides the New task button so no date or agenda card is covered.
   Tapping a compact month date with tasks scrolls the agenda to that day while
-  keeping the calendar pinned; empty dates do nothing.
+  keeping the calendar pinned; empty dates do nothing. Scrolling the agenda
+  collapses the calendar into a labelled month bar (month, selected day and
+  “Expand calendar”) that expands it again on tap.
   The **Show month** / **Show week** pill is a labelled text button; the
   contextual **Today** shortcut appears beside the drag handle whenever another
   day is selected.

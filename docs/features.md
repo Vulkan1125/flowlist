@@ -596,10 +596,12 @@ working domain and GUI. This page tracks what is implemented and verified.
       month overview card with task dots above a scrollable vertical timeline
       of date badges, Today/Next week/Overdue labels and task cards. Tapping a
       compact month date scrolls only the agenda to that day when it has tasks
-      and does nothing otherwise. Month changes slide/fade, adjacent-month
-      dates stay visible in muted text, the subtitle reads “Your week and
-      agenda”, and the New task button is hidden on Forecast so it never covers
-      rows.
+      and does nothing otherwise, keeping the calendar visible during the
+      jump. Scrolling down manually collapses the calendar into a slim sticky
+      month bar with the selected date; scrolling up or tapping the bar expands
+      it. Month changes slide/fade, adjacent-month dates stay visible in muted
+      text, the subtitle reads “Your week and agenda”, and the New task button
+      is hidden on Forecast so it never covers rows.
 - [x] Android task rows hug single-line content instead of reserving an empty
       metadata line, and content is vertically centred in its card. Normal
       task titles use medium weight; tasks with subtasks use semibold and show
