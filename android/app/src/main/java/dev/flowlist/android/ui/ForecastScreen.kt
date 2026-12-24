@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -1077,45 +1078,58 @@ private fun AgendaCalendarHeader(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .onSizeChanged { measured ->
-                        fullHeight = with(density) { measured.height.toDp() }
-                    }
-                    .graphicsLayer {
-                        alpha = ((progress - 0.12f) / 0.88f).coerceIn(0f, 1f)
-                        translationY = -(1f - progress) * 10.dp.toPx()
-                    },
+                    .wrapContentHeight(unbounded = true, align = Alignment.Top),
             ) {
-                CompactMonthCard(
-                    month = month,
-                    selected = selected,
-                    today = today,
-                    weekStartsMonday = weekStartsMonday,
-                    counts = counts,
-                    onPrevious = onPrevious,
-                    onNext = onNext,
-                    onSelect = onSelect,
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onSizeChanged { measured ->
+                            fullHeight = with(density) { measured.height.toDp() }
+                        }
+                        .graphicsLayer {
+                            alpha = ((progress - 0.12f) / 0.88f).coerceIn(0f, 1f)
+                            translationY = -(1f - progress) * 10.dp.toPx()
+                        },
+                ) {
+                    CompactMonthCard(
+                        month = month,
+                        selected = selected,
+                        today = today,
+                        weekStartsMonday = weekStartsMonday,
+                        counts = counts,
+                        onPrevious = onPrevious,
+                        onNext = onNext,
+                        onSelect = onSelect,
+                    )
+                }
             }
         }
         if (progress < 0.99f) {
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .onSizeChanged { measured ->
-                        barHeight = with(density) { measured.height.toDp() }
-                    }
-                    .graphicsLayer {
-                        alpha = ((0.88f - progress) / 0.88f).coerceIn(0f, 1f)
-                        translationY = progress * 6.dp.toPx()
-                    },
+                    .fillMaxWidth()
+                    .wrapContentHeight(unbounded = true, align = Alignment.CenterVertically),
             ) {
-                CollapsedMonthBar(
-                    month = month,
-                    selected = selected,
-                    today = today,
-                    onExpand = onExpand,
-                    enabled = !expanded,
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onSizeChanged { measured ->
+                            barHeight = with(density) { measured.height.toDp() }
+                        }
+                        .graphicsLayer {
+                            alpha = ((0.88f - progress) / 0.88f).coerceIn(0f, 1f)
+                            translationY = progress * 6.dp.toPx()
+                        },
+                ) {
+                    CollapsedMonthBar(
+                        month = month,
+                        selected = selected,
+                        today = today,
+                        onExpand = onExpand,
+                        enabled = !expanded,
+                    )
+                }
             }
         }
     }
