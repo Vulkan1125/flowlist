@@ -54,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -87,6 +88,8 @@ import dev.flowlist.android.data.forecastTaskDays
 import dev.flowlist.android.data.forecastUndated
 import dev.flowlist.android.data.taskViews
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
@@ -148,14 +151,6 @@ fun ForecastScreen(
                     }
                 } else if (dy > 0.5f) {
                     if (agendaScrollAccum.floatValue < 0f) agendaScrollAccum.floatValue = 0f
-                    if (!agendaCalendarExpanded) {
-                        agendaScrollAccum.floatValue =
-                            (agendaScrollAccum.floatValue + dy).coerceAtMost(90f)
-                        if (agendaScrollAccum.floatValue > 28f) {
-                            agendaCalendarExpanded = true
-                            agendaScrollAccum.floatValue = 0f
-                        }
-                    }
                 }
                 return Offset.Zero
             }
@@ -245,6 +240,19 @@ fun ForecastScreen(
 
     LaunchedEffect(weekMode) {
         if (!weekMode) {
+            agendaCalendarExpanded = true
+            agendaScrollAccum.floatValue = 0f
+        }
+    }
+
+    LaunchedEffect(weekMode, agendaCalendarExpanded) {
+        if (!weekMode && !agendaCalendarExpanded) {
+            snapshotFlow {
+                agendaListState.firstVisibleItemIndex == 0 &&
+                    agendaListState.firstVisibleItemScrollOffset == 0
+            }
+                .distinctUntilChanged()
+                .first { it }
             agendaCalendarExpanded = true
             agendaScrollAccum.floatValue = 0f
         }
