@@ -82,7 +82,7 @@ fun BatchEditSheet(
     var estimateText by remember { mutableStateOf("") }
     var dateTarget by remember { mutableStateOf<String?>(null) }
     var tagPickerMode by remember { mutableStateOf<String?>(null) }
-    var projectMenu by remember { mutableStateOf(false) }
+    var showProjectPicker by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val folderNames = folders.associate { it.id to it.name }
     fun projectLabel(project: ProjectDto): String =
@@ -174,55 +174,33 @@ fun BatchEditSheet(
             }
 
             BatchLabel("Project")
-            Box {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(FlowFieldShape)
-                        .background(colors.field)
-                        .clickable { projectMenu = true }
-                        .padding(horizontal = 14.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = when {
-                            projectChoice == "keep" -> "Leave unchanged"
-                            projectChoice == "inbox" -> "Inbox"
-                            else -> projects.firstOrNull { it.id == projectChoice }
-                                ?.let { projectLabel(it) }
-                                ?: "Project"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (projectChoice == "keep") colors.faint else colors.ink,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.ExpandMore,
-                        contentDescription = null,
-                        tint = colors.faint,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                DropdownMenu(
-                    expanded = projectMenu,
-                    onDismissRequest = { projectMenu = false },
-                    containerColor = colors.raised,
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("Leave unchanged") },
-                        onClick = { projectMenu = false; projectChoice = "keep" },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Inbox") },
-                        onClick = { projectMenu = false; projectChoice = "inbox" },
-                    )
-                    projects.sortedBy { it.name.lowercase() }.forEach { project ->
-                        DropdownMenuItem(
-                            text = { Text(projectLabel(project)) },
-                            onClick = { projectMenu = false; projectChoice = project.id },
-                        )
-                    }
-                }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(FlowFieldShape)
+                    .background(colors.field)
+                    .clickable { showProjectPicker = true }
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = when {
+                        projectChoice == "keep" -> "Leave unchanged"
+                        projectChoice == "inbox" -> "Inbox"
+                        else -> projects.firstOrNull { it.id == projectChoice }
+                            ?.let { projectLabel(it) }
+                            ?: "Project"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (projectChoice == "keep") colors.faint else colors.ink,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = colors.faint,
+                    modifier = Modifier.size(20.dp),
+                )
             }
 
             if (tags.isNotEmpty()) {
@@ -371,6 +349,27 @@ fun BatchEditSheet(
                 }
             }
         }
+    }
+
+    if (showProjectPicker) {
+        ProjectPickerSheet(
+            title = "Project",
+            projects = projects,
+            folders = folders,
+            selectedId = projectChoice.takeIf { it != "keep" && it != "inbox" },
+            selectedLeading = projectChoice == "keep",
+            selectedClear = projectChoice == "inbox",
+            onDismiss = { showProjectPicker = false },
+            onPick = { id ->
+                projectChoice = id ?: "inbox"
+                showProjectPicker = false
+            },
+            leadingLabel = "Leave unchanged",
+            onLeading = {
+                projectChoice = "keep"
+                showProjectPicker = false
+            },
+        )
     }
 
     tagPickerMode?.let { mode ->

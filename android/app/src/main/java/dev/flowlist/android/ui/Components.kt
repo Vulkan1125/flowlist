@@ -5,9 +5,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -153,6 +154,9 @@ internal val LowPriorityBlue = androidx.compose.ui.graphics.Color(0xFF3B82F6)
 class TaskSelection(val ids: Set<String>, val toggle: (String) -> Unit)
 val LocalTaskSelection = compositionLocalOf<TaskSelection?> { null }
 
+/** Touch-and-hold on a row enters selection mode and selects that task. */
+val LocalTaskLongPress = compositionLocalOf<((TaskView) -> Unit)?> { null }
+
 /// Settings → Tasks → Haptics gates the tick on completion, drag and swipe.
 val LocalHapticsEnabled = compositionLocalOf { true }
 
@@ -180,6 +184,7 @@ private sealed interface DetailPart {
 private fun isUpcoming(stamp: dev.flowlist.android.data.StampDto?): Boolean =
     stamp?.instantMillis()?.let { it > System.currentTimeMillis() } == true
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TaskRow(
     task: TaskView,
@@ -204,10 +209,21 @@ fun TaskRow(
     val dimmed = sequenceBlocked || onHold
     val meta = LocalRowMetadata.current
     val compact = LocalCompactRows.current
+    val longPress = LocalTaskLongPress.current
+    val clickModifier = if (longPress != null && selection == null) {
+        Modifier.combinedClickable(
+            onClick = onClick,
+            onLongClick = { longPress(task) },
+        )
+    } else {
+        Modifier.clickable {
+            if (selection != null) selection.toggle(task.id) else onClick()
+        }
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = if (compact) 46.dp else 54.dp)
+            .heightIn(min = if (compact) 36.dp else 42.dp)
             .background(
                 when {
                     dragging -> colors.raised
@@ -224,9 +240,7 @@ fun TaskRow(
                 },
             )
             .alpha(if (dimmed) 0.55f else 1f)
-            .clickable {
-                if (selection != null) selection.toggle(task.id) else onClick()
-            }
+            .then(clickModifier)
             .padding(
                 start = (16 + depth * 18).dp,
                 end = 12.dp,
@@ -563,66 +577,10 @@ fun TaskTreeItem(
 ) {
     val kids = if (task.singleActionProject) emptyList() else children[task.id].orEmpty()
     var opened by rememberSaveable(task.id) { mutableStateOf(false) }
-    val drag = LocalTaskDrag.current
-    val expanded = opened || drag?.revealed?.containsKey(task.id) == true
+    val expanded = opened
     val hasChildren = kids.isNotEmpty()
-    val toggleExpanded = {
-        val next = !expanded
-        opened = next
-        if (!next) drag?.revealed?.remove(task.id)
-    }
+    val toggleExpanded = { opened = !opened }
     val colors = flow
-    val selection = LocalTaskSelection.current
-    val drop = drag?.target
-    val nestTarget = drop?.kind == TaskDropKind.Nest &&
-        drop.id == task.id &&
-        drag?.dragging?.id != task.id
-    val rootTarget = (drop?.kind == TaskDropKind.Before || drop?.kind == TaskDropKind.After) &&
-        drop.id == task.id &&
-        drag?.dragging?.id != task.id
-    val dragging = drag?.dragging?.id == task.id
-    val dragModifier = if (drag == null || selection != null) {
-        Modifier
-    } else {
-        Modifier
-            .onGloballyPositioned { coordinates ->
-                drag.bounds["task:${task.id}"] = coordinates.boundsInWindow()
-            }
-            .graphicsLayer {
-                if (drag.dragging?.id == task.id) {
-                    translationY = drag.offset.y
-                }
-            }
-            .zIndex(if (drag.dragging?.id == task.id) 1f else 0f)
-            .pointerInput(task.id, drag) {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { local ->
-                        drag.bounds["task:${task.id}"]?.let { row ->
-                            drag.start(task, row, local)
-                        }
-                    },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        drag.move(dragAmount)
-                    },
-                    onDragEnd = { drag.end() },
-                    onDragCancel = { drag.cancel() },
-                )
-            }
-    }
-    if (drag != null) {
-        DisposableEffect(drag, task.id, depth) {
-            if (depth == 0) {
-                drag.roots[task.id] = true
-            } else {
-                drag.roots.remove(task.id)
-            }
-            onDispose {
-                drag.bounds.remove("task:${task.id}")
-                drag.roots.remove(task.id)
-            }
-        }
-    }
     if (swipeActions && depth == 0) {
         SwipeTaskRow(
             task = task,
@@ -635,35 +593,26 @@ fun TaskTreeItem(
             childDone = kids.count { it.completed },
             expanded = expanded,
             onToggleExpanded = toggleExpanded,
-            modifier = dragModifier,
-            dragging = dragging,
-            nestTarget = nestTarget,
-            rootTarget = rootTarget,
         )
     } else {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 3.dp)
-                .then(
-                    if (!dragging) Modifier.clip(RoundedCornerShape(18.dp)) else Modifier,
-                )
+                .clip(RoundedCornerShape(18.dp))
                 .background(colors.card),
         ) {
             TaskRow(
                 task = task.copy(pending = pending),
                 onToggle = { onToggle(task) },
                 onClick = { onClick(task) },
-                modifier = Modifier.background(colors.card).then(dragModifier),
+                modifier = Modifier.background(colors.card),
                 depth = depth,
                 hasChildren = hasChildren,
                 childCount = kids.size,
                 childDone = kids.count { it.completed },
                 expanded = expanded,
                 onToggleExpanded = toggleExpanded,
-                dragging = dragging,
-                nestTarget = nestTarget,
-                rootTarget = rootTarget,
             )
         }
     }

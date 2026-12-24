@@ -569,6 +569,23 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] Android Settings support: a Support tile beside Privacy and About opens
       a Support Flowlist page with GitHub Sponsors plus a Get help card for
       reporting issues and opening the wiki.
+- [x] Android selection-first task interaction: touch-and-hold selects a task
+      and enters selection mode; dragging rows to move tasks is gone. The
+      selection bar has a **Move** action with a searchable project picker and
+      heading picker, and project pickers in the task editor and batch editor
+      also search by project or folder name. Back exits selection mode.
+- [x] Android task inspector tabs: **Info** lists only fields that are set
+      (project, heading, priority, flag, dates, repeat, estimate, reminder,
+      tags, notifications, subtasks, notes preview, attachments); **Edit**
+      exposes the full editable form and title field.
+- [x] Android notes: full-screen notes has a dedicated top bar, word-count
+      subtitle, focused writing/preview canvas and a formatting dock visible
+      above the keyboard; the normal notes toolbar uses two explicit rows so
+      all formatting icons are visible without horizontal scrolling.
+- [x] Android Forecast month grid: month changes slide/fade and leading/
+      trailing cells show adjacent-month dates in muted text.
+- [x] Android task rows hug single-line content instead of reserving an empty
+      metadata line.
 - [x] Android Forecast weekstrip redesign: seven rounded date tiles show the
       weekday, date, task dot and a Today pill on the selected current day.
       Swipe tiles to change weeks; the Show month/Show week pill or drag handle

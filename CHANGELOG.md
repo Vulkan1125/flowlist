@@ -99,6 +99,27 @@ A Flowlist release with Taskwarrior-matched urgency and a short actionable `next
 
 ### Android
 
+- **Selection-first task interaction.** Touch-and-hold on a task now enters
+  selection mode and selects that task instead of starting a drag. Moving is
+  explicit: the selection bar gains a **Move** action that opens a searchable
+  project picker (with a second heading picker when the project has headings),
+  and project pickers in the task editor and batch editor now have a search
+  field too. Back closes selection mode.
+- **Task inspector tabs.** The task sheet now has **Info** and **Edit** tabs.
+  **Info** shows only the fields that are actually set (project, heading,
+  priority, flag, dates, repeat, estimate, reminder, tags, notifications,
+  subtasks, notes preview and attachments); **Edit** keeps all editable
+  fields and the title field.
+- **Notes redesign.** The full-screen notes view is now a dedicated editor
+  with a top bar, word-count subtitle, focused writing/preview canvas and a
+  formatting dock that stays visible above the keyboard. The normal notes
+  toolbar uses two explicit rows instead of a clipped horizontal scroller, so
+  every formatting control is visible.
+- **Forecast month grid.** Switching months slides and fades the grid, and
+  every month now shows adjacent-month dates in its leading and trailing cells
+  (for example 30 before the 1st, and 1, 2, 3 after the 31st) in muted text.
+- **Single-line task rows.** Rows now hug their content instead of reserving a
+  blank metadata line, so a one-line task no longer looks like two lines tall.
 - **Forecast date-tile weekstrip.** The Forecast calendar now uses seven rounded
   date tiles showing the weekday, date and a task dot, with a filled accent
   tile and **Today** pill for the selected current day. The arrows beside the

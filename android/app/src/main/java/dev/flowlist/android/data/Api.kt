@@ -801,12 +801,30 @@ fun moveSubtaskCommand(childId: String, parentId: String): JsonObject = buildJso
     )
 }
 
-fun moveTaskCommand(taskId: String, placement: JsonObject): JsonObject = buildJsonObject {
+fun moveTaskCommand(taskId: String, placement: JsonObject): JsonObject =
+    moveTasksCommand(listOf(taskId), placement)
+
+fun moveTasksCommand(taskIds: List<String>, placement: JsonObject): JsonObject = buildJsonObject {
     put(
         "move_tasks",
         buildJsonObject {
-            put("ids", buildJsonArray { add(JsonPrimitive(taskId)) })
+            put("ids", buildJsonArray { taskIds.forEach { add(JsonPrimitive(it)) } })
             put("placement", placement)
+        },
+    )
+}
+
+fun moveTasksToHeadingCommand(
+    taskIds: List<String>,
+    placement: JsonObject,
+    heading: String?,
+): JsonObject = buildJsonObject {
+    put(
+        "move_tasks_to_heading",
+        buildJsonObject {
+            put("ids", buildJsonArray { taskIds.forEach { add(JsonPrimitive(it)) } })
+            put("placement", placement)
+            put("heading", heading?.let { JsonPrimitive(it) } ?: JsonNull)
         },
     )
 }

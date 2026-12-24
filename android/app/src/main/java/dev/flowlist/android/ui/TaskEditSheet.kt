@@ -68,6 +68,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -118,6 +119,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import dev.flowlist.android.data.ChecklistDto
+import dev.flowlist.android.data.FolderDto
 import dev.flowlist.android.data.ProjectDto
 import dev.flowlist.android.data.attachmentDisplayName
 import dev.flowlist.android.data.attachmentUrl
@@ -149,6 +151,7 @@ private enum class StepMode { Parallel, Sequential, OneOff }
 fun TaskEditSheet(
     task: TaskDto,
     projects: List<ProjectDto>,
+    folders: List<FolderDto> = emptyList(),
     tags: List<TagDto>,
     settings: SettingsDto,
     subtasks: List<TaskDto>,
@@ -191,6 +194,7 @@ fun TaskEditSheet(
     var title by remember(task.id) { mutableStateOf(task.title) }
     var notes by remember(task.id) { mutableStateOf(task.notes) }
     var noteEditing by remember(task.id) { mutableStateOf(false) }
+    var inspectorTab by remember(task.id) { mutableStateOf("info") }
     var project by remember(task.id) { mutableStateOf(task.project) }
     var heading by remember(task.id) { mutableStateOf(task.heading) }
     val headingOptions = remember(project, projects) {
@@ -286,9 +290,7 @@ fun TaskEditSheet(
             pendingTagName = null
         }
     }
-    var projectMenu by remember { mutableStateOf(false) }
-    var projectMenuWidth by remember { mutableStateOf(0.dp) }
-    val density = LocalDensity.current
+    var showProjectPicker by remember { mutableStateOf(false) }
     var newProjectOpen by remember { mutableStateOf(false) }
     var newTagOpen by remember { mutableStateOf(false) }
     var showTagPicker by remember { mutableStateOf(false) }
@@ -326,6 +328,29 @@ fun TaskEditSheet(
     var showRepeatEndPicker by remember { mutableStateOf(false) }
     var showRepeatPatternMenu by remember { mutableStateOf(false) }
     var repeatError by remember { mutableStateOf<String?>(null) }
+    val repeatSummary = if (repeat == null) {
+        "None"
+    } else {
+        when (repeatUnit) {
+            "minutes" -> "Minutes"
+            "hours" -> "Hourly"
+            "days" -> "Daily"
+            "weeks" -> "Weekly"
+            "months" -> "Monthly"
+            "years" -> "Yearly"
+            else -> "Daily"
+        }
+    }
+    val repeatInfo = if (repeat == null) {
+        null
+    } else {
+        buildString {
+            append(repeatSummary)
+            if (repeatEvery > 1) append(" · every $repeatEvery")
+            if (repeatSchedule == "after_completion") append(" · after completion")
+        }
+    }
+    val folderMap = remember(folders) { folders.associateBy { it.id } }
 
     fun nthPatternJson(nth: Int, weekday: Int): JsonObject = buildJsonObject {
         put("kind", "nth_weekday")
@@ -422,19 +447,31 @@ fun TaskEditSheet(
                     priority = task.priority,
                 )
                 Spacer(modifier = Modifier.width(14.dp))
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    placeholder = { Text("Task name", color = colors.faint) },
-                    textStyle = TextStyle(
-                        fontSize = 22.sp,
-                        lineHeight = 28.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.ink,
-                    ),
-                    colors = borderlessColors(),
-                    modifier = Modifier.weight(1f),
-                )
+                if (inspectorTab == "info") {
+                    Text(
+                        text = title.ifBlank { "Untitled task" },
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            lineHeight = 28.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = if (title.isBlank()) colors.faint else colors.ink,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        placeholder = { Text("Task name", color = colors.faint) },
+                        textStyle = TextStyle(
+                            fontSize = 22.sp,
+                            lineHeight = 28.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.ink,
+                        ),
+                        colors = borderlessColors(),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 Surface(
                     onClick = onDismiss,
                     modifier = Modifier.size(40.dp),
@@ -460,7 +497,45 @@ fun TaskEditSheet(
                     modifier = Modifier.padding(start = 50.dp, bottom = 2.dp),
                 )
             }
-
+            Spacer(modifier = Modifier.height(10.dp))
+            InspectorTabs(selected = inspectorTab, onSelect = { inspectorTab = it })
+            Spacer(modifier = Modifier.height(10.dp))
+            if (inspectorTab == "info") {
+                TaskInfoTab(
+                    projectLabel = project?.let { id ->
+                        projects.firstOrNull { it.id == id }?.let { projectPathLabel(it, folderMap) }
+                    },
+                    headingTitle = headingOptions.firstOrNull { it.id == heading }?.title,
+                    priority = priority,
+                    flagged = flagged,
+                    due = due,
+                    defer = defer,
+                    planned = planned,
+                    repeatLabel = repeatInfo,
+                    estimateMin = estimate.toIntOrNull()?.takeIf { it > 0 },
+                    fullscreenReminder = fullscreenReminder,
+                    reminderAt = reminderAt,
+                    reminderMatchDue = reminderMatchDue,
+                    tagNames = tags.filter { it.id in selectedTags }.map { it.name },
+                    attachments = task.attachments,
+                    notes = notes,
+                    noteColors = noteColors,
+                    subtasks = if (stepMode == StepMode.OneOff) {
+                        task.checklist.map { it.title to it.completed }
+                    } else {
+                        orderedSubtasks.map { it.title to it.completed }
+                    },
+                    stepModeLabel = when (stepMode) {
+                        StepMode.Sequential -> "Sequential"
+                        StepMode.OneOff -> "One-off"
+                        else -> "Parallel"
+                    },
+                    alertCount = alerts.size + customNotifications.size,
+                    removedCount = removedNotifications.size,
+                    onOpenAttachment = onOpenAttachment,
+                    onPreviewAttachment = onPreviewAttachment,
+                )
+            } else {
             NoteEditor(
                 value = notes,
                 onValueChange = { notes = it },
@@ -581,19 +656,6 @@ fun TaskEditSheet(
             )
 
             Spacer(modifier = Modifier.height(12.dp))
-            val repeatSummary = if (repeat == null) {
-                "None"
-            } else {
-                when (repeatUnit) {
-                    "minutes" -> "Minutes"
-                    "hours" -> "Hourly"
-                    "days" -> "Daily"
-                    "weeks" -> "Weekly"
-                    "months" -> "Monthly"
-                    "years" -> "Yearly"
-                    else -> "Daily"
-                }
-            }
             FlowDropdownField(
                 label = "Repeat",
                 value = repeatSummary,
@@ -1096,76 +1158,21 @@ fun TaskEditSheet(
                 },
             )
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onSizeChanged { size ->
-                        projectMenuWidth = with(density) { size.width.toDp() }
-                    },
-            ) {
-                EditRow(
-                    label = "Project",
-                    value = projects.firstOrNull { it.id == project }?.name ?: "Inbox",
-                    valueColor = colors.ink,
-                    clearable = false,
-                    onClick = { projectMenu = true },
-                    trailing = {
-                        Icon(
-                            Icons.Rounded.ExpandMore,
-                            contentDescription = null,
-                            tint = colors.faint,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    },
-                )
-                DropdownMenu(
-                    expanded = projectMenu,
-                    onDismissRequest = { projectMenu = false },
-                    modifier = if (projectMenuWidth > 0.dp) {
-                        Modifier.width(projectMenuWidth).heightIn(max = 360.dp)
-                    } else {
-                        Modifier
-                    },
-                    containerColor = colors.raised,
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("Inbox", color = colors.ink) },
-                        onClick = {
-                            project = null
-                            heading = null
-                            projectMenu = false
-                        },
+            EditRow(
+                label = "Project",
+                value = projects.firstOrNull { it.id == project }?.name ?: "Inbox",
+                valueColor = colors.ink,
+                clearable = false,
+                onClick = { showProjectPicker = true },
+                trailing = {
+                    Icon(
+                        Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = colors.faint,
+                        modifier = Modifier.size(18.dp),
                     )
-                    projects.sortedBy { it.name.lowercase() }.forEach { item ->
-                        DropdownMenuItem(
-                            text = { Text(item.name, color = colors.ink) },
-                            onClick = {
-                                project = item.id
-                                heading = null
-                                projectMenu = false
-                            },
-                        )
-                    }
-                    DropdownMenuItem(
-                        text = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = null,
-                                    tint = colors.accent,
-                                    modifier = Modifier.size(17.dp),
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Create new project", color = colors.accent)
-                            }
-                        },
-                        onClick = {
-                            projectMenu = false
-                            newProjectOpen = true
-                        },
-                    )
-                }
-            }
+                },
+            )
 
             if (headingOptions.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(6.dp))
@@ -1793,6 +1800,7 @@ fun TaskEditSheet(
                     onClick = { showTagPicker = true },
                 )
             }
+            }
 
             Spacer(modifier = Modifier.height(24.dp))
             dateError?.let { message ->
@@ -2138,6 +2146,26 @@ fun TaskEditSheet(
         )
     }
 
+    if (showProjectPicker) {
+        ProjectPickerSheet(
+            title = "Project",
+            projects = projects,
+            folders = folders,
+            selectedId = project,
+            onDismiss = { showProjectPicker = false },
+            onPick = { id ->
+                project = id
+                heading = null
+                showProjectPicker = false
+            },
+            clearLabel = "Inbox",
+            onCreateProject = {
+                showProjectPicker = false
+                newProjectOpen = true
+            },
+        )
+    }
+
     if (newProjectOpen) {
         NamePromptDialog(
             title = "New project",
@@ -2324,6 +2352,321 @@ private fun Label(text: String, modifier: Modifier = Modifier) {
         color = flow.faint,
         modifier = modifier.padding(bottom = 8.dp),
     )
+}
+
+@Composable
+private fun InspectorTabs(selected: String, onSelect: (String) -> Unit) {
+    val colors = flow
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.field)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        listOf("info" to "Info", "edit" to "Edit").forEach { (key, label) ->
+            val active = selected == key
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(if (active) colors.accent else Color.Transparent)
+                    .clickable { onSelect(key) }
+                    .padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (active) colors.onAccent else colors.faint,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TaskInfoTab(
+    projectLabel: String?,
+    headingTitle: String?,
+    priority: String?,
+    flagged: Boolean,
+    due: StampDto?,
+    defer: StampDto?,
+    planned: StampDto?,
+    repeatLabel: String?,
+    estimateMin: Int?,
+    fullscreenReminder: Boolean,
+    reminderAt: StampDto?,
+    reminderMatchDue: Boolean,
+    tagNames: List<String>,
+    attachments: List<String>,
+    notes: String,
+    noteColors: Boolean,
+    subtasks: List<Pair<String, Boolean>>,
+    stepModeLabel: String,
+    alertCount: Int,
+    removedCount: Int,
+    onOpenAttachment: (String) -> Unit,
+    onPreviewAttachment: (String) -> Unit,
+) {
+    val colors = flow
+    val rows = buildList {
+        projectLabel?.let { add(Triple("Project", it, colors.ink)) }
+        headingTitle?.let { add(Triple("Heading", it, colors.ink)) }
+        priority?.let { value ->
+            val (label, tone) = when (value) {
+                "high" -> "High" to colors.danger
+                "medium" -> "Medium" to colors.warning
+                "low" -> "Low" to LowPriorityBlue
+                else -> value.replaceFirstChar { it.uppercase() } to colors.ink
+            }
+            add(Triple("Priority", label, tone))
+        }
+        if (flagged) add(Triple("Flag", "Flagged", colors.warning))
+        due?.let { stamp ->
+            val tone = when {
+                stamp.isOverdue() -> colors.danger
+                stamp.isToday() -> colors.success
+                else -> colors.ink
+            }
+            add(Triple("Due", stamp.label(), tone))
+        }
+        defer?.let { add(Triple("Defer", it.label(), colors.ink)) }
+        planned?.let { add(Triple("Planned", it.label(), colors.ink)) }
+        repeatLabel?.let { add(Triple("Repeat", it, colors.ink)) }
+        estimateMin?.let { add(Triple("Estimate", formatEstimate(it), colors.ink)) }
+        if (fullscreenReminder) {
+            add(Triple("Full-screen reminder", "On", colors.ink))
+        }
+        if (!reminderMatchDue && reminderAt != null) {
+            add(Triple("Reminder", reminderAt.label(), colors.ink))
+        }
+        if (tagNames.isNotEmpty()) {
+            add(Triple("Tags", tagNames.joinToString(" ") { "#$it" }, colors.ink))
+        }
+        if (alertCount > 0 || removedCount > 0) {
+            val parts = buildList {
+                if (alertCount > 0) add("$alertCount set")
+                if (removedCount > 0) add("$removedCount hidden")
+            }
+            add(Triple("Notifications", parts.joinToString(" · "), colors.ink))
+        }
+    }
+    val subtaskDone = subtasks.count { it.second }
+    val hasAnything = rows.isNotEmpty() || notes.isNotBlank() ||
+        attachments.isNotEmpty() || subtasks.isNotEmpty()
+    if (!hasAnything) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = "No details set yet",
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.ink,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Open Edit to set a project, dates, priority, tags and more.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.faint,
+                textAlign = TextAlign.Center,
+            )
+        }
+        return
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (rows.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(colors.field)
+                    .border(1.dp, colors.hairline.copy(alpha = 0.6f), RoundedCornerShape(18.dp)),
+            ) {
+                rows.forEachIndexed { index, (label, value, tone) ->
+                    if (index > 0) {
+                        HorizontalDivider(color = colors.hairline.copy(alpha = 0.5f))
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.faint,
+                            modifier = Modifier.width(112.dp),
+                        )
+                        Text(
+                            text = value,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = tone,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+        if (subtasks.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(colors.field)
+                    .border(1.dp, colors.hairline.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Subtasks",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.faint,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "$subtaskDone/${subtasks.size} done · $stepModeLabel",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.ink,
+                    )
+                }
+                subtasks.forEach { (title, done) ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(15.dp)
+                                .clip(CircleShape)
+                                .border(
+                                    1.5.dp,
+                                    if (done) colors.success else colors.faint.copy(alpha = 0.6f),
+                                    CircleShape,
+                                )
+                                .background(if (done) colors.success else Color.Transparent),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (done) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "Completed",
+                                    tint = colors.onAccent,
+                                    modifier = Modifier.size(10.dp),
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (done) colors.faint else colors.ink,
+                            textDecoration = if (done) {
+                                androidx.compose.ui.text.style.TextDecoration.LineThrough
+                            } else {
+                                null
+                            },
+                            maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+        if (notes.isNotBlank()) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Notes",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.faint,
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(colors.field)
+                        .border(1.dp, colors.hairline.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                ) {
+                    RichNotes(
+                        notes = notes,
+                        color = colors.ink,
+                        baseSize = 15.sp,
+                        baseLineHeight = 22.sp,
+                        colored = noteColors,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+        if (attachments.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(colors.field)
+                    .border(1.dp, colors.hairline.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = "Attachments",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.faint,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+                attachments.forEach { path ->
+                    val isLink = path.startsWith("http://") || path.startsWith("https://")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                if (canPreviewAttachment(path)) {
+                                    onPreviewAttachment(path)
+                                } else {
+                                    onOpenAttachment(path)
+                                }
+                            }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (isLink) {
+                            SiteFavicon(path, colors.faint)
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.AttachFile,
+                                contentDescription = null,
+                                tint = colors.faint,
+                                modifier = Modifier.size(17.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = attachmentDisplayName(path),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.ink,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

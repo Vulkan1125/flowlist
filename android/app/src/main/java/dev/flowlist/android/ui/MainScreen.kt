@@ -53,6 +53,7 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.FolderOpen
@@ -372,9 +373,9 @@ fun MainScreen(
     var selecting by rememberSaveable { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var batchEditing by remember { mutableStateOf(false) }
-    var dragPickerTask by remember { mutableStateOf<TaskView?>(null) }
-    var dragProjectPicker by remember { mutableStateOf(false) }
-    var dragTagPicker by remember { mutableStateOf(false) }
+    var movePickerOpen by remember { mutableStateOf(false) }
+    var movePickerIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var moveHeadingProject by remember { mutableStateOf<ProjectDto?>(null) }
     var search by rememberSaveable { mutableStateOf(false) }
     val fabCompact = remember { mutableStateOf(false) }
     val fabScrollAccum = remember { mutableFloatStateOf(0f) }
@@ -429,6 +430,11 @@ fun MainScreen(
     BackHandler(enabled = moreView != null) { moreView = null }
     BackHandler(enabled = savedPerspective != null) { savedPerspective = null }
     BackHandler(enabled = project != null) { project = null }
+    BackHandler(enabled = selecting) {
+        selecting = false
+        batchEditing = false
+        selectedIds = emptySet()
+    }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val haptics = LocalHapticFeedback.current
     var offlineWarning by remember { mutableStateOf(false) }
@@ -616,110 +622,6 @@ fun MainScreen(
     val drawerOrder = remember(preferences.perspectiveOrder) {
         orderedPerspectives(preferences.perspectiveOrder)
     }
-    val taskDrag = remember { TaskDragController() }
-    taskDrag.onDrop = { task, drop ->
-        val db = state.snapshot?.db
-        when (drop.kind) {
-            TaskDropKind.ChooseProject -> {
-                dragPickerTask = task
-                dragProjectPicker = true
-            }
-            TaskDropKind.ChooseTag -> {
-                dragPickerTask = task
-                dragTagPicker = true
-            }
-            TaskDropKind.Project -> {
-                val name = db?.projects?.get(drop.id)?.name.orEmpty()
-                scope.launch {
-                    repository.moveTask(
-                        task.id,
-                        projectPlacement(drop.id, JsonPrimitive("end")),
-                    )
-                    toasts.show(
-                        message = if (name.isBlank()) "Moved to project" else "Moved to “$name”",
-                        actionLabel = "Undo",
-                        duration = SnackbarDuration.Long,
-                        onAction = { scope.launch { repository.undo() } },
-                    )
-                }
-            }
-            TaskDropKind.Tag -> {
-                val name = db?.tags?.get(drop.id)?.name.orEmpty()
-                scope.launch {
-                    repository.addTagToTask(task.id, drop.id)
-                    toasts.show(
-                        message = if (name.isBlank()) "Tag added" else "Tagged #$name",
-                        actionLabel = "Undo",
-                        duration = SnackbarDuration.Long,
-                        onAction = { scope.launch { repository.undo() } },
-                    )
-                }
-            }
-            TaskDropKind.Inbox -> {
-                scope.launch {
-                    repository.moveTask(task.id, inboxPlacement(JsonPrimitive("end")))
-                    toasts.show(
-                        message = "Moved to Inbox",
-                        actionLabel = "Undo",
-                        duration = SnackbarDuration.Long,
-                        onAction = { scope.launch { repository.undo() } },
-                    )
-                }
-            }
-            TaskDropKind.Day -> {
-                val date = runCatching { LocalDate.parse(drop.id) }.getOrNull()
-                if (date != null) {
-                    scope.launch {
-                        repository.rescheduleDue(task.id, date)
-                        toasts.show(
-                            message = "Due ${date.format(DateTimeFormatter.ofPattern("d MMM"))}",
-                            actionLabel = "Undo",
-                            duration = SnackbarDuration.Long,
-                            onAction = { scope.launch { repository.undo() } },
-                        )
-                    }
-                }
-            }
-            TaskDropKind.Nest,
-            TaskDropKind.Before,
-            TaskDropKind.After,
-            -> {
-                if (db != null && task.id != drop.id &&
-                    !isTaskDescendant(db, task.id, drop.id)
-                ) {
-                    when (drop.kind) {
-                        TaskDropKind.Nest -> {
-                            taskDrag.revealed[drop.id] = true
-                            scope.launch {
-                                repository.moveTask(
-                                    task.id,
-                                    parentPlacement(drop.id, JsonPrimitive("end")),
-                                )
-                            }
-                        }
-                        TaskDropKind.Before, TaskDropKind.After -> {
-                            val target = db.tasks[drop.id]
-                            val position = buildJsonObject {
-                                put(
-                                    if (drop.kind == TaskDropKind.Before) "before" else "after",
-                                    drop.id,
-                                )
-                            }
-                            val placement = when {
-                                target?.parent != null ->
-                                    parentPlacement(target.parent, position)
-                                target?.project != null ->
-                                    projectPlacement(target.project, position)
-                                else -> inboxPlacement(position)
-                            }
-                            scope.launch { repository.moveTask(task.id, placement) }
-                        }
-                        else -> Unit
-                    }
-                }
-            }
-        }
-    }
     val openPerspective: (Perspective) -> Unit = { item ->
         savedPerspective = null
         project = null
@@ -760,6 +662,38 @@ fun MainScreen(
         }
     }
 
+    val moveSelectedTasks: (List<String>, String?, String?, String?) -> Unit =
+        { ids, projectId, headingId, projectName ->
+            if (ids.isNotEmpty()) {
+                val placement = if (projectId == null) {
+                    inboxPlacement(JsonPrimitive("end"))
+                } else {
+                    projectPlacement(projectId, JsonPrimitive("end"))
+                }
+                scope.launch {
+                    repository.moveTasks(
+                        ids,
+                        placement,
+                        if (projectId == null) null else headingId,
+                    )
+                    val destination = when {
+                        projectId == null -> "Inbox"
+                        projectName.isNullOrBlank() -> "project"
+                        else -> "“$projectName”"
+                    }
+                    toasts.show(
+                        message = if (ids.size == 1) {
+                            "Moved to $destination"
+                        } else {
+                            "Moved ${taskCount(ids.size)} to $destination"
+                        },
+                        actionLabel = "Undo",
+                        duration = SnackbarDuration.Long,
+                        onAction = { scope.launch { repository.undo() } },
+                    )
+                }
+            }
+        }
     val closeSelection: () -> Unit = {
         selecting = false
         batchEditing = false
@@ -950,6 +884,16 @@ fun MainScreen(
             }
         },
     ) {
+    val canSelectNow = savedPerspective != null ||
+        project != null ||
+        moreView == MoreView.Flagged ||
+        moreView == MoreView.Completed ||
+        moreView == MoreView.Trash ||
+        moreView == MoreView.Changed ||
+        moreView == MoreView.Priorities ||
+        moreView == MoreView.Attachments ||
+        (moreView == null &&
+            (tab == Tab.Inbox || tab == Tab.Today || tab == Tab.Forecast))
     Scaffold(
         containerColor = Color.Transparent,
         snackbarHost = { FlowSnackbarHost(snackbarHost) },
@@ -969,6 +913,16 @@ fun MainScreen(
                         null
                     } else {
                         { batchEditing = true }
+                    },
+                    onMove = if (moreView == MoreView.Trash) {
+                        null
+                    } else {
+                        {
+                            if (selectedIds.isNotEmpty()) {
+                                movePickerIds = selectedIds.toList()
+                                movePickerOpen = true
+                            }
+                        }
                     },
                 )
             } else if (!wide && !(tab == Tab.Settings && settingsSection != null)) {
@@ -1027,7 +981,7 @@ fun MainScreen(
             }
         },
         floatingActionButton = {
-            if (tab != Tab.Settings && taskDrag.dragging == null) {
+            if (tab != Tab.Settings) {
                 val compact = fabCompact.value
                 ExtendedFloatingActionButton(
                     text = {
@@ -1077,8 +1031,18 @@ fun MainScreen(
             null
         }
         CompositionLocalProvider(
-            LocalTaskDrag provides taskDrag,
             LocalTaskSelection provides selectionState,
+            LocalTaskLongPress provides if (canSelectNow) {
+                { task ->
+                    if (preferences.haptics) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
+                    selectedIds = setOf(task.id)
+                    selecting = true
+                }
+            } else {
+                null
+            },
             LocalRowMetadata provides RowMetadataOptions(
                 show = !preferences.hideRowMetadata,
                 project = preferences.showRowProject,
@@ -1160,15 +1124,7 @@ fun MainScreen(
             val projectGroup = projectKey?.let { preferences.groupFor(it) } ?: "none"
             val projectShowCompleted = projectKey?.let { preferences.showsCompleted(it) } ?: false
             val projectAvailable = projectKey?.let { preferences.onlyAvailable(it) } ?: false
-            val canSelect = activeSaved != null ||
-                activeMore == MoreView.Flagged ||
-                activeMore == MoreView.Completed ||
-                activeMore == MoreView.Trash ||
-                activeMore == MoreView.Changed ||
-                activeMore == MoreView.Priorities ||
-                activeMore == MoreView.Attachments ||
-                (activeMore == null &&
-                    (tab == Tab.Inbox || tab == Tab.Today || tab == Tab.Forecast))
+            val canSelect = canSelectNow
             val sortable = activeSaved == null && when {
                 activeMore != null -> activeMore == MoreView.Flagged ||
                     activeMore == MoreView.Completed ||
@@ -1669,24 +1625,6 @@ fun MainScreen(
                 )
             }
         }
-            if (taskDrag.dragging != null) {
-                TaskDragShelf(
-                    projects = snapshot?.db?.projects?.values
-                        ?.filter {
-                            !it.archived &&
-                                (it.status == "active" || it.status == "on_hold")
-                        }
-                        ?.sortedBy { it.name.lowercase() }
-                        .orEmpty(),
-                    tags = snapshot?.db?.tags?.values
-                        ?.sortedBy { it.name.lowercase() }
-                        .orEmpty(),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp),
-                )
-            }
             }
     }
     }
@@ -1803,6 +1741,7 @@ fun MainScreen(
             TaskEditSheet(
                 task = dto,
                 projects = db.projects.values.toList(),
+                folders = db.folders.values.toList(),
                 tags = db.tags.values.toList(),
                 settings = db.settings,
                 subtasks = db.orderedChildTasks(taskView.id),
@@ -1975,93 +1914,56 @@ fun MainScreen(
         )
     }
 
-    if (dragProjectPicker) {
-        val folders = snapshot?.db?.folders?.values?.toList().orEmpty()
-        val folderNames = folders.associate { it.id to it.name }
-        val options = buildList {
-            add("inbox" to "Inbox")
-            snapshot?.db?.projects?.values
-                ?.filter { !it.archived && (it.status == "active" || it.status == "on_hold") }
-                ?.sortedBy { it.name.lowercase() }
-                ?.forEach { project ->
-                    val label = project.folder?.let { folderNames[it] }?.let {
-                        "$it / ${project.name}"
-                    } ?: project.name
-                    add(project.id to label)
-                }
-        }
-        DragPickerSheet(
-            title = "Move to project",
-            options = options,
+    if (movePickerOpen) {
+        val db = snapshot?.db
+        val projects = db?.projects?.values
+            ?.filter { !it.archived && (it.status == "active" || it.status == "on_hold") }
+            ?.toList()
+            .orEmpty()
+        ProjectPickerSheet(
+            title = if (movePickerIds.size == 1) "Move task" else "Move ${movePickerIds.size} tasks",
+            projects = projects,
+            folders = db?.folders?.values?.toList().orEmpty(),
+            markSelected = false,
             onDismiss = {
-                dragProjectPicker = false
-                dragPickerTask = null
+                movePickerOpen = false
+                movePickerIds = emptyList()
             },
             onPick = { id ->
-                dragProjectPicker = false
-                val task = dragPickerTask
-                dragPickerTask = null
-                if (task != null) {
-                    scope.launch {
-                        if (id == "inbox") {
-                            repository.moveTask(task.id, inboxPlacement(JsonPrimitive("end")))
-                            toasts.show(
-                                message = "Moved to Inbox",
-                                actionLabel = "Undo",
-                                duration = SnackbarDuration.Long,
-                                onAction = { scope.launch { repository.undo() } },
-                            )
-                        } else {
-                            val name = snapshot?.db?.projects?.get(id)?.name.orEmpty()
-                            repository.moveTask(
-                                task.id,
-                                projectPlacement(id, JsonPrimitive("end")),
-                            )
-                            toasts.show(
-                                message = if (name.isBlank()) {
-                                    "Moved to project"
-                                } else {
-                                    "Moved to “$name”"
-                                },
-                                actionLabel = "Undo",
-                                duration = SnackbarDuration.Long,
-                                onAction = { scope.launch { repository.undo() } },
-                            )
-                        }
+                movePickerOpen = false
+                val ids = movePickerIds
+                if (id == null) {
+                    movePickerIds = emptyList()
+                    closeSelection()
+                    moveSelectedTasks(ids, null, null, null)
+                } else {
+                    val chosen = db?.projects?.get(id)
+                    if (chosen != null && chosen.headings.isNotEmpty()) {
+                        moveHeadingProject = chosen
+                    } else {
+                        movePickerIds = emptyList()
+                        closeSelection()
+                        moveSelectedTasks(ids, id, null, chosen?.name)
                     }
                 }
             },
         )
     }
 
-    if (dragTagPicker) {
-        val options = snapshot?.db?.tags?.values
-            ?.sortedBy { it.name.lowercase() }
-            ?.map { it.id to "#${it.name}" }
-            .orEmpty()
-        DragPickerSheet(
-            title = "Add tag",
-            options = options,
+    moveHeadingProject?.let { chosen ->
+        HeadingPickerSheet(
+            title = "Heading in “${chosen.name}”",
+            headings = chosen.headings,
             onDismiss = {
-                dragTagPicker = false
-                dragPickerTask = null
+                moveHeadingProject = null
+                movePickerIds = emptyList()
             },
-            onPick = { id ->
-                dragTagPicker = false
-                val task = dragPickerTask
-                dragPickerTask = null
-                if (task != null) {
-                    val name = snapshot?.db?.tags?.get(id)?.name.orEmpty()
-                    scope.launch {
-                        repository.addTagToTask(task.id, id)
-                        toasts.show(
-                            message = if (name.isBlank()) "Tag added" else "Tagged #$name",
-                            actionLabel = "Undo",
-                            duration = SnackbarDuration.Long,
-                            onAction = { scope.launch { repository.undo() } },
-                        )
-                    }
-                }
+            onPick = { headingId ->
+                moveHeadingProject = null
+                val ids = movePickerIds
+                movePickerIds = emptyList()
+                closeSelection()
+                moveSelectedTasks(ids, chosen.id, headingId, chosen.name)
             },
         )
     }
@@ -2694,6 +2596,30 @@ private fun SyncChoiceOption(
 }
 
 @Composable
+private fun SelectionAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    tint: androidx.compose.ui.graphics.Color,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = description,
+            tint = tint,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
 private fun SelectionBar(
     count: Int,
     trashMode: Boolean,
@@ -2705,6 +2631,7 @@ private fun SelectionBar(
     onTrash: () -> Unit,
     onPurge: () -> Unit,
     onBatchEdit: (() -> Unit)? = null,
+    onMove: (() -> Unit)? = null,
 ) {
     val colors = flow
     Box(
@@ -2726,52 +2653,68 @@ private fun SelectionBar(
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onClose) {
-                Icon(Icons.Rounded.Close, contentDescription = "Cancel selection", tint = colors.ink)
-            }
+            SelectionAction(
+                icon = Icons.Rounded.Close,
+                description = "Cancel selection",
+                tint = colors.ink,
+                enabled = true,
+                onClick = onClose,
+            )
             Text(
                 text = if (count == 1) "1 selected" else "$count selected",
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.ink,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             if (canSelectAll) {
-                TextButton(onClick = onSelectAll) {
-                    Text("Select all", color = colors.accent)
+                TextButton(onClick = onSelectAll, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text("Select all", color = colors.accent, maxLines = 1)
                 }
             }
             if (trashMode) {
-                IconButton(onClick = onPurge, enabled = count > 0) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteForever,
-                        contentDescription = "Delete forever",
-                        tint = if (count > 0) colors.danger else colors.faint,
-                    )
-                }
+                SelectionAction(
+                    icon = Icons.Rounded.DeleteForever,
+                    description = "Delete forever",
+                    tint = if (count > 0) colors.danger else colors.faint,
+                    enabled = count > 0,
+                    onClick = onPurge,
+                )
             } else {
+                if (onMove != null) {
+                    SelectionAction(
+                        icon = Icons.Outlined.DriveFileMove,
+                        description = "Move selected tasks",
+                        tint = if (count > 0) colors.accent else colors.faint,
+                        enabled = count > 0,
+                        onClick = onMove,
+                    )
+                }
                 if (onBatchEdit != null) {
-                    IconButton(onClick = onBatchEdit, enabled = count > 0) {
-                        Icon(
-                            imageVector = Icons.Outlined.Edit,
-                            contentDescription = "Edit selected tasks",
-                            tint = if (count > 0) colors.accent else colors.faint,
-                        )
-                    }
-                }
-                IconButton(onClick = onComplete, enabled = count > 0) {
-                    Icon(
-                        imageVector = if (reopenMode) Icons.Rounded.Undo else Icons.Rounded.CheckCircle,
-                        contentDescription = if (reopenMode) "Reopen" else "Complete",
-                        tint = if (count > 0) colors.success else colors.faint,
+                    SelectionAction(
+                        icon = Icons.Outlined.Edit,
+                        description = "Edit selected tasks",
+                        tint = if (count > 0) colors.accent else colors.faint,
+                        enabled = count > 0,
+                        onClick = onBatchEdit,
                     )
                 }
-                IconButton(onClick = onTrash, enabled = count > 0) {
-                    Icon(
-                        imageVector = Icons.Rounded.Delete,
-                        contentDescription = "Trash",
-                        tint = if (count > 0) colors.danger else colors.faint,
-                    )
-                }
+                SelectionAction(
+                    icon = if (reopenMode) Icons.Rounded.Undo else Icons.Rounded.CheckCircle,
+                    description = if (reopenMode) "Reopen" else "Complete",
+                    tint = if (count > 0) colors.success else colors.faint,
+                    enabled = count > 0,
+                    onClick = onComplete,
+                )
+                SelectionAction(
+                    icon = Icons.Rounded.Delete,
+                    description = "Trash",
+                    tint = if (count > 0) colors.danger else colors.faint,
+                    enabled = count > 0,
+                    onClick = onTrash,
+                )
             }
         }
     }

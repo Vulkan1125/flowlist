@@ -1,5 +1,12 @@
 package dev.flowlist.android.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -548,7 +555,12 @@ private fun ForecastCalendar(
     )
     val weeks = weeksInMonth(month, weekStartsMonday)
     val stripHeight = with(density) { 75.dp.toPx() }
-    val monthHeight = with(density) { (28.dp + 50.dp * weeks).toPx() }
+    val targetMonthHeight = with(density) { (28.dp + 50.dp * weeks).toPx() }
+    val monthHeight by animateFloatAsState(
+        targetValue = targetMonthHeight,
+        animationSpec = spring(dampingRatio = 0.9f, stiffness = 360f),
+        label = "forecast-month-height",
+    )
     val contentHeight = stripHeight + (monthHeight - stripHeight) * progress
     val stripAlpha = (1f - progress * 1.6f).coerceIn(0f, 1f)
     val fullAlpha = ((progress - 0.15f) / 0.85f).coerceIn(0f, 1f)
@@ -633,15 +645,42 @@ private fun ForecastCalendar(
                         onPrevious = onPrevious,
                         onNext = onNext,
                     ) {
-                        MonthGrid(
-                            month = month,
-                            weekStartsMonday = weekStartsMonday,
-                            selected = selected,
-                            counts = counts,
-                            onPrevious = onPrevious,
-                            onNext = onNext,
-                            onSelect = onSelect,
-                        )
+                        AnimatedContent(
+                            targetState = month,
+                            modifier = Modifier.fillMaxWidth(),
+                            transitionSpec = {
+                                val forward = targetState > initialState
+                                val direction = if (forward) 1 else -1
+                                (
+                                    slideInHorizontally(
+                                        animationSpec = tween(
+                                            durationMillis = 260,
+                                            easing = FastOutSlowInEasing,
+                                        ),
+                                    ) { width -> direction * (width / 3) } +
+                                        fadeIn(tween(durationMillis = 180))
+                                    ) togetherWith (
+                                    slideOutHorizontally(
+                                        animationSpec = tween(
+                                            durationMillis = 260,
+                                            easing = FastOutSlowInEasing,
+                                        ),
+                                    ) { width -> -direction * (width / 3) } +
+                                        fadeOut(tween(durationMillis = 180))
+                                    )
+                            },
+                            label = "forecast-month-grid",
+                        ) { shownMonth ->
+                            MonthGrid(
+                                month = shownMonth,
+                                weekStartsMonday = weekStartsMonday,
+                                selected = selected,
+                                counts = counts,
+                                onPrevious = onPrevious,
+                                onNext = onNext,
+                                onSelect = onSelect,
+                            )
+                        }
                     }
                 }
             }
@@ -981,6 +1020,7 @@ private fun MonthGrid(
     val firstOffset = (month.atDay(1).dayOfWeek.value - startIndex + 7) % 7
     val total = firstOffset + month.lengthOfMonth()
     val weeks = (total + 6) / 7
+    val gridStart = month.atDay(1).minusDays(firstOffset.toLong())
 
     Column(
         modifier = Modifier
@@ -1002,63 +1042,64 @@ private fun MonthGrid(
         repeat(weeks) { week ->
             Row(modifier = Modifier.fillMaxWidth()) {
                 repeat(7) { column ->
-                    val index = week * 7 + column
-                    val day = index - firstOffset + 1
-                    if (day in 1..month.lengthOfMonth()) {
-                        val date = month.atDay(day)
-                        val isToday = date == today
-                        val isSelected = date == selected
-                        val count = counts[date] ?: 0
-                        val dayTarget = drag?.target?.kind == TaskDropKind.Day &&
-                            drag.target?.id == date.toString()
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(50.dp)
-                                .padding(2.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    when {
-                                        dayTarget -> colors.accent.copy(alpha = 0.24f)
-                                        isSelected -> colors.accent
-                                        else -> Color.Transparent
-                                    },
-                                )
-                                .onGloballyPositioned {
-                                    drag?.bounds["day:$date"] = it.boundsInWindow()
-                                }
-                                .clickable { onSelect(date) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = "$day",
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    ),
-                                    color = when {
-                                        isSelected -> colors.onAccent
-                                        isToday -> colors.accent
-                                        else -> colors.ink
-                                    },
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .size(4.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            when {
-                                                isSelected || count <= 0 -> Color.Transparent
-                                                isToday -> colors.accent
-                                                else -> colors.accent.copy(alpha = 0.55f)
-                                            },
-                                        ),
-                                )
+                    val date = gridStart.plusDays((week * 7 + column).toLong())
+                    val inMonth = YearMonth.from(date) == month
+                    val isToday = date == today
+                    val isSelected = date == selected
+                    val count = counts[date] ?: 0
+                    val dayTarget = drag?.target?.kind == TaskDropKind.Day &&
+                        drag.target?.id == date.toString()
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                            .padding(2.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                when {
+                                    dayTarget -> colors.accent.copy(alpha = 0.24f)
+                                    isSelected -> colors.accent
+                                    else -> Color.Transparent
+                                },
+                            )
+                            .onGloballyPositioned {
+                                drag?.bounds["day:$date"] = it.boundsInWindow()
                             }
+                            .clickable { onSelect(date) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "${date.dayOfMonth}",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = if (isToday || isSelected) {
+                                        FontWeight.Bold
+                                    } else {
+                                        FontWeight.Medium
+                                    },
+                                ),
+                                color = when {
+                                    isSelected -> colors.onAccent
+                                    isToday -> colors.accent
+                                    !inMonth -> colors.faint.copy(alpha = 0.55f)
+                                    else -> colors.ink
+                                },
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(4.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            isSelected || count <= 0 -> Color.Transparent
+                                            isToday -> colors.accent
+                                            inMonth -> colors.accent.copy(alpha = 0.55f)
+                                            else -> colors.accent.copy(alpha = 0.25f)
+                                        },
+                                    ),
+                            )
                         }
-                    } else {
-                        Spacer(modifier = Modifier.weight(1f).height(50.dp).padding(2.dp))
                     }
                 }
             }

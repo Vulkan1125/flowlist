@@ -446,6 +446,13 @@ while CI owns build and test.
       exports Flowlist JSON and imports a JSON backup or Mac export (replace
       only). Still missing: TaskPaper import/export, merge-vs-replace import
       choice, and `.eml` email import.
+- [x] **Android interaction and layout polish** — long-press selects tasks and
+      opens the selection bar instead of dragging; selection Move uses a
+      searchable project picker plus heading picker; task inspector has Info
+      (set fields only) and Edit tabs; full-screen notes is rebuilt and the
+      normal notes toolbar wraps instead of hiding icons; Forecast month
+      switching animates and shows adjacent-month dates; single-line task rows
+      no longer reserve a second line.
 - [x] **Play Store readiness audit** — Android now builds against API 36
       (`compileSdk`/`targetSdk` 36, AGP 8.10.1), packages 64-bit-only native
       libraries, and `scripts/release.sh` signs both the sideloaded APK and a
@@ -562,9 +569,9 @@ Follow-up from the Android ↔ Mac gap audit. Priorities for the next pass:
 - [ ] **Review calendar panel** — pair the Android Review list with a compact
       month grid showing upcoming review dates (tap/drag to reschedule),
       matching the Mac dashboard.
-- [ ] **Android note editor extras** — note text-size setting, word/character
-      counts and reading time, in-note Undo/Redo, expanded note view, and note
-      colour settings.
+- [x] **Android note editor extras** — note text-size setting, word/character
+      counts and reading time, in-note Undo/Redo, expanded full-screen note
+      view, wrapped formatting toolbar and note colour settings.
 - [ ] **Freeform custom accent picker** — Android currently offers preset
       accent pairs and wallpaper-derived colour; add the Mac-style saturation/
       brightness/hue picker and eyedropper.

@@ -1516,6 +1516,34 @@ class Repository(context: Context) {
         sync()
     }
 
+    /// Move one or more tasks to Inbox/a project and optionally a project
+    /// heading in one command. Used by the selection Move sheet.
+    suspend fun moveTasks(
+        taskIds: List<String>,
+        placement: JsonObject,
+        headingId: String? = null,
+    ) {
+        if (taskIds.isEmpty()) return
+        val title = if (taskIds.size == 1) {
+            _state.value.snapshot?.db?.tasks?.get(taskIds.first())?.title.orEmpty()
+        } else {
+            "${taskIds.size} tasks"
+        }
+        val command = if (headingId != null) {
+            moveTasksToHeadingCommand(taskIds, placement, headingId)
+        } else {
+            moveTasksToHeadingCommand(taskIds, placement, null)
+        }
+        enqueue(
+            PendingOp(
+                id = "op_${UUID.randomUUID()}",
+                command = command,
+                label = title,
+            ),
+        )
+        sync()
+    }
+
     suspend fun reorderSubtasks(parentId: String, ordered: List<TaskDto>) {
         if (ordered.isEmpty()) return
         ordered.forEachIndexed { index, child ->
