@@ -10,14 +10,18 @@ use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 
 use flowlist_core::command::{
-    Command as CoreCommand, ImportMode, NewProject, NewTask, ProjectPatch, SettingsPatch, TagPatch,
-    TaskPatch, TaskPlacement,
+    BoardColumnPatch, BoardPatch, Command as CoreCommand, ImportMode, NewBoard, NewProject,
+    NewTask, ProjectPatch, SettingsPatch, TagPatch, TaskPatch, TaskPlacement,
 };
 use flowlist_core::db::{ContainerPosition, Db, Position};
-use flowlist_core::ids::{ChecklistId, ContainerId, FolderId, ProjectId, TagId, TaskId};
+use flowlist_core::ids::{
+    BoardId, ChecklistId, ColumnId, ContainerId, FolderId, ProjectId, TagId, TaskId,
+};
 use flowlist_core::model::{
-    BuiltinPerspective, Condition, DefaultNotification, FilterNode, Geo, GroupBy, IconSpec,
+    BoardCardField, BoardColumn, BoardColumnKind, BoardSwimlane, BuiltinPerspective, CardPosition,
+    ColumnPosition, Condition, DefaultNotification, FilterNode, Geo, GroupBy, IconSpec,
     Perspective, Priority, ProjectKind, ProjectStatus, SortBy, TagStatus, TaskAlert, TaskStatus,
+    WipPolicy,
 };
 use flowlist_core::parse::{parse_duration, parse_repeat, parse_stamp};
 use flowlist_core::paths::DataPaths;
@@ -243,6 +247,17 @@ impl Server {
             "create_perspective" => self.tool_create_perspective(args),
             "update_perspective" => self.tool_update_perspective(args),
             "delete_perspective" => self.tool_delete_perspective(args),
+            "list_boards" => self.tool_list_boards(args),
+            "show_board" => self.tool_show_board(args),
+            "create_board" => self.tool_create_board(args),
+            "update_board" => self.tool_update_board(args),
+            "delete_board" => self.tool_delete_board(args),
+            "add_board_column" => self.tool_add_board_column(args),
+            "update_board_column" => self.tool_update_board_column(args),
+            "move_board_column" => self.tool_move_board_column(args),
+            "remove_board_column" => self.tool_remove_board_column(args),
+            "move_card" => self.tool_move_card(args),
+            "remove_card" => self.tool_remove_card(args),
             "get_settings" => self.tool_get_settings(args),
             "update_settings" => self.tool_update_settings(args),
             "review_list" => self.tool_review_list(args),
@@ -1636,6 +1651,271 @@ impl Server {
         Ok(json!({"deleted": id.to_string()}))
     }
 
+    // ---------------------------------------------------------------- boards
+
+    fn tool_list_boards(&mut self, args: &Value) -> Result<Value> {
+        self.store.refresh()?;
+        let include_archived = bool_arg(args, "include_archived")?.unwrap_or(false);
+        let db = self.store.db();
+        let mut boards: Vec<&flowlist_core::model::Board> = db
+            .boards
+            .values()
+            .filter(|board| include_archived || !board.archived)
+            .collect();
+        boards.sort_by_key(|board| (board.position, board.name.to_lowercase()));
+        let ids: Vec<BoardId> = boards.iter().map(|board| board.id.clone()).collect();
+        Ok(json!({"boards": render::board_values(db, &ids)}))
+    }
+
+    fn tool_show_board(&mut self, args: &Value) -> Result<Value> {
+        self.store.refresh()?;
+        let id = resolve_board_id(self.store.db(), &require_string(args, "board")?)?;
+        Ok(render::board_value(self.store.db(), &id, now()))
+    }
+
+    fn tool_create_board(&mut self, args: &Value) -> Result<Value> {
+        let reference = now();
+        let mut new_board = NewBoard::new(require_string(args, "name")?);
+        if let Some(description) = string_arg(args, "description")? {
+            new_board.description = description;
+        }
+        if let Some(filter) = string_arg(args, "filter")? {
+            new_board.filter = parse_board_filter(self.store.db(), &filter, reference)?;
+        }
+        new_board.columns = mcp_board_columns(args)?;
+        if let Some(swimlane) = string_arg(args, "swimlane_by")? {
+            new_board.swimlane_by = parse_board_swimlane_arg(&swimlane)?;
+        }
+        if let Some(value) = args.get("card_fields") {
+            new_board.card_fields = mcp_board_card_fields(value)?;
+        }
+        if let Some(icon) = string_arg(args, "icon")? {
+            new_board.icon = Some(parse_project_icon(&icon)?);
+        }
+        let outcome = self.store.execute(CoreCommand::CreateBoard(new_board))?;
+        let created = outcome
+            .created
+            .first()
+            .ok_or_else(|| anyhow!("board was not created"))?;
+        let id = resolve_board_id(self.store.db(), created)?;
+        Ok(render::board_value(self.store.db(), &id, now()))
+    }
+
+    fn tool_update_board(&mut self, args: &Value) -> Result<Value> {
+        let reference = now();
+        let id = resolve_board_id(
+            self.store.db(),
+            &require_string(args, "id").or_else(|_| require_string(args, "board"))?,
+        )?;
+        let mut patch = BoardPatch::default();
+        if let Some(name) = string_arg(args, "name")? {
+            patch.name = Some(name);
+        }
+        if let Some(description) = string_arg(args, "description")? {
+            patch.description = Some(description);
+        }
+        if let Some(filter) = string_arg(args, "filter")? {
+            patch.filter = Some(parse_board_filter(self.store.db(), &filter, reference)?);
+        }
+        if let Some(swimlane) = string_arg(args, "swimlane_by")? {
+            patch.swimlane_by = Some(parse_board_swimlane_arg(&swimlane)?);
+        }
+        if let Some(value) = args.get("card_fields") {
+            patch.card_fields = Some(mcp_board_card_fields(value)?);
+        }
+        if let Some(archived) = bool_arg(args, "archived")? {
+            patch.archived = Some(archived);
+        }
+        if let Some(position) = optional_u32(args, "position")? {
+            patch.position = Some(position);
+        }
+        if let Some(icon) = string_arg(args, "icon")? {
+            patch.icon = Some(if icon.eq_ignore_ascii_case("none") {
+                None
+            } else {
+                Some(parse_project_icon(&icon)?)
+            });
+        }
+        self.store.execute(CoreCommand::UpdateBoard {
+            id: id.clone(),
+            patch,
+        })?;
+        Ok(render::board_value(self.store.db(), &id, now()))
+    }
+
+    fn tool_delete_board(&mut self, args: &Value) -> Result<Value> {
+        let id = resolve_board_id(self.store.db(), &require_string(args, "board")?)?;
+        self.store
+            .execute(CoreCommand::DeleteBoard { id: id.clone() })?;
+        Ok(json!({"deleted": id.to_string()}))
+    }
+
+    fn tool_add_board_column(&mut self, args: &Value) -> Result<Value> {
+        let board = resolve_board_id(self.store.db(), &require_string(args, "board")?)?;
+        let name = require_string(args, "name")?;
+        let mut column = if bool_arg(args, "done")?.unwrap_or(false) {
+            BoardColumn::done(name)
+        } else {
+            BoardColumn::new(name)
+        };
+        if let Some(limit) = optional_u32(args, "wip_limit")? {
+            column.wip_limit = Some(limit);
+        }
+        if let Some(policy) = string_arg(args, "wip_policy")? {
+            column.wip_policy = parse_board_wip_policy(&policy)?;
+        }
+        if let Some(color) = string_arg(args, "color")? {
+            column.color = Some(color);
+        }
+        if let Some(description) = string_arg(args, "description")? {
+            column.description = description;
+        }
+        let position = if let Some(before) = string_arg(args, "before")? {
+            ColumnPosition::Before(resolve_board_column_id(self.store.db(), &board, &before)?)
+        } else if let Some(after) = string_arg(args, "after")? {
+            ColumnPosition::After(resolve_board_column_id(self.store.db(), &board, &after)?)
+        } else if bool_arg(args, "start")?.unwrap_or(false) {
+            ColumnPosition::Start
+        } else {
+            ColumnPosition::End
+        };
+        self.store.execute(CoreCommand::AddBoardColumn {
+            board: board.clone(),
+            column,
+            position,
+        })?;
+        Ok(render::board_value(self.store.db(), &board, now()))
+    }
+
+    fn tool_update_board_column(&mut self, args: &Value) -> Result<Value> {
+        let board = resolve_board_id(self.store.db(), &require_string(args, "board")?)?;
+        let column =
+            resolve_board_column_id(self.store.db(), &board, &require_string(args, "column")?)?;
+        let mut patch = BoardColumnPatch::default();
+        if let Some(name) = string_arg(args, "name")? {
+            patch.name = Some(name);
+        }
+        if let Some(value) = args.get("wip_limit") {
+            if value.is_null() {
+                patch.wip_limit = Some(None);
+            } else if let Some(limit) = value.as_u64() {
+                patch.wip_limit = Some(Some(limit as u32));
+            } else {
+                bail!("wip_limit must be a positive integer or null");
+            }
+        }
+        if let Some(policy) = string_arg(args, "wip_policy")? {
+            patch.wip_policy = Some(parse_board_wip_policy(&policy)?);
+        }
+        if let Some(value) = args.get("color") {
+            patch.color = if value.is_null() {
+                Some(None)
+            } else if let Some(color) = value.as_str() {
+                Some(Some(color.to_string()))
+            } else {
+                bail!("color must be a string or null");
+            };
+        }
+        if let Some(description) = string_arg(args, "description")? {
+            patch.description = Some(description);
+        }
+        self.store.execute(CoreCommand::UpdateBoardColumn {
+            board: board.clone(),
+            column,
+            patch,
+        })?;
+        Ok(render::board_value(self.store.db(), &board, now()))
+    }
+
+    fn tool_move_board_column(&mut self, args: &Value) -> Result<Value> {
+        let board = resolve_board_id(self.store.db(), &require_string(args, "board")?)?;
+        let column =
+            resolve_board_column_id(self.store.db(), &board, &require_string(args, "column")?)?;
+        let position = if let Some(before) = string_arg(args, "before")? {
+            ColumnPosition::Before(resolve_board_column_id(self.store.db(), &board, &before)?)
+        } else if let Some(after) = string_arg(args, "after")? {
+            ColumnPosition::After(resolve_board_column_id(self.store.db(), &board, &after)?)
+        } else if bool_arg(args, "start")?.unwrap_or(false) {
+            ColumnPosition::Start
+        } else {
+            ColumnPosition::End
+        };
+        self.store.execute(CoreCommand::MoveBoardColumn {
+            board: board.clone(),
+            column,
+            position,
+        })?;
+        Ok(render::board_value(self.store.db(), &board, now()))
+    }
+
+    fn tool_remove_board_column(&mut self, args: &Value) -> Result<Value> {
+        let board = resolve_board_id(self.store.db(), &require_string(args, "board")?)?;
+        let column =
+            resolve_board_column_id(self.store.db(), &board, &require_string(args, "column")?)?;
+        let move_to = match string_arg(args, "move_to")? {
+            Some(spec) => Some(resolve_board_column_id(self.store.db(), &board, &spec)?),
+            None => None,
+        };
+        let outcome = self.store.execute(CoreCommand::RemoveBoardColumn {
+            board: board.clone(),
+            column,
+            move_to,
+        })?;
+        Ok(json!({
+            "message": outcome.message,
+            "board": render::board_value(self.store.db(), &board, now()),
+        }))
+    }
+
+    fn tool_move_card(&mut self, args: &Value) -> Result<Value> {
+        let board = resolve_board_id(self.store.db(), &require_string(args, "board")?)?;
+        let task = self
+            .store
+            .db()
+            .resolve_task(&require_string(args, "task")?)?;
+        let column =
+            resolve_board_column_id(self.store.db(), &board, &require_string(args, "column")?)?;
+        let position = if bool_arg(args, "top")?.unwrap_or(false) {
+            CardPosition::Top
+        } else if let Some(before) = string_arg(args, "before")? {
+            CardPosition::Before(self.store.db().resolve_task(&before)?)
+        } else if let Some(after) = string_arg(args, "after")? {
+            CardPosition::After(self.store.db().resolve_task(&after)?)
+        } else {
+            CardPosition::Bottom
+        };
+        let force = bool_arg(args, "force")?.unwrap_or(false);
+        let outcome = self.store.execute(CoreCommand::MoveCard {
+            board: board.clone(),
+            task,
+            column,
+            position,
+            force,
+        })?;
+        Ok(json!({
+            "message": outcome.message,
+            "label": outcome.label,
+            "affected": outcome.affected,
+            "board": render::board_value(self.store.db(), &board, now()),
+        }))
+    }
+
+    fn tool_remove_card(&mut self, args: &Value) -> Result<Value> {
+        let board = resolve_board_id(self.store.db(), &require_string(args, "board")?)?;
+        let task = self
+            .store
+            .db()
+            .resolve_task(&require_string(args, "task")?)?;
+        let outcome = self.store.execute(CoreCommand::RemoveCardPlacement {
+            board: board.clone(),
+            task,
+        })?;
+        Ok(json!({
+            "message": outcome.message,
+            "board": render::board_value(self.store.db(), &board, now()),
+        }))
+    }
+
     // -------------------------------------------------------------- settings
 
     fn tool_get_settings(&mut self, _args: &Value) -> Result<Value> {
@@ -2586,6 +2866,157 @@ fn tool_definitions() -> Vec<Value> {
             ),
         ),
         tool(
+            "list_boards",
+            "List kanban boards with column and card counts.",
+            schema(
+                json!({"include_archived": b("Include archived boards")}),
+                &[],
+            ),
+        ),
+        tool(
+            "show_board",
+            "Show a board's ordered columns, WIP state and cards with per-board placements.",
+            schema(
+                json!({"board": s("Board id, short id or name")}),
+                &["board"],
+            ),
+        ),
+        tool(
+            "create_board",
+            "Create a kanban board with columns and an optional task filter.",
+            schema(
+                json!({
+                    "name": s("Board name"),
+                    "description": s("Board description"),
+                    "filter": s("Filter expression or JSON FilterNode tree; omitted means every task"),
+                    "columns": json!({
+                        "type": "array",
+                        "description": "Column names or objects {name, kind, wip_limit, wip_policy, color, description}; defaults to Backlog, Doing, Done",
+                        "items": {"type": ["string", "object"]}
+                    }),
+                    "done_column": s("Column name to mark Done, or none"),
+                    "swimlane_by": s("project | folder | tag | priority | flag | none"),
+                    "card_fields": arr("Card fields: project, tags, due, defer, planned, priority, flag, estimate, checklist, attachments, description, created, changed, urgency"),
+                    "icon": s("A named icon or one emoji"),
+                }),
+                &["name"],
+            ),
+        ),
+        tool(
+            "update_board",
+            "Update board metadata, filter, swimlanes, card fields or archive state.",
+            schema(
+                json!({
+                    "board": s("Board id, short id or name"),
+                    "name": s("New name"),
+                    "description": s("New description"),
+                    "filter": s("Filter expression or JSON FilterNode tree"),
+                    "swimlane_by": s("project | folder | tag | priority | flag | none"),
+                    "card_fields": arr("Replacement card fields; [] clears them"),
+                    "archived": b("Archive or restore the board"),
+                    "position": n("Board order position"),
+                    "icon": s("Named icon, emoji, or none"),
+                }),
+                &["board"],
+            ),
+        ),
+        tool(
+            "delete_board",
+            "Delete a kanban board and its per-board card placements.",
+            schema(
+                json!({"board": s("Board id, short id or name")}),
+                &["board"],
+            ),
+        ),
+        tool(
+            "add_board_column",
+            "Add a column to a board.",
+            schema(
+                json!({
+                    "board": s("Board id, short id or name"),
+                    "name": s("Column name"),
+                    "wip_limit": n("WIP limit; omit for unlimited"),
+                    "wip_policy": s("block | warn"),
+                    "color": s("Colour token"),
+                    "description": s("Column description or policy"),
+                    "done": b("Mark this as the board's Done column"),
+                    "before": s("Insert before this column"),
+                    "after": s("Insert after this column"),
+                    "start": b("Insert first"),
+                }),
+                &["board", "name"],
+            ),
+        ),
+        tool(
+            "update_board_column",
+            "Update a board column's name, WIP limit/policy, colour or description.",
+            schema(
+                json!({
+                    "board": s("Board id, short id or name"),
+                    "column": s("Column id, short id or name"),
+                    "name": s("New column name"),
+                    "wip_limit": n("New WIP limit, or null to clear"),
+                    "wip_policy": s("block | warn"),
+                    "color": s("Colour token, or null to clear"),
+                    "description": s("Column description or policy"),
+                }),
+                &["board", "column"],
+            ),
+        ),
+        tool(
+            "move_board_column",
+            "Reorder a board column.",
+            schema(
+                json!({
+                    "board": s("Board id, short id or name"),
+                    "column": s("Column id, short id or name"),
+                    "before": s("Place before this column"),
+                    "after": s("Place after this column"),
+                    "start": b("Move to the first position"),
+                }),
+                &["board", "column"],
+            ),
+        ),
+        tool(
+            "remove_board_column",
+            "Remove a column; pass move_to when it still has cards.",
+            schema(
+                json!({
+                    "board": s("Board id, short id or name"),
+                    "column": s("Column id, short id or name"),
+                    "move_to": s("Column to receive existing cards; required when the column is not empty"),
+                }),
+                &["board", "column"],
+            ),
+        ),
+        tool(
+            "move_card",
+            "Move a task to a board column and/or position; moving into Done completes the task, moving out reopens it.",
+            schema(
+                json!({
+                    "board": s("Board id, short id or name"),
+                    "task": s("Task id or prefix"),
+                    "column": s("Destination column id or name"),
+                    "top": b("Place at the top of the column"),
+                    "before": s("Place before this task id"),
+                    "after": s("Place after this task id"),
+                    "force": b("Exceed a Block WIP limit deliberately"),
+                }),
+                &["board", "task", "column"],
+            ),
+        ),
+        tool(
+            "remove_card",
+            "Remove a task's explicit placement from a board.",
+            schema(
+                json!({
+                    "board": s("Board id, short id or name"),
+                    "task": s("Task id or prefix"),
+                }),
+                &["board", "task"],
+            ),
+        ),
+        tool(
             "get_settings",
             "Read library-wide settings.",
             schema(json!({}), &[]),
@@ -3111,6 +3542,166 @@ fn parse_priority(value: &str) -> Result<Priority> {
         .ok_or_else(|| anyhow!("priority must be low, medium or high"))
 }
 
+fn resolve_board_id(db: &Db, spec: &str) -> Result<BoardId> {
+    db.resolve_board(spec).map_err(|error| anyhow!("{error}"))
+}
+
+fn resolve_board_column_id(db: &Db, board: &BoardId, spec: &str) -> Result<ColumnId> {
+    db.board(board)?
+        .resolve_column(spec)
+        .map_err(|error| anyhow!("{error}"))
+}
+
+fn parse_board_filter(
+    db: &Db,
+    value: &str,
+    at: chrono::DateTime<chrono::Utc>,
+) -> Result<FilterNode> {
+    if value.trim_start().starts_with('{') {
+        serde_json::from_str(value)
+            .context("filter must be a JSON FilterNode tree or filter expression")
+    } else {
+        flowlist_core::query::filter::parse_filter(value, db, at)
+            .map_err(|error| anyhow!("{error}"))
+    }
+}
+
+fn parse_board_swimlane_arg(value: &str) -> Result<Option<BoardSwimlane>> {
+    if value.trim().eq_ignore_ascii_case("none") {
+        return Ok(None);
+    }
+    BoardSwimlane::from_slug(value)
+        .map(Some)
+        .ok_or_else(|| anyhow!("swimlane_by must be project, folder, tag, priority, flag or none"))
+}
+
+fn parse_board_wip_policy(value: &str) -> Result<WipPolicy> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "block" | "blocking" | "hard" => Ok(WipPolicy::Block),
+        "warn" | "warning" | "soft" => Ok(WipPolicy::Warn),
+        other => bail!("wip_policy must be block or warn, not {other}"),
+    }
+}
+
+fn mcp_board_card_fields(value: &Value) -> Result<Vec<BoardCardField>> {
+    let names: Vec<String> = match value {
+        Value::Array(items) => items
+            .iter()
+            .map(|item| {
+                item.as_str()
+                    .map(str::to_string)
+                    .ok_or_else(|| anyhow!("card_fields entries must be strings"))
+            })
+            .collect::<Result<Vec<_>>>()?,
+        Value::String(text) => text
+            .split(',')
+            .map(str::trim)
+            .filter(|part| !part.is_empty())
+            .map(str::to_string)
+            .collect(),
+        Value::Null => Vec::new(),
+        _ => bail!("card_fields must be an array of strings or a comma-separated string"),
+    };
+    if names.len() == 1 && names[0].eq_ignore_ascii_case("none") {
+        return Ok(Vec::new());
+    }
+    let mut fields = Vec::new();
+    for name in names {
+        let field = BoardCardField::from_slug(&name)
+            .ok_or_else(|| anyhow!("unknown card_field: {name}"))?;
+        if !fields.contains(&field) {
+            fields.push(field);
+        }
+    }
+    Ok(fields)
+}
+
+fn mcp_board_columns(args: &Value) -> Result<Vec<BoardColumn>> {
+    let columns_value = args.get("columns");
+    let done_arg = args
+        .get("done_column")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .map(str::to_string);
+    let mut result: Vec<BoardColumn> = Vec::new();
+    if let Some(value) = columns_value {
+        let entries: Vec<Value> = match value {
+            Value::Array(items) => items.clone(),
+            Value::String(text) => text
+                .split(',')
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .map(|name| Value::String(name.to_string()))
+                .collect(),
+            _ => bail!("columns must be an array of names/objects or a comma-separated string"),
+        };
+        for entry in entries {
+            match entry {
+                Value::String(name) => {
+                    let lower = name.to_ascii_lowercase();
+                    let done = match done_arg.as_deref() {
+                        Some(done) if done.eq_ignore_ascii_case("none") => false,
+                        Some(done) => done.eq_ignore_ascii_case(&name),
+                        None => matches!(lower.as_str(), "done" | "complete" | "completed"),
+                    };
+                    result.push(if done {
+                        BoardColumn::done(name)
+                    } else {
+                        BoardColumn::new(name)
+                    });
+                }
+                Value::Object(map) => {
+                    let name = map
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| anyhow!("column object needs a name"))?;
+                    let done = map.get("done").and_then(Value::as_bool).unwrap_or(false)
+                        || map.get("kind").and_then(Value::as_str).is_some_and(|kind| {
+                            BoardColumnKind::from_slug(kind) == Some(BoardColumnKind::Done)
+                        })
+                        || done_arg.as_deref().is_some_and(|done| {
+                            !done.eq_ignore_ascii_case("none") && done.eq_ignore_ascii_case(name)
+                        });
+                    let mut column = if done {
+                        BoardColumn::done(name)
+                    } else {
+                        BoardColumn::new(name)
+                    };
+                    if let Some(limit) = map.get("wip_limit").and_then(Value::as_u64) {
+                        column.wip_limit = Some(limit as u32);
+                    }
+                    if let Some(policy) = map.get("wip_policy").and_then(Value::as_str) {
+                        column.wip_policy = parse_board_wip_policy(policy)?;
+                    }
+                    if let Some(color) = map.get("color").and_then(Value::as_str) {
+                        column.color = Some(color.to_string());
+                    }
+                    if let Some(description) = map.get("description").and_then(Value::as_str) {
+                        column.description = description.to_string();
+                    }
+                    result.push(column);
+                }
+                _ => bail!("columns entries must be strings or objects"),
+            }
+        }
+    } else {
+        let done = done_arg
+            .as_deref()
+            .is_none_or(|value| !value.eq_ignore_ascii_case("none"));
+        result.push(BoardColumn::new("Backlog"));
+        result.push(BoardColumn::new("Doing"));
+        result.push(if done {
+            BoardColumn::done("Done")
+        } else {
+            BoardColumn::new("Done")
+        });
+    }
+    if result.is_empty() {
+        bail!("a board needs at least one column");
+    }
+    Ok(result)
+}
+
 fn parse_project_icon(value: &str) -> Result<IconSpec> {
     IconSpec::parse(value).map_err(|message| anyhow!(message))
 }
@@ -3565,5 +4156,106 @@ mod tests {
             }))
             .unwrap();
         assert!(filtered.to_string().contains("groups"));
+    }
+
+    #[test]
+    fn board_tools_create_show_move_wip_and_done() {
+        let (_dir, mut server) = server();
+        let task = server
+            .tool_add_task(&json!({"title": "MCP board task"}))
+            .unwrap();
+        let task_id = task["id"].as_str().unwrap().to_string();
+        let board = server
+            .tool_create_board(&json!({
+                "name": "MCP Board",
+                "columns": [
+                    {"name": "Backlog"},
+                    {"name": "Doing", "wip_limit": 1, "wip_policy": "block"},
+                    {"name": "Done", "kind": "done"}
+                ],
+                "card_fields": ["project", "due"]
+            }))
+            .unwrap();
+        assert_eq!(board["name"], "MCP Board");
+        assert_eq!(board["card_count"], 1);
+        let board_id = board["id"].as_str().unwrap().to_string();
+        let moved = server
+            .tool_move_card(&json!({
+                "board": board_id,
+                "task": task_id,
+                "column": "Doing",
+                "top": true
+            }))
+            .unwrap();
+        assert!(moved["message"].as_str().unwrap().contains("Doing"));
+        assert_eq!(moved["board"]["columns"][1]["count"], 1);
+
+        let second = server.tool_add_task(&json!({"title": "Second"})).unwrap();
+        let second_id = second["id"].as_str().unwrap().to_string();
+        let blocked = server.tool_move_card(&json!({
+            "board": board_id,
+            "task": second_id,
+            "column": "Doing"
+        }));
+        assert!(blocked.is_err());
+        let forced = server
+            .tool_move_card(&json!({
+                "board": board_id,
+                "task": second_id,
+                "column": "Doing",
+                "force": true
+            }))
+            .unwrap();
+        assert_eq!(forced["board"]["columns"][1]["over_wip"], true);
+
+        // Done completes; moving out reopens.
+        let done = server
+            .tool_move_card(&json!({
+                "board": board_id,
+                "task": task_id,
+                "column": "Done"
+            }))
+            .unwrap();
+        assert_eq!(done["board"]["columns"][2]["count"], 1);
+        let task_after = server.tool_get_task(&json!({"id": task_id})).unwrap();
+        assert_eq!(task_after["completed"], true);
+        server
+            .tool_move_card(&json!({
+                "board": board_id,
+                "task": task_id,
+                "column": "Backlog"
+            }))
+            .unwrap();
+        let task_after = server.tool_get_task(&json!({"id": task_id})).unwrap();
+        assert_eq!(task_after["completed"], false);
+
+        // Columns can be edited, reordered and removed with move_to.
+        let updated = server
+            .tool_update_board_column(&json!({
+                "board": board_id,
+                "column": "Doing",
+                "wip_limit": 2,
+                "wip_policy": "warn"
+            }))
+            .unwrap();
+        assert_eq!(updated["columns"][1]["wip_limit"], 2);
+        let moved_col = server
+            .tool_move_board_column(&json!({
+                "board": board_id,
+                "column": "Doing",
+                "start": true
+            }))
+            .unwrap();
+        assert_eq!(moved_col["columns"][0]["name"], "Doing");
+        let removed = server
+            .tool_remove_board_column(&json!({
+                "board": board_id,
+                "column": "Doing",
+                "move_to": "Backlog"
+            }))
+            .unwrap();
+        assert_eq!(removed["board"]["columns"].as_array().unwrap().len(), 2);
+        let listed = server.tool_list_boards(&json!({})).unwrap();
+        assert_eq!(listed["boards"].as_array().unwrap().len(), 1);
     }
 }

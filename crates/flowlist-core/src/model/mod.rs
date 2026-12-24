@@ -2,6 +2,7 @@
 
 pub mod annotation;
 pub mod attachment;
+pub mod board;
 pub mod folder;
 pub mod icon;
 pub mod perspective;
@@ -14,6 +15,10 @@ pub mod task;
 pub mod uda;
 
 pub use annotation::Annotation;
+pub use board::{
+    Board, BoardCardField, BoardColumn, BoardColumnKind, BoardSwimlane, CardPlacement,
+    CardPosition, ColumnPosition, PreviousPlacement, WipPolicy, default_card_fields,
+};
 pub use folder::Folder;
 pub use icon::IconSpec;
 pub use perspective::{

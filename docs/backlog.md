@@ -11,6 +11,20 @@ landed and verified.
 > `flowlist.md` supersedes the unreadable Things 3 database. Keep both files in
 > sync when work lands; do not treat silence as "done".
 
+## Kanban boards (in progress)
+
+- [x] Core board model, per-board placements, filters, WIP policies, Done
+      completion/reopen/repeat integration, manual ranks, vault handling,
+      validation, export/import/merge and undo.
+- [x] CLI `flowlist board` commands and MCP board tools (see `docs/cli.md` and
+      `docs/mcp.md`).
+- [ ] Mac board UI: sidebar Boards section, board editor, drag/drop with
+      keyboard routes/tooltips, swimlanes, card fields, session persistence.
+- [ ] Android board UI: paged columns, move-to sheet, drag/reorder, quick add,
+      offline outbox sync, TalkBack actions, board editor.
+- [ ] Flow metrics: cycle-time/WIP-aging/cumulative-flow reports from
+      `entered_at` and board move ledger events.
+
 ## Roadmap
 
 The phases are worked in order. Detail for each item lives in the sections

@@ -17,8 +17,8 @@ use sha2::{Digest, Sha256};
 use zeroize::Zeroize;
 
 use crate::error::{Error, Result};
-use crate::ids::{FolderId, ProjectId, TagId, TaskId};
-use crate::model::{Folder, Project, Tag, Task};
+use crate::ids::{BoardId, FolderId, ProjectId, TagId, TaskId};
+use crate::model::{CardPlacement, Folder, Project, Tag, Task};
 
 const VAULT_VERSION: u8 = 1;
 const NONCE_LEN: usize = 24;
@@ -155,6 +155,10 @@ pub struct VaultPayload {
     /// library stay in the clear database.
     #[serde(default)]
     pub tags: BTreeMap<TagId, Tag>,
+    /// Per-board card placements for locked tasks, hidden from the clear
+    /// database until the vault is unlocked.
+    #[serde(default)]
+    pub board_placements: BTreeMap<TaskId, BTreeMap<BoardId, CardPlacement>>,
 }
 
 impl VaultPayload {
@@ -163,6 +167,7 @@ impl VaultPayload {
             && self.projects.is_empty()
             && self.tasks.is_empty()
             && self.tags.is_empty()
+            && self.board_placements.is_empty()
     }
 }
 

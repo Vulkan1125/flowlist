@@ -10,9 +10,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use crate::error::{Error, Result};
-use crate::ids::{ChecklistId, ContainerId, FolderId, PerspectiveId, ProjectId, TagId, TaskId};
+use crate::ids::{
+    BoardId, ChecklistId, ColumnId, ContainerId, FolderId, PerspectiveId, ProjectId, TagId, TaskId,
+};
 use crate::model::{
-    Folder, Geo, Perspective, Project, ProjectStatus, RepeatEnd, Settings, Tag, TagStatus, Task,
+    Board, Folder, Geo, Perspective, Project, ProjectStatus, RepeatEnd, Settings, Tag, TagStatus,
+    Task,
 };
 use crate::time::{Stamp, now};
 
@@ -21,6 +24,7 @@ pub type ProjectMap = BTreeMap<ProjectId, Project>;
 pub type FolderMap = BTreeMap<FolderId, Folder>;
 pub type TagMap = BTreeMap<TagId, Tag>;
 pub type PerspectiveMap = BTreeMap<PerspectiveId, Perspective>;
+pub type BoardMap = BTreeMap<BoardId, Board>;
 
 /// One task whose stored dates violate its container's dates.
 #[derive(Clone, Debug)]
@@ -51,6 +55,9 @@ pub struct Db {
     /// Named read-only report definitions, saved with the library.
     #[serde(default)]
     pub reports: std::collections::BTreeMap<crate::ids::ReportId, crate::model::ReportDef>,
+    /// Kanban boards with their columns and per-board card placements.
+    #[serde(default)]
+    pub boards: BoardMap,
     /// Projects and folders at the top level of the library.
     #[serde(default)]
     pub root: Vec<ContainerId>,
@@ -137,6 +144,7 @@ impl Db {
             tags: BTreeMap::new(),
             perspectives: BTreeMap::new(),
             reports: BTreeMap::new(),
+            boards: BTreeMap::new(),
             root: Vec::new(),
             tag_roots: Vec::new(),
             inbox_order: Vec::new(),
@@ -281,6 +289,46 @@ impl Db {
             self.perspectives.keys().map(|id| id.as_str()),
         )
         .map(PerspectiveId::from)
+    }
+
+    pub fn board(&self, id: &BoardId) -> Result<&Board> {
+        self.boards
+            .get(id)
+            .ok_or_else(|| Error::not_found(BoardId::label(), id.to_string()))
+    }
+
+    pub fn board_mut(&mut self, id: &BoardId) -> Result<&mut Board> {
+        self.boards
+            .get_mut(id)
+            .ok_or_else(|| Error::not_found(BoardId::label(), id.to_string()))
+    }
+
+    /// Resolve a board by id/prefix/suffix or unique case-insensitive name.
+    pub fn resolve_board(&self, spec: &str) -> Result<BoardId> {
+        let spec = spec.trim();
+        if spec.is_empty() {
+            return Err(Error::invalid("empty board reference"));
+        }
+        if let Ok(id) = Self::resolve_ids(
+            spec,
+            BoardId::label(),
+            self.boards.keys().map(|id| id.as_str()),
+        ) {
+            return Ok(BoardId::from(id));
+        }
+        let matches: Vec<&Board> = self
+            .boards
+            .values()
+            .filter(|board| board.name.eq_ignore_ascii_case(spec))
+            .collect();
+        match matches.as_slice() {
+            [] => Err(Error::not_found(BoardId::label(), spec.to_string())),
+            [one] => Ok(one.id.clone()),
+            many => Err(Error::Ambiguous {
+                prefix: spec.to_string(),
+                matches: many.len(),
+            }),
+        }
     }
 
     /// Resolve a saved report by id/prefix or by case-insensitive name.
@@ -1812,6 +1860,75 @@ impl Db {
             }
             if perspective.filter.depth() > 64 {
                 problems.push(format!("perspective {id} has an over-deep filter"));
+            }
+        }
+        for (id, board) in &self.boards {
+            if id != &board.id {
+                problems.push(format!("board map key {id} does not match id {}", board.id));
+            }
+            if board.name.trim().is_empty() {
+                problems.push(format!("board {id} has an empty name"));
+            }
+            if board.columns.is_empty() {
+                problems.push(format!("board {id} has no columns"));
+            }
+            if board.filter.depth() > 64 {
+                problems.push(format!("board {id} has an over-deep filter"));
+            }
+            let mut column_ids: HashSet<ColumnId> = HashSet::new();
+            let mut column_names: HashSet<String> = HashSet::new();
+            let mut done_columns = 0usize;
+            for column in &board.columns {
+                if !column_ids.insert(column.id.clone()) {
+                    problems.push(format!("board {id} has duplicate column id {}", column.id));
+                }
+                if column.name.trim().is_empty() {
+                    problems.push(format!("board {id} column {} has an empty name", column.id));
+                }
+                if !column_names.insert(column.name.trim().to_lowercase()) {
+                    problems.push(format!(
+                        "board {id} has duplicate column name “{}”",
+                        column.name.trim()
+                    ));
+                }
+                if column.wip_limit == Some(0) {
+                    problems.push(format!(
+                        "board {id} column {} has a zero WIP limit",
+                        column.id
+                    ));
+                }
+                if column.kind == crate::model::BoardColumnKind::Done {
+                    done_columns += 1;
+                }
+            }
+            if done_columns > 1 {
+                problems.push(format!("board {id} has more than one Done column"));
+            }
+            for (task_id, placement) in &board.placements {
+                if !self.tasks.contains_key(task_id) {
+                    problems.push(format!(
+                        "board {id} placement references missing task {task_id}"
+                    ));
+                }
+                if !column_ids.contains(&placement.column) {
+                    problems.push(format!(
+                        "board {id} placement for {task_id} references missing column {}",
+                        placement.column
+                    ));
+                }
+                if !placement.rank.is_finite() {
+                    problems.push(format!(
+                        "board {id} placement for {task_id} has a non-finite rank"
+                    ));
+                }
+                if let Some(previous) = &placement.previous
+                    && !column_ids.contains(&previous.column)
+                {
+                    problems.push(format!(
+                        "board {id} placement for {task_id} remembers a missing column {}",
+                        previous.column
+                    ));
+                }
             }
         }
 

@@ -753,6 +753,41 @@ flowlist perspective add 'Flagged work' \
   --filter '{"type":"condition","condition":{"type":"flagged","value":true}}'
 ```
 
+## Kanban boards
+
+Boards live in the shared library: a filter selects tasks, columns may have WIP
+limits (the default policy is `block`; `warn` allows over-limit moves), and each
+task has its own column placement and manual rank on each board. Mark one column
+`--done` (or name it Done on creation) so moving a card into it completes the
+task and moving it out reopens it.
+
+```sh
+flowlist board list [--all]
+flowlist board show <BOARD> [--column <COLUMN>] [--json]
+flowlist board add <NAME> --filter 'project:Android' \
+  --columns 'Backlog,Doing,Done' --swimlane priority
+flowlist board edit <BOARD> [--name ...] [--filter ...] [--swimlane ...] \
+  [--card-fields ...] [--archive|--unarchive]
+flowlist board remove <BOARD>
+
+flowlist board column add <BOARD> <NAME> [--wip 3] [--wip-policy block|warn] \
+  [--done] [--before COL|--after COL|--start|--end] [--column-color teal]
+flowlist board column edit <BOARD> <COLUMN> [--name ...] [--wip N|none]
+flowlist board column move <BOARD> <COLUMN> [--start|--end|--before COL|--after COL]
+flowlist board column remove <BOARD> <COLUMN> [--move-to COL]
+
+flowlist board move <BOARD> <TASK> <COLUMN> [--top|--bottom|--before TASK|--after TASK] [--force]
+flowlist board add-task <BOARD> <COLUMN> 'Draft release notes ::Android due:friday'
+flowlist board remove-task <BOARD> <TASK>
+```
+
+Matching tasks without an explicit placement appear virtually in the first
+column; moving them places them. Built-in filters work the same as elsewhere
+(`project:`, `+tag`, `status:pending`, dates, urgency, UDAs). `--force` is the
+only way past a Block WIP limit. `--json` returns the board, columns, WIP
+counts and full cards. Board moves and column edits are undoable like every
+other command.
+
 ## Review
 
 ```sh

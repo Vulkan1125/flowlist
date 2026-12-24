@@ -34,7 +34,18 @@ Entities:
 | `Folder` | nested container for projects |
 | `Tag` | nested context with availability status and optional location |
 | `Perspective` | saved filter tree, grouping and sort |
+| `Board` | name, filter tree, ordered columns with WIP limits, optional Done column, per-board card placements with rank/entered-at/previous placement, swimlane and card-field metadata |
 | `Settings` | review/completed windows, location, radius, urgency weights, UDA definitions |
+
+Kanban boards are first-class entities in `model/board.rs`. A board's filter
+selects matching tasks; open matches without an explicit placement appear in the
+first column virtually. Moving a card writes a `CardPlacement` (column, rank,
+`entered_at`, remembered previous placement for Done). The single Done column
+completes tasks on entry and reopens them on exit through the normal
+`CompleteTasks` semantics, so repeats still spawn. `query/board.rs` renders
+columns in rank order and computes WIP counts/over-limit markers. Placements for
+tasks inside locked containers move into the encrypted vault payload when the
+library is locked.
 
 The database (`db.rs`) stores maps plus explicit ordering arrays
 (`Project::task_order`, `Task::child_order`, `Folder::child_order`, `Db::root`).

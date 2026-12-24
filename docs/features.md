@@ -699,6 +699,32 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] Keyboard help (`?`)
 - [x] Toasts retire after a few seconds and dismiss on click
 
+## Kanban boards
+
+- [x] First-class boards stored in the library with ordered columns, filter
+      expressions, optional swimlane/card-field metadata, archive state and
+      per-board card placements (a task can sit in different columns on
+      different boards).
+- [x] Default first-column placement for filter-matching tasks with dormant
+      memory when a task leaves and returns to a filter, plus manual fractional
+      ranks, top/bottom/before/after placement and one undoable command per move.
+- [x] Column WIP limits with **Block** (default; rejects over-limit moves with
+      an explicit `--force` override) and **Warn** policies, counts and
+      over-limit markers.
+- [x] One **Done** column per board completes tasks on entry, reopens on exit,
+      moves matching placements on list completion/reopen, remembers the
+      previous column/rank, and spawns the next occurrence of repeating tasks.
+- [x] Vault integration: placements for locked tasks are encrypted inside the
+      vault payload and hidden from clear snapshots; export/import/backup/merge
+      and validation cover boards.
+- [x] CLI `flowlist board` command tree (list/show/add/edit/remove, column
+      add/edit/move/remove, move, add-task, remove-task) and matching MCP tools
+      with JSON board/card output.
+- [ ] Mac GPUI board UI (sidebar Boards section, drag/drop, keyboard move
+      routes, board editor, swimlanes, inspector integration).
+- [ ] Android board UI (paged columns, move-to sheet, drag/reorder, offline
+      outbox actions, TalkBack semantics).
+
 ## Packaging and quality
 
 - [x] `scripts/package.sh` builds `dist/Flowlist.app` with an icon,

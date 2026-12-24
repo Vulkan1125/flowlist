@@ -223,6 +223,23 @@ pub fn extract_locked(db: &Db) -> Result<(Db, VaultPayload)> {
         }
     }
 
+    // Board placements for locked tasks move into the vault too, so clear
+    // snapshots never reveal which board columns hidden cards occupy.
+    let locked_tasks: Vec<TaskId> = payload.tasks.keys().cloned().collect();
+    if !locked_tasks.is_empty() {
+        for board in clear.boards.values_mut() {
+            for task_id in &locked_tasks {
+                if let Some(placement) = board.placements.remove(task_id) {
+                    payload
+                        .board_placements
+                        .entry(task_id.clone())
+                        .or_default()
+                        .insert(board.id.clone(), placement);
+                }
+            }
+        }
+    }
+
     clear.validate()?;
     Ok((clear, payload))
 }
@@ -300,6 +317,27 @@ pub fn merge_vault(db: &Db, payload: &VaultPayload) -> Result<Db> {
             }
         } else if !merged.tag_roots.contains(id) {
             merged.tag_roots.push(id.clone());
+        }
+    }
+    for (task_id, boards) in &payload.board_placements {
+        for (board_id, placement) in boards {
+            let Some(board) = merged.boards.get_mut(board_id) else {
+                continue;
+            };
+            let mut placement = placement.clone();
+            if board.column(&placement.column).is_err() {
+                let Some(first) = board.columns.first() else {
+                    continue;
+                };
+                placement.column = first.id.clone();
+                placement.previous = None;
+            }
+            if let Some(previous) = &placement.previous
+                && board.column(&previous.column).is_err()
+            {
+                placement.previous = None;
+            }
+            board.placements.insert(task_id.clone(), placement);
         }
     }
     Ok(merged)

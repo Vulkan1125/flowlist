@@ -647,6 +647,75 @@ flowlist perspective add 'Flagged work' \
   --filter '{"type":"condition","condition":{"type":"flagged","value":true}}'
 ```
 
+## Kanban boards
+
+Boards are first-class objects in the library: an ordered filter selects their
+cards, columns have optional WIP limits/policies, and each task remembers its
+own column and manual rank per board. Columns can include one **Done** column
+marked with `kind = done`: moving a card into Done completes the task (and
+spawns the next occurrence of a repeating task); moving it out reopens it.
+Completed tasks stay visible in a board's Done column even when the board
+filter excludes completed work.
+
+```sh
+flowlist board list [--all]
+flowlist board show <BOARD> [--column <COLUMN>]
+flowlist board add <NAME> [--description TEXT] [--filter EXPR] \
+  [--columns "Backlog,Doing,Done"] [--done-column NAME|none] \
+  [--swimlane project|folder|tag|priority|flag|none] [--card-fields LIST] [--icon SLUG|EMOJI]
+flowlist board edit <BOARD> [--name ...] [--description ...] [--filter EXPR] \
+  [--swimlane ...] [--card-fields LIST|none] [--archive|--unarchive] [--icon ...]
+flowlist board remove <BOARD> [--yes]
+
+flowlist board column add <BOARD> <NAME> [--before COL|--after COL|--start|--end] \
+  [--wip N] [--wip-policy block|warn] [--column-color TOKEN] [--description TEXT] [--done]
+flowlist board column edit <BOARD> <COLUMN> [--name ...] [--wip N|none] \
+  [--wip-policy block|warn] [--column-color TOKEN|none] [--description ...]
+flowlist board column move <BOARD> <COLUMN> [--before COL|--after COL|--start|--end]
+flowlist board column remove <BOARD> <COLUMN> [--move-to COL]
+
+flowlist board move <BOARD> <TASK> <COLUMN> \
+  [--top|--bottom|--before TASK|--after TASK] [--force]
+flowlist board add-task <BOARD> <COLUMN> [TEXT] [quick-entry flags] \
+  [--top|--bottom|--before TASK|--after TASK] [--force]
+flowlist board remove-task <BOARD> <TASK>
+```
+
+Flags:
+
+- `--filter` uses the same filter expression as `list` (project, tag, status,
+  dates, urgency, UDA, boolean groups). Omit it for a board containing every
+  task. A task that matches the filter but has no explicit placement appears in
+  the first column; moving it creates a per-board placement. If a task stops
+  matching, its placement is dormant and resumes when it matches again.
+- `--done-column` marks one column as Done. Without `--columns`, the default is
+  `Backlog,Doing,Done`; custom columns whose name is `Done`/`Complete`/
+  `Completed` are marked Done automatically unless `--done-column none` is
+  given.
+- `--wip N` sets a limit and `--wip-policy block` (default) rejects moves that
+  would exceed it with exit code 2; `--wip-policy warn` allows it and marks the
+  column over WIP in output and JSON. `--force` overrides a Block limit for one
+  move.
+- `--card-fields` is a comma list of `project`, `tags`, `due`, `defer`,
+  `planned`, `priority`, `flag`, `estimate`, `checklist`, `attachments`,
+  `description`, `created`, `changed` or `urgency`; `none` stores an empty list.
+- `--swimlane` stores the board's optional lane grouping (`project`, `folder`,
+  `tag`, `priority`, `flag`) for clients; `none` clears it.
+- Removing a non-empty column requires `--move-to <COLUMN>`; resolving a column
+  by name is case-insensitive and accepts a full or short column id. A board
+  keeps at least one column and at most one Done column.
+- `board add-task` captures quick-entry task text and places it on the column in
+  one undoable command; it fails without creating a task if the new task does
+  not match the board filter. `board remove-task` clears an explicit placement
+  (a matching task falls back to the first column).
+
+Every board/column/card mutation is one undoable command and appears in
+`flowlist log` (`Move “Task” to “Doing” on board “Sprint”`). `board list`,
+`board show`, `board add`, `board edit` and `board column ...` support `--json`
+with ids, columns, WIP state and cards. `board show --json` includes the full
+task value for each card. Locked tasks' board placements live in the encrypted
+vault and stay hidden until unlocked.
+
 ## Review
 
 ```sh

@@ -9,13 +9,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::db::{ContainerPosition, DateConflict, Db, OrderKey, Position};
 use crate::error::{Error, Result};
 use crate::ids::{
-    AnnotationId, ChecklistId, ContainerId, FolderId, HeadingId, PerspectiveId, ProjectId,
-    ReportId, TagId, TaskId,
+    AnnotationId, BoardId, ChecklistId, ColumnId, ContainerId, FolderId, HeadingId, PerspectiveId,
+    ProjectId, ReportId, TagId, TaskId,
 };
 use crate::model::{
-    Annotation, ChecklistItem, DefaultNotification, Folder, Geo, IconSpec, Perspective, Priority,
-    Project, ProjectHeading, ProjectKind, ProjectStatus, RepeatEnd, RepeatMode, RepeatRule,
-    ReportDef, Tag, TagStatus, Task, TaskAlert, UdaDef, UdaType, increment_repeat_title,
+    Annotation, Board, BoardCardField, BoardColumn, BoardColumnKind, BoardSwimlane, CardPlacement,
+    CardPosition, ChecklistItem, ColumnPosition, DefaultNotification, FilterNode, Folder, Geo,
+    IconSpec, Perspective, PreviousPlacement, Priority, Project, ProjectHeading, ProjectKind,
+    ProjectStatus, RepeatEnd, RepeatMode, RepeatRule, ReportDef, Tag, TagStatus, Task, TaskAlert,
+    UdaDef, UdaType, WipPolicy, default_card_fields, increment_repeat_title,
     uda::normalize_uda_name,
 };
 use crate::time::{Stamp, local_date, now};
@@ -240,6 +242,64 @@ pub struct NewProject {
     #[serde(default)]
     pub custom_notifications: Vec<Stamp>,
     pub position: ContainerPosition,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NewBoard {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub filter: FilterNode,
+    #[serde(default)]
+    pub columns: Vec<BoardColumn>,
+    #[serde(default)]
+    pub swimlane_by: Option<BoardSwimlane>,
+    #[serde(default = "default_card_fields")]
+    pub card_fields: Vec<BoardCardField>,
+    #[serde(default)]
+    pub icon: Option<IconSpec>,
+}
+
+impl NewBoard {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            description: String::new(),
+            filter: FilterNode::default(),
+            columns: Vec::new(),
+            swimlane_by: None,
+            card_fields: default_card_fields(),
+            icon: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BoardPatch {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub filter: Option<FilterNode>,
+    #[serde(deserialize_with = "deserialize_double_option")]
+    pub swimlane_by: Option<Option<BoardSwimlane>>,
+    pub card_fields: Option<Vec<BoardCardField>>,
+    pub archived: Option<bool>,
+    pub position: Option<u32>,
+    #[serde(deserialize_with = "deserialize_double_option")]
+    pub icon: Option<Option<IconSpec>>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BoardColumnPatch {
+    pub name: Option<String>,
+    #[serde(deserialize_with = "deserialize_double_option")]
+    pub wip_limit: Option<Option<u32>>,
+    pub wip_policy: Option<WipPolicy>,
+    #[serde(deserialize_with = "deserialize_double_option")]
+    pub color: Option<Option<String>>,
+    pub description: Option<String>,
 }
 
 impl NewProject {
@@ -631,6 +691,55 @@ pub enum Command {
     DeletePerspective {
         id: PerspectiveId,
     },
+    CreateBoard(NewBoard),
+    UpdateBoard {
+        id: BoardId,
+        patch: BoardPatch,
+    },
+    DeleteBoard {
+        id: BoardId,
+    },
+    AddBoardColumn {
+        board: BoardId,
+        column: BoardColumn,
+        #[serde(default = "default_column_position")]
+        position: ColumnPosition,
+    },
+    UpdateBoardColumn {
+        board: BoardId,
+        column: ColumnId,
+        patch: BoardColumnPatch,
+    },
+    MoveBoardColumn {
+        board: BoardId,
+        column: ColumnId,
+        position: ColumnPosition,
+    },
+    RemoveBoardColumn {
+        board: BoardId,
+        column: ColumnId,
+        move_to: Option<ColumnId>,
+    },
+    MoveCard {
+        board: BoardId,
+        task: TaskId,
+        column: ColumnId,
+        position: CardPosition,
+        #[serde(default)]
+        force: bool,
+    },
+    RemoveCardPlacement {
+        board: BoardId,
+        task: TaskId,
+    },
+    CreateBoardTask {
+        board: BoardId,
+        column: ColumnId,
+        task: NewTask,
+        position: CardPosition,
+        #[serde(default)]
+        force: bool,
+    },
     /// Create or replace a named report definition.
     SaveReport {
         report: ReportDef,
@@ -990,6 +1099,15 @@ impl Command {
             db.and_then(|db| db.perspectives.get(id))
                 .map(|perspective| perspective.name.clone())
         };
+        let board_name = |id: &BoardId| {
+            db.and_then(|db| db.boards.get(id))
+                .map(|board| board.name.clone())
+        };
+        let column_name = |board: &BoardId, column: &ColumnId| {
+            db.and_then(|db| db.boards.get(board))
+                .and_then(|board| board.columns.iter().find(|entry| &entry.id == column))
+                .map(|column| column.name.clone())
+        };
 
         match self {
             Command::CreateTask(task) => format!("Add task “{}”", task.title),
@@ -1157,6 +1275,62 @@ impl Command {
                 Some(name) => format!("Delete perspective “{name}”"),
                 None => "Delete perspective".to_string(),
             },
+            Command::CreateBoard(board) => format!("Add board “{}”", board.name),
+            Command::UpdateBoard { id, .. } => match board_name(id) {
+                Some(name) => format!("Edit board “{name}”"),
+                None => "Edit board".to_string(),
+            },
+            Command::DeleteBoard { id } => match board_name(id) {
+                Some(name) => format!("Delete board “{name}”"),
+                None => "Delete board".to_string(),
+            },
+            Command::AddBoardColumn { board, column, .. } => format!(
+                "Add column “{}” to board “{}”",
+                column.name,
+                board_name(board).unwrap_or_else(|| "board".to_string())
+            ),
+            Command::UpdateBoardColumn { board, column, .. } => format!(
+                "Edit column “{}” on board “{}”",
+                column_name(board, column).unwrap_or_else(|| "column".to_string()),
+                board_name(board).unwrap_or_else(|| "board".to_string())
+            ),
+            Command::MoveBoardColumn { board, column, .. } => format!(
+                "Move column “{}” on board “{}”",
+                column_name(board, column).unwrap_or_else(|| "column".to_string()),
+                board_name(board).unwrap_or_else(|| "board".to_string())
+            ),
+            Command::RemoveBoardColumn { board, column, .. } => format!(
+                "Remove column “{}” from board “{}”",
+                column_name(board, column).unwrap_or_else(|| "column".to_string()),
+                board_name(board).unwrap_or_else(|| "board".to_string())
+            ),
+            Command::MoveCard {
+                board,
+                task,
+                column,
+                ..
+            } => format!(
+                "Move “{}” to “{}” on board “{}”",
+                task_name(task).unwrap_or_else(|| "task".to_string()),
+                column_name(board, column).unwrap_or_else(|| "column".to_string()),
+                board_name(board).unwrap_or_else(|| "board".to_string())
+            ),
+            Command::RemoveCardPlacement { board, task } => format!(
+                "Remove “{}” from board “{}”",
+                task_name(task).unwrap_or_else(|| "task".to_string()),
+                board_name(board).unwrap_or_else(|| "board".to_string())
+            ),
+            Command::CreateBoardTask {
+                board,
+                column,
+                task,
+                ..
+            } => format!(
+                "Add task “{}” to “{}” on board “{}”",
+                task.title,
+                column_name(board, column).unwrap_or_else(|| "column".to_string()),
+                board_name(board).unwrap_or_else(|| "board".to_string())
+            ),
             Command::AnnotateTasks { ids, .. } => format!("Annotate {}", task_count(ids.len())),
             Command::DenotateTasks { ids, .. } => {
                 format!("Remove annotation from {}", task_count(ids.len()))
@@ -1471,6 +1645,23 @@ impl Command {
                 });
             }
             Command::CompleteTasks { ids, completed } => {
+                let completing_ids: Vec<TaskId> = if completed {
+                    ids.iter()
+                        .filter(|id| db.tasks.get(*id).is_some_and(|task| !task.completed))
+                        .cloned()
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                let board_targets = board_targets_for_completion(db, &completing_ids, at);
+                let reopened_ids: Vec<TaskId> = if completed {
+                    Vec::new()
+                } else {
+                    ids.iter()
+                        .filter(|id| db.tasks.get(*id).is_some_and(|task| task.completed))
+                        .cloned()
+                        .collect()
+                };
                 for id in &ids {
                     let Some(task) = db.tasks.get(id) else {
                         continue;
@@ -1635,6 +1826,8 @@ impl Command {
                     }
                     outcome.affected.push(id.to_string());
                 }
+                move_cards_to_done(db, board_targets, at);
+                restore_cards_from_done(db, &reopened_ids, at);
                 let mut auto_done: Vec<ProjectId> = Vec::new();
                 if completed {
                     for project_id in completed_projects {
@@ -1872,6 +2065,7 @@ impl Command {
                 }
                 db.detach_task(&id);
                 db.tasks.remove(&id);
+                remove_task_placements(db, std::slice::from_ref(&id));
                 outcome.created.push(project_id.to_string());
                 let name = db
                     .projects
@@ -2303,6 +2497,14 @@ impl Command {
                 }
                 if status == ProjectStatus::Done {
                     let tasks = db.tasks_in_project(&id, true);
+                    let completing: Vec<TaskId> = tasks
+                        .iter()
+                        .filter(|task_id| {
+                            db.tasks.get(*task_id).is_some_and(|task| !task.completed)
+                        })
+                        .cloned()
+                        .collect();
+                    let board_targets = board_targets_for_completion(db, &completing, at);
                     for task_id in tasks {
                         if let Some(task) = db.tasks.get_mut(&task_id) {
                             if !task.completed {
@@ -2312,6 +2514,7 @@ impl Command {
                             }
                         }
                     }
+                    move_cards_to_done(db, board_targets, at);
                 }
                 db.touch();
                 outcome.affected.push(id.to_string());
@@ -3272,6 +3475,180 @@ impl Command {
                 db.touch();
                 outcome.message = Some("Settings updated".to_string());
             }
+            Command::CreateBoard(board) => {
+                let id = create_board(db, board, at)?;
+                let name = db
+                    .boards
+                    .get(&id)
+                    .map(|b| b.name.clone())
+                    .unwrap_or_default();
+                outcome.created.push(id.to_string());
+                outcome.message = Some(format!("Board “{name}” added"));
+            }
+            Command::UpdateBoard { id, patch } => {
+                update_board(db, &id, patch, at)?;
+                outcome.affected.push(id.to_string());
+                let name = db
+                    .boards
+                    .get(&id)
+                    .map(|b| b.name.clone())
+                    .unwrap_or_default();
+                outcome.message = Some(format!("Board “{name}” updated"));
+            }
+            Command::DeleteBoard { id } => {
+                let board = db
+                    .boards
+                    .remove(&id)
+                    .ok_or_else(|| Error::not_found(BoardId::label(), id.to_string()))?;
+                outcome.affected.push(id.to_string());
+                db.touch();
+                outcome.message = Some(format!("Board “{}” deleted", board.name));
+            }
+            Command::AddBoardColumn {
+                board,
+                column,
+                position,
+            } => {
+                let id = add_board_column(db, &board, column, position, at)?;
+                let column_name = db
+                    .boards
+                    .get(&board)
+                    .and_then(|b| b.columns.iter().find(|c| c.id == id))
+                    .map(|c| c.name.clone())
+                    .unwrap_or_default();
+                let board_name = db
+                    .boards
+                    .get(&board)
+                    .map(|b| b.name.clone())
+                    .unwrap_or_default();
+                outcome.created.push(id.to_string());
+                outcome.affected.push(board.to_string());
+                outcome.message = Some(format!(
+                    "Column “{column_name}” added to board “{board_name}”"
+                ));
+            }
+            Command::UpdateBoardColumn {
+                board,
+                column,
+                patch,
+            } => {
+                update_board_column(db, &board, &column, patch, at)?;
+                outcome.affected.push(board.to_string());
+                outcome.affected.push(column.to_string());
+                let board_name = db
+                    .boards
+                    .get(&board)
+                    .map(|b| b.name.clone())
+                    .unwrap_or_default();
+                outcome.message = Some(format!("Column updated on board “{board_name}”"));
+            }
+            Command::MoveBoardColumn {
+                board,
+                column,
+                position,
+            } => {
+                move_board_column(db, &board, &column, position, at)?;
+                outcome.affected.push(board.to_string());
+                outcome.affected.push(column.to_string());
+                let board_name = db
+                    .boards
+                    .get(&board)
+                    .map(|b| b.name.clone())
+                    .unwrap_or_default();
+                outcome.message = Some(format!("Column reordered on board “{board_name}”"));
+            }
+            Command::RemoveBoardColumn {
+                board,
+                column,
+                move_to,
+            } => {
+                let name = remove_board_column(db, &board, &column, move_to, at)?;
+                outcome.affected.push(board.to_string());
+                outcome.affected.push(column.to_string());
+                let board_name = db
+                    .boards
+                    .get(&board)
+                    .map(|b| b.name.clone())
+                    .unwrap_or_default();
+                outcome.message =
+                    Some(format!("Column “{name}” removed from board “{board_name}”"));
+            }
+            Command::MoveCard {
+                board,
+                task,
+                column,
+                position,
+                force,
+            } => {
+                let message = move_card(
+                    db,
+                    &board,
+                    &task,
+                    &column,
+                    position,
+                    force,
+                    at,
+                    &mut outcome,
+                )?;
+                outcome.affected.push(task.to_string());
+                outcome.affected.push(board.to_string());
+                outcome.message = Some(message);
+            }
+            Command::RemoveCardPlacement { board, task } => {
+                let board_mut = db.board_mut(&board)?;
+                let removed = board_mut.placements.remove(&task);
+                if removed.is_none() {
+                    return Err(Error::invalid(
+                        "task has no explicit placement on this board",
+                    ));
+                }
+                board_mut.modified_at = at;
+                let board_name = board_mut.name.clone();
+                db.touch();
+                outcome.affected.push(task.to_string());
+                outcome.affected.push(board.to_string());
+                outcome.message = Some(format!("Removed card from board “{board_name}”"));
+            }
+            Command::CreateBoardTask {
+                board,
+                column,
+                task,
+                position,
+                force,
+            } => {
+                if task.completed {
+                    return Err(Error::invalid(
+                        "a new board card cannot be created completed; move it to Done after adding it",
+                    ));
+                }
+                let task_id = create_task(db, task, at)?;
+                let matches = {
+                    let board_ref = db.board(&board)?;
+                    match db.tasks.get(&task_id) {
+                        Some(task) => {
+                            crate::query::perspective::matches(db, task, &board_ref.filter, at)
+                        }
+                        None => false,
+                    }
+                };
+                if !matches {
+                    return Err(Error::invalid(
+                        "new task does not match this board's filter; add the matching project/tag or change the board filter",
+                    ));
+                }
+                let message = move_card(
+                    db,
+                    &board,
+                    &task_id,
+                    &column,
+                    position,
+                    force,
+                    at,
+                    &mut outcome,
+                )?;
+                outcome.created.push(task_id.to_string());
+                outcome.message = Some(format!("Added task to board: {message}"));
+            }
             Command::Import { db: imported, mode } => {
                 if imported.tasks.is_empty()
                     && imported.projects.is_empty()
@@ -3394,6 +3771,720 @@ fn ensure_dates_in_order(due: Option<Stamp>, defer: Option<Stamp>) -> Result<()>
 }
 
 /// deletion and whole-series deletion use this so their snapshot is identical.
+fn validate_board_name(db: &Db, name: &str, skip: Option<&BoardId>) -> Result<String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(Error::invalid("board name cannot be empty"));
+    }
+    if db.boards.values().any(|board| {
+        skip.is_none_or(|skip| &board.id != skip) && board.name.eq_ignore_ascii_case(name)
+    }) {
+        return Err(Error::invalid(format!(
+            "a board named “{name}” already exists"
+        )));
+    }
+    Ok(name.to_string())
+}
+
+fn validate_board_columns(columns: &[BoardColumn]) -> Result<()> {
+    if columns.is_empty() {
+        return Err(Error::invalid("a board needs at least one column"));
+    }
+    let mut ids = BTreeSet::new();
+    let mut names = BTreeSet::new();
+    let mut done = 0usize;
+    for column in columns {
+        let name = column.name.trim();
+        if name.is_empty() {
+            return Err(Error::invalid("column name cannot be empty"));
+        }
+        if !ids.insert(column.id.clone()) {
+            return Err(Error::invalid("column ids must be unique within a board"));
+        }
+        if !names.insert(name.to_lowercase()) {
+            return Err(Error::invalid(format!(
+                "a column named “{name}” already exists on this board"
+            )));
+        }
+        if column.wip_limit == Some(0) {
+            return Err(Error::invalid("WIP limit must be at least 1"));
+        }
+        if column.kind == BoardColumnKind::Done {
+            done += 1;
+        }
+    }
+    if done > 1 {
+        return Err(Error::invalid("a board can have only one Done column"));
+    }
+    Ok(())
+}
+
+fn create_board(db: &mut Db, new_board: NewBoard, at: DateTime<Utc>) -> Result<BoardId> {
+    let name = validate_board_name(db, &new_board.name, None)?;
+    let mut columns = new_board.columns;
+    for column in &mut columns {
+        column.name = column.name.trim().to_string();
+        if let Some(color) = &column.color {
+            let trimmed = color.trim();
+            column.color = (!trimmed.is_empty()).then(|| trimmed.to_string());
+        }
+        column.description = column.description.trim().to_string();
+    }
+    validate_board_columns(&columns)?;
+    if new_board.filter.depth() > 64 {
+        return Err(Error::invalid("board filter is too deeply nested"));
+    }
+    let mut board = Board::new(name);
+    board.description = new_board.description.trim().to_string();
+    board.filter = new_board.filter;
+    board.columns = columns;
+    board.swimlane_by = new_board.swimlane_by;
+    board.card_fields = new_board.card_fields;
+    board.icon = new_board.icon;
+    board.position = db
+        .boards
+        .values()
+        .map(|existing| existing.position.saturating_add(1))
+        .max()
+        .unwrap_or(0);
+    board.created_at = at;
+    board.modified_at = at;
+    let id = board.id.clone();
+    db.boards.insert(id.clone(), board);
+    db.touch();
+    Ok(id)
+}
+
+fn update_board(db: &mut Db, id: &BoardId, patch: BoardPatch, at: DateTime<Utc>) -> Result<()> {
+    if db.board(id).is_err() {
+        return Err(Error::not_found(BoardId::label(), id.to_string()));
+    }
+    if let Some(name) = &patch.name {
+        validate_board_name(db, name, Some(id))?;
+    }
+    if let Some(filter) = &patch.filter
+        && filter.depth() > 64
+    {
+        return Err(Error::invalid("board filter is too deeply nested"));
+    }
+    let board = db.board_mut(id)?;
+    if let Some(name) = patch.name {
+        board.name = name.trim().to_string();
+    }
+    if let Some(description) = patch.description {
+        board.description = description.trim().to_string();
+    }
+    if let Some(filter) = patch.filter {
+        board.filter = filter;
+    }
+    if let Some(swimlane_by) = patch.swimlane_by {
+        board.swimlane_by = swimlane_by;
+    }
+    if let Some(card_fields) = patch.card_fields {
+        board.card_fields = card_fields;
+    }
+    if let Some(archived) = patch.archived {
+        board.archived = archived;
+    }
+    if let Some(position) = patch.position {
+        board.position = position;
+    }
+    if let Some(icon) = patch.icon {
+        board.icon = icon;
+    }
+    board.modified_at = at;
+    db.touch();
+    Ok(())
+}
+
+fn column_position_index(columns: &[BoardColumn], position: &ColumnPosition) -> Result<usize> {
+    match position {
+        ColumnPosition::Start => Ok(0),
+        ColumnPosition::End => Ok(columns.len()),
+        ColumnPosition::Index(index) => Ok((*index).min(columns.len())),
+        ColumnPosition::Before(target) => columns
+            .iter()
+            .position(|column| &column.id == target)
+            .ok_or_else(|| Error::not_found(ColumnId::label(), target.to_string())),
+        ColumnPosition::After(target) => columns
+            .iter()
+            .position(|column| &column.id == target)
+            .map(|index| index + 1)
+            .ok_or_else(|| Error::not_found(ColumnId::label(), target.to_string())),
+    }
+}
+
+fn add_board_column(
+    db: &mut Db,
+    board_id: &BoardId,
+    mut column: BoardColumn,
+    position: ColumnPosition,
+    at: DateTime<Utc>,
+) -> Result<ColumnId> {
+    column.name = column.name.trim().to_string();
+    if column.name.is_empty() {
+        return Err(Error::invalid("column name cannot be empty"));
+    }
+    if column.wip_limit == Some(0) {
+        return Err(Error::invalid("WIP limit must be at least 1"));
+    }
+    column.color = column
+        .color
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    column.description = column.description.trim().to_string();
+    let board = db.board_mut(board_id)?;
+    if board
+        .columns
+        .iter()
+        .any(|existing| existing.id == column.id)
+    {
+        return Err(Error::invalid("column id already exists on this board"));
+    }
+    if board
+        .columns
+        .iter()
+        .any(|existing| existing.name.eq_ignore_ascii_case(&column.name))
+    {
+        return Err(Error::invalid(format!(
+            "a column named “{}” already exists on this board",
+            column.name
+        )));
+    }
+    if column.kind == BoardColumnKind::Done && board.done_column().is_some() {
+        return Err(Error::invalid("this board already has a Done column"));
+    }
+    let index = column_position_index(&board.columns, &position)?;
+    let id = column.id.clone();
+    board.columns.insert(index, column);
+    board.modified_at = at;
+    db.touch();
+    Ok(id)
+}
+
+fn update_board_column(
+    db: &mut Db,
+    board_id: &BoardId,
+    column_id: &ColumnId,
+    patch: BoardColumnPatch,
+    at: DateTime<Utc>,
+) -> Result<()> {
+    if let Some(name) = &patch.name {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(Error::invalid("column name cannot be empty"));
+        }
+        let board = db.board(board_id)?;
+        if board
+            .columns
+            .iter()
+            .any(|column| &column.id != column_id && column.name.eq_ignore_ascii_case(name))
+        {
+            return Err(Error::invalid(format!(
+                "a column named “{name}” already exists on this board"
+            )));
+        }
+    }
+    if patch.wip_limit == Some(Some(0)) {
+        return Err(Error::invalid("WIP limit must be at least 1"));
+    }
+    let board = db.board_mut(board_id)?;
+    let column = board.column_mut(column_id)?;
+    if let Some(name) = patch.name {
+        column.name = name.trim().to_string();
+    }
+    if let Some(wip_limit) = patch.wip_limit {
+        column.wip_limit = wip_limit;
+    }
+    if let Some(policy) = patch.wip_policy {
+        column.wip_policy = policy;
+    }
+    if let Some(color) = patch.color {
+        column.color = color
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+    }
+    if let Some(description) = patch.description {
+        column.description = description.trim().to_string();
+    }
+    board.modified_at = at;
+    db.touch();
+    Ok(())
+}
+
+fn move_board_column(
+    db: &mut Db,
+    board_id: &BoardId,
+    column_id: &ColumnId,
+    position: ColumnPosition,
+    at: DateTime<Utc>,
+) -> Result<()> {
+    let board = db.board_mut(board_id)?;
+    let index = board
+        .columns
+        .iter()
+        .position(|column| &column.id == column_id)
+        .ok_or_else(|| Error::not_found(ColumnId::label(), column_id.to_string()))?;
+    if let ColumnPosition::Before(target) | ColumnPosition::After(target) = &position
+        && target == column_id
+    {
+        return Err(Error::invalid(
+            "a column cannot be placed relative to itself",
+        ));
+    }
+    let column = board.columns.remove(index);
+    let insert = column_position_index(&board.columns, &position)?;
+    board.columns.insert(insert, column);
+    board.modified_at = at;
+    db.touch();
+    Ok(())
+}
+
+fn remove_board_column(
+    db: &mut Db,
+    board_id: &BoardId,
+    column_id: &ColumnId,
+    move_to: Option<ColumnId>,
+    at: DateTime<Utc>,
+) -> Result<String> {
+    let board = db.board_mut(board_id)?;
+    if board.columns.len() <= 1 {
+        return Err(Error::invalid("a board needs at least one column"));
+    }
+    let removed = board.column(column_id)?.clone();
+    let affected: Vec<TaskId> = board
+        .placements
+        .iter()
+        .filter(|(_, placement)| &placement.column == column_id)
+        .map(|(task, _)| task.clone())
+        .collect();
+    if !affected.is_empty() {
+        let target_id = move_to.as_ref().ok_or_else(|| {
+            Error::invalid(format!(
+                "column “{}” still has cards; pass --move-to to choose where they go",
+                removed.name
+            ))
+        })?;
+        if target_id == column_id {
+            return Err(Error::invalid("move-to column must be a different column"));
+        }
+        let target = board.column(target_id)?.clone();
+        if target.kind == BoardColumnKind::Done {
+            return Err(Error::invalid(
+                "cannot move cards into a Done column with column remove; move them individually",
+            ));
+        }
+        for task in &affected {
+            if let Some(placement) = board.placements.get_mut(task) {
+                placement.column = target_id.clone();
+                placement.entered_at = at;
+                if placement
+                    .previous
+                    .as_ref()
+                    .is_some_and(|previous| &previous.column == column_id)
+                {
+                    placement.previous = None;
+                }
+            }
+        }
+    }
+    // A previous-placement memory pointing at the removed column is no
+    // longer restorable.
+    for placement in board.placements.values_mut() {
+        if placement
+            .previous
+            .as_ref()
+            .is_some_and(|previous| &previous.column == column_id)
+        {
+            placement.previous = None;
+        }
+    }
+    board.columns.retain(|column| &column.id != column_id);
+    board.modified_at = at;
+    db.touch();
+    Ok(removed.name)
+}
+
+fn materialize_first_column(db: &mut Db, board_id: &BoardId, at: DateTime<Utc>) -> Result<()> {
+    let first_id = {
+        let board = db.board(board_id)?;
+        let Some(first) = board.columns.first() else {
+            return Ok(());
+        };
+        first.id.clone()
+    };
+    let cards = {
+        let board = db.board(board_id)?;
+        let view = crate::query::board_view(db, board, at);
+        view.columns
+            .iter()
+            .find(|column| column.column.id == first_id)
+            .map(|column| column.cards.clone())
+            .unwrap_or_default()
+    };
+    if cards.is_empty() || cards.iter().all(|card| card.placement.is_some()) {
+        return Ok(());
+    }
+    let updates: Vec<(TaskId, CardPlacement)> = cards
+        .iter()
+        .enumerate()
+        .map(|(index, card)| {
+            let rank = (index as f64 + 1.0) * 1024.0;
+            let placement = match card.placement.clone() {
+                Some(mut existing) => {
+                    existing.rank = rank;
+                    existing
+                }
+                None => CardPlacement {
+                    column: first_id.clone(),
+                    rank,
+                    entered_at: at,
+                    previous: None,
+                },
+            };
+            (card.task.clone(), placement)
+        })
+        .collect();
+    let board = db.board_mut(board_id)?;
+    for (task, placement) in updates {
+        board.placements.insert(task, placement);
+    }
+    board.modified_at = at;
+    db.touch();
+    Ok(())
+}
+
+fn place_card(
+    db: &mut Db,
+    board_id: &BoardId,
+    task_id: &TaskId,
+    column_id: &ColumnId,
+    position: &CardPosition,
+    at: DateTime<Utc>,
+) -> Result<()> {
+    let first_id = {
+        let board = db.board(board_id)?;
+        board
+            .columns
+            .first()
+            .map(|column| column.id.clone())
+            .ok_or_else(|| Error::invalid("board has no columns"))?
+    };
+    if column_id == &first_id {
+        materialize_first_column(db, board_id, at)?;
+    }
+    let (ordered, target_kind, existing) = {
+        let board = db.board(board_id)?;
+        let target = board.column(column_id)?;
+        let view = crate::query::board_view(db, board, at);
+        let column_view = view
+            .columns
+            .iter()
+            .find(|column| &column.column.id == column_id)
+            .ok_or_else(|| Error::invalid("column is not on this board"))?;
+        let ordered: Vec<TaskId> = column_view
+            .cards
+            .iter()
+            .filter(|card| &card.task != task_id)
+            .map(|card| card.task.clone())
+            .collect();
+        (ordered, target.kind, board.placements.get(task_id).cloned())
+    };
+    let insert_at = match position {
+        CardPosition::Top => 0,
+        CardPosition::Bottom => ordered.len(),
+        CardPosition::Before(target) => ordered
+            .iter()
+            .position(|id| id == target)
+            .ok_or_else(|| Error::invalid(format!("target card {target} is not in that column")))?,
+        CardPosition::After(target) => ordered
+            .iter()
+            .position(|id| id == target)
+            .map(|index| index + 1)
+            .ok_or_else(|| Error::invalid(format!("target card {target} is not in that column")))?,
+        CardPosition::Index(index) => (*index).min(ordered.len()),
+    };
+    let mut ranks: Vec<f64> = {
+        let board = db.board(board_id)?;
+        let mut values = Vec::with_capacity(ordered.len());
+        for id in &ordered {
+            let rank = board
+                .placements
+                .get(id)
+                .map(|placement| placement.rank)
+                .ok_or_else(|| Error::invalid("column is missing a card's placement"))?;
+            values.push(rank);
+        }
+        values
+    };
+    let mut rank = if ranks.is_empty() {
+        0.0
+    } else if insert_at == 0 {
+        ranks[0] - 1024.0
+    } else if insert_at >= ranks.len() {
+        ranks[ranks.len() - 1] + 1024.0
+    } else {
+        (ranks[insert_at - 1] + ranks[insert_at]) / 2.0
+    };
+    if !rank.is_finite()
+        || (insert_at > 0
+            && insert_at < ranks.len()
+            && (ranks[insert_at] - ranks[insert_at - 1]).abs() < 1e-6)
+    {
+        let board = db.board_mut(board_id)?;
+        for (index, id) in ordered.iter().enumerate() {
+            if let Some(placement) = board.placements.get_mut(id) {
+                placement.rank = (index as f64 + 1.0) * 1024.0;
+            }
+        }
+        ranks = (1..=ordered.len())
+            .map(|index| index as f64 * 1024.0)
+            .collect();
+        rank = if ranks.is_empty() {
+            0.0
+        } else if insert_at == 0 {
+            ranks[0] - 1024.0
+        } else if insert_at >= ranks.len() {
+            ranks[ranks.len() - 1] + 1024.0
+        } else {
+            (ranks[insert_at - 1] + ranks[insert_at]) / 2.0
+        };
+    }
+    let board = db.board_mut(board_id)?;
+    let mut placement = match existing.clone() {
+        Some(placement) => placement,
+        None => CardPlacement {
+            column: column_id.clone(),
+            rank,
+            entered_at: at,
+            previous: None,
+        },
+    };
+    let same_column = existing
+        .as_ref()
+        .is_some_and(|previous| &previous.column == column_id);
+    if !same_column {
+        placement.column = column_id.clone();
+        placement.entered_at = at;
+        placement.previous = if target_kind == BoardColumnKind::Done {
+            existing.as_ref().map(|previous| PreviousPlacement {
+                column: previous.column.clone(),
+                rank: previous.rank,
+            })
+        } else {
+            None
+        };
+    } else if target_kind != BoardColumnKind::Done {
+        placement.previous = None;
+    }
+    placement.rank = rank;
+    board.placements.insert(task_id.clone(), placement);
+    board.modified_at = at;
+    db.touch();
+    Ok(())
+}
+
+fn move_card(
+    db: &mut Db,
+    board_id: &BoardId,
+    task_id: &TaskId,
+    column_id: &ColumnId,
+    position: CardPosition,
+    force: bool,
+    at: DateTime<Utc>,
+    outcome: &mut Outcome,
+) -> Result<String> {
+    let (board_name, column_name, target_kind, task_title, task_completed) = {
+        let board = db.board(board_id)?;
+        let task = db.task(task_id)?;
+        if task.is_trashed() {
+            return Err(Error::invalid("cannot place a trashed task on a board"));
+        }
+        let target = board.column(column_id)?;
+        let existing = board.placements.get(task_id).cloned();
+        let matches = crate::query::perspective::matches(db, task, &board.filter, at);
+        if existing.is_none() && !matches {
+            return Err(Error::invalid("task does not match this board's filter"));
+        }
+        (
+            board.name.clone(),
+            target.name.clone(),
+            target.kind,
+            task.title.clone(),
+            task.completed,
+        )
+    };
+    let view = {
+        let board = db.board(board_id)?;
+        crate::query::board_view(db, board, at)
+    };
+    let current_column = view
+        .columns
+        .iter()
+        .find(|column| column.cards.iter().any(|card| &card.task == task_id))
+        .map(|column| column.column.id.clone());
+    if current_column.as_ref() != Some(column_id)
+        && let Some(column_view) = view
+            .columns
+            .iter()
+            .find(|column| &column.column.id == column_id)
+        && let Some(limit) = column_view.column.wip_limit
+        && column_view.count >= limit as usize
+        && column_view.column.wip_policy == WipPolicy::Block
+        && !force
+    {
+        return Err(Error::invalid(format!(
+            "column “{}” is at its WIP limit of {limit} (use --force to exceed)",
+            column_view.column.name
+        )));
+    }
+    let source_is_done = current_column
+        .as_ref()
+        .and_then(|id| {
+            db.board(board_id)
+                .ok()
+                .and_then(|board| board.column(id).ok())
+                .map(|column| column.kind == BoardColumnKind::Done)
+        })
+        .unwrap_or(false);
+    let target_is_done = target_kind == BoardColumnKind::Done;
+    if target_is_done && !task_completed {
+        let nested = Command::CompleteTasks {
+            ids: vec![task_id.clone()],
+            completed: true,
+        }
+        .apply(db, at)?;
+        outcome.created.extend(nested.created);
+    } else if source_is_done && !target_is_done && task_completed {
+        Command::CompleteTasks {
+            ids: vec![task_id.clone()],
+            completed: false,
+        }
+        .apply(db, at)?;
+    }
+    place_card(db, board_id, task_id, column_id, &position, at)?;
+    Ok(format!(
+        "Moved “{task_title}” to “{column_name}” on board “{board_name}”"
+    ))
+}
+
+fn board_targets_for_completion(
+    db: &Db,
+    task_ids: &[TaskId],
+    at: DateTime<Utc>,
+) -> BTreeMap<TaskId, Vec<BoardId>> {
+    let mut targets = BTreeMap::new();
+    for task_id in task_ids {
+        let Some(task) = db.tasks.get(task_id) else {
+            continue;
+        };
+        let boards: Vec<BoardId> = db
+            .boards
+            .values()
+            .filter(|board| {
+                board.done_column().is_some()
+                    && crate::query::perspective::matches(db, task, &board.filter, at)
+            })
+            .map(|board| board.id.clone())
+            .collect();
+        if !boards.is_empty() {
+            targets.insert(task_id.clone(), boards);
+        }
+    }
+    targets
+}
+
+fn move_cards_to_done(db: &mut Db, targets: BTreeMap<TaskId, Vec<BoardId>>, at: DateTime<Utc>) {
+    for (task_id, board_ids) in targets {
+        for board_id in board_ids {
+            let Some(board) = db.boards.get_mut(&board_id) else {
+                continue;
+            };
+            let Some(done_id) = board.done_column().map(|column| column.id.clone()) else {
+                continue;
+            };
+            let existing = board.placements.get(&task_id).cloned();
+            if existing
+                .as_ref()
+                .is_some_and(|placement| placement.column == done_id)
+            {
+                continue;
+            }
+            let previous = existing.as_ref().map(|placement| PreviousPlacement {
+                column: placement.column.clone(),
+                rank: placement.rank,
+            });
+            let top = board
+                .placements
+                .values()
+                .filter(|placement| placement.column == done_id)
+                .map(|placement| placement.rank)
+                .fold(f64::INFINITY, f64::min);
+            let rank = if top.is_finite() { top - 1024.0 } else { 0.0 };
+            board.placements.insert(
+                task_id.clone(),
+                CardPlacement {
+                    column: done_id,
+                    rank,
+                    entered_at: at,
+                    previous,
+                },
+            );
+            board.modified_at = at;
+        }
+    }
+}
+
+fn restore_cards_from_done(db: &mut Db, task_ids: &[TaskId], at: DateTime<Utc>) {
+    for task_id in task_ids {
+        for board in db.boards.values_mut() {
+            let Some(placement) = board.placements.get(task_id).cloned() else {
+                continue;
+            };
+            if board
+                .column(&placement.column)
+                .map(|column| column.kind != BoardColumnKind::Done)
+                .unwrap_or(true)
+            {
+                continue;
+            }
+            if let Some(previous) = placement.previous.clone()
+                && let Ok(column) = board.column(&previous.column)
+                && column.kind != BoardColumnKind::Done
+            {
+                board.placements.insert(
+                    task_id.clone(),
+                    CardPlacement {
+                        column: previous.column,
+                        rank: previous.rank,
+                        entered_at: at,
+                        previous: None,
+                    },
+                );
+                board.modified_at = at;
+                continue;
+            }
+            board.placements.remove(task_id);
+            board.modified_at = at;
+        }
+    }
+}
+
+fn remove_task_placements(db: &mut Db, task_ids: &[TaskId]) {
+    let ids: BTreeSet<TaskId> = task_ids.iter().cloned().collect();
+    for board in db.boards.values_mut() {
+        let before = board.placements.len();
+        board.placements.retain(|task, _| !ids.contains(task));
+        if board.placements.len() != before {
+            board.modified_at = now();
+        }
+    }
+}
+
 fn trash_tasks(db: &mut Db, ids: &[TaskId], at: DateTime<Utc>) -> BTreeSet<TaskId> {
     let mut trashed: BTreeSet<TaskId> = BTreeSet::new();
     for id in ids {
@@ -3936,6 +5027,35 @@ fn merge_db(db: &mut Db, imported: Db) -> MergeStats {
             db.inbox_order.push(task);
         }
     }
+    // Boards merge by id; a same-named board with a different id is not
+    // duplicated. Imported placements are kept only when their task and column
+    // still exist in the merged library.
+    for (id, mut board) in imported.boards {
+        if let Some(target) = db.boards.get_mut(&id) {
+            for (task, placement) in board.placements {
+                if db.tasks.contains_key(&task) && target.column(&placement.column).is_ok() {
+                    target.placements.entry(task).or_insert(placement);
+                }
+            }
+            continue;
+        }
+        if db
+            .boards
+            .values()
+            .any(|existing| existing.name.eq_ignore_ascii_case(&board.name))
+        {
+            continue;
+        }
+        let column_ids: BTreeSet<ColumnId> = board
+            .columns
+            .iter()
+            .map(|column| column.id.clone())
+            .collect();
+        board.placements.retain(|task, placement| {
+            db.tasks.contains_key(task) && column_ids.contains(&placement.column)
+        });
+        db.boards.insert(id, board);
+    }
     // Any imported task that is not in an order list lands in the Inbox.
     for id in db.tasks.keys() {
         if !ordered_tasks.contains(id)
@@ -4026,6 +5146,8 @@ fn purge_tasks(db: &mut Db, ids: &[TaskId]) -> usize {
         db.detach_task(id);
         db.tasks.remove(id);
     }
+    let removed_ids: Vec<TaskId> = removed.iter().cloned().collect();
+    remove_task_placements(db, &removed_ids);
     removed.len()
 }
 
@@ -4056,4 +5178,8 @@ fn tag_count(count: usize) -> String {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_column_position() -> ColumnPosition {
+    ColumnPosition::End
 }

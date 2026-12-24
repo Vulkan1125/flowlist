@@ -5,6 +5,7 @@
 //! client agrees on what "available" means.
 
 pub mod availability;
+pub mod board;
 pub mod filter;
 pub mod forecast;
 pub mod perspective;
@@ -22,6 +23,7 @@ use crate::model::{
 use crate::time::{Stamp, human_date};
 
 pub use availability::Availability;
+pub use board::{BoardCard, BoardColumnView, BoardView, board_view, board_view_for};
 
 #[derive(Clone, Debug)]
 pub struct TaskRow {

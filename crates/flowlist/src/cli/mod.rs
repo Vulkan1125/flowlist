@@ -11,17 +11,18 @@ use serde_json::json;
 
 use flowlist_core::archive::ArchiveDb;
 use flowlist_core::command::{
-    Command as CoreCommand, ContainerPlacement, NewProject, ProjectPatch, SettingsPatch, TagPatch,
-    TaskPatch, TaskPlacement,
+    BoardColumnPatch, BoardPatch, Command as CoreCommand, ContainerPlacement, NewBoard, NewProject,
+    ProjectPatch, SettingsPatch, TagPatch, TaskPatch, TaskPlacement,
 };
 use flowlist_core::db::{ContainerPosition, Db, Position};
 use flowlist_core::ids::{
-    ChecklistId, ContainerId, FolderId, PerspectiveId, ProjectId, TagId, TaskId,
+    BoardId, ChecklistId, ColumnId, ContainerId, FolderId, PerspectiveId, ProjectId, TagId, TaskId,
 };
 use flowlist_core::model::{
-    BuiltinPerspective, Condition, DefaultNotification, DueWindow, FilterNode, GroupBy, IconSpec,
+    BoardCardField, BoardColumn, BoardColumnKind, BoardSwimlane, BuiltinPerspective, CardPosition,
+    ColumnPosition, Condition, DefaultNotification, DueWindow, FilterNode, GroupBy, IconSpec,
     Perspective, Priority, ProjectKind, ProjectStatus, RepeatRule, SortBy, TagStatus, Task,
-    TaskAlert, TaskStatus, UdaDef, UdaType,
+    TaskAlert, TaskStatus, UdaDef, UdaType, WipPolicy,
 };
 use flowlist_core::parse::{
     parse_duration, parse_quick, parse_repeat, parse_stamp, with_default_time,
@@ -175,6 +176,9 @@ per-command file (add the printed script to $PROFILE).")]
     Folder(FolderArgs),
     /// Manage custom perspectives.
     Perspective(PerspectiveArgs),
+    /// Manage kanban boards, columns and cards.
+    #[command(alias = "boards", alias = "kanban")]
+    Board(BoardArgs),
     /// Define and inspect user-defined task attributes (UDAs).
     Uda(UdaArgs),
     /// Review projects that are due.
@@ -1345,6 +1349,232 @@ pub struct PerspectiveEditArgs {
     pub description: Option<String>,
 }
 
+#[derive(Args, Debug, Clone)]
+pub struct BoardArgs {
+    #[command(subcommand)]
+    pub command: BoardCommand,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum BoardCommand {
+    /// List boards.
+    #[command(alias = "ls")]
+    List {
+        /// Include archived boards.
+        #[arg(long)]
+        all: bool,
+    },
+    /// Show a board's columns and cards.
+    Show(BoardShowArgs),
+    /// Create a board.
+    Add(BoardAddArgs),
+    /// Edit board metadata, filter, swimlanes or card fields.
+    Edit(BoardEditArgs),
+    /// Delete a board and its placements.
+    #[command(alias = "rm")]
+    Remove {
+        board: String,
+        /// Skip the confirmation prompt.
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Manage board columns.
+    Column(BoardColumnArgs),
+    /// Move a task to a column or reorder it within a column.
+    Move(BoardMoveArgs),
+    /// Create a task directly on a board column.
+    AddTask(BoardAddTaskArgs),
+    /// Remove a task's explicit placement from a board.
+    RemoveTask { board: String, task: String },
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct BoardShowArgs {
+    #[arg(value_name = "BOARD")]
+    pub board: String,
+    /// Show only this column (name or id).
+    #[arg(long)]
+    pub column: Option<String>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct BoardAddArgs {
+    #[arg(value_name = "NAME")]
+    pub name: String,
+    /// One-line board description.
+    #[arg(long, alias = "note")]
+    pub description: Option<String>,
+    /// Taskwarrior-style filter expression; omitted means every task.
+    #[arg(long)]
+    pub filter: Option<String>,
+    /// Comma-separated column names (default: Backlog,Doing,Done).
+    #[arg(long, value_name = "A,B,C")]
+    pub columns: Option<String>,
+    /// Column to mark as Done; `none` disables automatic completion.
+    #[arg(long, value_name = "NAME")]
+    pub done_column: Option<String>,
+    /// project | folder | tag | priority | flag | none.
+    #[arg(long)]
+    pub swimlane: Option<String>,
+    /// Comma-separated card fields (project,tags,due,priority,...); `none` clears.
+    #[arg(long, value_name = "FIELDS")]
+    pub card_fields: Option<String>,
+    /// A named icon or one emoji.
+    #[arg(long)]
+    pub icon: Option<String>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct BoardEditArgs {
+    #[arg(value_name = "BOARD")]
+    pub board: String,
+    #[arg(long)]
+    pub name: Option<String>,
+    #[arg(long, alias = "note")]
+    pub description: Option<String>,
+    /// Taskwarrior-style filter expression.
+    #[arg(long)]
+    pub filter: Option<String>,
+    /// project | folder | tag | priority | flag | none.
+    #[arg(long)]
+    pub swimlane: Option<String>,
+    /// Comma-separated card fields; `none` clears.
+    #[arg(long, value_name = "FIELDS")]
+    pub card_fields: Option<String>,
+    #[arg(long)]
+    pub archive: bool,
+    #[arg(long)]
+    pub unarchive: bool,
+    /// A named icon, one emoji, or `none` to clear.
+    #[arg(long)]
+    pub icon: Option<String>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct BoardColumnArgs {
+    #[command(subcommand)]
+    pub command: BoardColumnCommand,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum BoardColumnCommand {
+    /// Add a column to a board.
+    Add(BoardColumnAddArgs),
+    /// Edit a column's name, WIP limit, policy, color or description.
+    Edit(BoardColumnEditArgs),
+    /// Reorder a column.
+    Move(BoardColumnMoveArgs),
+    /// Remove a column, optionally moving its cards to another column.
+    #[command(alias = "rm")]
+    Remove(BoardColumnRemoveArgs),
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct BoardColumnAddArgs {
+    pub board: String,
+    pub name: String,
+    #[arg(long, conflicts_with_all = ["after", "start", "end"])]
+    pub before: Option<String>,
+    #[arg(long, conflicts_with_all = ["start", "end"])]
+    pub after: Option<String>,
+    #[arg(long, conflicts_with_all = ["end"])]
+    pub start: bool,
+    #[arg(long)]
+    pub end: bool,
+    /// Work-in-progress limit; omit for unlimited.
+    #[arg(long)]
+    pub wip: Option<u32>,
+    /// block | warn.
+    #[arg(long)]
+    pub wip_policy: Option<String>,
+    #[arg(long = "column-color")]
+    pub column_color: Option<String>,
+    #[arg(long, alias = "note")]
+    pub description: Option<String>,
+    /// Mark this column as the board's Done column.
+    #[arg(long)]
+    pub done: bool,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct BoardColumnEditArgs {
+    pub board: String,
+    pub column: String,
+    #[arg(long)]
+    pub name: Option<String>,
+    /// Work-in-progress limit, or `none` to clear.
+    #[arg(long)]
+    pub wip: Option<String>,
+    /// block | warn.
+    #[arg(long)]
+    pub wip_policy: Option<String>,
+    /// Colour token, or `none` to clear.
+    #[arg(long = "column-color")]
+    pub column_color: Option<String>,
+    #[arg(long, alias = "note")]
+    pub description: Option<String>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct BoardColumnMoveArgs {
+    pub board: String,
+    pub column: String,
+    #[arg(long, conflicts_with_all = ["after", "start", "end"])]
+    pub before: Option<String>,
+    #[arg(long, conflicts_with_all = ["start", "end"])]
+    pub after: Option<String>,
+    #[arg(long, conflicts_with_all = ["end"])]
+    pub start: bool,
+    #[arg(long)]
+    pub end: bool,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct BoardColumnRemoveArgs {
+    pub board: String,
+    pub column: String,
+    /// Move cards in this column to another column before removing it.
+    #[arg(long)]
+    pub move_to: Option<String>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct BoardMoveArgs {
+    pub board: String,
+    pub task: String,
+    pub column: String,
+    #[arg(long, conflicts_with_all = ["bottom", "before", "after"])]
+    pub top: bool,
+    #[arg(long, conflicts_with_all = ["before", "after"])]
+    pub bottom: bool,
+    #[arg(long, conflicts_with_all = ["after"])]
+    pub before: Option<String>,
+    #[arg(long)]
+    pub after: Option<String>,
+    /// Exceed a Block WIP limit deliberately.
+    #[arg(long)]
+    pub force: bool,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct BoardAddTaskArgs {
+    pub board: String,
+    pub column: String,
+    #[command(flatten)]
+    pub add: AddArgs,
+    #[arg(long, conflicts_with_all = ["bottom", "before", "after"])]
+    pub top: bool,
+    #[arg(long, conflicts_with_all = ["before", "after"])]
+    pub bottom: bool,
+    #[arg(long, conflicts_with_all = ["after"])]
+    pub before: Option<String>,
+    #[arg(long)]
+    pub after: Option<String>,
+    /// Exceed a Block WIP limit deliberately.
+    #[arg(long)]
+    pub force: bool,
+}
+
 #[derive(Args, Debug, Clone, Default)]
 pub struct SettingsArgs {
     #[command(subcommand)]
@@ -1678,6 +1908,7 @@ fn try_run() -> Result<()> {
         CliCommand::Project(args) => cmd_project(&cli, args, &paint),
         CliCommand::Folder(args) => cmd_folder(&cli, args, &paint),
         CliCommand::Perspective(args) => cmd_perspective(&cli, args, &paint),
+        CliCommand::Board(args) => cmd_board(&cli, args, &paint),
         CliCommand::Uda(args) => cmd_uda(&cli, args, &paint),
         CliCommand::Review(args) => cmd_review(&cli, args, &paint),
         CliCommand::Search(args) => cmd_search(&cli, args, &paint),
@@ -2065,8 +2296,7 @@ fn cmd_lock(cli: &Cli, args: LockArgs, paint: &Paint) -> Result<()> {
 
 // ------------------------------------------------------------------ commands
 
-fn cmd_add(cli: &Cli, args: AddArgs, paint: &Paint) -> Result<()> {
-    let mut store = open_store(cli)?;
+fn task_from_add_args(store: &Store, args: AddArgs) -> Result<flowlist_core::command::NewTask> {
     let mut text = args.text.join(" ");
     if args.stdin {
         if !text.trim().is_empty() {
@@ -2123,7 +2353,6 @@ fn cmd_add(cli: &Cli, args: AddArgs, paint: &Paint) -> Result<()> {
     if let Some(stamp) = entry.defer {
         entry.defer = Some(with_default_time(stamp, settings.default_defer_time));
     }
-
     let mut task = entry.into_new_task();
     if let Some(priority) = &args.priority {
         task.priority = Some(parse_priority(priority)?);
@@ -2174,6 +2403,12 @@ fn cmd_add(cli: &Cli, args: AddArgs, paint: &Paint) -> Result<()> {
     if !args.udas.is_empty() {
         task.udas = parse_uda_pairs(&args.udas)?;
     }
+    Ok(task)
+}
+
+fn cmd_add(cli: &Cli, args: AddArgs, paint: &Paint) -> Result<()> {
+    let mut store = open_store(cli)?;
+    let task = task_from_add_args(&store, args)?;
     let outcome = store.execute(CoreCommand::CreateTask(task))?;
     let created = outcome
         .created
@@ -6134,6 +6369,670 @@ fn cmd_uda(cli: &Cli, args: UdaArgs, paint: &Paint) -> Result<()> {
                 inform!(
                     "{}",
                     serde_json::to_string_pretty(&json!({
+                        "affected": outcome.affected,
+                        "message": outcome.message,
+                    }))?
+                );
+            } else if let Some(message) = outcome.message {
+                inform!("{}", paint.green(&message));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn count_label(count: usize, singular: &str, plural: &str) -> String {
+    format!("{count} {}", if count == 1 { singular } else { plural })
+}
+
+fn resolve_board(db: &Db, spec: &str) -> Result<BoardId> {
+    db.resolve_board(spec).map_err(|error| anyhow!("{error}"))
+}
+
+fn resolve_board_column(db: &Db, board: &BoardId, spec: &str) -> Result<ColumnId> {
+    db.board(board)?
+        .resolve_column(spec)
+        .map_err(|error| anyhow!("{error}"))
+}
+
+fn parse_swimlane(value: &str) -> Result<Option<BoardSwimlane>> {
+    if value.trim().eq_ignore_ascii_case("none") {
+        return Ok(None);
+    }
+    BoardSwimlane::from_slug(value)
+        .map(Some)
+        .ok_or_else(|| anyhow!("swimlane must be project, folder, tag, priority, flag or none"))
+}
+
+fn parse_card_fields(value: &str) -> Result<Vec<BoardCardField>> {
+    if value.trim().eq_ignore_ascii_case("none") || value.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut fields = Vec::new();
+    for part in value.split(',') {
+        let part = part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        let field =
+            BoardCardField::from_slug(part).ok_or_else(|| anyhow!("unknown card field: {part}"))?;
+        if !fields.contains(&field) {
+            fields.push(field);
+        }
+    }
+    Ok(fields)
+}
+
+fn parse_wip_policy(value: &str) -> Result<WipPolicy> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "block" | "blocking" | "hard" => Ok(WipPolicy::Block),
+        "warn" | "warning" | "soft" => Ok(WipPolicy::Warn),
+        other => bail!("wip policy must be block or warn, not {other}"),
+    }
+}
+
+fn parse_board_columns(spec: Option<&str>, done_column: Option<&str>) -> Result<Vec<BoardColumn>> {
+    let (names, defaulted) = match spec {
+        Some(value) => (
+            value
+                .split(',')
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .map(str::to_string)
+                .collect::<Vec<_>>(),
+            false,
+        ),
+        None => (
+            vec![
+                "Backlog".to_string(),
+                "Doing".to_string(),
+                "Done".to_string(),
+            ],
+            true,
+        ),
+    };
+    if names.is_empty() {
+        bail!("a board needs at least one column");
+    }
+    let done_index = match done_column {
+        Some(value) if value.trim().eq_ignore_ascii_case("none") => None,
+        Some(value) => Some(
+            names
+                .iter()
+                .position(|name| name.eq_ignore_ascii_case(value.trim()))
+                .ok_or_else(|| anyhow!("done column “{value}” is not one of the board columns"))?,
+        ),
+        None if defaulted => names
+            .iter()
+            .position(|name| name.eq_ignore_ascii_case("Done")),
+        None => names.iter().position(|name| {
+            matches!(
+                name.to_ascii_lowercase().as_str(),
+                "done" | "complete" | "completed"
+            )
+        }),
+    };
+    Ok(names
+        .into_iter()
+        .enumerate()
+        .map(|(index, name)| {
+            if Some(index) == done_index {
+                BoardColumn::done(name)
+            } else {
+                BoardColumn::new(name)
+            }
+        })
+        .collect())
+}
+
+fn optional_wip(value: &Option<String>) -> Result<Option<Option<u32>>> {
+    match value {
+        None => Ok(None),
+        Some(text) if text.trim().eq_ignore_ascii_case("none") => Ok(Some(None)),
+        Some(text) => Ok(Some(Some(
+            text.trim()
+                .parse::<u32>()
+                .with_context(|| format!("invalid WIP limit: {text}"))?,
+        ))),
+    }
+}
+
+fn card_position(
+    db: &Db,
+    top: bool,
+    _bottom: bool,
+    before: &Option<String>,
+    after: &Option<String>,
+) -> Result<CardPosition> {
+    if top {
+        return Ok(CardPosition::Top);
+    }
+    if let Some(before) = before {
+        return Ok(CardPosition::Before(db.resolve_task(before)?));
+    }
+    if let Some(after) = after {
+        return Ok(CardPosition::After(db.resolve_task(after)?));
+    }
+    Ok(CardPosition::Bottom)
+}
+
+fn column_position(
+    db: &Db,
+    board: &BoardId,
+    before: &Option<String>,
+    after: &Option<String>,
+    start: bool,
+    _end: bool,
+) -> Result<ColumnPosition> {
+    if let Some(before) = before {
+        return Ok(ColumnPosition::Before(resolve_board_column(
+            db, board, before,
+        )?));
+    }
+    if let Some(after) = after {
+        return Ok(ColumnPosition::After(resolve_board_column(
+            db, board, after,
+        )?));
+    }
+    if start {
+        return Ok(ColumnPosition::Start);
+    }
+    Ok(ColumnPosition::End)
+}
+
+fn cmd_board(cli: &Cli, args: BoardArgs, paint: &Paint) -> Result<()> {
+    let mut store = open_store(cli)?;
+    match args.command {
+        BoardCommand::List { all } => {
+            store.refresh()?;
+            let db = store.db();
+            let at = now();
+            let mut boards: Vec<&flowlist_core::model::Board> = db
+                .boards
+                .values()
+                .filter(|board| all || !board.archived)
+                .collect();
+            boards.sort_by_key(|board| (board.position, board.name.to_lowercase()));
+            let ids: Vec<BoardId> = boards.iter().map(|board| board.id.clone()).collect();
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&render::board_values(db, &ids))?
+                );
+            } else if boards.is_empty() {
+                inform!("{}", paint.dim("No boards."));
+            } else {
+                for board in boards {
+                    let summary = render::board_summary_value(db, board, at);
+                    let columns = summary["column_count"].as_u64().unwrap_or(0);
+                    let cards = summary["card_count"].as_u64().unwrap_or(0);
+                    inform!(
+                        "{}  {}{}  {}",
+                        paint.cyan(board.id.short()),
+                        paint.bold(&board.name),
+                        if board.archived { "  (archived)" } else { "" },
+                        paint.dim(&format!(
+                            "{} · {} card{}",
+                            count_label(columns as usize, "column", "columns"),
+                            cards,
+                            if cards == 1 { "" } else { "s" }
+                        ))
+                    );
+                }
+            }
+        }
+        BoardCommand::Show(args) => {
+            store.refresh()?;
+            let board_id = resolve_board(store.db(), &args.board)?;
+            let board = store.db().board(&board_id)?.clone();
+            let at = now();
+            let view = query::board_view(store.db(), &board, at);
+            let only_column = match &args.column {
+                Some(spec) => Some(resolve_board_column(store.db(), &board_id, spec)?),
+                None => None,
+            };
+            if cli.json {
+                let mut value = render::board_value(store.db(), &board_id, at);
+                if let Some(column_id) = &only_column
+                    && let Some(columns) = value
+                        .get_mut("columns")
+                        .and_then(|value| value.as_array_mut())
+                {
+                    columns.retain(|entry| {
+                        entry.get("id").and_then(|value| value.as_str()) == Some(column_id.as_str())
+                    });
+                }
+                inform!("{}", serde_json::to_string_pretty(&value)?);
+            } else {
+                inform!(
+                    "{} {}  {}",
+                    paint.bold(&board.name),
+                    paint.cyan(board.id.short()),
+                    paint.dim(&format!(
+                        "{} · {} card{}",
+                        count_label(board.columns.len(), "column", "columns"),
+                        view.columns
+                            .iter()
+                            .map(|column| column.count)
+                            .sum::<usize>(),
+                        if view
+                            .columns
+                            .iter()
+                            .map(|column| column.count)
+                            .sum::<usize>()
+                            == 1
+                        {
+                            ""
+                        } else {
+                            "s"
+                        }
+                    ))
+                );
+                if !board.description.is_empty() {
+                    inform!("  {}", paint.dim(&board.description));
+                }
+                if let Some(swimlane) = board.swimlane_by {
+                    inform!(
+                        "  {}",
+                        paint.dim(&format!("Swimlanes: {}", swimlane.slug()))
+                    );
+                }
+                for column in &view.columns {
+                    if only_column
+                        .as_ref()
+                        .is_some_and(|id| &column.column.id != id)
+                    {
+                        continue;
+                    }
+                    let over = if column.over_wip { "  (over WIP)" } else { "" };
+                    let headline = match column.column.wip_limit {
+                        Some(limit) => {
+                            format!("{} · {}/{}", column.column.name, column.count, limit)
+                        }
+                        None => format!("{} · {}", column.column.name, column.count),
+                    };
+                    inform!("\n{}", paint.bold(&format!("{headline}{over}")));
+                    if column.cards.is_empty() {
+                        inform!("  {}", paint.dim("No cards."));
+                        continue;
+                    }
+                    for card in &column.cards {
+                        let Some(task) = store.db().tasks.get(&card.task) else {
+                            continue;
+                        };
+                        let row = query::row_for(store.db(), &card.task, at);
+                        let mut line = format_task_line(store.db(), task, &row, at, paint);
+                        if card.placement.is_none() {
+                            line.push_str(&format!("  {}", paint.dim("(default)")));
+                        }
+                        inform!("{line}");
+                    }
+                }
+            }
+        }
+        BoardCommand::Add(args) => {
+            let reference = now();
+            let mut new_board = NewBoard::new(args.name);
+            new_board.description = args.description.unwrap_or_default();
+            if let Some(filter) = args.filter {
+                new_board.filter =
+                    flowlist_core::query::filter::parse_filter(&filter, store.db(), reference)?;
+            }
+            new_board.columns =
+                parse_board_columns(args.columns.as_deref(), args.done_column.as_deref())?;
+            if let Some(swimlane) = args.swimlane {
+                new_board.swimlane_by = parse_swimlane(&swimlane)?;
+            }
+            if let Some(fields) = args.card_fields {
+                new_board.card_fields = parse_card_fields(&fields)?;
+            }
+            if let Some(icon) = args.icon {
+                new_board.icon = Some(parse_project_icon(&icon)?);
+            }
+            let outcome = store.execute(CoreCommand::CreateBoard(new_board))?;
+            let created = outcome
+                .created
+                .first()
+                .ok_or_else(|| runtime_error(anyhow!("the board was not created")))?;
+            let id = store.db().resolve_board(created)?;
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&render::board_value(store.db(), &id, now()))?
+                );
+            } else {
+                let board = store.db().board(&id)?;
+                inform!(
+                    "{} {}  {}  {}",
+                    paint.green("Added board"),
+                    paint.cyan(board.id.short()),
+                    paint.bold(&board.name),
+                    paint.dim(&format!(
+                        "{} column{}",
+                        board.columns.len(),
+                        if board.columns.len() == 1 { "" } else { "s" }
+                    ))
+                );
+            }
+        }
+        BoardCommand::Edit(args) => {
+            if args.archive && args.unarchive {
+                bail!("--archive and --unarchive cannot be used together");
+            }
+            let board_id = resolve_board(store.db(), &args.board)?;
+            let reference = now();
+            let mut patch = BoardPatch::default();
+            if let Some(name) = args.name {
+                patch.name = Some(name);
+            }
+            if let Some(description) = args.description {
+                patch.description = Some(description);
+            }
+            if let Some(filter) = args.filter {
+                patch.filter = Some(flowlist_core::query::filter::parse_filter(
+                    &filter,
+                    store.db(),
+                    reference,
+                )?);
+            }
+            if let Some(swimlane) = args.swimlane {
+                patch.swimlane_by = Some(parse_swimlane(&swimlane)?);
+            }
+            if let Some(fields) = args.card_fields {
+                patch.card_fields = Some(parse_card_fields(&fields)?);
+            }
+            if args.archive {
+                patch.archived = Some(true);
+            } else if args.unarchive {
+                patch.archived = Some(false);
+            }
+            if let Some(icon) = args.icon {
+                patch.icon = Some(if icon.eq_ignore_ascii_case("none") {
+                    None
+                } else {
+                    Some(parse_project_icon(&icon)?)
+                });
+            }
+            let outcome = store.execute(CoreCommand::UpdateBoard {
+                id: board_id.clone(),
+                patch,
+            })?;
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&render::board_value(
+                        store.db(),
+                        &board_id,
+                        now()
+                    ))?
+                );
+            } else {
+                let board = store.db().board(&board_id)?;
+                inform!(
+                    "{} {}  {}",
+                    paint.green("Updated board"),
+                    paint.cyan(board.id.short()),
+                    paint.bold(&board.name)
+                );
+                if let Some(message) = outcome.message {
+                    let _ = message;
+                }
+            }
+        }
+        BoardCommand::Remove { board, yes: _ } => {
+            let board_id = resolve_board(store.db(), &board)?;
+            let outcome = store.execute(CoreCommand::DeleteBoard {
+                id: board_id.clone(),
+            })?;
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "deleted": board_id.to_string(),
+                        "message": outcome.message,
+                    }))?
+                );
+            } else {
+                inform!(
+                    "{} {}",
+                    paint.red("Deleted board"),
+                    paint.cyan(board_id.short())
+                );
+            }
+        }
+        BoardCommand::Column(args) => match args.command {
+            BoardColumnCommand::Add(args) => {
+                let board_id = resolve_board(store.db(), &args.board)?;
+                let position = column_position(
+                    store.db(),
+                    &board_id,
+                    &args.before,
+                    &args.after,
+                    args.start,
+                    args.end,
+                )?;
+                let mut column = if args.done {
+                    BoardColumn::done(args.name)
+                } else {
+                    BoardColumn::new(args.name)
+                };
+                column.wip_limit = args.wip;
+                if let Some(policy) = args.wip_policy {
+                    column.wip_policy = parse_wip_policy(&policy)?;
+                }
+                column.color = args.column_color;
+                column.description = args.description.unwrap_or_default();
+                let outcome = store.execute(CoreCommand::AddBoardColumn {
+                    board: board_id.clone(),
+                    column,
+                    position,
+                })?;
+                let created = outcome.created.first().cloned().unwrap_or_default();
+                let column_id = store.db().board(&board_id)?.resolve_column(&created)?;
+                if cli.json {
+                    inform!(
+                        "{}",
+                        serde_json::to_string_pretty(&render::board_value(
+                            store.db(),
+                            &board_id,
+                            now()
+                        ))?
+                    );
+                } else {
+                    let board = store.db().board(&board_id)?;
+                    let column = board.column(&column_id)?;
+                    inform!(
+                        "{} {}  {}  {}",
+                        paint.green("Added column"),
+                        paint.cyan(column.id.short()),
+                        paint.bold(&column.name),
+                        paint.dim(&format!("on board “{}”", board.name))
+                    );
+                }
+            }
+            BoardColumnCommand::Edit(args) => {
+                let board_id = resolve_board(store.db(), &args.board)?;
+                let column_id = resolve_board_column(store.db(), &board_id, &args.column)?;
+                let mut patch = BoardColumnPatch::default();
+                if let Some(name) = args.name {
+                    patch.name = Some(name);
+                }
+                patch.wip_limit = optional_wip(&args.wip)?;
+                if let Some(policy) = args.wip_policy {
+                    patch.wip_policy = Some(parse_wip_policy(&policy)?);
+                }
+                if let Some(color) = args.column_color {
+                    patch.color = Some(if color.eq_ignore_ascii_case("none") {
+                        None
+                    } else {
+                        Some(color)
+                    });
+                }
+                if let Some(description) = args.description {
+                    patch.description = Some(description);
+                }
+                let outcome = store.execute(CoreCommand::UpdateBoardColumn {
+                    board: board_id.clone(),
+                    column: column_id.clone(),
+                    patch,
+                })?;
+                if cli.json {
+                    inform!(
+                        "{}",
+                        serde_json::to_string_pretty(&render::board_value(
+                            store.db(),
+                            &board_id,
+                            now()
+                        ))?
+                    );
+                } else {
+                    let board = store.db().board(&board_id)?;
+                    let column = board.column(&column_id)?;
+                    inform!(
+                        "{} {}  {}",
+                        paint.green("Updated column"),
+                        paint.cyan(column.id.short()),
+                        paint.bold(&column.name)
+                    );
+                    if let Some(message) = outcome.message {
+                        let _ = message;
+                    }
+                }
+            }
+            BoardColumnCommand::Move(args) => {
+                let board_id = resolve_board(store.db(), &args.board)?;
+                let column_id = resolve_board_column(store.db(), &board_id, &args.column)?;
+                let position = column_position(
+                    store.db(),
+                    &board_id,
+                    &args.before,
+                    &args.after,
+                    args.start,
+                    args.end,
+                )?;
+                store.execute(CoreCommand::MoveBoardColumn {
+                    board: board_id.clone(),
+                    column: column_id.clone(),
+                    position,
+                })?;
+                if cli.json {
+                    inform!(
+                        "{}",
+                        serde_json::to_string_pretty(&render::board_value(
+                            store.db(),
+                            &board_id,
+                            now()
+                        ))?
+                    );
+                } else {
+                    let column = store.db().board(&board_id)?.column(&column_id)?;
+                    inform!(
+                        "{} {}",
+                        paint.green("Moved column"),
+                        paint.bold(&column.name)
+                    );
+                }
+            }
+            BoardColumnCommand::Remove(args) => {
+                let board_id = resolve_board(store.db(), &args.board)?;
+                let column_id = resolve_board_column(store.db(), &board_id, &args.column)?;
+                let move_to = match &args.move_to {
+                    Some(spec) => Some(resolve_board_column(store.db(), &board_id, spec)?),
+                    None => None,
+                };
+                let outcome = store.execute(CoreCommand::RemoveBoardColumn {
+                    board: board_id.clone(),
+                    column: column_id.clone(),
+                    move_to,
+                })?;
+                if cli.json {
+                    inform!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "removed": column_id.to_string(),
+                            "message": outcome.message,
+                            "board": render::board_value(store.db(), &board_id, now()),
+                        }))?
+                    );
+                } else if let Some(message) = outcome.message {
+                    inform!("{}", paint.red(&message));
+                }
+            }
+        },
+        BoardCommand::Move(args) => {
+            let board_id = resolve_board(store.db(), &args.board)?;
+            let task_id = store.db().resolve_task(&args.task)?;
+            let column_id = resolve_board_column(store.db(), &board_id, &args.column)?;
+            let position =
+                card_position(store.db(), args.top, args.bottom, &args.before, &args.after)?;
+            let outcome = store.execute(CoreCommand::MoveCard {
+                board: board_id.clone(),
+                task: task_id,
+                column: column_id,
+                position,
+                force: args.force,
+            })?;
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "label": outcome.label,
+                        "affected": outcome.affected,
+                        "message": outcome.message,
+                    }))?
+                );
+            } else if let Some(message) = outcome.message {
+                inform!("{}", paint.green(&message));
+            }
+        }
+        BoardCommand::AddTask(args) => {
+            let board_id = resolve_board(store.db(), &args.board)?;
+            let column_id = resolve_board_column(store.db(), &board_id, &args.column)?;
+            let position =
+                card_position(store.db(), args.top, args.bottom, &args.before, &args.after)?;
+            let task = task_from_add_args(&store, args.add)?;
+            let outcome = store.execute(CoreCommand::CreateBoardTask {
+                board: board_id.clone(),
+                column: column_id.clone(),
+                task,
+                position,
+                force: args.force,
+            })?;
+            let created = outcome
+                .created
+                .first()
+                .cloned()
+                .ok_or_else(|| runtime_error(anyhow!("the task was not created")))?;
+            let task_id = store.db().resolve_task(&created)?;
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&render::task_value(store.db(), &task_id))?
+                );
+            } else {
+                let task = &store.db().tasks[&task_id];
+                let column = store.db().board(&board_id)?.column(&column_id)?;
+                inform!(
+                    "{} {}  {}  {}",
+                    paint.green("Added card"),
+                    paint.cyan(task.id.short()),
+                    paint.bold(&task.title),
+                    paint.dim(&format!("→ {}", column.name))
+                );
+            }
+        }
+        BoardCommand::RemoveTask { board, task } => {
+            let board_id = resolve_board(store.db(), &board)?;
+            let task_id = store.db().resolve_task(&task)?;
+            let outcome = store.execute(CoreCommand::RemoveCardPlacement {
+                board: board_id.clone(),
+                task: task_id,
+            })?;
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "label": outcome.label,
                         "affected": outcome.affected,
                         "message": outcome.message,
                     }))?

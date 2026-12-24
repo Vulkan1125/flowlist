@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Core
+
+- **Kanban boards.** Added first-class Boards with ordered columns, filter
+  expressions, optional swimlane/card-field metadata, per-board card placements
+  and manual fractional ordering. Columns support **Block** (default) and
+  **Warn** WIP policies with counts; each board can mark one Done column so
+  moving a card in completes the task (spawning repeating occurrences) and
+  moving it out reopens it. Completing/reopening elsewhere updates board
+  placements; locked tasks' placements stay encrypted in the vault; boards
+  survive export/import/merge, validation and undo/redo.
+
 ### GUI
 
 - **Command line status respects the shell's PATH.** Settings → About →
@@ -13,6 +24,11 @@
 
 ### CLI
 
+- **`flowlist board` commands and MCP board tools.** Manage boards, columns and
+  cards from the terminal or MCP: board CRUD, column add/edit/move/remove with
+  WIP limits and colours, card moves with top/bottom/before/after placement and
+  `--force`, direct quick-entry `board add-task`, placement removal, JSON board
+  views and undo labels/journal entries for every move.
 - **Project references accept project ids.** Passing a project id (full or a
   unique short id) to quick entry, MCP `capture`/`add_task`/`update_task` and
   project lookups now resolves the existing project instead of creating a new

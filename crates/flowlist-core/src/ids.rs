@@ -83,6 +83,8 @@ id_type!(ProjectId, "project");
 id_type!(FolderId, "folder");
 id_type!(TagId, "tag");
 id_type!(PerspectiveId, "perspective");
+id_type!(BoardId, "board");
+id_type!(ColumnId, "column");
 id_type!(ChecklistId, "checklist item");
 id_type!(HeadingId, "heading");
 id_type!(AnnotationId, "annotation");

@@ -4,9 +4,10 @@
 use serde_json::{Value, json};
 
 use flowlist_core::db::Db;
-use flowlist_core::ids::{ProjectId, TagId, TaskId};
-use flowlist_core::model::{ProjectStatus, Task, TaskAlert};
+use flowlist_core::ids::{BoardId, ProjectId, TagId, TaskId};
+use flowlist_core::model::{Board, BoardColumnKind, ProjectStatus, Task, TaskAlert};
 use flowlist_core::query::availability;
+use flowlist_core::query::board_view;
 use flowlist_core::query::{Availability, Group};
 use flowlist_core::stats::Stats;
 use flowlist_core::time::now;
@@ -393,6 +394,98 @@ pub fn settings_value(db: &Db) -> Value {
         "urgency": settings.urgency,
         "udas": settings.udas,
     })
+}
+
+pub fn board_summary_value(db: &Db, board: &Board, at: chrono::DateTime<chrono::Utc>) -> Value {
+    let view = board_view(db, board, at);
+    let cards = view
+        .columns
+        .iter()
+        .map(|column| column.count)
+        .sum::<usize>();
+    json!({
+        "id": board.id.to_string(),
+        "short_id": board.id.short(),
+        "name": board.name,
+        "description": board.description,
+        "filter": serde_json::to_value(&board.filter).unwrap_or(Value::Null),
+        "swimlane_by": board.swimlane_by.map(|value| value.slug()),
+        "card_fields": board.card_fields.iter().map(|field| field.slug()).collect::<Vec<_>>(),
+        "column_count": board.columns.len(),
+        "card_count": cards,
+        "archived": board.archived,
+        "position": board.position,
+        "icon": &board.icon,
+        "created_at": board.created_at.to_rfc3339(),
+        "modified_at": board.modified_at.to_rfc3339(),
+    })
+}
+
+pub fn board_values(db: &Db, ids: &[BoardId]) -> Value {
+    let at = now();
+    Value::Array(
+        ids.iter()
+            .filter_map(|id| db.boards.get(id))
+            .map(|board| board_summary_value(db, board, at))
+            .collect(),
+    )
+}
+
+pub fn board_value(db: &Db, id: &BoardId, at: chrono::DateTime<chrono::Utc>) -> Value {
+    let Some(board) = db.boards.get(id) else {
+        return Value::Null;
+    };
+    let view = board_view(db, board, at);
+    let mut value = board_summary_value(db, board, at);
+    if let Some(object) = value.as_object_mut() {
+        object.insert(
+            "columns".into(),
+            Value::Array(
+                view.columns
+                    .iter()
+                    .map(|column| {
+                        let cards: Vec<Value> = column
+                            .cards
+                            .iter()
+                            .filter_map(|card| {
+                                let task = db.tasks.get(&card.task)?;
+                                let placement = card.placement.as_ref();
+                                Some(json!({
+                                    "task_id": task.id.to_string(),
+                                    "short_id": task.id.short(),
+                                    "title": task.title,
+                                    "placed": placement.is_some(),
+                                    "rank": placement.map(|placement| placement.rank),
+                                    "entered_at": placement.map(|placement| placement.entered_at.to_rfc3339()),
+                                    "previous_column": placement
+                                        .and_then(|placement| placement.previous.as_ref())
+                                        .map(|previous| previous.column.to_string()),
+                                    "task": task_value(db, &task.id),
+                                }))
+                            })
+                            .collect();
+                        json!({
+                            "id": column.column.id.to_string(),
+                            "short_id": column.column.id.short(),
+                            "name": column.column.name,
+                            "kind": column.column.kind.slug(),
+                            "wip_limit": column.column.wip_limit,
+                            "wip_policy": match column.column.wip_policy {
+                                flowlist_core::model::WipPolicy::Block => "block",
+                                flowlist_core::model::WipPolicy::Warn => "warn",
+                            },
+                            "color": column.column.color,
+                            "description": column.column.description,
+                            "count": column.count,
+                            "over_wip": column.over_wip,
+                            "cards": cards,
+                        })
+                    })
+                    .collect(),
+            ),
+        );
+    }
+    value
 }
 
 pub fn tag_path(db: &Db, id: &TagId) -> Option<String> {
