@@ -358,6 +358,9 @@ fun TaskRow(
             }
             val details = buildList {
                 if (!meta.show) return@buildList
+                if (meta.progress && childCount > 0) {
+                    add(DetailPart.Label("$childDone/$childCount", colors.faint))
+                }
                 if (meta.project && !nested) task.projectName?.let { add(DetailPart.Label(it, colors.faint)) }
                 if (task.blockedByTag != null && !task.completed) {
                     add(DetailPart.Label("Blocked by #${task.blockedByTag}", colors.warning))
@@ -444,43 +447,6 @@ fun TaskRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-            if (hasChildren && childCount > 0) {
-                Spacer(
-                    modifier = Modifier.height(
-                        if (meta.show && details.isNotEmpty()) 5.dp else 3.dp,
-                    ),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(3.dp)
-                            .clip(CircleShape)
-                            .background(colors.hairline),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth((childDone.toFloat() / childCount).coerceIn(0f, 1f))
-                                .height(3.dp)
-                                .clip(CircleShape)
-                                .background(colors.accent),
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "$childDone/$childCount",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            lineHeight = 12.sp,
-                        ),
-                        color = colors.faint,
-                        maxLines = 1,
-                    )
-                }
             }
         }
     }

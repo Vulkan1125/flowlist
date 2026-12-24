@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,6 +29,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -37,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -216,103 +220,104 @@ fun ForecastScreen(
         }
 
         if (!weekMode) {
-            LazyColumn(
-                state = agendaListState,
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(top = 8.dp, bottom = 100.dp),
-            ) {
-                item(key = "agenda-month") {
-                    CompactMonthCard(
-                        month = month,
-                        selected = selected,
-                        today = today,
-                        weekStartsMonday = weekStartsMonday,
-                        counts = counts,
-                        onPrevious = { shiftMonth(-1) },
-                        onNext = { shiftMonth(1) },
-                        onSelect = { date ->
-                            if (date in agendaDates) {
-                                selectedKey = date.toString()
-                                val targetIndex = 2 + agendaDates.indexOf(date)
-                                scope.launch {
-                                    agendaListState.animateScrollToItem(targetIndex)
-                                }
+            Column(modifier = Modifier.weight(1f)) {
+                Spacer(modifier = Modifier.height(8.dp))
+                CompactMonthCard(
+                    month = month,
+                    selected = selected,
+                    today = today,
+                    weekStartsMonday = weekStartsMonday,
+                    counts = counts,
+                    onPrevious = { shiftMonth(-1) },
+                    onNext = { shiftMonth(1) },
+                    onSelect = { date ->
+                        if (date in agendaDates) {
+                            selectedKey = date.toString()
+                            val targetIndex = 1 + agendaDates.indexOf(date)
+                            scope.launch {
+                                agendaListState.animateScrollToItem(targetIndex)
                             }
-                        },
-                    )
-                }
-                if (agendaDates.isEmpty() && tagged.isEmpty() && flagged.isEmpty()) {
-                    item(key = "agenda-empty") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 42.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            EmptyState(
-                                title = "An open fortnight",
-                                body = "Give a task or project a date and it appears here.",
-                                framed = false,
-                                doodle = { ForecastIllustration() },
+                        }
+                    },
+                )
+                LazyColumn(
+                    state = agendaListState,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(bottom = 100.dp),
+                ) {
+                    if (agendaDates.isEmpty() && tagged.isEmpty() && flagged.isEmpty()) {
+                        item(key = "agenda-empty") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 42.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                EmptyState(
+                                    title = "An open fortnight",
+                                    body = "Give a task or project a date and it appears here.",
+                                    framed = false,
+                                    doodle = { ForecastIllustration() },
+                                )
+                            }
+                        }
+                    } else {
+                        item(key = "agenda-label") {
+                            Text(
+                                text = "AGENDA",
+                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
+                                fontWeight = FontWeight.Bold,
+                                color = colors.faint,
+                                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 2.dp),
                             )
                         }
                     }
-                } else {
-                    item(key = "agenda-label") {
-                        Text(
-                            text = "AGENDA",
-                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
-                            fontWeight = FontWeight.Bold,
-                            color = colors.faint,
-                            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 2.dp),
+                    items(agendaDates, key = { "agenda-day-$it" }) { date ->
+                        AgendaDayGroup(
+                            date = date,
+                            today = today,
+                            tasks = taskDays[date].orEmpty(),
+                            projects = projectDays[date].orEmpty(),
+                            events = eventDays[date].orEmpty(),
+                            children = children,
+                            pending = pending,
+                            swipeActions = swipeActions,
+                            sort = sort,
+                            onToggle = onToggle,
+                            onClick = onClick,
+                            onTrash = onTrash,
+                            onProject = onProject,
                         )
                     }
-                }
-                items(agendaDates, key = { "agenda-day-$it" }) { date ->
-                    AgendaDayGroup(
-                        date = date,
-                        today = today,
-                        tasks = taskDays[date].orEmpty(),
-                        projects = projectDays[date].orEmpty(),
-                        events = eventDays[date].orEmpty(),
-                        children = children,
-                        pending = pending,
-                        swipeActions = swipeActions,
-                        sort = sort,
-                        onToggle = onToggle,
-                        onClick = onClick,
-                        onTrash = onTrash,
-                        onProject = onProject,
-                    )
-                }
-                if (tagged.isNotEmpty()) {
-                    item(key = "agenda-tagged-header") { SectionLabel("Tagged") }
-                    items(tagged, key = { "agenda-tagged-${it.id}" }) { task ->
-                        TaskTreeItem(
-                            task = task,
-                            children = children,
-                            pending = task.id in pending,
-                            swipeActions = swipeActions,
-                            depth = 0,
-                            onToggle = onToggle,
-                            onTrash = onTrash,
-                            onClick = onClick,
-                        )
+                    if (tagged.isNotEmpty()) {
+                        item(key = "agenda-tagged-header") { SectionLabel("Tagged") }
+                        items(tagged, key = { "agenda-tagged-${it.id}" }) { task ->
+                            TaskTreeItem(
+                                task = task,
+                                children = children,
+                                pending = task.id in pending,
+                                swipeActions = swipeActions,
+                                depth = 0,
+                                onToggle = onToggle,
+                                onTrash = onTrash,
+                                onClick = onClick,
+                            )
+                        }
                     }
-                }
-                if (flagged.isNotEmpty()) {
-                    item(key = "agenda-flagged-header") { SectionLabel("Flagged") }
-                    items(flagged, key = { "agenda-flagged-${it.id}" }) { task ->
-                        TaskTreeItem(
-                            task = task,
-                            children = children,
-                            pending = task.id in pending,
-                            swipeActions = swipeActions,
-                            depth = 0,
-                            onToggle = onToggle,
-                            onTrash = onTrash,
-                            onClick = onClick,
-                        )
+                    if (flagged.isNotEmpty()) {
+                        item(key = "agenda-flagged-header") { SectionLabel("Flagged") }
+                        items(flagged, key = { "agenda-flagged-${it.id}" }) { task ->
+                            TaskTreeItem(
+                                task = task,
+                                children = children,
+                                pending = task.id in pending,
+                                swipeActions = swipeActions,
+                                depth = 0,
+                                onToggle = onToggle,
+                                onTrash = onTrash,
+                                onClick = onClick,
+                            )
+                        }
                     }
                 }
             }
@@ -334,14 +339,12 @@ fun ForecastScreen(
                         selected = selected,
                         today = today,
                         onToday = { selectedKey = today.toString() },
-                        onPrevious = { selectedKey = selected.minusWeeks(1).toString() },
-                        onNext = { selectedKey = selected.plusWeeks(1).toString() },
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     WeekStrip(
-                        weekStart = weekStart,
                         selected = selected,
                         today = today,
+                        weekStartsMonday = weekStartsMonday,
                         counts = counts,
                         onSelect = { selectedKey = it.toString() },
                     )
@@ -692,8 +695,6 @@ private fun WeekHeader(
     selected: LocalDate,
     today: LocalDate,
     onToday: () -> Unit,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
 ) {
     val colors = flow
     val label = remember(weekStart) { weekRangeLabel(weekStart) }
@@ -727,118 +728,171 @@ private fun WeekHeader(
                     maxLines = 1,
                 )
             }
-            Spacer(modifier = Modifier.width(6.dp))
         }
-        MonthNavButton(
-            icon = Icons.Rounded.ChevronLeft,
-            description = "Previous week",
-            onClick = onPrevious,
-            size = 28.dp,
-        )
-        Spacer(modifier = Modifier.width(4.dp))
-        MonthNavButton(
-            icon = Icons.Rounded.ChevronRight,
-            description = "Next week",
-            onClick = onNext,
-            size = 28.dp,
-        )
     }
 }
 
 @Composable
 private fun WeekStrip(
-    weekStart: LocalDate,
     selected: LocalDate,
     today: LocalDate,
+    weekStartsMonday: Boolean,
     counts: Map<LocalDate, Int>,
     onSelect: (LocalDate) -> Unit,
 ) {
-    val colors = flow
     val weekdayFormatter = remember { DateTimeFormatter.ofPattern("EEEEE", Locale.getDefault()) }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        repeat(7) { index ->
-            val date = weekStart.plusDays(index.toLong())
-            val isSelected = date == selected
-            val isToday = date == today
-            val count = counts[date] ?: 0
-            val shape = RoundedCornerShape(18.dp)
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(76.dp)
-                    .clip(shape)
-                    .background(if (isSelected) colors.accent else colors.card)
-                    .border(
-                        width = 1.dp,
-                        color = when {
-                            isSelected -> Color.Transparent
-                            isToday -> colors.accent.copy(alpha = 0.55f)
-                            else -> colors.hairline.copy(alpha = 0.75f)
-                        },
-                        shape = shape,
-                    )
-                    .clickable { onSelect(date) }
-                    .padding(vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    text = date.format(weekdayFormatter).uppercase(Locale.getDefault()),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
-                        lineHeight = 12.sp,
-                    ),
-                    color = if (isSelected) colors.onAccent.copy(alpha = 0.82f) else colors.faint,
-                )
-                Spacer(modifier = Modifier.height(1.dp))
-                Text(
-                    text = "${date.dayOfMonth}",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
-                        lineHeight = 20.sp,
-                    ),
-                    color = when {
-                        isSelected -> colors.onAccent
-                        isToday -> colors.accent
-                        else -> colors.ink
+    val base = remember(today, weekStartsMonday) {
+        startOfWeek(today, weekStartsMonday).minusWeeks(WEEK_CENTER_PAGE.toLong())
+    }
+    val pagerState = rememberPagerState(
+        initialPage = weekPage(selected, base, weekStartsMonday),
+        pageCount = { WEEK_PAGE_COUNT },
+    )
+    LaunchedEffect(pagerState.settledPage) {
+        val start = base.plusWeeks(pagerState.settledPage.toLong())
+        if (selected < start || selected > start.plusDays(6)) {
+            val offset = ((selected.dayOfWeek.value - start.dayOfWeek.value + 7) % 7).toLong()
+            onSelect(start.plusDays(offset))
+        }
+    }
+    LaunchedEffect(selected) {
+        val page = weekPage(selected, base, weekStartsMonday)
+        if (page != pagerState.currentPage) {
+            pagerState.animateScrollToPage(page)
+        }
+    }
+    HorizontalPager(
+        state = pagerState,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(76.dp)
+            .semantics {
+                customActions = listOf(
+                    CustomAccessibilityAction("Previous week") {
+                        onSelect(selected.minusWeeks(1))
+                        true
+                    },
+                    CustomAccessibilityAction("Next week") {
+                        onSelect(selected.plusWeeks(1))
+                        true
                     },
                 )
-                Spacer(modifier = Modifier.height(2.dp))
-                Box(
-                    modifier = Modifier.height(16.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    when {
-                        isToday -> Text(
-                            text = "Today",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.sp,
-                                lineHeight = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = if (isSelected) colors.onAccent else colors.accent,
-                            maxLines = 1,
-                        )
-                        count > 0 -> Box(
-                            modifier = Modifier
-                                .size(5.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (isSelected) {
-                                        colors.onAccent.copy(alpha = 0.8f)
-                                    } else {
-                                        colors.accent.copy(alpha = 0.55f)
-                                    },
-                                ),
-                        )
-                    }
-                }
+            },
+        beyondViewportPageCount = 1,
+    ) { page ->
+        val start = base.plusWeeks(page.toLong())
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(76.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            repeat(7) { index ->
+                val date = start.plusDays(index.toLong())
+                WeekDayCard(
+                    date = date,
+                    selected = date == selected,
+                    today = date == today,
+                    count = counts[date] ?: 0,
+                    weekday = date.format(weekdayFormatter).uppercase(Locale.getDefault()),
+                    onClick = { onSelect(date) },
+                )
             }
         }
     }
+}
+
+@Composable
+private fun RowScope.WeekDayCard(
+    date: LocalDate,
+    selected: Boolean,
+    today: Boolean,
+    count: Int,
+    weekday: String,
+    onClick: () -> Unit,
+) {
+    val colors = flow
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        modifier = Modifier
+            .weight(1f)
+            .height(76.dp)
+            .clip(shape)
+            .background(if (selected) colors.accent else colors.card)
+            .border(
+                width = 1.dp,
+                color = when {
+                    selected -> Color.Transparent
+                    today -> colors.accent.copy(alpha = 0.55f)
+                    else -> colors.hairline.copy(alpha = 0.75f)
+                },
+                shape = shape,
+            )
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = weekday,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
+            ),
+            color = if (selected) colors.onAccent.copy(alpha = 0.82f) else colors.faint,
+        )
+        Spacer(modifier = Modifier.height(1.dp))
+        Text(
+            text = "${date.dayOfMonth}",
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = if (selected || today) FontWeight.Bold else FontWeight.Medium,
+                lineHeight = 20.sp,
+            ),
+            color = when {
+                selected -> colors.onAccent
+                today -> colors.accent
+                else -> colors.ink
+            },
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Box(
+            modifier = Modifier.height(16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            when {
+                today -> Text(
+                    text = "Today",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.sp,
+                        lineHeight = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = if (selected) colors.onAccent else colors.accent,
+                    maxLines = 1,
+                )
+                count > 0 -> Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (selected) {
+                                colors.onAccent.copy(alpha = 0.8f)
+                            } else {
+                                colors.accent.copy(alpha = 0.55f)
+                            },
+                        ),
+                )
+            }
+        }
+    }
+}
+
+private const val WEEK_PAGE_COUNT = 5_000
+private const val WEEK_CENTER_PAGE = 2_500
+
+private fun weekPage(date: LocalDate, base: LocalDate, weekStartsMonday: Boolean): Int {
+    val weeks = (startOfWeek(date, weekStartsMonday).toEpochDay() - base.toEpochDay()) / 7
+    return weeks.coerceIn(0, (WEEK_PAGE_COUNT - 1).toLong()).toInt()
 }
 
 private fun startOfWeek(date: LocalDate, weekStartsMonday: Boolean): LocalDate {

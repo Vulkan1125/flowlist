@@ -125,21 +125,23 @@ A Flowlist release with Taskwarrior-matched urgency and a short actionable `next
   toolbar uses two explicit rows instead of a clipped horizontal scroller, so
   every formatting control is visible.
 - **Forecast Week and Agenda views.** The old **Month** tab is now **Week**:
-  a seven-day strip with prev/next week controls, today/selected states and
-  the selected day's tasks below. **Agenda** (the default for new installs)
-  shows a compact month overview card with task dots above a vertical
-  timeline: date badges, Today/Next week/Overdue labels, day headings and task
-  cards. Tapping a date in the compact month scrolls the agenda to that day
-  when it has tasks and does nothing otherwise. Month changes slide/fade,
-  adjacent dates stay visible in muted text, the header subtitle reads
-  “Your week and agenda”, and the New task button no longer covers Forecast.
+  a swipeable seven-day strip with today/selected states and the selected
+  day's tasks below; the prev/next arrows are gone. **Agenda** (the default
+  for new installs) keeps its compact month overview card pinned above a
+  scrollable vertical timeline: date badges, Today/Next week/Overdue labels,
+  day headings and task cards. Tapping a date in the compact month scrolls
+  only the agenda to that day when it has tasks and does nothing otherwise, so
+  the calendar stays visible. Month changes slide/fade, adjacent dates stay
+  visible in muted text, the header subtitle reads “Your week and agenda”, and
+  the New task button no longer covers Forecast.
 - **Single-line task rows and subtasks.** Rows hug their content instead of
   reserving a blank metadata line, and content is vertically centred inside
   its card. Normal task titles use medium weight; tasks with subtasks use
-  semibold plus a slim progress bar and count. Expanding a task now opens its
-  subtasks in a grouped, indented nested panel with dividers and compact rows
-  instead of a stack of separate cards. The inspector subtask list is also a
-  grouped card with drag-handle icons and an outlined Add subtask button.
+  semibold and show their completed/total count in the metadata line.
+  Expanding a task opens its subtasks in a grouped, indented nested panel with
+  dividers and compact rows instead of a stack of separate cards. The
+  inspector subtask list is also a grouped card with drag-handle icons and an
+  outlined Add subtask button.
 - **Forecast date-tile weekstrip.** The Forecast calendar now uses seven rounded
   date tiles showing the weekday, date and a task dot, with a filled accent
   tile and **Today** pill for the selected current day. The arrows beside the

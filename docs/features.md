@@ -590,21 +590,23 @@ working domain and GUI. This page tracks what is implemented and verified.
       subtitle, focused writing/preview canvas and a formatting dock visible
       above the keyboard; the normal notes toolbar uses two explicit rows so
       all formatting icons are visible without horizontal scrolling.
-- [x] Android Forecast Week and Agenda views: **Week** is a seven-day strip
-      with prev/next week controls, today/selected states and the selected
-      day's tasks below. **Agenda** (default for new installs) pairs a compact
-      month overview card with task dots and a vertical timeline of date
-      badges, Today/Next week/Overdue labels and task cards. Tapping a compact
-      month date scrolls the agenda to that day when it has tasks and does
-      nothing otherwise. Month changes slide/fade, adjacent-month dates stay
-      visible in muted text, the subtitle reads “Your week and agenda”, and the
-      New task button is hidden on Forecast so it never covers rows.
+- [x] Android Forecast Week and Agenda views: **Week** is a swipeable seven-day
+      strip (no prev/next arrows) with today/selected states and the selected
+      day's tasks below. **Agenda** (default for new installs) pins a compact
+      month overview card with task dots above a scrollable vertical timeline
+      of date badges, Today/Next week/Overdue labels and task cards. Tapping a
+      compact month date scrolls only the agenda to that day when it has tasks
+      and does nothing otherwise. Month changes slide/fade, adjacent-month
+      dates stay visible in muted text, the subtitle reads “Your week and
+      agenda”, and the New task button is hidden on Forecast so it never covers
+      rows.
 - [x] Android task rows hug single-line content instead of reserving an empty
       metadata line, and content is vertically centred in its card. Normal
-      task titles use medium weight; tasks with subtasks use semibold with a
-      progress bar/count, and expanding opens subtasks in a grouped indented
-      panel with dividers and compact rows. The inspector subtask editor uses
-      a grouped card, drag-handle icons and an outlined Add subtask button.
+      task titles use medium weight; tasks with subtasks use semibold and show
+      their completed/total count in the metadata line (no progress bar).
+      Expanding opens subtasks in a grouped indented panel with dividers and
+      compact rows. The inspector subtask editor uses a grouped card,
+      drag-handle icons and an outlined Add subtask button.
 - [x] Android Forecast weekstrip redesign: seven rounded date tiles show the
       weekday, date, task dot and a Today pill on the selected current day.
       Swipe tiles to change weeks; the Show month/Show week pill or drag handle
