@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -71,6 +72,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInWindow
@@ -555,7 +558,7 @@ private fun ForecastCalendar(
     )
     val weeks = weeksInMonth(month, weekStartsMonday)
     val stripHeight = with(density) { 75.dp.toPx() }
-    val targetMonthHeight = with(density) { (28.dp + 50.dp * weeks).toPx() }
+    val targetMonthHeight = with(density) { (30.dp + 52.dp * weeks).toPx() }
     val monthHeight by animateFloatAsState(
         targetValue = targetMonthHeight,
         animationSpec = spring(dampingRatio = 0.9f, stiffness = 360f),
@@ -595,23 +598,44 @@ private fun ForecastCalendar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = month.format(monthFormatter).uppercase(Locale.getDefault()),
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 2.sp,
+                text = month.format(monthFormatter),
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
                 ),
-                color = colors.faint,
+                color = colors.ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            if (expanded) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MonthNavButton(
+                        icon = Icons.Rounded.ChevronLeft,
+                        description = "Previous month",
+                        onClick = onPrevious,
+                        size = 28.dp,
+                    )
+                    MonthNavButton(
+                        icon = Icons.Rounded.ChevronRight,
+                        description = "Next month",
+                        onClick = onNext,
+                        size = 28.dp,
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+            }
             Row(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(colors.card)
                     .border(1.dp, colors.hairline.copy(alpha = 0.8f), CircleShape)
                     .clickable { onExpandedChange(!expanded) }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -621,12 +645,12 @@ private fun ForecastCalendar(
                     color = colors.ink,
                     maxLines = 1,
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(3.dp))
                 Icon(
                     imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                     contentDescription = null,
                     tint = colors.faint,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(15.dp),
                 )
             }
         }
@@ -750,10 +774,7 @@ private fun ForecastCalendar(
                     }
                 }
             }
-            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                // The month title above toggles month/week, so the right side
-                // stays clear and only balances the centered drag handle.
-            }
+            Box(modifier = Modifier.weight(1f))
         }
     }
 }
@@ -980,15 +1001,15 @@ private fun SegmentPill(label: String, selected: Boolean, onClick: () -> Unit) {
 private fun WeekdayHeader(weekStartsMonday: Boolean) {
     val colors = flow
     val days = if (weekStartsMonday) {
-        listOf("M", "T", "W", "T", "F", "S", "S")
+        listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
     } else {
-        listOf("S", "M", "T", "W", "T", "F", "S")
+        listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
     }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(22.dp)
-            .padding(horizontal = 14.dp),
+            .height(24.dp)
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         days.forEach { day ->
@@ -1000,6 +1021,32 @@ private fun WeekdayHeader(weekStartsMonday: Boolean) {
                 modifier = Modifier.weight(1f),
             )
         }
+    }
+}
+
+@Composable
+private fun MonthNavButton(
+    icon: ImageVector,
+    description: String,
+    onClick: () -> Unit,
+    size: androidx.compose.ui.unit.Dp = 32.dp,
+) {
+    val colors = flow
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(colors.card)
+            .border(1.dp, colors.hairline.copy(alpha = 0.8f), CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = description,
+            tint = colors.ink,
+            modifier = Modifier.size(if (size < 30.dp) 15.dp else 17.dp),
+        )
     }
 }
 
@@ -1021,6 +1068,9 @@ private fun MonthGrid(
     val total = firstOffset + month.lengthOfMonth()
     val weeks = (total + 6) / 7
     val gridStart = month.atDay(1).minusDays(firstOffset.toLong())
+    val shape = RoundedCornerShape(16.dp)
+    val separator = colors.hairline.copy(alpha = 0.75f)
+    val selectedTint = colors.accent.copy(alpha = if (colors.dark) 0.28f else 0.16f)
 
     Column(
         modifier = Modifier
@@ -1039,66 +1089,129 @@ private fun MonthGrid(
                 )
             },
     ) {
-        repeat(weeks) { week ->
-            Row(modifier = Modifier.fillMaxWidth()) {
-                repeat(7) { column ->
-                    val date = gridStart.plusDays((week * 7 + column).toLong())
-                    val inMonth = YearMonth.from(date) == month
-                    val isToday = date == today
-                    val isSelected = date == selected
-                    val count = counts[date] ?: 0
-                    val dayTarget = drag?.target?.kind == TaskDropKind.Day &&
-                        drag.target?.id == date.toString()
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp)
-                            .padding(2.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                when {
-                                    dayTarget -> colors.accent.copy(alpha = 0.24f)
-                                    isSelected -> colors.accent
-                                    else -> Color.Transparent
-                                },
-                            )
-                            .onGloballyPositioned {
-                                drag?.bounds["day:$date"] = it.boundsInWindow()
-                            }
-                            .clickable { onSelect(date) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = "${date.dayOfMonth}",
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = if (isToday || isSelected) {
-                                        FontWeight.Bold
-                                    } else {
-                                        FontWeight.Medium
-                                    },
-                                ),
-                                color = when {
-                                    isSelected -> colors.onAccent
-                                    isToday -> colors.accent
-                                    !inMonth -> colors.faint.copy(alpha = 0.55f)
-                                    else -> colors.ink
-                                },
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Box(
-                                modifier = Modifier
-                                    .size(4.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        when {
-                                            isSelected || count <= 0 -> Color.Transparent
-                                            isToday -> colors.accent
-                                            inMonth -> colors.accent.copy(alpha = 0.55f)
-                                            else -> colors.accent.copy(alpha = 0.25f)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(colors.card)
+                .border(1.dp, colors.hairline.copy(alpha = 0.85f), shape),
+        ) {
+            repeat(weeks) { week ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                ) {
+                    repeat(7) { column ->
+                        val date = gridStart.plusDays((week * 7 + column).toLong())
+                        val inMonth = YearMonth.from(date) == month
+                        val isToday = date == today
+                        val isSelected = date == selected
+                        val count = counts[date] ?: 0
+                        val dayTarget = drag?.target?.kind == TaskDropKind.Day &&
+                            drag.target?.id == date.toString()
+                        val cellBackground = when {
+                            dayTarget -> colors.accent.copy(alpha = 0.24f)
+                            isSelected -> selectedTint
+                            else -> Color.Transparent
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .alpha(if (inMonth) 1f else 0.42f)
+                                .background(cellBackground)
+                                .drawBehind {
+                                    val stroke = 1.dp.toPx()
+                                    if (column < 6) {
+                                        drawLine(
+                                            color = separator,
+                                            start = Offset(size.width - stroke / 2f, 0f),
+                                            end = Offset(size.width - stroke / 2f, size.height),
+                                            strokeWidth = stroke,
+                                        )
+                                    }
+                                    if (week < weeks - 1) {
+                                        drawLine(
+                                            color = separator,
+                                            start = Offset(0f, size.height - stroke / 2f),
+                                            end = Offset(size.width, size.height - stroke / 2f),
+                                            strokeWidth = stroke,
+                                        )
+                                    }
+                                }
+                                .onGloballyPositioned {
+                                    drag?.bounds["day:$date"] = it.boundsInWindow()
+                                }
+                                .clickable { onSelect(date) }
+                                .padding(horizontal = 3.dp, vertical = 4.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isToday) colors.accent else Color.Transparent),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = "${date.dayOfMonth}",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 11.sp,
+                                            lineHeight = 13.sp,
+                                            fontWeight = if (isToday || isSelected) {
+                                                FontWeight.SemiBold
+                                            } else {
+                                                FontWeight.Normal
+                                            },
+                                        ),
+                                        color = when {
+                                            isToday -> colors.onAccent
+                                            inMonth -> colors.ink
+                                            else -> colors.faint
                                         },
-                                    ),
-                            )
+                                    )
+                                }
+                                Spacer(modifier = Modifier.weight(1f))
+                                if (count > 0) {
+                                    Text(
+                                        text = count.toString(),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 9.sp,
+                                            lineHeight = 11.sp,
+                                        ),
+                                        color = if (isSelected) colors.accent else colors.faint,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.weight(1f))
+                            Row(
+                                modifier = Modifier.height(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                repeat(count.coerceAtMost(2)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(9.dp)
+                                            .height(3.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (isSelected || isToday) {
+                                                    colors.accent
+                                                } else {
+                                                    colors.accent.copy(
+                                                        alpha = if (inMonth) 0.55f else 0.3f,
+                                                    )
+                                                },
+                                            ),
+                                    )
+                                }
+                            }
                         }
                     }
                 }

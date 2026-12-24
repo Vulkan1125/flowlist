@@ -1815,6 +1815,7 @@ fun TaskEditSheet(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (inspectorTab == "edit") {
                 Button(
                     onClick = {
                         val edit = TaskEdit(
@@ -1875,6 +1876,7 @@ fun TaskEditSheet(
                     Text("Save")
                 }
                 Spacer(modifier = Modifier.width(10.dp))
+                }
                 Box {
                     Surface(
                         onClick = { moreActions = true },

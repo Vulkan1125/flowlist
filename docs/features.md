@@ -576,14 +576,19 @@ working domain and GUI. This page tracks what is implemented and verified.
       also search by project or folder name. Back exits selection mode.
 - [x] Android task inspector tabs: **Info** lists only fields that are set
       (project, heading, priority, flag, dates, repeat, estimate, reminder,
-      tags, notifications, subtasks, notes preview, attachments); **Edit**
-      exposes the full editable form and title field.
+      tags, notifications, subtasks, notes preview, attachments) and is
+      read-only with no Save button; **Edit** exposes the full editable form,
+      title field and Save.
 - [x] Android notes: full-screen notes has a dedicated top bar, word-count
       subtitle, focused writing/preview canvas and a formatting dock visible
       above the keyboard; the normal notes toolbar uses two explicit rows so
       all formatting icons are visible without horizontal scrolling.
-- [x] Android Forecast month grid: month changes slide/fade and leading/
-      trailing cells show adjacent-month dates in muted text.
+- [x] Android Forecast full-month grid: macOS-style continuous bordered grid
+      with hairline separators, Mon–Sun headings, corner day numbers, today
+      accent circle, soft selected-cell tint, event bars/counts, and labelled
+      previous/next month buttons. Month changes slide/fade and leading/
+      trailing cells show adjacent-month dates in muted text; the week strip
+      is unchanged.
 - [x] Android task rows hug single-line content instead of reserving an empty
       metadata line.
 - [x] Android Forecast weekstrip redesign: seven rounded date tiles show the

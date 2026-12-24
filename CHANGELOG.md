@@ -108,16 +108,22 @@ A Flowlist release with Taskwarrior-matched urgency and a short actionable `next
 - **Task inspector tabs.** The task sheet now has **Info** and **Edit** tabs.
   **Info** shows only the fields that are actually set (project, heading,
   priority, flag, dates, repeat, estimate, reminder, tags, notifications,
-  subtasks, notes preview and attachments); **Edit** keeps all editable
-  fields and the title field.
+  subtasks, notes preview and attachments) and is read-only, so it no longer
+  shows a Save button; **Edit** keeps all editable fields, the title field and
+  Save.
 - **Notes redesign.** The full-screen notes view is now a dedicated editor
   with a top bar, word-count subtitle, focused writing/preview canvas and a
   formatting dock that stays visible above the keyboard. The normal notes
   toolbar uses two explicit rows instead of a clipped horizontal scroller, so
   every formatting control is visible.
-- **Forecast month grid.** Switching months slides and fades the grid, and
-  every month now shows adjacent-month dates in its leading and trailing cells
-  (for example 30 before the 1st, and 1, 2, 3 after the 31st) in muted text.
+- **Forecast month grid.** The expanded full-month calendar now uses a
+  macOS-style continuous grid: one rounded bordered surface with hairline
+  separators, three-letter weekday headings, day numbers in the corner, an
+  accent circle for today, a soft tint for the selected day, event bars with a
+  count, and labelled previous/next month buttons beside the month title.
+  Switching months slides and fades the grid, and every month shows
+  adjacent-month dates in muted leading/trailing cells (for example 30 before
+  the 1st, and 1, 2, 3 after the 31st).
 - **Single-line task rows.** Rows now hug their content instead of reserving a
   blank metadata line, so a one-line task no longer looks like two lines tall.
 - **Forecast date-tile weekstrip.** The Forecast calendar now uses seven rounded

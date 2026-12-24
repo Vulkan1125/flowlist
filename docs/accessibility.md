@@ -403,16 +403,18 @@ Until then, Flowlist compensates with:
 - Android task rows are selected by touch-and-hold, which enters selection mode
   with a labelled selection bar; **Move** opens a searchable project picker and
   an optional heading picker, and Back cancels selection. The task inspector
-  separates read-only **Info** (only fields that are set) from the editable
-  **Edit** form, so TalkBack users can review a task without passing through
-  every control.
+  separates read-only **Info** (only fields that are set, with no Save
+  button) from the editable **Edit** form, so TalkBack users can review a task
+  without passing through every control.
 - Android notes formatting controls are grouped in wrapped rows instead of a
   clipped horizontal scroller, and the full-screen notes view has a labelled
   close button, Write/Preview toggle, word-count subtitle and a formatting
   toolbar above the writing canvas.
 - Android Forecast date tiles keep visible weekday/date text, label the selected
   current day **Today**, and expose custom TalkBack actions for Previous week,
-  Next week, Previous month and Next month on the week strip and month grid.
+  Next week, Previous month and Next month on the week strip and month grid;
+  the expanded month grid also has labelled previous/next month buttons beside
+  its title.
   The **Show month** / **Show week** pill is a labelled text button; the
   contextual **Today** shortcut appears beside the drag handle whenever another
   day is selected.
