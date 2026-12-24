@@ -1,15 +1,13 @@
 package dev.flowlist.android.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -59,13 +57,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -282,50 +284,34 @@ fun ForecastScreen(
         if (!weekMode) {
             Column(modifier = Modifier.weight(1f)) {
                 Spacer(modifier = Modifier.height(8.dp))
-                AnimatedVisibility(
-                    visible = agendaCalendarExpanded,
-                    enter = expandVertically(tween(220)) + fadeIn(tween(180)),
-                    exit = shrinkVertically(tween(220)) + fadeOut(tween(120)),
-                ) {
-                    CompactMonthCard(
-                        month = month,
-                        selected = selected,
-                        today = today,
-                        weekStartsMonday = weekStartsMonday,
-                        counts = counts,
-                        onPrevious = { shiftMonth(-1) },
-                        onNext = { shiftMonth(1) },
-                        onSelect = { date ->
-                            if (date in agendaDates) {
-                                selectedKey = date.toString()
-                                val targetIndex = 1 + agendaDates.indexOf(date)
-                                scope.launch {
-                                    agendaJumping = true
-                                    try {
-                                        agendaListState.animateScrollToItem(targetIndex)
-                                    } finally {
-                                        agendaJumping = false
-                                    }
+                AgendaCalendarHeader(
+                    expanded = agendaCalendarExpanded,
+                    month = month,
+                    selected = selected,
+                    today = today,
+                    weekStartsMonday = weekStartsMonday,
+                    counts = counts,
+                    onPrevious = { shiftMonth(-1) },
+                    onNext = { shiftMonth(1) },
+                    onSelect = { date ->
+                        if (date in agendaDates) {
+                            selectedKey = date.toString()
+                            val targetIndex = 1 + agendaDates.indexOf(date)
+                            scope.launch {
+                                agendaJumping = true
+                                try {
+                                    agendaListState.animateScrollToItem(targetIndex)
+                                } finally {
+                                    agendaJumping = false
                                 }
                             }
-                        },
-                    )
-                }
-                AnimatedVisibility(
-                    visible = !agendaCalendarExpanded,
-                    enter = expandVertically(tween(200)) + fadeIn(tween(160)),
-                    exit = shrinkVertically(tween(180)) + fadeOut(tween(100)),
-                ) {
-                    CollapsedMonthBar(
-                        month = month,
-                        selected = selected,
-                        today = today,
-                        onExpand = {
-                            agendaCalendarExpanded = true
-                            agendaScrollAccum.floatValue = 0f
-                        },
-                    )
-                }
+                        }
+                    },
+                    onExpand = {
+                        agendaCalendarExpanded = true
+                        agendaScrollAccum.floatValue = 0f
+                    },
+                )
                 LazyColumn(
                     state = agendaListState,
                     modifier = Modifier
@@ -1056,11 +1042,92 @@ private fun WeekdayLabels(
 }
 
 @Composable
+private fun AgendaCalendarHeader(
+    expanded: Boolean,
+    month: YearMonth,
+    selected: LocalDate,
+    today: LocalDate,
+    weekStartsMonday: Boolean,
+    counts: Map<LocalDate, Int>,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onSelect: (LocalDate) -> Unit,
+    onExpand: () -> Unit,
+) {
+    val density = LocalDensity.current
+    var fullHeight by remember { mutableStateOf(236.dp) }
+    var barHeight by remember { mutableStateOf(42.dp) }
+    val height by animateDpAsState(
+        targetValue = if (expanded) fullHeight else barHeight,
+        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+        label = "agenda-calendar-height",
+    )
+    val progress = if (fullHeight > barHeight) {
+        ((height - barHeight) / (fullHeight - barHeight)).coerceIn(0f, 1f)
+    } else {
+        1f
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(height)
+            .clipToBounds(),
+    ) {
+        if (progress > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { measured ->
+                        fullHeight = with(density) { measured.height.toDp() }
+                    }
+                    .graphicsLayer {
+                        alpha = ((progress - 0.12f) / 0.88f).coerceIn(0f, 1f)
+                        translationY = -(1f - progress) * 10.dp.toPx()
+                    },
+            ) {
+                CompactMonthCard(
+                    month = month,
+                    selected = selected,
+                    today = today,
+                    weekStartsMonday = weekStartsMonday,
+                    counts = counts,
+                    onPrevious = onPrevious,
+                    onNext = onNext,
+                    onSelect = onSelect,
+                )
+            }
+        }
+        if (progress < 0.99f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .onSizeChanged { measured ->
+                        barHeight = with(density) { measured.height.toDp() }
+                    }
+                    .graphicsLayer {
+                        alpha = ((0.88f - progress) / 0.88f).coerceIn(0f, 1f)
+                        translationY = progress * 6.dp.toPx()
+                    },
+            ) {
+                CollapsedMonthBar(
+                    month = month,
+                    selected = selected,
+                    today = today,
+                    onExpand = onExpand,
+                    enabled = !expanded,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun CollapsedMonthBar(
     month: YearMonth,
     selected: LocalDate,
     today: LocalDate,
     onExpand: () -> Unit,
+    enabled: Boolean = true,
 ) {
     val colors = flow
     val monthFormatter = remember { DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()) }
@@ -1073,7 +1140,7 @@ private fun CollapsedMonthBar(
             .clip(RoundedCornerShape(18.dp))
             .background(colors.card)
             .border(1.dp, colors.hairline.copy(alpha = 0.85f), RoundedCornerShape(18.dp))
-            .clickable(onClick = onExpand)
+            .then(if (enabled) Modifier.clickable(onClick = onExpand) else Modifier)
             .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
