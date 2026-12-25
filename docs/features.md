@@ -348,6 +348,10 @@ working domain and GUI. This page tracks what is implemented and verified.
       large libraries stay responsive, and legacy history files migrate on open.
       The Mac GUI and Android local core apply mutations in memory immediately
       and persist on a background worker.
+- [x] Latest Start date filter: rule-tree **Has date** / **Date in range**
+      conditions and filter expressions (`latest_start:today`,
+      `latest_start.between(...)`) use the derived due-minus-estimate date on
+      Mac and Android.
 - [x] Focus mode: scope every perspective, search, Forecast calendar,
       project dashboard and boards to one or more projects/folders. Boards
       with no tasks in the focus hide in Hide mode (grey out with an
