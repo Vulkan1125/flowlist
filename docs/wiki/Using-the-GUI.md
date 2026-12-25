@@ -370,6 +370,41 @@ folders and can carry their own tags, dates, attachments and icon.
 - Drag a project onto a folder, onto the LIBRARY heading or onto empty space to
   move it back to the root.
 
+## Kanban boards
+
+Boards appear in the sidebar **Boards** section, each with its own columns,
+task filter and placement history. Create one with **New board** or `⇧⌘B`.
+The board editor sets the name, description, **All tasks** or **Project**
+filter (or a custom filter expression), swimlanes (Project, Folder, Tag,
+Priority, Flag) and which card fields appear in the metadata line.
+
+Columns can be added, reordered, edited (name, WIP limit, Block/Warn policy,
+colour, description) and removed from their headers; mark one column as Done so
+moving a card into it completes the task and moving it back out reopens it.
+WIP limits show counts and over-limit markers; **Block** asks before an
+over-limit move and **Warn** allows it with a red count.
+
+Cards show priority or custom colour stripes, metadata and completion. Drag a
+card to move it between columns or reorder it; a full card follows the pointer
+with drop indicators and the target column highlights. From the keyboard,
+`H`/`L` move a card between columns, `⇧J`/`⇧K` reorder it, `N` adds a card,
+`Space` completes/reopens, `Y`/`⇧Y` cycle or clear card colour, `B` edits the
+board, `C` adds a column, `⇧C` edits the selected card's column and
+`⇧⌫` removes it. **Add existing** adds tasks from Inbox, projects or other
+boards as manual cards that stay until removed.
+
+In **Focus** mode a board with no cards in the focus is hidden in Hide mode
+(dimmed with an explanatory toast in Grey-out mode), and a focused board shows
+only cards for tasks inside the focus with recalculated counts and WIP state.
+
+The **Reports** section has a built-in **Flow** report for the first board
+with **WIP aging** per column (from each card's `entered_at`), **cycle time**
+(first entry to Done, with average, median, p90 and recent cards) and
+**cumulative flow** counts per column. Saved reports can target a specific
+board (`flowlist report add "Sprint flow" --kind flow --board Sprint`) and
+open the same report page. Date rules in the view editor also include
+**Latest Start** (due minus estimate).
+
 ## Focus
 
 Right-click a project or folder and choose **Focus on …**, or type `focus on`
@@ -386,9 +421,12 @@ focus: **Grey out** (the default) dims unrelated built-in perspectives, saved
 views, priorities, folders, projects and tags, and clicking a dimmed row
 explains that it has no work in the current focus with a toast instead of
 leaving the view; its right-click menu can still start a new focus. **Hide**
-removes those rows until focus clears. Inbox and Trash stay as global anchors, and reports stay
-library-wide. Rail counts follow the focus: tags, folders, projects,
-priorities, Inbox and saved views count only what is inside it.
+removes those rows until focus clears. Boards follow the same rule: those with
+no work in the focus are hidden in Hide mode or dimmed in Grey-out mode, and a
+focused board shows only the relevant cards. Inbox and Trash stay as global
+anchors, and reports stay library-wide. Rail counts follow the focus: tags,
+folders, projects, priorities, Inbox and saved views count only what is inside
+it.
 
 ## Views
 

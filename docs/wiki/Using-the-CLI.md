@@ -282,6 +282,9 @@ flowlist list --filter 'project:Home +TODAY -WAITING'
 flowlist list --filter 'priority.above:medium or +TAGGED'
 flowlist list --filter 'title.contains:launch and not +BLOCKED'
 flowlist list --filter 'due.before:tomorrow and (estimate.above:30m or urgency.above:10)'
+flowlist list --filter 'latest_start:today'
+flowlist list --filter 'latest_start.between:2026-12-20..2026-12-26'
+
 flowlist done --filter 'project:Work and title.contains:brief'
 flowlist edit --filter 'tag:writing' --priority high --tag urgent --remove-tag writing
 ```
@@ -339,7 +342,8 @@ flowlist burndown [--by day|week|month|year] [--periods N] [--format text|table|
 ```
 
 `ledger.json` records task lifecycles (`created`, `started`, `stopped`,
-`completed`, `reopened`, `trashed`, `restored`, `deleted`) in the same
+`completed`, `reopened`, `trashed`, `restored`, `deleted`) and board column
+moves (`board_moved`) in the same
 transaction as `data.json` (undo/redo add corrective events; older libraries
 bootstrap from task timestamps). Defaults: 14 days, 8 weeks, 6 months or 3
 years. With the default `text` format both reports draw real terminal charts
@@ -359,9 +363,10 @@ sized to `COLUMNS` with a rounded y-axis, period labels and a legend:
 ### `report`
 
 ```sh
-flowlist report add <NAME> [--kind summary|list|history|burndown]
+flowlist report add <NAME> [--kind summary|list|history|burndown|flow]
                     [--by project|folder|tag|day|week|month|year]
-                    [--periods N] [--filter EXPR] [--group GROUP] [--sort SORT]
+                    [--periods N] [--board BOARD]
+                    [--filter EXPR] [--group GROUP] [--sort SORT]
                     [--columns LIST] [--show-completed] [--description TEXT]
 flowlist report edit <REPORT> [same fields] [--hide-completed]
 flowlist report list
@@ -373,8 +378,12 @@ Saved reports are read-only definitions stored with the library in `data.json`
 (so they travel with JSON export/import and backups), just like saved
 perspectives. The default kind is `summary` grouped by project. `--by` chooses
 the grouping for a summary (`project`, `folder`, `tag`) or the bucket period
-for history/burndown (`day`, `week`, `month`, `year`); `--periods` defaults by
-period (14 days, 8 weeks, 6 months, 3 years). `--group`, `--sort`, `--columns`
+for history/burndown/flow (`day`, `week`, `month`, `year`); `--periods`
+defaults by period (14 days, 8 weeks, 6 months, 3 years). A `flow` report
+defaults to the first board or takes `--board <id-or-name>` and shows WIP
+aging (`aging`), cycle time (`cycle`: count, average/median/p90 hours and
+completed items) and cumulative flow (`cumulative` points with per-column
+counts) in text, table, CSV and JSON formats. `--group`, `--sort`, `--columns`
 and `--show-completed` configure list reports; `--filter` accepts the same
 filter expression as `list` and applies to summary and list reports. `edit` keeps fields it does not receive and
 changes kind while preserving compatible settings. Names are unique ignoring
@@ -765,28 +774,38 @@ task and moving it out reopens it.
 flowlist board list [--all]
 flowlist board show <BOARD> [--column <COLUMN>] [--json]
 flowlist board add <NAME> --filter 'project:Android' \
-  --columns 'Backlog,Doing,Done' --swimlane priority
-flowlist board edit <BOARD> [--name ...] [--filter ...] [--swimlane ...] \
-  [--card-fields ...] [--archive|--unarchive]
+  --columns 'Backlog,Doing,Done' --done-column Done --swimlane priority \
+  [--card-fields project,tags,due,priority] [--icon star]
+flowlist board edit <BOARD> [--name ...] [--description ...] [--filter ...] \
+  [--swimlane ...] [--card-fields ...] [--icon ...] [--archive|--unarchive]
 flowlist board remove <BOARD>
 
 flowlist board column add <BOARD> <NAME> [--wip 3] [--wip-policy block|warn] \
-  [--done] [--before COL|--after COL|--start|--end] [--column-color teal]
-flowlist board column edit <BOARD> <COLUMN> [--name ...] [--wip N|none]
+  [--done] [--before COL|--after COL|--start|--end] [--column-color teal] \
+  [--description ...]
+flowlist board column edit <BOARD> <COLUMN> [--name ...] [--wip N|none] \
+  [--wip-policy block|warn] [--column-color TOKEN|none] [--description ...]
 flowlist board column move <BOARD> <COLUMN> [--start|--end|--before COL|--after COL]
 flowlist board column remove <BOARD> <COLUMN> [--move-to COL]
 
 flowlist board move <BOARD> <TASK> <COLUMN> [--top|--bottom|--before TASK|--after TASK] [--force]
 flowlist board add-task <BOARD> <COLUMN> 'Draft release notes ::Android due:friday'
+flowlist board add-tasks <BOARD> <COLUMN> <TASK>... [--top|--bottom|--before TASK|--after TASK] [--force]
 flowlist board remove-task <BOARD> <TASK>
+flowlist board card-color <BOARD> <TASK> <TOKEN|#RRGGBB|none>
 ```
 
 Matching tasks without an explicit placement appear virtually in the first
 column; moving them places them. Built-in filters work the same as elsewhere
 (`project:`, `+tag`, `status:pending`, dates, urgency, UDAs). `--force` is the
 only way past a Block WIP limit. `--json` returns the board, columns, WIP
-counts and full cards. Board moves and column edits are undoable like every
-other command.
+counts, card colours and full cards. `add-tasks` adds existing tasks from
+anywhere in the library as explicit manual cards (tasks outside the filter
+stay on the board until removed). `card-color` sets a red, orange, amber,
+green, teal, blue, indigo, purple, pink, gray or `#RRGGBB` card tint; column
+edits take `--column-color`. Board moves and column edits are undoable like
+every other command. Each column change writes a `board_moved` entry to the
+ledger for the Flow report.
 
 ## Review
 

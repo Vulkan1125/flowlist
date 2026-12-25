@@ -100,7 +100,8 @@ attachment clearing.
 | `group` | `none`, `project`, `folder`, `tag`, `tags_combined`, `due`, `defer`, `planned`, `completed`, `dropped`, `added`, `changed`, `review`, `flagged`, `estimate`. |
 
 `available`, `flagged`, `inbox` and `completed` are booleans. `show_completed`
-and `limit` control completed rows and the maximum result count.
+and `limit` control completed rows and the maximum result count. Date-field
+rules include **Latest Start** (`latest_start` in filter expressions).
 
 ### Checklist
 
@@ -136,12 +137,23 @@ Checklist steps are not tasks and never appear as tasks in a list.
 | `list_folders` | Folders and their project counts. |
 | `create_folder` | Create a folder, including nested paths. |
 
+### Boards
+
+| Tool | What it does |
+| --- | --- |
+| `list_boards` | List boards with column/card counts and archive state. |
+| `show_board` | Show columns, WIP counts, cards, placements and colours for a board. |
+| `create_board` / `update_board` / `delete_board` | Manage boards, filters, columns, swimlanes, card fields and archive state. |
+| `add_board_column` / `update_board_column` / `move_board_column` / `remove_board_column` | Manage columns, WIP limits/policies, colours and Done columns. |
+| `move_card` / `remove_card` / `set_card_color` | Move cards between columns or reorder, remove placements, and set card colours. |
+| `add_tasks_to_board` | Add existing tasks as manual cards; tasks outside the filter stay on the board. |
+
 ### Reports
 
 | Tool | What it does |
 | --- | --- |
-| `list_reports` | Saved report definitions: `summary`, `list`, `history` or `burndown`, with their filter and settings. |
-| `run_report` | Run a saved report by name or id. Summary reports return `rows`; history and burndown return time-series `points`; list reports return grouped tasks, `count`, and accepted `columns`, with optional `limit`. |
+| `list_reports` | Saved report definitions: `summary`, `list`, `history`, `burndown` or `flow`, with their filter and settings. |
+| `run_report` | Run a saved report by name or id. Summary reports return `rows`; history and burndown return time-series `points`; flow reports return board WIP `aging`, `cycle` time and `cumulative` flow points; list reports return grouped tasks, `count`, and accepted `columns`, with optional `limit`. |
 
 ### Review, search and history
 

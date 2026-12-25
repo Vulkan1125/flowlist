@@ -75,7 +75,7 @@ tasks, opens the new project, and undoes as one step.
   date moves a task to Today or Forecast.
 - **Today** lists overdue and today, overdue first.
 - **Forecast** groups the next fortnight by day.
-- **Browse** lists projects with their open counts.
+- **Browse** lists boards and projects with their open counts.
 - **Capture** parses the same syntax: `#tag`, `#parent/child`, `::Project`,
   `due:friday`, `defer:tomorrow`, `est:45m`, `repeat:every week` and `!`.
 - **Task detail** shows notes, dates, tags and subtasks, with complete,
@@ -219,6 +219,40 @@ snackbar Undo. The whole row tints while it is the target.
 
 Settings → About → **Check for updates** reads the latest GitHub release and
 offers the APK when a newer version exists.
+
+## Boards
+
+**Browse → Boards** lists boards and opens a horizontally scrollable board page
+with column cards tinted by the column colour (background, border and header).
+Long-press a column header to add a card, add an existing task, edit the
+column or remove it. The column editor sets the name, WIP limit, Block/Warn
+policy, colour and description. The board editor sets the name, description,
+All tasks or Project filter, swimlane grouping (Project, Folder, Tag, Priority,
+Flag) and which card fields appear on card metadata.
+
+Each column card shows its WIP count and card count; cards show completion,
+priority/custom colour stripes and metadata (a project name is hidden when the
+board is filtered to that project). Cards can be long-pressed and dragged
+between columns or reordered within a column, auto-scrolling near screen edges;
+the lifted card follows your finger with drop indicators. The card menu moves
+the card, opens Card colour, or removes it from the board. **Add card** in a
+column opens quick capture straight into that column, and **Add existing** adds
+tasks from anywhere in the library as manual cards. In Focus mode boards
+outside the focus are hidden/dimmed and a focused board shows only relevant
+cards. You can also add a task to boards from the task editor's **Boards**
+section.
+
+## Share to Flowlist
+
+Share text, links and files to Flowlist from Android's share sheet. Plain text
+opens Quick capture prefilled; links and files let you create a new task or add
+the attachment to an existing one. Sharing several files attaches all of them
+at once. Mail apps that share email text (such as Thunderbird/K-9 Mail, which
+send a Subject/Date/From/To header block plus body) open Quick capture with
+the subject as the title and an **Email body** field saved as notes. Sharing
+an `.eml` message imports its subject, body notes and attachments through the
+shared Rust email parser and opens the new task; opening an `.eml` with Flowlist
+does the same.
 
 ## Projects, folders and tags
 

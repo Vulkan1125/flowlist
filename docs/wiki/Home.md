@@ -169,6 +169,17 @@ the full rule tree, project rules, date ranges and comments.
 - Mark reviewed and schedule the next review.
 - Review interval, next review and last reviewed in the inspector.
 
+### Kanban boards and flow
+
+- Boards with ordered columns, task filters or a project scope, WIP limits
+  (Block or Warn), a Done column that completes/reopens tasks, swimlanes,
+  per-board card fields and colours, and manual cards from anywhere in the
+  library.
+- Drag cards between columns or reorder them; keyboard moves and reordering;
+  Focus mode limits boards and cards to the focused projects/folders.
+- Flow reports show WIP aging per column, cycle time (average/median/p90) and
+  cumulative flow from board-move history.
+
 ### Saved views
 
 - Two editor tabs: **Simple** and **Comprehensive**.
@@ -188,8 +199,8 @@ the full rule tree, project rules, date ranges and comments.
 
 - Search tasks, projects, folders, tags and saved views.
 - Scope search to the current view or the whole library.
-- Focus mode narrows every perspective, search, Forecast and Review list to
-  selected projects or folders.
+- Focus mode narrows every perspective, search, Forecast, Review list and
+  board to selected projects or folders.
 - Sidebar multi-selection for focus and bulk project actions.
 
 ### Notifications and full-screen reminders
