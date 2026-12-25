@@ -61,6 +61,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.ViewKanban
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.AlertDialog
@@ -120,6 +121,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import dev.flowlist.android.data.ChecklistDto
+import dev.flowlist.android.data.BoardDto
 import dev.flowlist.android.data.FolderDto
 import dev.flowlist.android.data.ProjectDto
 import dev.flowlist.android.data.attachmentDisplayName
@@ -167,6 +169,9 @@ fun TaskEditSheet(
     onSave: (TaskEdit) -> Unit,
     onCreateProject: (String) -> Unit,
     onCreateTag: (String) -> Unit,
+    boards: List<BoardDto> = emptyList(),
+    taskBoardNames: List<String> = emptyList(),
+    onAddToBoard: (String, String) -> Unit = { _, _ -> },
     savedAttachments: Set<String>,
     onAddAttachment: () -> Unit,
     onSaveAttachment: (String) -> Unit,
@@ -196,6 +201,8 @@ fun TaskEditSheet(
     var notes by remember(task.id) { mutableStateOf(task.notes) }
     var noteEditing by remember(task.id) { mutableStateOf(false) }
     var inspectorTab by remember(task.id) { mutableStateOf("info") }
+    var showBoardPicker by remember { mutableStateOf(false) }
+    var boardPickColumns by remember { mutableStateOf<BoardDto?>(null) }
     var project by remember(task.id) { mutableStateOf(task.project) }
     var heading by remember(task.id) { mutableStateOf(task.heading) }
     val headingOptions = remember(project, projects) {
@@ -567,6 +574,7 @@ fun TaskEditSheet(
                     reminderAt = reminderAt,
                     reminderMatchDue = reminderMatchDue,
                     tagNames = tags.filter { it.id in selectedTags }.map { it.name },
+                    boardNames = taskBoardNames,
                     attachments = task.attachments,
                     savedAttachments = savedAttachments,
                     notes = notes,
@@ -1821,6 +1829,45 @@ fun TaskEditSheet(
                     onClick = { showTagPicker = true },
                 )
             }
+            Spacer(modifier = Modifier.height(16.dp))
+            Label("Boards")
+            if (taskBoardNames.isNotEmpty()) {
+                Text(
+                    text = "On ${taskBoardNames.joinToString(", ")}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.faint,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+            Surface(
+                onClick = { showBoardPicker = true },
+                enabled = boards.any { !it.archived },
+                shape = RoundedCornerShape(14.dp),
+                color = colors.card,
+                contentColor = colors.ink,
+                border = BorderStroke(1.dp, colors.hairline.copy(alpha = 0.85f)),
+                tonalElevation = 0.dp,
+                modifier = Modifier.fillMaxWidth().height(42.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ViewKanban,
+                        contentDescription = null,
+                        tint = if (boards.any { !it.archived }) colors.accent else colors.faint,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Add to board",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (boards.any { !it.archived }) colors.ink else colors.faint,
+                    )
+                }
+            }
             }
 
             if (inspectorTab == "edit") {
@@ -1894,6 +1941,32 @@ fun TaskEditSheet(
                 }
             }
         }
+    }
+
+    if (showBoardPicker) {
+        BoardPickerSheet(
+            boards = boards,
+            onDismiss = { showBoardPicker = false },
+            onPick = { picked ->
+                showBoardPicker = false
+                if (picked.columns.size <= 1) {
+                    picked.columns.firstOrNull()?.let { onAddToBoard(picked.id, it.id) }
+                } else {
+                    boardPickColumns = picked
+                }
+            },
+        )
+    }
+    boardPickColumns?.let { picked ->
+        BoardColumnPickerSheet(
+            title = "Add to “${picked.name}”",
+            columns = picked.columns,
+            onDismiss = { boardPickColumns = null },
+            onPick = { column ->
+                boardPickColumns = null
+                onAddToBoard(picked.id, column.id)
+            },
+        )
     }
 
     if (confirmSeries) {
@@ -2370,6 +2443,7 @@ private fun TaskInfoTab(
     reminderAt: StampDto?,
     reminderMatchDue: Boolean,
     tagNames: List<String>,
+    boardNames: List<String> = emptyList(),
     attachments: List<String>,
     savedAttachments: Set<String>,
     notes: String,
@@ -2415,6 +2489,9 @@ private fun TaskInfoTab(
         }
         if (tagNames.isNotEmpty()) {
             add(Triple("Tags", tagNames.joinToString(" ") { "#$it" }, colors.ink))
+        }
+        if (boardNames.isNotEmpty()) {
+            add(Triple("Boards", boardNames.joinToString(", "), colors.ink))
         }
         if (alertCount > 0 || removedCount > 0) {
             val parts = buildList {

@@ -590,6 +590,8 @@ working domain and GUI. This page tracks what is implemented and verified.
       subtitle, focused writing/preview canvas and a formatting dock visible
       above the keyboard; the normal notes toolbar uses two explicit rows so
       all formatting icons are visible without horizontal scrolling.
+- [x] Android Agenda calendar pin state is remembered in app preferences across
+      tab switches and restarts.
 - [x] Android Forecast Week and Agenda views: **Week** is a swipeable seven-day
       strip (no prev/next arrows) with today/selected states and the selected
       day's tasks below. **Agenda** (default for new installs) pins a compact
@@ -804,8 +806,15 @@ working domain and GUI. This page tracks what is implemented and verified.
       project headings, indenting/outdenting and moving tasks between headings
       glide rows, headings and displaced neighbours from their old places.
       Scrolling is excluded from layout motion, and Reduce Motion snaps.
-- [ ] Android board UI (paged columns, move-to sheet, drag/reorder, offline
-      outbox actions, TalkBack semantics).
+- [x] Android board UI: Browse lists boards and opens a board page with
+      horizontally scrollable columns, WIP counts/Done markers, colourful
+      cards with completion and metadata, card move/colour/remove menus,
+      per-column quick add and **Add existing** search, add/remove column, and
+      create/edit/delete board with All tasks or Project filter. Tasks from
+      Inbox, projects or other boards can be added from the board picker or the
+      task inspector **Boards** section; all commands use the shared core/outbox.
+- [ ] Android board polish: drag/reorder, column WIP/colour editing, swimlane
+      and card-field configuration.
 
 ## Packaging and quality
 

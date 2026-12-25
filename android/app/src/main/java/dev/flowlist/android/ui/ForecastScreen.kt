@@ -121,6 +121,8 @@ fun ForecastScreen(
     onProject: (ProjectDto) -> Unit,
     calendarEvents: Boolean = false,
     calendarHidden: Set<String> = emptySet(),
+    agendaPinned: Boolean = false,
+    onAgendaPinnedChange: (Boolean) -> Unit = {},
 ) {
     val colors = flow
     val weekMode = view != "agenda"
@@ -129,10 +131,10 @@ fun ForecastScreen(
     val agendaListState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var agendaCalendarExpanded by rememberSaveable { mutableStateOf(true) }
-    var agendaCalendarPinned by rememberSaveable { mutableStateOf(false) }
+    val agendaCalendarPinned = agendaPinned
     var agendaJumping by remember { mutableStateOf(false) }
     val agendaScrollAccum = remember { mutableFloatStateOf(0f) }
-    val agendaScrollConnection = remember {
+    val agendaScrollConnection = remember(agendaCalendarPinned) {
         object : NestedScrollConnection {
             override fun onPostScroll(
                 consumed: Offset,
@@ -317,7 +319,7 @@ fun ForecastScreen(
                         agendaCalendarExpanded = true
                         agendaScrollAccum.floatValue = 0f
                     },
-                    onTogglePin = { agendaCalendarPinned = !agendaCalendarPinned },
+                    onTogglePin = { onAgendaPinnedChange(!agendaCalendarPinned) },
                 )
                 LazyColumn(
                     state = agendaListState,

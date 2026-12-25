@@ -109,6 +109,8 @@ A Flowlist release with Taskwarrior-matched urgency and a short actionable `next
 
 ### Android
 
+- **Kanban boards.** The Library/Browse tab now lists boards alongside projects and can create a board sheet with name, description and an **All tasks** or **Project** filter (new boards start with Backlog, Doing and Done). Opening a board shows horizontally scrollable columns with colour bars, WIP counts/over-limit state and Done markers; cards show priority or custom colour stripes, project/date/tag metadata, completion, and a menu to move columns, set card colour or remove the placement. Columns support quick add and add-existing search, plus add/remove column; the board menu edits or deletes the board. The task inspector has a **Boards** section showing current memberships and adding the task to a chosen board/column via searchable board and column pickers. Every mutation goes through the shared core command/store and offline outbox.
+- **Agenda pin remembered.** The Agenda calendar pin state is now saved in app preferences, so it survives switching tabs and restarting the app.
 - **Project heading action.** **Add heading** moved out of the filter-chip row
   into the project card beside **Review now**, with a plus icon and its own
   outlined pill style so it no longer reads like a filter.
@@ -146,7 +148,8 @@ A Flowlist release with Taskwarrior-matched urgency and a short actionable `next
   using one smooth height/fade transition; scrolling all the way to the top or
   tapping the bar expands it again. The compact month calendar is now
   swipeable left/right with smooth month/title transitions (the arrows are
-  gone), and a pin button locks it open so scrolling never collapses it. Month changes slide/fade,
+  gone), and a pin button locks it open so scrolling never collapses it; the
+  pin state is remembered across tab switches and restarts. Month changes slide/fade,
   adjacent dates stay visible in muted text, the header subtitle reads
   “Your week and agenda”, and the New task button no longer covers Forecast.
 - **Single-line task rows and subtasks.** Rows hug their content instead of

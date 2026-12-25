@@ -80,6 +80,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Redo
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Undo
+import androidx.compose.material.icons.rounded.ViewKanban
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.rounded.Add
@@ -87,6 +88,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.text.selection.SelectionContainer
 import dev.flowlist.android.data.VaultResult
+import dev.flowlist.android.data.boardView
+import dev.flowlist.android.data.boardsContainingTask
 import dev.flowlist.android.data.blocksMacSync
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -167,6 +170,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import dev.flowlist.android.data.PhoneCalendarStore
 import dev.flowlist.android.data.AppPreferences
 import dev.flowlist.android.data.AppState
+import dev.flowlist.android.data.BoardDto
 import dev.flowlist.android.data.Db
 import dev.flowlist.android.data.archivedProjects
 import dev.flowlist.android.data.reviewProjects
@@ -414,6 +418,8 @@ fun MainScreen(
     var detail by remember { mutableStateOf<TaskView?>(null) }
     var dueNowIds by remember { mutableStateOf(initialDueNow) }
     var project by remember { mutableStateOf<ProjectDto?>(null) }
+    var openBoardId by rememberSaveable { mutableStateOf<String?>(null) }
+    var newBoardOpen by remember { mutableStateOf(false) }
     var moreView by remember { mutableStateOf<MoreView?>(null) }
     var mapTouching by remember { mutableStateOf(false) }
     var settingsSection by rememberSaveable { mutableStateOf<String?>(null) }
@@ -430,6 +436,7 @@ fun MainScreen(
     BackHandler(enabled = moreView != null) { moreView = null }
     BackHandler(enabled = savedPerspective != null) { savedPerspective = null }
     BackHandler(enabled = project != null) { project = null }
+    BackHandler(enabled = openBoardId != null) { openBoardId = null }
     BackHandler(enabled = selecting) {
         selecting = false
         batchEditing = false
@@ -981,7 +988,7 @@ fun MainScreen(
             }
         },
         floatingActionButton = {
-            if (tab != Tab.Settings && tab != Tab.Forecast) {
+            if (tab != Tab.Settings && tab != Tab.Forecast && openBoardId == null) {
                 val compact = fabCompact.value
                 ExtendedFloatingActionButton(
                     text = {
@@ -1119,6 +1126,7 @@ fun MainScreen(
             val activeProject = project?.let { known ->
                 snapshot?.db?.projects?.get(known.id) ?: known
             }
+            val activeBoard = openBoardId?.let { id -> snapshot?.db?.boards?.get(id) }
             val projectKey = activeProject?.let { "project:${it.id}" }
             val projectSort = projectKey?.let { preferences.sortFor(it) } ?: "manual"
             val projectGroup = projectKey?.let { preferences.groupFor(it) } ?: "none"
@@ -1173,8 +1181,9 @@ fun MainScreen(
                 tab == Tab.Forecast
             if (!(tab == Tab.Settings && settingsSection != null)) {
             Header(
-                title = activeProject?.name ?: activeSaved?.name ?: activeMore?.label ?: tab.label,
+                title = activeBoard?.name ?: activeProject?.name ?: activeSaved?.name ?: activeMore?.label ?: tab.label,
                 subtitle = when {
+                    activeBoard != null -> "Board"
                     activeProject != null -> activeProject.folder
                         ?.let { snapshot?.db?.folders?.get(it)?.name }
                         ?: "Project"
@@ -1185,6 +1194,7 @@ fun MainScreen(
                 onSearch = { search = true },
                 sort = if (activeProject != null) projectSort else headerSort,
                 onSort = when {
+                    activeBoard != null -> null
                     activeProject != null -> { option: String ->
                         onPreferencesChange(preferences.withSort(projectKey!!, option))
                     }
@@ -1194,7 +1204,7 @@ fun MainScreen(
                     else -> null
                 },
                 group = if (activeSaved != null) activeSaved.groupBy else viewGroup,
-                onGroup = if (!groupable || activeSaved != null) {
+                onGroup = if (activeBoard != null || !groupable || activeSaved != null) {
                     null
                 } else {
                     { option: String -> onPreferencesChange(preferences.withGroup(sortKey, option)) }
@@ -1205,18 +1215,22 @@ fun MainScreen(
                     builtinGroupOptions
                 },
                 available = viewAvailable,
-                onAvailable = if (filtersApply && activeProject == null) {
+                onAvailable = if (activeBoard == null && filtersApply && activeProject == null) {
                     { enabled -> onPreferencesChange(preferences.withAvailable(sortKey, enabled)) }
                 } else {
                     null
                 },
                 priority = viewPriority,
-                onPriority = if (filtersApply) {
+                onPriority = if (activeBoard == null && filtersApply) {
                     { value -> onPreferencesChange(preferences.withPriority(sortKey, value)) }
                 } else {
                     null
                 },
-                onBack = activeProject?.let { { project = null } },
+                onBack = if (activeBoard != null) {
+                    { openBoardId = null }
+                } else {
+                    activeProject?.let { { project = null } }
+                },
                 selecting = selecting,
                 onSelect = if (canSelect) {
                     {
@@ -1303,7 +1317,17 @@ fun MainScreen(
             if (offlineWarning && state.macPaired && !state.snapshot?.vault.blocksMacSync()) {
                 OfflineNotice(onRetry = { scope.launch { repository.sync() } })
             }
-            if (activeProject != null) {
+            if (activeBoard != null && snapshot?.db != null) {
+                BoardPage(
+                    board = activeBoard,
+                    db = snapshot.db,
+                    repository = repository,
+                    onOpenTask = { detail = it },
+                    onToggleTask = { task -> complete(task, !task.completed) },
+                    onDeleted = { openBoardId = null },
+                    modifier = Modifier.weight(1f),
+                )
+            } else if (activeProject != null) {
                 ProjectPage(
                     project = activeProject,
                     db = snapshot?.db,
@@ -1535,10 +1559,16 @@ fun MainScreen(
                     },
                     calendarEvents = preferences.calendarEvents,
                     calendarHidden = preferences.calendarHidden,
+                    agendaPinned = preferences.agendaCalendarPinned,
+                    onAgendaPinnedChange = { pinned ->
+                        onPreferencesChange(preferences.copy(agendaCalendarPinned = pinned))
+                    },
                 )
                 Tab.Browse -> BrowseList(
                     snapshot = snapshot,
                     onOpen = { project = it },
+                    onOpenBoard = { openBoardId = it.id },
+                    onNewBoard = { newBoardOpen = true },
                     onNewProject = { folder -> projectEditor = ProjectEditorTarget(null, folder) },
                     onNewFolder = { parent -> folderEditor = FolderEditorTarget(null, parent) },
                     onEditProject = { projectEditor = ProjectEditorTarget(it, it.folder) },
@@ -1775,6 +1805,15 @@ fun MainScreen(
                 },
                 onCreateTag = { name ->
                     scope.launch { repository.createTag(name, null) }
+                },
+                boards = db.boards.values.toList(),
+                taskBoardNames = db.boardsContainingTask(dto.id).map { it.name },
+                onAddToBoard = { boardId, columnId ->
+                    val board = db.boards[boardId]
+                    val column = board?.columns?.firstOrNull { it.id == columnId }
+                    if (board != null && column != null) {
+                        scope.launch { repository.addTaskToBoard(board, dto, column) }
+                    }
                 },
                 onAddAttachment = { attachmentPicker.launch("*/*") },
                 onSaveAttachment = { path ->
@@ -2078,6 +2117,18 @@ fun MainScreen(
                         duration = SnackbarDuration.Short,
                     )
                 }
+            },
+        )
+    }
+
+    if (newBoardOpen) {
+        BoardEditSheet(
+            board = null,
+            db = snapshot?.db,
+            onDismiss = { newBoardOpen = false },
+            onSave = { name, description, filter ->
+                newBoardOpen = false
+                scope.launch { repository.createBoard(name, description, filter) }
             },
         )
     }
@@ -4277,11 +4328,18 @@ private fun headerSubtitle(more: MoreView?, tab: Tab, db: Db?): String {
             val open = it.projects.values.count { project ->
                 !project.archived && (project.status == "active" || project.status == "on_hold")
             }
-            when (open) {
+            val boardCount = it.boards.values.count { board -> !board.archived }
+            val projectsLabel = when (open) {
                 0 -> "No projects"
                 1 -> "1 project"
                 else -> "$open projects"
             }
+            val boardsLabel = when (boardCount) {
+                0 -> null
+                1 -> "1 board"
+                else -> "$boardCount boards"
+            }
+            if (boardsLabel == null) projectsLabel else "$projectsLabel · $boardsLabel"
         } ?: "Loading your library"
         Tab.Settings -> "Preferences"
     }
@@ -4835,6 +4893,8 @@ private sealed interface BrowseEntry {
 private fun BrowseList(
     snapshot: dev.flowlist.android.data.Snapshot?,
     onOpen: (ProjectDto) -> Unit,
+    onOpenBoard: (BoardDto) -> Unit,
+    onNewBoard: () -> Unit,
     onNewProject: (String?) -> Unit,
     onNewFolder: (String?) -> Unit,
     onEditProject: (ProjectDto) -> Unit,
@@ -4850,6 +4910,9 @@ private fun BrowseList(
     val db = snapshot?.db
     val projects = db?.projects?.values.orEmpty()
     val folders = db?.folders?.values.orEmpty()
+    val boards = db?.boards?.values.orEmpty()
+        .filter { !it.archived }
+        .sortedBy { it.name.lowercase() }
     val vault = snapshot?.vault
     val lockedPlaceholders = if (
         vault != null && vault.exists && !vault.unlocked && !hideLockedItems
@@ -4889,16 +4952,18 @@ private fun BrowseList(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            BrowseActionButton("New board", Icons.Rounded.ViewKanban) { onNewBoard() }
             BrowseActionButton("New project", Icons.Rounded.Add) { onNewProject(null) }
             BrowseActionButton("New folder", Icons.Outlined.CreateNewFolder) { onNewFolder(null) }
         }
         Spacer(modifier = Modifier.height(6.dp))
 
-        if (entries.isEmpty()) {
+        if (entries.isEmpty() && boards.isEmpty()) {
             Box(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentAlignment = Alignment.Center,
@@ -4918,6 +4983,81 @@ private fun BrowseList(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (boards.isNotEmpty()) {
+                item(key = "browse-boards-label") {
+                    Text(
+                        text = "BOARDS",
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.0.sp),
+                        fontWeight = FontWeight.Bold,
+                        color = colors.faint,
+                        modifier = Modifier.padding(start = 4.dp, top = 6.dp, bottom = 2.dp),
+                    )
+                }
+                items(boards, key = { "board-${it.id}" }) { board ->
+                    val view = remember(db, board) {
+                        db?.let { boardView(it, board) }
+                    }
+                    val cardCount = view?.columns?.sumOf { it.count } ?: 0
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(colors.card)
+                            .clickable { onOpenBoard(board) }
+                            .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(colors.accent.copy(alpha = 0.13f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Rounded.ViewKanban,
+                                contentDescription = null,
+                                tint = colors.accent,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(11.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = board.name,
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.W600),
+                                color = colors.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${board.columns.size} columns · $cardCount cards",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.faint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(
+                            Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = colors.faint,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                if (entries.isNotEmpty()) {
+                    item(key = "browse-projects-label") {
+                        Text(
+                            text = "PROJECTS & FOLDERS",
+                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.0.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = colors.faint,
+                            modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp),
+                        )
+                    }
+                }
+            }
             items(entries) { entry ->
                 when (entry) {
                     is BrowseEntry.Folder -> {

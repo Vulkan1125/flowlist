@@ -28,8 +28,13 @@ landed and verified.
 - [x] List spring motion: task reorder (keyboard/drag), heading reorder and
       moving tasks between headings animate with the shared damped spring;
       scrolling is stable (`scripts/gui/content-motion-probe.sh`).
-- [ ] Android board UI: paged columns, move-to sheet, drag/reorder, quick add,
-      offline outbox sync, TalkBack actions, board editor.
+- [x] Android board UI: Browse boards list, create/edit/delete board with
+      All/Project filter, horizontal columns with WIP counts, cards with
+      colour/priority stripes and metadata, card move/colour/remove menu,
+      per-column quick add and Add existing picker, task-inspector Boards
+      section, add/remove column, offline outbox commands and labelled actions.
+- [ ] Android board polish: drag/reorder, column WIP/colour editor, swimlanes
+      and card-field configuration.
 - [ ] Flow metrics: cycle-time/WIP-aging/cumulative-flow reports from
       `entered_at` and board move ledger events.
 

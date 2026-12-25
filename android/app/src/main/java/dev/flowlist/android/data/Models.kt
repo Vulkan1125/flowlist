@@ -69,11 +69,57 @@ data class Db(
     val folders: Map<String, FolderDto> = emptyMap(),
     val tags: Map<String, TagDto> = emptyMap(),
     val perspectives: Map<String, PerspectiveDto> = emptyMap(),
+    /// Kanban boards and their per-board placements.
+    val boards: Map<String, BoardDto> = emptyMap(),
     /// Saved report definitions, passed through unchanged.
     val reports: Map<String, JsonElement> = emptyMap(),
     @SerialName("inbox_order") val inboxOrder: List<String> = emptyList(),
     val root: List<JsonElement> = emptyList(),
     val settings: SettingsDto = SettingsDto(),
+)
+
+@Serializable
+data class BoardDto(
+    val id: String = "",
+    val name: String = "",
+    val description: String = "",
+    val filter: JsonElement = JsonObject(emptyMap()),
+    val columns: List<BoardColumnDto> = emptyList(),
+    val placements: Map<String, CardPlacementDto> = emptyMap(),
+    @SerialName("swimlane_by") val swimlaneBy: String? = null,
+    @SerialName("card_fields") val cardFields: List<String> = emptyList(),
+    val position: Int = 0,
+    val archived: Boolean = false,
+    val icon: JsonElement? = null,
+    @SerialName("created_at") val createdAt: String = "",
+    @SerialName("modified_at") val modifiedAt: String = "",
+)
+
+@Serializable
+data class BoardColumnDto(
+    val id: String = "",
+    val name: String = "",
+    val kind: String = "normal",
+    @SerialName("wip_limit") val wipLimit: Int? = null,
+    @SerialName("wip_policy") val wipPolicy: String = "block",
+    val color: String? = null,
+    val description: String = "",
+)
+
+@Serializable
+data class CardPlacementDto(
+    val column: String = "",
+    val rank: Double = 0.0,
+    @SerialName("entered_at") val enteredAt: String = "",
+    val previous: PreviousPlacementDto? = null,
+    val color: String? = null,
+    val manual: Boolean = false,
+)
+
+@Serializable
+data class PreviousPlacementDto(
+    val column: String = "",
+    val rank: Double = 0.0,
 )
 
 @Serializable

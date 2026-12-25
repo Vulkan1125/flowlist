@@ -988,3 +988,171 @@ data class HistoryResponse(
     val history: HistoryInfo? = null,
     val db: Db? = null,
 )
+
+fun allTasksFilterJson(): JsonObject = buildJsonObject {
+    put("type", "all")
+    put("nodes", buildJsonArray {})
+}
+
+fun projectFilterJson(projectId: String): JsonObject = buildJsonObject {
+    put("type", "any")
+    put(
+        "nodes",
+        buildJsonArray {
+            add(
+                buildJsonObject {
+                    put("type", "condition")
+                    put(
+                        "condition",
+                        buildJsonObject {
+                            put("type", "project")
+                            put("id", projectId)
+                        },
+                    )
+                },
+            )
+        },
+    )
+}
+
+fun boardColumnJson(column: BoardColumnDto): JsonObject = buildJsonObject {
+    put("id", column.id)
+    put("name", column.name)
+    put("kind", column.kind)
+    put("wip_limit", column.wipLimit?.let { JsonPrimitive(it) } ?: JsonNull)
+    put("wip_policy", column.wipPolicy)
+    put("color", column.color?.let { JsonPrimitive(it) } ?: JsonNull)
+    put("description", column.description)
+}
+
+fun createBoardCommand(
+    name: String,
+    description: String,
+    filter: JsonElement,
+    columns: List<BoardColumnDto>,
+): JsonObject = buildJsonObject {
+    put(
+        "create_board",
+        buildJsonObject {
+            put("name", name)
+            put("description", description)
+            put("filter", filter)
+            put("columns", buildJsonArray { columns.forEach { add(boardColumnJson(it)) } })
+            put("swimlane_by", JsonNull)
+            put("card_fields", buildJsonArray {
+                listOf("project", "tags", "due", "priority").forEach { add(JsonPrimitive(it)) }
+            })
+            put("icon", JsonNull)
+        },
+    )
+}
+
+fun updateBoardCommand(
+    id: String,
+    name: String,
+    description: String,
+    filter: JsonElement,
+): JsonObject = buildJsonObject {
+    put(
+        "update_board",
+        buildJsonObject {
+            put("id", id)
+            put(
+                "patch",
+                buildJsonObject {
+                    put("name", name)
+                    put("description", description)
+                    put("filter", filter)
+                },
+            )
+        },
+    )
+}
+
+fun deleteBoardCommand(id: String): JsonObject = buildJsonObject {
+    put("delete_board", buildJsonObject { put("id", id) })
+}
+
+fun addBoardColumnCommand(boardId: String, column: BoardColumnDto): JsonObject = buildJsonObject {
+    put(
+        "add_board_column",
+        buildJsonObject {
+            put("board", boardId)
+            put("column", boardColumnJson(column))
+            put("position", "end")
+        },
+    )
+}
+
+fun removeBoardColumnCommand(
+    boardId: String,
+    columnId: String,
+    moveTo: String? = null,
+): JsonObject = buildJsonObject {
+    put(
+        "remove_board_column",
+        buildJsonObject {
+            put("board", boardId)
+            put("column", columnId)
+            put("move_to", moveTo?.let { JsonPrimitive(it) } ?: JsonNull)
+        },
+    )
+}
+
+fun moveCardCommand(
+    boardId: String,
+    taskId: String,
+    columnId: String,
+    force: Boolean = false,
+): JsonObject = buildJsonObject {
+    put(
+        "move_card",
+        buildJsonObject {
+            put("board", boardId)
+            put("task", taskId)
+            put("column", columnId)
+            put("position", "bottom")
+            put("force", force)
+        },
+    )
+}
+
+fun addTasksToBoardCommand(
+    boardId: String,
+    taskIds: List<String>,
+    columnId: String,
+    force: Boolean = false,
+): JsonObject = buildJsonObject {
+    put(
+        "add_tasks_to_board",
+        buildJsonObject {
+            put("board", boardId)
+            put("column", columnId)
+            put("ids", buildJsonArray { taskIds.forEach { add(JsonPrimitive(it)) } })
+            put("position", "bottom")
+            put("force", force)
+        },
+    )
+}
+
+fun removeCardPlacementCommand(boardId: String, taskId: String): JsonObject = buildJsonObject {
+    put(
+        "remove_card_placement",
+        buildJsonObject {
+            put("board", boardId)
+            put("task", taskId)
+        },
+    )
+}
+
+fun setCardColorCommand(boardId: String, taskId: String, color: String?): JsonObject =
+    buildJsonObject {
+        put(
+            "set_card_color",
+            buildJsonObject {
+                put("board", boardId)
+                put("task", taskId)
+                put("color", color?.let { JsonPrimitive(it) } ?: JsonNull)
+            },
+        )
+    }

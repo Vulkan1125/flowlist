@@ -2647,6 +2647,133 @@ class Repository(context: Context) {
         send(deleteTagCommand(tag.id), "Delete tag “${tag.name}”")
     }
 
+    suspend fun createBoard(
+        name: String,
+        description: String,
+        filter: JsonElement,
+        columns: List<BoardColumnDto>? = null,
+    ) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        val defaults = columns ?: listOf(
+            BoardColumnDto(id = Ulid.next(), name = "Backlog"),
+            BoardColumnDto(id = Ulid.next(), name = "Doing"),
+            BoardColumnDto(id = Ulid.next(), name = "Done", kind = "done"),
+        )
+        send(
+            createBoardCommand(trimmed, description.trim(), filter, defaults),
+            "New board “$trimmed”",
+        )
+    }
+
+    suspend fun updateBoard(
+        board: BoardDto,
+        name: String,
+        description: String,
+        filter: JsonElement,
+    ) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        send(
+            updateBoardCommand(board.id, trimmed, description.trim(), filter),
+            "Edit board “$trimmed”",
+        )
+    }
+
+    suspend fun deleteBoard(board: BoardDto) {
+        send(deleteBoardCommand(board.id), "Delete board “${board.name}”")
+    }
+
+    suspend fun addBoardColumn(boardId: String, name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        val column = BoardColumnDto(id = Ulid.next(), name = trimmed)
+        send(addBoardColumnCommand(boardId, column), "Add column “$trimmed”")
+    }
+
+    suspend fun removeBoardColumn(boardId: String, column: BoardColumnDto, moveTo: String? = null) {
+        send(
+            removeBoardColumnCommand(boardId, column.id, moveTo),
+            "Remove column “${column.name}”",
+        )
+    }
+
+    suspend fun moveCard(
+        board: BoardDto,
+        task: TaskView,
+        column: BoardColumnDto,
+        force: Boolean = false,
+    ) {
+        send(
+            moveCardCommand(board.id, task.id, column.id, force),
+            "Move “${task.title}” to “${column.name}”",
+        )
+    }
+
+    suspend fun addTasksToBoard(
+        board: BoardDto,
+        tasks: List<TaskView>,
+        column: BoardColumnDto,
+        force: Boolean = false,
+    ) {
+        if (tasks.isEmpty()) return
+        send(
+            addTasksToBoardCommand(board.id, tasks.map { it.id }, column.id, force),
+            if (tasks.size == 1) {
+                "Add “${tasks.first().title}” to “${column.name}”"
+            } else {
+                "Add ${tasks.size} tasks to “${column.name}”"
+            },
+        )
+    }
+
+    suspend fun addTaskToBoard(board: BoardDto, task: TaskDto, column: BoardColumnDto) {
+        val view = _state.value.snapshot?.db?.taskViewFor(task.id)
+            ?: TaskView(
+                id = task.id,
+                title = task.title,
+                notes = task.notes,
+                projectName = null,
+                projectId = task.project,
+                parent = task.parent,
+                tags = emptyList(),
+                due = task.due,
+                defer = task.defer,
+                planned = task.planned,
+                repeat = task.repeat,
+                flagged = task.flagged,
+                fullscreenReminder = task.fullscreenReminder,
+                reminderAt = task.reminderAt,
+                reminderMatchDue = task.reminderMatchDue,
+                priority = task.priority,
+                completed = task.completed,
+                pending = false,
+                checklistDone = task.checklist.count { it.completed },
+                checklistTotal = task.checklist.size,
+                estimateMin = task.estimateMin,
+                attachments = task.attachments,
+            )
+        addTasksToBoard(board, listOf(view), column)
+    }
+
+    suspend fun removeCardFromBoard(board: BoardDto, task: TaskView) {
+        send(
+            removeCardPlacementCommand(board.id, task.id),
+            "Remove “${task.title}” from “${board.name}”",
+        )
+    }
+
+    suspend fun setCardColor(board: BoardDto, task: TaskView, color: String?) {
+        send(
+            setCardColorCommand(board.id, task.id, color),
+            if (color == null) {
+                "Clear card colour on “${board.name}”"
+            } else {
+                "Colour card on “${board.name}”"
+            },
+        )
+    }
+
     private suspend fun send(command: kotlinx.serialization.json.JsonObject, label: String) {
         enqueue(
             PendingOp(

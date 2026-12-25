@@ -18,6 +18,8 @@ data class AppPreferences(
     val bottomBarLabels: Boolean = true,
     val saveAllAttachments: Boolean = false,
     val forecastView: String = "agenda",
+    /// Keep the Agenda compact month pinned open against scroll-collapse.
+    val agendaCalendarPinned: Boolean = false,
     /// Show only due dates in Forecast. Per device, like the Mac.
     val forecastDueOnly: Boolean = false,
     /// Show planned dates in Forecast. Mac treats an absent choice as yes.
@@ -187,6 +189,7 @@ class PreferencesStore(context: Context) {
                 else -> "week"
             },
             forecastDueOnly = prefs.getBoolean("forecast_due_only", false),
+            agendaCalendarPinned = prefs.getBoolean("agenda_calendar_pinned", false),
             forecastPlanned = prefs.getBoolean("forecast_planned", true),
             forecastLatestStart = prefs.getBoolean("forecast_latest_start", false),
             keepCompletedSubtasks = prefs.getBoolean("keep_completed_subtasks", false),
@@ -253,6 +256,7 @@ class PreferencesStore(context: Context) {
             .putBoolean("save_all_attachments", value.saveAllAttachments)
             .putString("forecast_view", value.forecastView)
             .putBoolean("forecast_due_only", value.forecastDueOnly)
+            .putBoolean("agenda_calendar_pinned", value.agendaCalendarPinned)
             .putBoolean("forecast_planned", value.forecastPlanned)
             .putBoolean("forecast_latest_start", value.forecastLatestStart)
             .putBoolean("keep_completed_subtasks", value.keepCompletedSubtasks)

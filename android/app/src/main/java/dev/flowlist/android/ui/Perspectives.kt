@@ -1580,6 +1580,9 @@ private fun projectDateFor(project: ProjectDto, field: String): LocalDate? = whe
     else -> null
 }
 
+fun boardMatchesFilter(db: Db?, task: TaskView, filter: JsonElement?): Boolean =
+    matchesFilter(db, task, filter)
+
 private fun matchesFilter(db: Db?, task: TaskView, filter: JsonElement?): Boolean {
     if (filter == null) return true
     return matchesNode(db, task, filter)
