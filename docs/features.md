@@ -343,12 +343,16 @@ working domain and GUI. This page tracks what is implemented and verified.
       setting to hide them. Search keeps only its placeholder.
 - [x] Focus-aware sidebar counts for task perspectives, Inbox, folders,
       projects and saved views
-- [x] Focus mode: scope every perspective, search, Forecast calendar and
-      project dashboard to one or more projects/folders. Cmd-click selects
-      sidebar rows; right-click a selected row to focus, change project status
-      or delete the selection. A banner below the title bar clears focus, the
-      header eye ends or restores it, Settings can hide the banner, and the
-      sidebar dims outside the branch
+- [x] Focus mode: scope every perspective, search, Forecast calendar,
+      project dashboard and boards to one or more projects/folders. Boards
+      with no tasks in the focus hide in Hide mode (grey out with an
+      explanatory toast in Grey-out mode), and a focused board shows only the
+      relevant cards with recalculated counts and WIP state; starting on an
+      out-of-focus board switches to the focused project view. Cmd-click
+      selects sidebar rows; right-click a selected row to focus, change project
+      status or delete the selection. A banner below the title bar clears
+      focus, the header eye ends or restores it, Settings can hide the banner,
+      and the sidebar dims outside the branch
 - [x] Task capture with quick-entry syntax
 - [x] Multi-select, range select, keyboard navigation
 - [x] Batch task editing: project, tags, defer/planned/due, priority, flag and
@@ -590,11 +594,11 @@ working domain and GUI. This page tracks what is implemented and verified.
       subtitle, focused writing/preview canvas and a formatting dock visible
       above the keyboard; the normal notes toolbar uses two explicit rows so
       all formatting icons are visible without horizontal scrolling.
-- [x] Android cards stay distinct across theme families with soft light-theme
-      shadows, theme-aware borders and a minimum-contrast hairline; kanban task
-      cards use the border and tint without a shadow, and the Agenda timeline
-      uses a thinner 1.5 dp tinted line. Bottom-bar/drawer navigation closes an
-      open board before switching views.
+- [x] Android cards stay distinct across theme families with theme-aware
+      borders and a minimum-contrast hairline; task rows, kanban cards and the
+      board drag preview have no shadow, and the Agenda timeline uses a thinner
+      1.5 dp tinted line. Bottom-bar/drawer navigation closes an open board
+      before switching views.
 - [x] Android email sharing: sharing an email from a mail app that exposes
       Android's share sheet (Thunderbird/K-9 Mail and apps sending EXTRA_SUBJECT
       or a Subject/Date/From/To header block) opens Quick capture with the
@@ -804,8 +808,9 @@ working domain and GUI. This page tracks what is implemented and verified.
       and matching MCP tools with JSON board/card output including card colour
       and manual membership.
 - [x] Mac GPUI board UI: sidebar **Boards** section with New board and
-      context menu, scrollable column canvas, coloured column headers and card
-      accent stripes/tints, keyboard card moves (H/L, Shift+J/K, N, Space),
+      context menu, scrollable column canvas, visible column surfaces (theme
+      field fill and border, brighter in dark themes) with coloured headers and
+      card accent stripes/tints, keyboard card moves (H/L, Shift+J/K, N, Space),
       board/column/card sheets rebuilt as full-width forms with a readable
       filter expression and live match count, swatch palettes for columns and
       cards, a two-column card-field grid, switches for Done/WIP override, WIP

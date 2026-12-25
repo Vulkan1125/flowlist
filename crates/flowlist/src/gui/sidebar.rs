@@ -301,6 +301,14 @@ impl FlowlistApp {
         }
         if self.is_open("section:boards", true) {
             for board in ordered_boards(db) {
+                if focus_hides
+                    && !db
+                        .boards
+                        .get(&board)
+                        .is_some_and(|board| self.focus_board_relevant(board))
+                {
+                    continue;
+                }
                 out.push(SidebarTarget::Board(board));
             }
         }
@@ -1730,10 +1738,15 @@ impl FlowlistApp {
             }
         }
 
+        let focus_hides = self.focus_sidebar_hides();
         let board_rows: Vec<SlideBoardRow> = ordered_boards(self.store.db())
             .into_iter()
             .filter_map(|id| {
-                self.store.db().boards.get(&id).map(|board| SlideBoardRow {
+                let board = self.store.db().boards.get(&id)?;
+                if focus_hides && !self.focus_board_relevant(board) {
+                    return None;
+                }
+                Some(SlideBoardRow {
                     id: board.id.clone(),
                     name: board.name.clone(),
                     icon: board.icon.clone(),
@@ -2224,19 +2237,12 @@ impl FlowlistApp {
         let active = self.view == View::Board(row.id.clone());
         let target = SidebarTarget::Board(row.id.clone());
         let cursor = self.sidebar_cursor_is(&target);
-        let count = self
-            .store
-            .db()
-            .boards
-            .get(&row.id)
-            .map(|board| {
-                query::board_view(self.store.db(), board, now())
-                    .columns
-                    .iter()
-                    .map(|column| column.count)
-                    .sum::<usize>()
-            })
+        let board_ref = self.store.db().boards.get(&row.id);
+        let count = board_ref
+            .map(|board| self.focus_board_count(board))
             .unwrap_or(0);
+        let dimmed = self.focus_sidebar_greys()
+            && board_ref.is_some_and(|board| !self.focus_board_relevant(board));
         let icon_color = if active { theme.accent } else { theme.text_dim };
         let key = format!("board:{}", row.id);
         let row_boxes = self.sidebar_row_boxes.clone();
@@ -2282,7 +2288,9 @@ impl FlowlistApp {
             .on_click(
                 cx.listener(move |this, _, _, cx| this.sidebar_activate(click_target.clone(), cx)),
             );
-        if row.archived {
+        if dimmed {
+            element = element.opacity(0.38);
+        } else if row.archived {
             element = element.opacity(0.55);
         }
         div()

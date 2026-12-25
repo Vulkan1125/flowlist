@@ -68,7 +68,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -522,7 +521,6 @@ fun SwipeTaskRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = horizontalPadding, vertical = 3.dp)
-            .shadow(if (colors.dark) 0.dp else 1.5.dp, cardShape)
             .then(
                 if (!dragging) Modifier.clip(cardShape) else Modifier,
             )
@@ -609,7 +607,6 @@ fun TaskTreeItem(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = horizontalPadding, vertical = 3.dp)
-                .shadow(if (colors.dark) 0.dp else 1.5.dp, cardShape)
                 .clip(cardShape)
                 .background(colors.card)
                 .border(1.dp, colors.hairline.copy(alpha = 0.55f), cardShape),
@@ -768,7 +765,6 @@ fun TaskCardSurface(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 3.dp)
-            .shadow(if (colors.dark) 0.dp else 1.5.dp, shape)
             .clip(shape)
             .background(background ?: colors.card)
             .border(1.dp, colors.hairline.copy(alpha = 0.55f), shape),

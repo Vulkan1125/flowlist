@@ -1562,6 +1562,21 @@ impl FlowlistApp {
         {
             view = target.view();
         }
+        if let Some(target) = focus_targets.first()
+            && let View::Board(id) = &view
+            && store.db().boards.get(id).is_some_and(|board| {
+                let view = query::board_view(store.db(), board, now());
+                !view.columns.iter().any(|column| {
+                    column.cards.iter().any(|card| {
+                        focus_targets
+                            .iter()
+                            .any(|target| target.allows_task(store.db(), &card.task))
+                    })
+                })
+            })
+        {
+            view = target.view();
+        }
         let selected = session
             .selected_tasks(store.db())
             .into_iter()
@@ -3066,7 +3081,11 @@ impl FlowlistApp {
                 .perspectives
                 .get(id)
                 .is_none_or(|perspective| self.focus_custom_relevant(perspective)),
-            sidebar::SidebarTarget::Report(_) | sidebar::SidebarTarget::Board(_) => true,
+            sidebar::SidebarTarget::Report(_) => true,
+            sidebar::SidebarTarget::Board(id) => db
+                .boards
+                .get(id)
+                .is_some_and(|board| self.focus_board_relevant(board)),
             sidebar::SidebarTarget::Folder(id) => self.focus_allows_folder(id),
             sidebar::SidebarTarget::Project(id) => self.focus_allows_project(id),
             sidebar::SidebarTarget::Tag(id) => self.focus_tag_relevant(id),
@@ -3137,6 +3156,45 @@ impl FlowlistApp {
         }
     }
 
+    /// Restrict a board view to cards whose task belongs to the active focus.
+    fn focus_board_view(&self, mut view: query::BoardView) -> query::BoardView {
+        if self.focus_targets.is_empty() {
+            return view;
+        }
+        for column in &mut view.columns {
+            column
+                .cards
+                .retain(|card| self.focus_allows_task(&card.task));
+            column.count = column.cards.len();
+            column.over_wip = column
+                .column
+                .wip_limit
+                .is_some_and(|limit| column.count > limit as usize);
+        }
+        view
+    }
+
+    /// True when the board has at least one card inside the active focus.
+    fn focus_board_relevant(&self, board: &flowlist_core::model::Board) -> bool {
+        if self.focus_targets.is_empty() {
+            return true;
+        }
+        let view = query::board_view(self.store.db(), board, now());
+        self.focus_board_view(view)
+            .columns
+            .iter()
+            .any(|column| column.count > 0)
+    }
+
+    fn focus_board_count(&self, board: &flowlist_core::model::Board) -> usize {
+        let view = query::board_view(self.store.db(), board, now());
+        self.focus_board_view(view)
+            .columns
+            .iter()
+            .map(|column| column.count)
+            .sum()
+    }
+
     fn focus_groups(&self, groups: Vec<Group>) -> Vec<Group> {
         if self.focus_targets.is_empty() {
             return groups;
@@ -3178,7 +3236,7 @@ impl FlowlistApp {
             self.clear_focus(cx);
             return;
         }
-        let (ancestors, rebuild_view) = {
+        let (ancestors, project_view_allowed) = {
             let db = self.store.db();
             let mut ancestors = Vec::new();
             for target in &targets {
@@ -3197,11 +3255,10 @@ impl FlowlistApp {
                     current = db.folders.get(&id).and_then(|folder| folder.parent.clone());
                 }
             }
-            let rebuild = matches!(self.view, View::Project(_) | View::Folder(_))
-                && !targets
-                    .iter()
-                    .any(|target| target.allows_view(db, &self.view));
-            (ancestors, rebuild)
+            let allowed = targets
+                .iter()
+                .any(|target| target.allows_view(db, &self.view));
+            (ancestors, allowed)
         };
         for id in ancestors {
             let key = format!("folder:{id}");
@@ -3216,6 +3273,14 @@ impl FlowlistApp {
             self.show_focus_banner_transient(cx);
         }
         let db = self.store.db();
+        let rebuild_view = match &self.view {
+            View::Project(_) | View::Folder(_) => !project_view_allowed,
+            View::Board(id) => db
+                .boards
+                .get(id)
+                .is_some_and(|board| !self.focus_board_relevant(board)),
+            _ => false,
+        };
         self.selected.retain(|id| {
             self.focus_targets
                 .iter()
@@ -13741,7 +13806,8 @@ impl FlowlistApp {
                 .boards
                 .get(id)
                 .map(|board| {
-                    let view = query::board_view(self.store.db(), board, now());
+                    let view =
+                        self.focus_board_view(query::board_view(self.store.db(), board, now()));
                     serde_json::json!({
                         "id": board.id.to_string(),
                         "name": board.name,

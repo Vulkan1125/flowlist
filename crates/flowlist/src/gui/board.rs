@@ -80,7 +80,7 @@ impl FlowlistApp {
                 )
                 .into_any_element();
         };
-        let view = query::board_view(self.store.db(), &board, at);
+        let view = self.focus_board_view(query::board_view(self.store.db(), &board, at));
         if !self.board_drop_target.as_ref().is_some_and(|target| {
             target.board == board.id
                 && view
@@ -729,16 +729,12 @@ impl FlowlistApp {
             .px_2()
             .py_2()
             .rounded_lg()
-            .bg(if let Some(color) = accent {
-                color.opacity(0.08)
-            } else {
-                theme.field.opacity(0.55)
-            })
+            .bg(theme.field)
             .border_1()
             .border_color(if let Some(color) = accent {
-                color.opacity(0.35)
+                color.opacity(0.55)
             } else {
-                theme.border_soft
+                theme.border
             });
         if let Some(color) = accent {
             header = header.child(div().h(px(3.)).w(px(34.)).rounded_full().bg(color));
@@ -828,15 +824,11 @@ impl FlowlistApp {
             .p_2()
             .rounded_lg()
             .border_1()
-            .border_color(if dropped {
-                theme.accent
-            } else {
-                theme.border_soft
-            })
+            .border_color(if dropped { theme.accent } else { theme.border })
             .bg(if dropped {
                 theme.accent_soft
             } else {
-                theme.clear
+                theme.field
             })
             .on_drag_move::<DragBoardCard>(cx.listener({
                 let board_id = board_id.clone();
@@ -1669,7 +1661,7 @@ impl FlowlistApp {
         let Some(board) = db.boards.get(board_id) else {
             return Vec::new();
         };
-        query::board_view(db, board, now())
+        self.focus_board_view(query::board_view(db, board, now()))
             .columns
             .into_iter()
             .flat_map(|column| column.cards.into_iter().map(|card| card.task))
@@ -1845,7 +1837,7 @@ impl FlowlistApp {
         let id = self.selected_one()?;
         let db = self.store.db();
         let board = db.boards.get(board_id)?;
-        query::board_view(db, board, now())
+        self.focus_board_view(query::board_view(db, board, now()))
             .columns
             .into_iter()
             .find(|column| column.cards.iter().any(|card| card.task == id))
@@ -1937,7 +1929,7 @@ impl FlowlistApp {
         let Some(board) = db.boards.get(&board_id) else {
             return;
         };
-        let view = query::board_view(db, board, now());
+        let view = self.focus_board_view(query::board_view(db, board, now()));
         let Some(column) = view
             .columns
             .into_iter()
@@ -1973,7 +1965,7 @@ impl FlowlistApp {
         let Some(board) = db.boards.get(&board_id) else {
             return;
         };
-        let view = query::board_view(db, board, now());
+        let view = self.focus_board_view(query::board_view(db, board, now()));
         let Some((column_index, card_index)) =
             view.columns
                 .iter()
@@ -3362,7 +3354,7 @@ impl FlowlistApp {
         let Some(board) = db.boards.get(board_id) else {
             return div().into_any_element();
         };
-        let view = query::board_view(db, board, now());
+        let view = self.focus_board_view(query::board_view(db, board, now()));
         let total: usize = view.columns.iter().map(|column| column.count).sum();
         let mut columns = div().flex().flex_col().gap_1();
         for column in &view.columns {

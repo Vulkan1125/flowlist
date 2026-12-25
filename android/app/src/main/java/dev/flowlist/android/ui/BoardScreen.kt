@@ -68,7 +68,6 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -1095,7 +1094,6 @@ private fun BoardDragPreview(
     val shape = RoundedCornerShape(16.dp)
     Row(
         modifier = modifier
-            .shadow(8.dp, shape)
             .clip(shape)
             .background(colors.card)
             .border(1.dp, colors.hairline.copy(alpha = 0.8f), shape)
