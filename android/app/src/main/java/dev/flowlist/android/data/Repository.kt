@@ -1001,6 +1001,15 @@ class Repository(context: Context) {
         updateAttachments(taskId, task.attachments + path)
     }
 
+    /// Append several uploaded paths to a task with one update and sync.
+    suspend fun addAttachments(taskId: String, paths: List<String>) {
+        val snapshot = _state.value.snapshot ?: return
+        val task = snapshot.db.tasks[taskId] ?: return
+        val fresh = paths.filter { it !in task.attachments }
+        if (fresh.isEmpty()) return
+        updateAttachments(taskId, task.attachments + fresh)
+    }
+
     /// Saves a shared file on this phone (or uploads it to the Mac when one
     /// is paired) and returns the attachment path for the new task.
     suspend fun uploadSharedFile(uri: Uri): String? {

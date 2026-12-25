@@ -601,8 +601,10 @@ working domain and GUI. This page tracks what is implemented and verified.
       subject as the title and the body in an **Email body** field saved as
       notes; sharing an `.eml` message parses it in the shared Rust email
       parser into a task with subject, body notes and extracted attachments,
-      then opens the new task. Quick-entry captures carry notes through the
-      local core and Mac sync.
+      then opens the new task. Opening an `.eml` with Flowlist also imports
+      it, and multi-select file shares attach all selected files to a new or
+      existing task (useful for sharing attachments saved from Thunderbird).
+      Quick-entry captures carry notes through the local core and Mac sync.
 - [x] Android Agenda calendar pin state is remembered in app preferences across
       tab switches and restarts.
 - [x] Android Forecast Week and Agenda views: **Week** is a swipeable seven-day

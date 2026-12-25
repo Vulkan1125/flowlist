@@ -13,6 +13,9 @@ sealed interface SharedPayload {
     /** A shared file: becomes a task with the file uploaded as its attachment. */
     data class File(val uri: Uri, val name: String?) : SharedPayload
 
+    /** Multiple shared files: attach all of them to a new or existing task. */
+    data class Files(val items: List<File>) : SharedPayload
+
     /** An email shared as subject + body text (for example Gmail's Share). */
     data class Email(val subject: String, val body: String) : SharedPayload
 

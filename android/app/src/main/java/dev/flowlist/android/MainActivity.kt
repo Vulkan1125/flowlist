@@ -116,14 +116,27 @@ class MainActivity : FragmentActivity() {
                 }
             }
             Intent.ACTION_SEND_MULTIPLE -> {
-                val uris = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
-                val uri = uris?.firstOrNull()
-                if (uri != null) {
-                    val name = displayName(uri)
-                    return if (isEmailFile(intent, uri, name)) {
-                        SharedPayload.EmailFile(uri, name)
+                val uris = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+                val files = uris.map { uri -> SharedPayload.File(uri, displayName(uri)) }
+                if (files.size == 1) {
+                    val file = files.first()
+                    return if (isEmailFile(intent, file.uri, file.name)) {
+                        SharedPayload.EmailFile(file.uri, file.name)
                     } else {
-                        SharedPayload.File(uri, name)
+                        file
+                    }
+                }
+                if (files.isNotEmpty()) return SharedPayload.Files(files)
+            }
+            Intent.ACTION_VIEW -> {
+                intent.data?.let { uri ->
+                    if (uri.scheme != "flowlist") {
+                        val name = displayName(uri)
+                        return if (isEmailFile(intent, uri, name)) {
+                            SharedPayload.EmailFile(uri, name)
+                        } else {
+                            SharedPayload.File(uri, name)
+                        }
                     }
                 }
             }

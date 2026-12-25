@@ -363,13 +363,13 @@ fun MainScreen(
     var captureInitial by rememberSaveable { mutableStateOf("") }
     var captureNotes by rememberSaveable { mutableStateOf("") }
     var captureProject by remember { mutableStateOf<String?>(null) }
-    var captureAttachment by remember { mutableStateOf<String?>(null) }
+    var captureAttachments by remember { mutableStateOf<List<String>>(emptyList()) }
     var captureAttachmentLabel by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(initialCapture) {
         if (initialCapture) {
             captureInitial = ""
             captureNotes = ""
-            captureAttachment = null
+            captureAttachments = emptyList()
             captureAttachmentLabel = null
             capture = true
             onCaptureConsumed()
@@ -595,14 +595,14 @@ fun MainScreen(
             is SharedPayload.Text -> {
                 captureInitial = payload.text
                 captureNotes = ""
-                captureAttachment = null
+                captureAttachments = emptyList()
                 captureAttachmentLabel = null
                 capture = true
             }
             is SharedPayload.Email -> {
                 captureInitial = payload.subject
                 captureNotes = payload.body
-                captureAttachment = null
+                captureAttachments = emptyList()
                 captureAttachmentLabel = null
                 capture = true
             }
@@ -636,6 +636,7 @@ fun MainScreen(
             }
             is SharedPayload.Link -> sharePrompt = payload
             is SharedPayload.File -> sharePrompt = payload
+            is SharedPayload.Files -> sharePrompt = payload
         }
         onSharedConsumed()
     }
@@ -1059,7 +1060,7 @@ fun MainScreen(
                             .singleOrNull()
                             ?.takeIf { it.startsWith("project:") }
                             ?.removePrefix("project:")
-                        captureAttachment = null
+                        captureAttachments = emptyList()
                         captureAttachmentLabel = null
                         capture = true
                     },
@@ -1723,6 +1724,9 @@ fun MainScreen(
         val label = when (payload) {
             is SharedPayload.Link -> payload.title?.takeIf { it.isNotBlank() } ?: payload.url
             is SharedPayload.File -> payload.name ?: "Shared file"
+            is SharedPayload.Files ->
+                if (payload.items.size == 1) payload.items.first().name ?: "Shared file"
+                else "${payload.items.size} files"
             is SharedPayload.Text -> payload.text
             is SharedPayload.Email -> payload.subject
             is SharedPayload.EmailFile -> payload.name ?: "Shared email"
@@ -1768,6 +1772,32 @@ fun MainScreen(
                                 )
                             }
                         }
+                        is SharedPayload.Files -> scope.launch {
+                            val total = payload.items.size
+                            toasts.show(
+                                message = "Uploading $total files…",
+                                duration = SnackbarDuration.Short,
+                            )
+                            val paths = payload.items.mapNotNull { file ->
+                                repository.uploadSharedFile(file.uri)
+                            }
+                            if (paths.isEmpty()) {
+                                toasts.show(
+                                    message = "Couldn't attach those files",
+                                    duration = SnackbarDuration.Short,
+                                )
+                            } else {
+                                repository.addAttachments(task.id, paths)
+                                toasts.show(
+                                    message = if (paths.size == total) {
+                                        "Attached ${paths.size} files to “${task.title}”"
+                                    } else {
+                                        "Attached ${paths.size} of $total files to “${task.title}”"
+                                    },
+                                    duration = SnackbarDuration.Short,
+                                )
+                            }
+                        }
                         is SharedPayload.Text,
                         is SharedPayload.Email,
                         is SharedPayload.EmailFile -> Unit
@@ -1785,7 +1815,8 @@ fun MainScreen(
                                 ?: android.net.Uri.parse(payload.url).host
                                 ?: payload.url
                             captureNotes = ""
-                            captureAttachment = linkWithName(payload.url, payload.title.orEmpty())
+                            captureAttachments =
+                                listOf(linkWithName(payload.url, payload.title.orEmpty()))
                             captureAttachmentLabel =
                                 payload.title?.takeIf { it.isNotBlank() } ?: payload.url
                             capture = true
@@ -1804,8 +1835,33 @@ fun MainScreen(
                             } else {
                                 captureInitial = title
                                 captureNotes = ""
-                                captureAttachment = path
+                                captureAttachments = listOf(path)
                                 captureAttachmentLabel = payload.name ?: path.substringAfterLast('/')
+                                capture = true
+                            }
+                        }
+                        is SharedPayload.Files -> scope.launch {
+                            val paths = payload.items.mapNotNull { file ->
+                                repository.uploadSharedFile(file.uri)
+                            }
+                            if (paths.isEmpty()) {
+                                toasts.show(
+                                    message = "Couldn't attach those files",
+                                    duration = SnackbarDuration.Short,
+                                )
+                            } else {
+                                val first = payload.items.firstOrNull()?.name
+                                    ?.substringBeforeLast('.')
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: "Shared files"
+                                captureInitial = if (paths.size == 1) first else "${paths.size} files"
+                                captureNotes = ""
+                                captureAttachments = paths
+                                captureAttachmentLabel = if (paths.size == 1) {
+                                    payload.items.firstOrNull()?.name ?: paths.first().substringAfterLast('/')
+                                } else {
+                                    "${paths.size} attachments"
+                                }
                                 capture = true
                             }
                         }
@@ -2565,7 +2621,7 @@ fun MainScreen(
             onDismiss = {
                 capture = false
                 captureProject = null
-                captureAttachment = null
+                captureAttachments = emptyList()
                 captureAttachmentLabel = null
                 captureNotes = ""
             },
@@ -2573,21 +2629,26 @@ fun MainScreen(
                 capture = false
                 val captureInto = captureProject
                 captureProject = null
-                val attachment = captureAttachment
-                captureAttachment = null
+                val attachments = captureAttachments
+                captureAttachments = emptyList()
                 captureAttachmentLabel = null
                 captureNotes = ""
                 if (preferences.haptics) {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 }
                 scope.launch {
-                    val task = if (attachment == null) {
+                    val task = if (attachments.isEmpty()) {
                         repository.capture(text, captureInto, notes)
                     } else {
-                        repository.captureShared(text, listOf(attachment), notes).also { created ->
+                        repository.captureShared(text, attachments, notes).also { created ->
                             if (created != null) {
+                                val label = if (attachments.size == 1) {
+                                    "with its attachment"
+                                } else {
+                                    "with ${attachments.size} attachments"
+                                }
                                 toasts.show(
-                                    message = "Added “${created.title}” with its attachment",
+                                    message = "Added “${created.title}” $label",
                                     duration = SnackbarDuration.Short,
                                 )
                             }
