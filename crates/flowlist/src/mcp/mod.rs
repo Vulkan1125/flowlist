@@ -1694,9 +1694,6 @@ impl Server {
         if let Some(icon) = string_arg(args, "icon")? {
             new_board.icon = Some(parse_project_icon(&icon)?);
         }
-        if let Some(color) = string_arg(args, "color")? {
-            new_board.color = Some(color);
-        }
         let outcome = self.store.execute(CoreCommand::CreateBoard(new_board))?;
         let created = outcome
             .created
@@ -1740,18 +1737,6 @@ impl Server {
             } else {
                 Some(parse_project_icon(&icon)?)
             });
-        }
-        match args.get("color") {
-            None => {}
-            Some(Value::Null) => patch.color = Some(None),
-            Some(Value::String(value)) => {
-                patch.color = Some(if value.eq_ignore_ascii_case("none") {
-                    None
-                } else {
-                    Some(value.clone())
-                });
-            }
-            Some(_) => bail!("color must be a string or null"),
         }
         self.store.execute(CoreCommand::UpdateBoard {
             id: id.clone(),
@@ -2969,7 +2954,6 @@ fn tool_definitions() -> Vec<Value> {
                     "swimlane_by": s("project | folder | tag | priority | flag | none"),
                     "card_fields": arr("Card fields: project, tags, due, defer, planned, priority, flag, estimate, checklist, attachments, description, created, changed, urgency"),
                     "icon": s("A named icon or one emoji"),
-                    "color": s("Board colour token or #RRGGBB"),
                 }),
                 &["name"],
             ),
@@ -2988,7 +2972,6 @@ fn tool_definitions() -> Vec<Value> {
                     "archived": b("Archive or restore the board"),
                     "position": n("Board order position"),
                     "icon": s("Named icon, emoji, or none"),
-                    "color": s("Board colour token, #RRGGBB, or null/none to clear"),
                 }),
                 &["board"],
             ),
@@ -4274,22 +4257,12 @@ mod tests {
                     {"name": "Doing", "wip_limit": 1, "wip_policy": "block"},
                     {"name": "Done", "kind": "done"}
                 ],
-                "card_fields": ["project", "due"],
-                "color": "teal"
+                "card_fields": ["project", "due"]
             }))
             .unwrap();
         assert_eq!(board["name"], "MCP Board");
         assert_eq!(board["card_count"], 1);
-        assert_eq!(board["color"], "teal");
         let board_id = board["id"].as_str().unwrap().to_string();
-        let recolored = server
-            .tool_update_board(&json!({"board": board_id, "color": "#a1b2c3"}))
-            .unwrap();
-        assert_eq!(recolored["color"], "#A1B2C3");
-        let cleared = server
-            .tool_update_board(&json!({"board": board_id, "color": null}))
-            .unwrap();
-        assert!(cleared.get("color").is_none_or(|value| value.is_null()));
         let moved = server
             .tool_move_card(&json!({
                 "board": board_id,

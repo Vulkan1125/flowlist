@@ -2654,7 +2654,6 @@ class Repository(context: Context) {
         columns: List<BoardColumnDto>? = null,
         swimlaneBy: String? = null,
         cardFields: List<String> = listOf("project", "tags", "due", "priority"),
-        color: String? = null,
     ) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
@@ -2664,15 +2663,7 @@ class Repository(context: Context) {
             BoardColumnDto(id = Ulid.next(), name = "Done", kind = "done"),
         )
         send(
-            createBoardCommand(
-                trimmed,
-                description.trim(),
-                filter,
-                defaults,
-                swimlaneBy,
-                cardFields,
-                color,
-            ),
+            createBoardCommand(trimmed, description.trim(), filter, defaults, swimlaneBy, cardFields),
             "New board “$trimmed”",
         )
     }
@@ -2684,20 +2675,11 @@ class Repository(context: Context) {
         filter: JsonElement,
         swimlaneBy: String? = null,
         cardFields: List<String> = listOf("project", "tags", "due", "priority"),
-        color: String? = null,
     ) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
         send(
-            updateBoardCommand(
-                board.id,
-                trimmed,
-                description.trim(),
-                filter,
-                swimlaneBy,
-                cardFields,
-                color,
-            ),
+            updateBoardCommand(board.id, trimmed, description.trim(), filter, swimlaneBy, cardFields),
             "Edit board “$trimmed”",
         )
     }

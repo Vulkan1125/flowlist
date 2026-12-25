@@ -1032,7 +1032,6 @@ fun createBoardCommand(
     columns: List<BoardColumnDto>,
     swimlaneBy: String? = null,
     cardFields: List<String> = listOf("project", "tags", "due", "priority"),
-    color: String? = null,
 ): JsonObject = buildJsonObject {
     put(
         "create_board",
@@ -1044,7 +1043,6 @@ fun createBoardCommand(
             put("swimlane_by", swimlaneBy?.let { JsonPrimitive(it) } ?: JsonNull)
             put("card_fields", buildJsonArray { cardFields.forEach { add(JsonPrimitive(it)) } })
             put("icon", JsonNull)
-            put("color", color?.let { JsonPrimitive(it) } ?: JsonNull)
         },
     )
 }
@@ -1056,7 +1054,6 @@ fun updateBoardCommand(
     filter: JsonElement,
     swimlaneBy: String? = null,
     cardFields: List<String> = listOf("project", "tags", "due", "priority"),
-    color: String? = null,
 ): JsonObject = buildJsonObject {
     put(
         "update_board",
@@ -1070,7 +1067,6 @@ fun updateBoardCommand(
                     put("filter", filter)
                     put("swimlane_by", swimlaneBy?.let { JsonPrimitive(it) } ?: JsonNull)
                     put("card_fields", buildJsonArray { cardFields.forEach { add(JsonPrimitive(it)) } })
-                    put("color", color?.let { JsonPrimitive(it) } ?: JsonNull)
                 },
             )
         },

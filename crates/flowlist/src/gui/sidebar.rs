@@ -1737,7 +1737,6 @@ impl FlowlistApp {
                     id: board.id.clone(),
                     name: board.name.clone(),
                     icon: board.icon.clone(),
-                    color: board.color.clone(),
                     archived: board.archived,
                 })
             })
@@ -2238,10 +2237,7 @@ impl FlowlistApp {
                     .sum::<usize>()
             })
             .unwrap_or(0);
-        let raw_board_color = super::board::board_color(theme, row.color.as_deref());
-        let identity_color = super::board::board_identity_color(theme, row.color.as_deref());
-        let icon_color =
-            identity_color.unwrap_or(if active { theme.accent } else { theme.text_dim });
+        let icon_color = if active { theme.accent } else { theme.text_dim };
         let key = format!("board:{}", row.id);
         let row_boxes = self.sidebar_row_boxes.clone();
         let click_target = target.clone();
@@ -2264,12 +2260,10 @@ impl FlowlistApp {
             .hover(|style| style.bg(theme.hover))
             .child(
                 div()
-                    .size(px(20.))
+                    .w(px(18.))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_md()
-                    .when_some(raw_board_color, |this, color| this.bg(color.opacity(0.14)))
                     .child(match &row.icon {
                         Some(icon) => widgets::icon_spec(icon, 14.0, icon_color),
                         None => icons::icon(Icon::Board, 14.0, icon_color).into_any_element(),
@@ -3297,7 +3291,6 @@ struct SlideBoardRow {
     id: BoardId,
     name: String,
     icon: Option<IconSpec>,
-    color: Option<String>,
     archived: bool,
 }
 

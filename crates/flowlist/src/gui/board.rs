@@ -193,12 +193,9 @@ impl FlowlistApp {
             plural_items(view.columns.len(), "column", "columns"),
             plural_items(total_cards, "card", "cards")
         );
-        let raw_board_color = board_color(theme, board.color.as_deref());
-        let identity_color = board_identity_color(theme, board.color.as_deref());
-        let icon_color = identity_color.unwrap_or(theme.accent);
         let title_icon = match &board.icon {
-            Some(icon) => widgets::icon_spec(icon, 22.0, icon_color),
-            None => icons::icon(Icon::Board, 22.0, icon_color).into_any_element(),
+            Some(icon) => widgets::icon_spec(icon, 22.0, theme.accent),
+            None => icons::icon(Icon::Board, 22.0, theme.accent).into_any_element(),
         };
         let mut toolbar = div().flex().items_center().gap_2();
         if let Some(column) = first_column.clone() {
@@ -362,9 +359,7 @@ impl FlowlistApp {
                                     .items_center()
                                     .justify_center()
                                     .rounded_md()
-                                    .bg(raw_board_color
-                                        .map(|color| color.opacity(0.14))
-                                        .unwrap_or(theme.field))
+                                    .bg(theme.field)
                                     .child(title_icon),
                             )
                             .child(
@@ -2164,100 +2159,6 @@ impl FlowlistApp {
                             .child("New boards start with Backlog, Doing and Done columns."),
                     );
                 }
-                let color_value = self
-                    .modal
-                    .as_ref()
-                    .and_then(|modal| modal.field(3))
-                    .map(|buffer| buffer.text().trim().to_string())
-                    .unwrap_or_default();
-                let canonical_color =
-                    flowlist_core::model::board::normalize_board_color(&color_value)
-                        .ok()
-                        .flatten();
-                let active_color = canonical_color.as_deref().and_then(|color| {
-                    CARD_COLORS
-                        .iter()
-                        .find(|(name, _)| *name == color)
-                        .map(|(name, _)| *name)
-                });
-                let mut swatches = div().flex().flex_wrap().items_center().gap_1p5();
-                let clear_color = canonical_color.is_none() && color_value.trim().is_empty();
-                swatches = swatches.child(
-                    div()
-                        .on_children_prepainted(self.view_probe("board-color:auto".into()))
-                        .id("board-color:auto")
-                        .size(px(24.))
-                        .rounded_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .when(clear_color, |this| {
-                            this.border_1()
-                                .border_color(theme.accent)
-                                .bg(theme.selection)
-                        })
-                        .cursor_pointer()
-                        .flow_tip(self, cx, theme, "Automatic board colour")
-                        .child(
-                            div()
-                                .size(px(16.))
-                                .rounded_full()
-                                .border_1()
-                                .border_color(theme.border)
-                                .bg(theme.field)
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(icons::icon(Icon::Close, 9.0, theme.text_faint)),
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(modals::Modal::Board { color, .. }) = this.modal.as_mut() {
-                                color.clear();
-                            }
-                            cx.notify();
-                        })),
-                );
-                for (name, _) in CARD_COLORS {
-                    let swatch = board_color(theme, Some(name));
-                    let active = active_color == Some(name);
-                    let token = name.to_string();
-                    swatches = swatches.child(
-                        div()
-                            .on_children_prepainted(self.view_probe(format!("board-color:{name}")))
-                            .id(gpui::SharedString::from(format!("board-color:{name}")))
-                            .size(px(24.))
-                            .rounded_full()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .when(active, |this| {
-                                this.border_1()
-                                    .border_color(theme.accent)
-                                    .bg(theme.selection)
-                            })
-                            .cursor_pointer()
-                            .flow_tip(
-                                self,
-                                cx,
-                                theme,
-                                format!("Board colour: {}", board_color_label(Some(name))),
-                            )
-                            .child(
-                                div()
-                                    .size(px(16.))
-                                    .rounded_full()
-                                    .bg(swatch.unwrap_or(theme.accent)),
-                            )
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if let Some(modals::Modal::Board { color, .. }) =
-                                    this.modal.as_mut()
-                                {
-                                    color.set(token.clone());
-                                }
-                                cx.notify();
-                            })),
-                    );
-                }
                 form = form
                     .child(self.board_modal_field(
                         cx,
@@ -2282,32 +2183,7 @@ impl FlowlistApp {
                         "project:Android +urgent",
                         Some(Icon::Search),
                         Some(filter_helper),
-                    ))
-                    .child(board_form_section(
-                        theme,
-                        "Board colour",
-                        Some("Identity accent in the sidebar and board header."),
-                        swatches.into_any_element(),
-                    ))
-                    .child(
-                        self.board_modal_field(
-                            cx,
-                            3,
-                            "Custom colour",
-                            "#RRGGBB or a palette name",
-                            None,
-                            Some(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.text_faint)
-                                    .child(format!(
-                                        "Current: {}",
-                                        board_color_label(Some(&color_value))
-                                    ))
-                                    .into_any_element(),
-                            ),
-                        ),
-                    );
+                    ));
 
                 let mut swimlanes = div().flex().flex_wrap().items_center().gap_1p5();
                 for choice in [
@@ -3819,17 +3695,7 @@ fn board_motion_key(board: &BoardId, task: &TaskId) -> String {
     format!("{board}:{task}")
 }
 
-/// Board identity colour, nudged toward the theme text colour in light
-/// appearances so amber/orange glyphs stay legible on pale chrome.
-pub(super) fn board_identity_color(theme: Theme, color: Option<&str>) -> Option<Hsla> {
-    let raw = board_color(theme, color)?;
-    Some(match theme.appearance {
-        theme::Appearance::Dark => raw,
-        theme::Appearance::Light => raw.blend(theme.text.opacity(0.22)),
-    })
-}
-
-pub(super) fn board_color(theme: Theme, color: Option<&str>) -> Option<Hsla> {
+fn board_color(theme: Theme, color: Option<&str>) -> Option<Hsla> {
     let raw = color?.trim().to_ascii_lowercase();
     if raw.is_empty() || matches!(raw.as_str(), "none" | "auto" | "default") {
         return None;

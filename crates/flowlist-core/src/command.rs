@@ -259,8 +259,6 @@ pub struct NewBoard {
     pub card_fields: Vec<BoardCardField>,
     #[serde(default)]
     pub icon: Option<IconSpec>,
-    #[serde(default)]
-    pub color: Option<String>,
 }
 
 impl NewBoard {
@@ -273,7 +271,6 @@ impl NewBoard {
             swimlane_by: None,
             card_fields: default_card_fields(),
             icon: None,
-            color: None,
         }
     }
 }
@@ -291,8 +288,6 @@ pub struct BoardPatch {
     pub position: Option<u32>,
     #[serde(deserialize_with = "deserialize_double_option")]
     pub icon: Option<Option<IconSpec>>,
-    #[serde(deserialize_with = "deserialize_double_option")]
-    pub color: Option<Option<String>>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -3950,10 +3945,6 @@ fn create_board(db: &mut Db, new_board: NewBoard, at: DateTime<Utc>) -> Result<B
     board.swimlane_by = new_board.swimlane_by;
     board.card_fields = new_board.card_fields;
     board.icon = new_board.icon;
-    board.color = match new_board.color.as_deref() {
-        Some(value) => crate::model::board::normalize_board_color(value)?,
-        None => None,
-    };
     board.position = db
         .boards
         .values()
@@ -3980,11 +3971,6 @@ fn update_board(db: &mut Db, id: &BoardId, patch: BoardPatch, at: DateTime<Utc>)
     {
         return Err(Error::invalid("board filter is too deeply nested"));
     }
-    let normalized_color = match &patch.color {
-        Some(Some(value)) => Some(crate::model::board::normalize_board_color(value)?),
-        Some(None) => Some(None),
-        None => None,
-    };
     let board = db.board_mut(id)?;
     if let Some(name) = patch.name {
         board.name = name.trim().to_string();
@@ -4009,9 +3995,6 @@ fn update_board(db: &mut Db, id: &BoardId, patch: BoardPatch, at: DateTime<Utc>)
     }
     if let Some(icon) = patch.icon {
         board.icon = icon;
-    }
-    if let Some(color) = normalized_color {
-        board.color = color;
     }
     board.modified_at = at;
     db.touch();

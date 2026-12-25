@@ -477,7 +477,6 @@ pub enum Modal {
         name: TextBuffer,
         description: TextBuffer,
         filter: TextBuffer,
-        color: TextBuffer,
         swimlane_by: Option<BoardSwimlane>,
         card_fields: Vec<BoardCardField>,
     },
@@ -1187,7 +1186,6 @@ impl Modal {
             name: TextBuffer::empty(),
             description: TextBuffer::empty(),
             filter: TextBuffer::empty(),
-            color: TextBuffer::empty(),
             swimlane_by: None,
             card_fields: flowlist_core::model::default_card_fields(),
         }
@@ -1207,7 +1205,6 @@ impl Modal {
             name: TextBuffer::new(board.name.clone()),
             description: TextBuffer::new(board.description.clone()),
             filter: TextBuffer::new(filter),
-            color: TextBuffer::new(board.color.clone().unwrap_or_default()),
             swimlane_by: board.swimlane_by,
             card_fields: board.card_fields.clone(),
         })
@@ -1483,7 +1480,7 @@ impl Modal {
             Modal::RemoveLock => "Decrypt locked items and turn off the vault.",
             Modal::Help => "",
             Modal::EmailImport { .. } => "",
-            Modal::Board { .. } => "Name, colour, filter, swimlanes and the fields shown on cards.",
+            Modal::Board { .. } => "Name, filter, swimlanes and the fields shown on cards.",
             Modal::BoardColumn { .. } => "Name, WIP limit, policy, colour and description.",
             Modal::DeleteBoard { .. } => "Tasks stay in the library; placements are removed.",
             Modal::DeleteBoardColumn { .. } => "Cards move to the column you choose.",
@@ -1600,7 +1597,7 @@ impl Modal {
             Modal::ChangePassphrase { .. } => 2,
             Modal::Help => 0,
             Modal::EmailImport { .. } => 4,
-            Modal::Board { .. } => 4,
+            Modal::Board { .. } => 3,
             Modal::BoardColumn { .. } => 4,
             Modal::DeleteBoard { .. } | Modal::DeleteBoardColumn { .. } => 0,
             Modal::BoardWipOverride { .. } => 0,
@@ -1749,13 +1746,11 @@ impl Modal {
                 name,
                 description,
                 filter,
-                color,
                 ..
             } => match index {
                 0 => Some(name),
                 1 => Some(description),
                 2 => Some(filter),
-                3 => Some(color),
                 _ => None,
             },
             Modal::BoardColumn {
@@ -1919,13 +1914,11 @@ impl Modal {
                 name,
                 description,
                 filter,
-                color,
                 ..
             } => match index {
                 0 => Some(name),
                 1 => Some(description),
                 2 => Some(filter),
-                3 => Some(color),
                 _ => None,
             },
             Modal::BoardColumn {
@@ -2078,7 +2071,6 @@ impl Modal {
                 0 => "Name",
                 1 => "Description",
                 2 => "Filter",
-                3 => "Custom colour",
                 _ => "",
             },
             Modal::BoardColumn { .. } => match index {
@@ -2145,7 +2137,7 @@ impl Modal {
             Modal::Uninstall { .. } => 560.0,
             Modal::PlaceSearch { .. } => 560.0,
             Modal::NewTag { .. } => 500.0,
-            Modal::Board { .. } => 680.0,
+            Modal::Board { .. } => 620.0,
             Modal::BoardColumn { .. } => 540.0,
             Modal::DeleteBoardColumn { .. } => 520.0,
             Modal::BoardWipOverride { .. } => 520.0,
@@ -4488,7 +4480,6 @@ impl FlowlistApp {
             Some(Modal::Heading { .. }) if index == 0 => "e.g. Q1 Tasks or Design Specs",
             Some(Modal::Board { editing: None, .. }) if index == 0 => "e.g. Android App",
             Some(Modal::Board { .. }) if index == 2 => "e.g. project:Android +urgent",
-            Some(Modal::Board { .. }) if index == 3 => "#RRGGBB or a palette name",
             Some(Modal::BoardColumn { editing: None, .. }) if index == 0 => "e.g. Review",
             Some(Modal::BoardColumn { .. }) if index == 1 => "e.g. 3",
             Some(Modal::BoardCard { .. }) if index == 0 => {

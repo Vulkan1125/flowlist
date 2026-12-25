@@ -11,11 +11,9 @@
   moving a card in completes the task (spawning repeating occurrences) and
   moving it out reopens it. Completing/reopening elsewhere updates board
   placements; locked tasks' placements stay encrypted in the vault; boards
-  survive export/import/merge, validation and undo/redo. Boards and cards
-  carry optional colours from a ten-tone palette or `#RRGGBB`; a board colour
-  is an identity accent (sidebar/Browse tile and board header) while card
-  colours stay per placement (priority colours drive the default accent
-  stripe).
+  survive export/import/merge, validation and undo/redo. Cards also carry an
+  optional per-board colour from a ten-tone palette or `#RRGGBB` (priority
+  colours drive the default accent stripe).
 
 ### GUI
 
@@ -111,7 +109,7 @@ A Flowlist release with Taskwarrior-matched urgency and a short actionable `next
 
 ### Android
 
-- **Kanban boards.** The Library/Browse tab now lists boards alongside projects and can create a board sheet with name, description, colour and an **All tasks** or **Project** filter (new boards start with Backlog, Doing and Done). Board colour is an identity accent: the Browse row tile and board-page eyebrow dot use it, and the board editor offers Automatic plus the ten-tone palette. Opening a board shows horizontally scrollable columns with colour bars, WIP counts/over-limit state and Done markers; cards show priority or custom colour stripes, project/date/tag metadata, completion, and a menu to move columns, set card colour or remove the placement. Cards can be dragged by touch-and-hold between columns or reordered within a column: the lifted card follows the finger, the target column highlights, an accent insertion line shows the landing spot, and columns auto-scroll near the screen edge. Columns support quick add and add-existing search, plus add/edit/remove column; the column editor configures name, WIP limit, Block/Warn policy, colour and description. The board editor configures name, description, All tasks/Project filter, swimlane grouping (Project, Folder, Tag, Priority or Flag) and which card fields appear in each card's metadata line. The board menu edits or deletes the board. The task inspector has a **Boards** section showing current memberships and adding the task to a chosen board/column via searchable board and column pickers. Every mutation goes through the shared core command/store and offline outbox.
+- **Kanban boards.** The Library/Browse tab now lists boards alongside projects and can create a board sheet with name, description and an **All tasks** or **Project** filter (new boards start with Backlog, Doing and Done). Opening a board shows horizontally scrollable columns with colour bars, WIP counts/over-limit state and Done markers; cards show priority or custom colour stripes, project/date/tag metadata, completion, and a menu to move columns, set card colour or remove the placement. Cards can be dragged by touch-and-hold between columns or reordered within a column: the lifted card follows the finger, the target column highlights, an accent insertion line shows the landing spot, and columns auto-scroll near the screen edge. Columns support quick add and add-existing search, plus add/edit/remove column; the column editor configures name, WIP limit, Block/Warn policy, colour and description. The board editor configures name, description, All tasks/Project filter, swimlane grouping (Project, Folder, Tag, Priority or Flag) and which card fields appear in each card's metadata line. The board menu edits or deletes the board. The task inspector has a **Boards** section showing current memberships and adding the task to a chosen board/column via searchable board and column pickers. Every mutation goes through the shared core command/store and offline outbox.
 - **Card contrast and board navigation.** Task, board, board-card and settings cards gained a soft shadow in light themes plus a theme-aware border so cards stay distinct from the page in every family; theme hairlines now enforce a minimum visible contrast, and the Agenda timeline line uses a thinner 1.5 dp tinted stroke. Bottom-bar and drawer navigation now closes an open board instead of leaving the board page covering the selected tab. Board cards with a custom colour now composite their tint over the column background so the shadow no longer shows through as a rectangular patch behind the text.
 - **Agenda pin remembered.** The Agenda calendar pin state is now saved in app preferences, so it survives switching tabs and restarting the app.
 - **Project heading action.** **Add heading** moved out of the filter-chip row
