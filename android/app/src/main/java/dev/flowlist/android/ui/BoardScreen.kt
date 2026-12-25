@@ -146,6 +146,9 @@ fun boardColor(token: String?): Color? {
     return boardPalette.entries.firstOrNull { raw.contains(it.key) }?.value
 }
 
+fun boardAccent(token: String?, colors: FlowColors, surface: Color): Color? =
+    boardColor(token)?.let { readableAccent(it, surface, colors.ink) }
+
 private fun JsonObject.boardText(key: String): String? =
     (this[key] as? JsonPrimitive)?.contentOrNull
 
@@ -749,7 +752,7 @@ fun BoardPage(
             board = board,
             db = db,
             onDismiss = { showEdit = false },
-            onSave = { name, description, filter, swimlaneBy, cardFields ->
+            onSave = { name, description, filter, swimlaneBy, cardFields, color ->
                 showEdit = false
                 scope.launch {
                     repository.updateBoard(
@@ -759,6 +762,7 @@ fun BoardPage(
                         filter,
                         swimlaneBy,
                         cardFields,
+                        color,
                     )
                 }
             },
@@ -1562,6 +1566,7 @@ fun BoardEditSheet(
         filter: JsonElement,
         swimlaneBy: String?,
         cardFields: List<String>,
+        color: String?,
     ) -> Unit,
 ) {
     val colors = flow
@@ -1581,6 +1586,9 @@ fun BoardEditSheet(
         )
     }
     var projectId by remember(board?.id) { mutableStateOf(initialProject) }
+    var color by remember(board?.id) {
+        mutableStateOf(board?.color?.trim()?.lowercase()?.takeIf { it.isNotBlank() })
+    }
     var swimlaneBy by remember(board?.id) { mutableStateOf(board?.swimlaneBy) }
     var cardFields by remember(board?.id) {
         mutableStateOf(board?.cardFields ?: listOf("project", "tags", "due", "priority"))
@@ -1616,7 +1624,7 @@ fun BoardEditSheet(
                         color = colors.ink,
                     )
                     Text(
-                        text = if (board == null) "Starts with Backlog, Doing and Done." else "Name, filter, swimlanes and card fields.",
+                        text = if (board == null) "Starts with Backlog, Doing and Done." else "Name, colour, filter, swimlanes and card fields.",
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.faint,
                     )
@@ -1689,6 +1697,15 @@ fun BoardEditSheet(
                     color = colors.faint,
                 )
             }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = "COLOUR",
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
+                fontWeight = FontWeight.Bold,
+                color = colors.faint,
+            )
+            Spacer(Modifier.height(8.dp))
+            BoardColorPicker(color) { color = it }
             Spacer(Modifier.height(16.dp))
             Text(
                 text = "SWIMLANES",
@@ -1781,6 +1798,7 @@ fun BoardEditSheet(
                             filter,
                             swimlaneBy,
                             boardCardFieldOrder.filter { it in cardFields },
+                            color,
                         )
                     },
                     enabled = name.isNotBlank() && (filterMode != "project" || projectId != null),
@@ -1835,6 +1853,62 @@ private fun BoardFilterPill(label: String, selected: Boolean, onClick: () -> Uni
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = if (selected) colors.onAccent else colors.ink,
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BoardColorPicker(
+    selected: String?,
+    onSelect: (String?) -> Unit,
+) {
+    val colors = flow
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val auto = selected == null
+        Row(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(if (auto) colors.accent.copy(alpha = 0.14f) else colors.field)
+                .border(
+                    1.dp,
+                    if (auto) colors.accent else colors.hairline.copy(alpha = 0.85f),
+                    CircleShape,
+                )
+                .clickable { onSelect(null) }
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.Close, null, tint = colors.faint, modifier = Modifier.size(12.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("Automatic", style = MaterialTheme.typography.labelSmall, color = colors.ink)
+        }
+        boardColorChoices.forEach { token ->
+            val active = selected == token
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(colors.card)
+                    .border(
+                        if (active) 2.dp else 1.dp,
+                        if (active) colors.ink else colors.hairline,
+                        CircleShape,
+                    )
+                    .clickable { onSelect(token) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(17.dp)
+                        .clip(CircleShape)
+                        .background(boardPalette.getValue(token)),
+                )
+            }
+        }
     }
 }
 
@@ -1939,53 +2013,7 @@ fun BoardColumnEditSheet(
                 color = colors.faint,
             )
             Spacer(Modifier.height(8.dp))
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val auto = color == null
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(if (auto) colors.accent.copy(alpha = 0.14f) else colors.field)
-                        .border(
-                            1.dp,
-                            if (auto) colors.accent else colors.hairline.copy(alpha = 0.85f),
-                            CircleShape,
-                        )
-                        .clickable { color = null }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Rounded.Close, null, tint = colors.faint, modifier = Modifier.size(12.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Automatic", style = MaterialTheme.typography.labelSmall, color = colors.ink)
-                }
-                boardColorChoices.forEach { token ->
-                    val active = color == token
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(colors.card)
-                            .border(
-                                if (active) 2.dp else 1.dp,
-                                if (active) colors.ink else colors.hairline,
-                                CircleShape,
-                            )
-                            .clickable { color = token },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(17.dp)
-                                .clip(CircleShape)
-                                .background(boardPalette.getValue(token)),
-                        )
-                    }
-                }
-            }
+            BoardColorPicker(color) { color = it }
             Spacer(Modifier.height(14.dp))
             OutlinedTextField(
                 value = description,

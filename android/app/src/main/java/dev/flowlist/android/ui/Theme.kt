@@ -390,6 +390,19 @@ private fun visibleHairline(raw: Color, surface: Color, ink: Color): Color {
     return result
 }
 
+/// Nudge a palette accent toward the theme ink until it reads on `surface`.
+fun readableAccent(raw: Color, surface: Color, ink: Color, minimum: Float = 2.6f): Color {
+    if (contrastRatio(raw, surface) >= minimum) return raw
+    var fraction = 0.08f
+    var result = raw
+    while (fraction <= 0.7f) {
+        result = blend(raw, ink, fraction)
+        if (contrastRatio(result, surface) >= minimum) return result
+        fraction += 0.08f
+    }
+    return result
+}
+
 fun themeColors(settings: ThemeSettings, dark: Boolean): FlowColors {
     val family = if (dark) settings.darkFamily else settings.family
     val pair = palettes[family] ?: palettes.getValue(Family.Tomato)

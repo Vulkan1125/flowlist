@@ -314,7 +314,7 @@ The board, column and card sheets use full-width labelled fields in the
 ordinary field focus order (`Tab`/`Shift+Tab`), readable filter expressions
 with a live match/mismatch line, segmented choices for swimlanes and WIP
 policy, switches for Done and WIP override, a two-column card-field checklist
-and labelled colour swatches. The column removal sheet lists destination
+and labelled colour swatches for boards, columns and cards. The column removal sheet lists destination
 columns as selectable rows and explains when a Done column cannot receive
 cards. The board inspector lists columns, counts and WIP state in text, and
 the selected-card inspector names its column and colour, so VoiceOver users on

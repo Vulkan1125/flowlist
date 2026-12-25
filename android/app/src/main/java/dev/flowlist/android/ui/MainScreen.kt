@@ -1133,6 +1133,11 @@ fun MainScreen(
                 snapshot?.db?.projects?.get(known.id) ?: known
             }
             val activeBoard = openBoardId?.let { id -> snapshot?.db?.boards?.get(id) }
+            val colors = flow
+            val activeBoardColor = activeBoard?.let { boardColor(it.color) }
+            val activeBoardAccent = activeBoardColor?.let {
+                readableAccent(it, colors.background, colors.ink)
+            }
             val projectKey = activeProject?.let { "project:${it.id}" }
             val projectSort = projectKey?.let { preferences.sortFor(it) } ?: "manual"
             val projectGroup = projectKey?.let { preferences.groupFor(it) } ?: "none"
@@ -1196,6 +1201,8 @@ fun MainScreen(
                     activeSaved != null -> "Saved perspective"
                     else -> headerSubtitle(activeMore, tab, snapshot?.db)
                 },
+                subtitleColor = activeBoardAccent,
+                subtitleDot = activeBoardColor,
                 onMenu = { scope.launch { drawer.open() } },
                 onSearch = { search = true },
                 sort = if (activeProject != null) projectSort else headerSort,
@@ -2132,7 +2139,7 @@ fun MainScreen(
             board = null,
             db = snapshot?.db,
             onDismiss = { newBoardOpen = false },
-            onSave = { name, description, filter, swimlaneBy, cardFields ->
+            onSave = { name, description, filter, swimlaneBy, cardFields, color ->
                 newBoardOpen = false
                 scope.launch {
                     repository.createBoard(
@@ -2141,6 +2148,7 @@ fun MainScreen(
                         filter,
                         swimlaneBy = swimlaneBy,
                         cardFields = cardFields,
+                        color = color,
                     )
                 }
             },
@@ -4031,6 +4039,8 @@ private fun ViewToggleRow(
 private fun Header(
     title: String,
     subtitle: String,
+    subtitleColor: Color? = null,
+    subtitleDot: Color? = null,
     onMenu: () -> Unit,
     onSearch: () -> Unit,
     sort: String,
@@ -4148,17 +4158,28 @@ private fun Header(
                 )
                 Column {
                     if (showSubtitle) {
-                        Text(
-                            text = subtitle.ifBlank { "Flowlist" }.uppercase(Locale.getDefault()),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.5.sp,
-                                lineHeight = 14.sp,
-                                letterSpacing = 0.55.sp,
-                            ),
-                            color = colors.accent,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (subtitleDot != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(subtitleDot),
+                                )
+                                Spacer(Modifier.width(5.dp))
+                            }
+                            Text(
+                                text = subtitle.ifBlank { "Flowlist" }.uppercase(Locale.getDefault()),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 14.sp,
+                                    letterSpacing = 0.55.sp,
+                                ),
+                                color = subtitleColor ?: colors.accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         Spacer(modifier = Modifier.height(1.dp))
                     }
                     Text(
@@ -5021,17 +5042,19 @@ private fun BrowseList(
                             .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        val boardTint = boardColor(board.color)
+                        val boardGlyph = boardAccent(board.color, colors, colors.card) ?: colors.accent
                         Box(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(RoundedCornerShape(13.dp))
-                                .background(colors.accent.copy(alpha = 0.13f)),
+                                .background(boardTint?.copy(alpha = 0.14f) ?: colors.accent.copy(alpha = 0.13f)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 Icons.Rounded.ViewKanban,
                                 contentDescription = null,
-                                tint = colors.accent,
+                                tint = boardGlyph,
                                 modifier = Modifier.size(20.dp),
                             )
                         }

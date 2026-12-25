@@ -1428,6 +1428,10 @@ pub struct BoardAddArgs {
     /// A named icon or one emoji.
     #[arg(long)]
     pub icon: Option<String>,
+    /// Board colour token (red, orange, amber, green, teal, blue, indigo,
+    /// purple, pink, gray) or #RRGGBB.
+    #[arg(long = "board-color", alias = "colour", alias = "board-colour")]
+    pub board_color: Option<String>,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -1454,6 +1458,9 @@ pub struct BoardEditArgs {
     /// A named icon, one emoji, or `none` to clear.
     #[arg(long)]
     pub icon: Option<String>,
+    /// Board colour token, #RRGGBB, or `none` to clear.
+    #[arg(long = "board-color", alias = "colour", alias = "board-colour")]
+    pub board_color: Option<String>,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -6731,6 +6738,9 @@ fn cmd_board(cli: &Cli, args: BoardArgs, paint: &Paint) -> Result<()> {
             if let Some(icon) = args.icon {
                 new_board.icon = Some(parse_project_icon(&icon)?);
             }
+            if let Some(color) = args.board_color {
+                new_board.color = Some(color);
+            }
             let outcome = store.execute(CoreCommand::CreateBoard(new_board))?;
             let created = outcome
                 .created
@@ -6793,6 +6803,13 @@ fn cmd_board(cli: &Cli, args: BoardArgs, paint: &Paint) -> Result<()> {
                     None
                 } else {
                     Some(parse_project_icon(&icon)?)
+                });
+            }
+            if let Some(color) = args.board_color {
+                patch.color = Some(if color.eq_ignore_ascii_case("none") {
+                    None
+                } else {
+                    Some(color)
                 });
             }
             let outcome = store.execute(CoreCommand::UpdateBoard {

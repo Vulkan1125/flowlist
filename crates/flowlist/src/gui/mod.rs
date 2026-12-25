@@ -9904,6 +9904,7 @@ impl FlowlistApp {
                 name,
                 description,
                 filter,
+                color,
                 swimlane_by,
                 card_fields,
             } => {
@@ -9912,6 +9913,8 @@ impl FlowlistApp {
                     return Err("A board needs a name".to_string());
                 }
                 let description = description.text().trim().to_string();
+                let color = flowlist_core::model::board::normalize_board_color(color.text())
+                    .map_err(|error| format!("Colour: {error}"))?;
                 let raw_filter = filter.text().trim().to_string();
                 let parsed_filter = if raw_filter.is_empty() {
                     FilterNode::default()
@@ -9934,6 +9937,7 @@ impl FlowlistApp {
                             name: Some(name),
                             description: Some(description),
                             filter: Some(parsed_filter),
+                            color: Some(color),
                             swimlane_by: Some(*swimlane_by),
                             card_fields: Some(fields),
                             ..Default::default()
@@ -9943,6 +9947,7 @@ impl FlowlistApp {
                     let mut new_board = NewBoard::new(name);
                     new_board.description = description;
                     new_board.filter = parsed_filter;
+                    new_board.color = color;
                     new_board.swimlane_by = *swimlane_by;
                     new_board.card_fields = fields;
                     new_board.columns = vec![
@@ -13749,6 +13754,7 @@ impl FlowlistApp {
                         "filter": serde_json::to_value(&board.filter).unwrap_or(serde_json::Value::Null),
                         "swimlane_by": board.swimlane_by.map(|value| value.slug()),
                         "card_fields": board.card_fields.iter().map(|field| field.slug()).collect::<Vec<_>>(),
+                        "color": board.color,
                         "archived": board.archived,
                         "columns": view.columns.iter().map(|column| serde_json::json!({
                             "id": column.column.id.to_string(),

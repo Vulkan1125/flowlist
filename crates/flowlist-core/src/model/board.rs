@@ -318,6 +318,9 @@ pub struct Board {
     pub archived: bool,
     #[serde(default)]
     pub icon: Option<IconSpec>,
+    /// Optional board identity colour: one of [`CARD_COLORS`] or `#RRGGBB`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
     #[serde(default = "now")]
     pub created_at: DateTime<Utc>,
     #[serde(default = "now")]
@@ -339,6 +342,7 @@ impl Board {
             position: 0,
             archived: false,
             icon: None,
+            color: None,
             created_at: at,
             modified_at: at,
         }

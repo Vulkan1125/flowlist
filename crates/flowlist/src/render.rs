@@ -416,6 +416,7 @@ pub fn board_summary_value(db: &Db, board: &Board, at: chrono::DateTime<chrono::
         "archived": board.archived,
         "position": board.position,
         "icon": &board.icon,
+        "color": board.color,
         "created_at": board.created_at.to_rfc3339(),
         "modified_at": board.modified_at.to_rfc3339(),
     })

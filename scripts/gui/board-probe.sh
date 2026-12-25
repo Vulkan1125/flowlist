@@ -259,12 +259,19 @@ wait_state 's.get("modal") == "Edit board"'
 wait_state 's.get("modal_fields", [{}, {}, {}])[2].get("text") == "project:Android"'
 expect "readable filter" "$(get_state 's["modal_fields"][2]["text"]')" "project:Android"
 render
+wait_state '"board-color:teal" in s.get("view_boxes", {})'
+click_box view_boxes board-color:teal
 wait_state '"board-modal-swimlane:flag" in s.get("view_boxes", {})'
 click_box view_boxes board-modal-swimlane:flag
+wait_state '"board-field:estimate" in s.get("view_boxes", {})'
+"$helpers/flowctl" scroll $((WX + 600)) $((WY + 500)) 12
+sleep 0.3
+render
 wait_state '"board-field:estimate" in s.get("view_boxes", {})'
 click_box view_boxes board-field:estimate
 "$helpers/flowctl" key 36
 wait_state 's.get("modal") is None and s["board"]["swimlane_by"] == "flag"'
+expect "board colour" "$(get_state 's["board"]["color"]')" "teal"
 expect "swimlane" "$(get_state 's["board"]["swimlane_by"]')" "flag"
 expect "card fields include estimate" "$(get_state '"estimate" in s["board"]["card_fields"]')" "True"
 

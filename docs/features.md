@@ -592,8 +592,8 @@ working domain and GUI. This page tracks what is implemented and verified.
       all formatting icons are visible without horizontal scrolling.
 - [x] Android cards stay distinct across theme families with soft light-theme
       shadows, theme-aware borders and a minimum-contrast hairline; the Agenda
-      timeline uses a stronger tinted line. Bottom-bar/drawer navigation closes
-      an open board before switching views.
+      timeline uses a thinner 1.5 dp tinted line. Bottom-bar/drawer navigation
+      closes an open board before switching views.
 - [x] Android Agenda calendar pin state is remembered in app preferences across
       tab switches and restarts.
 - [x] Android Forecast Week and Agenda views: **Week** is a swipeable seven-day
@@ -788,6 +788,11 @@ working domain and GUI. This page tracks what is implemented and verified.
       stored on the card's placement so the same task can have a different
       colour on each board; priority colours drive the default accent stripe
       when no custom colour is set.
+- [x] Board identity colours from the same ten-tone palette or `#RRGGBB`
+      (Automatic by default), shown as a tinted icon tile in the sidebar/Browse
+      list and a colour dot/eyebrow accent in the board header; editable from
+      the board sheet, CLI (`board add/edit --board-color`) and MCP
+      (`create_board`/`update_board` `color`).
 - [x] CLI `flowlist board` command tree (list/show/add/edit/remove, column
       add/edit/move/remove, move, add-task, add-tasks, remove-task, card-color)
       and matching MCP tools with JSON board/card output including card colour
@@ -812,16 +817,16 @@ working domain and GUI. This page tracks what is implemented and verified.
       Scrolling is excluded from layout motion, and Reduce Motion snaps.
 - [x] Android board UI: Browse lists boards and opens a board page with
       horizontally scrollable columns, WIP counts/Done markers, colourful
-      cards with completion and metadata, a direct palette button for card
-      colour, long-press drag to move across
+      cards with completion and metadata, long-press drag to move across
       columns or reorder with drop indicators and edge auto-scroll, card
       move/colour/remove menus, per-column quick add and **Add existing**
       search, column editing (name, WIP limit, Block/Warn policy, colour,
       description), add/remove column, and create/edit/delete board with All
-      tasks or Project filter, swimlane grouping and card-field metadata
-      selection. Tasks from Inbox, projects or other boards can be added from
-      the board picker or the task inspector **Boards** section; all commands
-      use the shared core/outbox.
+      tasks or Project filter, board colour, swimlane grouping and card-field
+      metadata selection. The board colour tints the Browse row icon tile and
+      adds a colour dot and eyebrow accent on the board page. Tasks from Inbox,
+      projects or other boards can be added from the board picker or the task
+      inspector **Boards** section; all commands use the shared core/outbox.
 
 ## Packaging and quality
 
