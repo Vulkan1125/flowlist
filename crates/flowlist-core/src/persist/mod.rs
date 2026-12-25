@@ -381,20 +381,58 @@ pub fn load_history(
     history
 }
 
+/// Prepared file writes for one history update. Built on the UI thread
+/// (serialising only the new snapshot) and written later, possibly on a
+/// background thread.
+pub struct HistoryWritePlan {
+    manifest_path: std::path::PathBuf,
+    manifest_bytes: Vec<u8>,
+    entry_files: Vec<(std::path::PathBuf, Vec<u8>, bool)>,
+    remove: Vec<std::path::PathBuf>,
+}
+
+impl HistoryWritePlan {
+    pub fn write(self) -> Result<()> {
+        for (path, bytes, direct) in self.entry_files {
+            if direct {
+                fs::write(&path, &bytes)?;
+            } else {
+                atomic::atomic_write_clean(&path, &bytes)?;
+            }
+        }
+        for path in self.remove {
+            let _ = fs::remove_file(path);
+        }
+        atomic::atomic_write_clean(&self.manifest_path, &self.manifest_bytes)
+    }
+}
+
 /// Persist history incrementally: each snapshot is stored as its own file
 /// and the manifest points at them, so a normal edit writes only the new
 /// snapshot (~hundreds of KB) instead of rewriting the whole undo log.
 pub fn save_history(paths: &DataPaths, history: &HistoryFile) -> Result<()> {
-    save_history_inner(paths, history, true)
+    prepare_history(paths, history)?.write()
 }
 
 /// Rewrite every snapshot file. Used after lock/import/sync rewrites history
 /// states that incremental saves would otherwise leave on disk.
 pub fn save_history_full(paths: &DataPaths, history: &HistoryFile) -> Result<()> {
-    save_history_inner(paths, history, false)
+    prepare_history_full(paths, history)?.write()
 }
 
-fn save_history_inner(paths: &DataPaths, history: &HistoryFile, incremental: bool) -> Result<()> {
+pub fn prepare_history(paths: &DataPaths, history: &HistoryFile) -> Result<HistoryWritePlan> {
+    prepare_history_inner(paths, history, true)
+}
+
+pub fn prepare_history_full(paths: &DataPaths, history: &HistoryFile) -> Result<HistoryWritePlan> {
+    prepare_history_inner(paths, history, false)
+}
+
+fn prepare_history_inner(
+    paths: &DataPaths,
+    history: &HistoryFile,
+    incremental: bool,
+) -> Result<HistoryWritePlan> {
     let old = if incremental {
         read_manifest(paths)
     } else {
@@ -429,6 +467,7 @@ fn save_history_inner(paths: &DataPaths, history: &HistoryFile, incremental: boo
         .collect();
     let mut used = HashSet::new();
     let mut manifest_entries = Vec::with_capacity(history.entries.len());
+    let mut entry_files = Vec::new();
     for entry in &history.entries {
         let seq = match old_by_key.get(&key(entry)).copied() {
             Some(seq) => seq,
@@ -436,12 +475,7 @@ fn save_history_inner(paths: &DataPaths, history: &HistoryFile, incremental: boo
                 let seq = next_seq;
                 next_seq += 1;
                 let bytes = serde_json::to_vec(entry)?;
-                let path = dir.join(format!("{seq}.json"));
-                if full_write {
-                    fs::write(&path, &bytes)?;
-                } else {
-                    atomic::atomic_write_clean(&path, &bytes)?;
-                }
+                entry_files.push((dir.join(format!("{seq}.json")), bytes, full_write));
                 seq
             }
         };
@@ -453,6 +487,7 @@ fn save_history_inner(paths: &DataPaths, history: &HistoryFile, incremental: boo
             label: entry.label.clone(),
         });
     }
+    let mut remove = Vec::new();
     if let Ok(entries) = fs::read_dir(&dir) {
         for entry in entries.flatten() {
             let name = entry.file_name();
@@ -466,7 +501,7 @@ fn save_history_inner(paths: &DataPaths, history: &HistoryFile, incremental: boo
                 continue;
             };
             if !used.contains(&seq) {
-                let _ = fs::remove_file(entry.path());
+                remove.push(entry.path());
             }
         }
     }
@@ -477,8 +512,13 @@ fn save_history_inner(paths: &DataPaths, history: &HistoryFile, incremental: boo
         next_seq,
         entries: manifest_entries,
     };
-    let bytes = serde_json::to_vec(&manifest)?;
-    atomic::atomic_write_clean(&paths.history(), &bytes)
+    let manifest_bytes = serde_json::to_vec(&manifest)?;
+    Ok(HistoryWritePlan {
+        manifest_path: paths.history(),
+        manifest_bytes,
+        entry_files,
+        remove,
+    })
 }
 
 /// A data+history pair that must land together. Written first, replayed on

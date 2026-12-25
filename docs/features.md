@@ -346,6 +346,8 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] Incremental undo history: per-entry snapshots in `history.d/` plus a
       small `history.json` manifest; editing writes only the new snapshot so
       large libraries stay responsive, and legacy history files migrate on open.
+      The Mac GUI applies mutations in memory immediately and persists on a
+      background worker.
 - [x] Focus mode: scope every perspective, search, Forecast calendar,
       project dashboard and boards to one or more projects/folders. Boards
       with no tasks in the focus hide in Hide mode (grey out with an

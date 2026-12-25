@@ -16137,13 +16137,16 @@ fn open_main_window(
             ..Default::default()
         },
         move |window, cx| {
-            let store = match Store::open(window_paths.clone()) {
+            let mut store = match Store::open(window_paths.clone()) {
                 Ok(store) => store,
                 Err(error) => {
                     eprintln!("could not open the Flowlist library: {error}");
                     std::process::exit(1);
                 }
             };
+            if std::env::var_os("FLOWLIST_TEST_STATE").is_none() {
+                store.set_defer_writes(true);
+            }
             let app = cx.new(|cx| FlowlistApp::new(store, cx));
             // Alt+F4 and the taskbar's Close command bypass the header
             // button; keep the same background-reminder rule for them.

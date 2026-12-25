@@ -67,6 +67,9 @@ pub struct Store {
     /// Fresh recovery code waiting on confirmation before old recovery keys
     /// are invalidated.
     pending_recovery_code: Option<String>,
+    /// Keep UI-thread command execution fast by writing files on a worker.
+    defer_writes: bool,
+    pending_write: std::sync::Mutex<Option<std::thread::JoinHandle<Result<()>>>>,
 }
 
 struct PendingFirstLock {
@@ -246,6 +249,8 @@ impl Store {
             pending_first_lock: None,
             pending_vault_setup: None,
             pending_recovery_code: None,
+            defer_writes: false,
+            pending_write: std::sync::Mutex::new(None),
         };
         // The shipped view is called Running tasks now. Rename it before the
         // seed check so an older library keeps its one saved view.
@@ -1314,6 +1319,7 @@ impl Store {
     /// Reload from disk when another process has written. Returns whether the
     /// in-memory snapshot changed.
     pub fn reload_if_changed(&mut self) -> Result<bool> {
+        self.flush_writes()?;
         if self.paths.transaction().exists() {
             let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
             replay_pending_transaction(&self.paths)?;
@@ -1643,33 +1649,13 @@ impl Store {
             crate::ledger::diff_events(&before_tasks, &runtime.db.tasks, at, runtime.revision);
         ledger.append(events);
 
-        let transaction = persist::TransactionFile {
-            schema_version: persist::SCHEMA_VERSION,
-            data: sealed.clone(),
-            history: None,
-            archive: archive_changed.then(|| archive.clone()),
-            ledger: Some(ledger.clone()),
-        };
-        persist::save_transaction(&self.paths, &transaction)?;
-        persist::save_data(&self.paths, &sealed)?;
-        persist::save_history(&self.paths, &history)?;
-        if let Some(archive) = &transaction.archive {
-            persist::save_archive(&self.paths, archive)?;
-        }
-        if let Some(ledger) = &transaction.ledger {
-            persist::save_ledger(&self.paths, ledger)?;
-        }
-        let _ = persist::clear_transaction(&self.paths);
-        let journal_warning = persist::append_journal(
-            &self.paths,
-            &persist::JournalEntry {
-                revision: sealed.revision,
-                at: sealed.updated_at,
-                label: persisted_label,
-            },
-        )
-        .err()
-        .map(|error| format!("change journal could not be written: {error}"));
+        let journal_warning = self.write_persisted(
+            &sealed,
+            &history,
+            archive_changed.then_some(&archive),
+            &ledger,
+            persisted_label,
+        )?;
 
         runtime.vault = sealed.vault;
         self.data = runtime;
@@ -1750,35 +1736,19 @@ impl Store {
         let events = crate::ledger::diff_events(&disk.db.tasks, &data.db.tasks, at, data.revision);
         ledger.append(events);
 
-        let transaction = persist::TransactionFile {
-            schema_version: persist::SCHEMA_VERSION,
-            data: data.clone(),
-            history: None,
-            archive: Some(target_archive.clone()),
-            ledger: Some(ledger.clone()),
-        };
-        persist::save_transaction(&self.paths, &transaction)?;
-        persist::save_data(&self.paths, &data)?;
-        persist::save_history(&self.paths, &history)?;
-        persist::save_archive(&self.paths, &target_archive)?;
-        persist::save_ledger(&self.paths, &ledger)?;
-        let _ = persist::clear_transaction(&self.paths);
-        let journal_warning = persist::append_journal(
-            &self.paths,
-            &persist::JournalEntry {
-                revision: data.revision,
-                at: data.updated_at,
-                label: format!(
-                    "{} {label}",
-                    match direction {
-                        Travel::Undo => "Undo",
-                        Travel::Redo => "Redo",
-                    }
-                ),
-            },
-        )
-        .err()
-        .map(|error| format!("change journal could not be written: {error}"));
+        let journal_warning = self.write_persisted(
+            &data,
+            &history,
+            Some(&target_archive),
+            &ledger,
+            format!(
+                "{} {label}",
+                match direction {
+                    Travel::Undo => "Undo",
+                    Travel::Redo => "Redo",
+                }
+            ),
+        )?;
 
         self.data = runtime;
         self.archive = target_archive;
@@ -1798,7 +1768,103 @@ impl Store {
         })
     }
 
+    pub fn set_defer_writes(&mut self, defer: bool) {
+        self.defer_writes = defer;
+    }
+
+    pub fn flush_writes(&self) -> Result<()> {
+        let handle = self
+            .pending_write
+            .lock()
+            .ok()
+            .and_then(|mut guard| guard.take());
+        if let Some(handle) = handle {
+            match handle.join() {
+                Ok(result) => result?,
+                Err(_) => return Err(Error::invalid("background save failed")),
+            }
+        }
+        Ok(())
+    }
+
+    fn defer_write<F>(&self, write: F) -> Result<()>
+    where
+        F: FnOnce() -> Result<()> + Send + 'static,
+    {
+        self.flush_writes()?;
+        let handle = std::thread::spawn(write);
+        let mut guard = self
+            .pending_write
+            .lock()
+            .map_err(|_| Error::invalid("save lock poisoned"))?;
+        *guard = Some(handle);
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn write_persisted(
+        &self,
+        data: &DataFile,
+        history: &HistoryFile,
+        archive: Option<&ArchiveFile>,
+        ledger: &LedgerFile,
+        journal_label: String,
+    ) -> Result<Option<String>> {
+        let transaction = persist::TransactionFile {
+            schema_version: persist::SCHEMA_VERSION,
+            data: data.clone(),
+            history: None,
+            archive: archive.cloned(),
+            ledger: Some(ledger.clone()),
+        };
+        if self.defer_writes {
+            let history_plan = persist::prepare_history(&self.paths, history)?;
+            let paths = self.paths.clone();
+            let data_write = data.clone();
+            let archive_write = archive.cloned();
+            let ledger_write = ledger.clone();
+            let journal_entry = persist::JournalEntry {
+                revision: data.revision,
+                at: data.updated_at,
+                label: journal_label,
+            };
+            self.defer_write(move || {
+                persist::save_transaction(&paths, &transaction)?;
+                persist::save_data(&paths, &data_write)?;
+                history_plan.write()?;
+                if let Some(archive) = &archive_write {
+                    persist::save_archive(&paths, archive)?;
+                }
+                persist::save_ledger(&paths, &ledger_write)?;
+                let _ = persist::clear_transaction(&paths);
+                let _ = persist::append_journal(&paths, &journal_entry);
+                Ok(())
+            })?;
+            return Ok(None);
+        }
+        persist::save_transaction(&self.paths, &transaction)?;
+        persist::save_data(&self.paths, data)?;
+        persist::save_history(&self.paths, history)?;
+        if let Some(archive) = archive {
+            persist::save_archive(&self.paths, archive)?;
+        }
+        persist::save_ledger(&self.paths, ledger)?;
+        let _ = persist::clear_transaction(&self.paths);
+        let journal_warning = persist::append_journal(
+            &self.paths,
+            &persist::JournalEntry {
+                revision: data.revision,
+                at: data.updated_at,
+                label: journal_label,
+            },
+        )
+        .err()
+        .map(|error| format!("change journal could not be written: {error}"));
+        Ok(journal_warning)
+    }
+
     fn load_latest_locked(&self) -> Result<(DataFile, Option<String>)> {
+        self.flush_writes()?;
         replay_pending_transaction(&self.paths)?;
         match persist::load_data(&self.paths) {
             Ok(pair) => Ok(pair),
@@ -1905,6 +1971,7 @@ fn is_ulid_token(token: &str) -> bool {
 
 impl Drop for Store {
     fn drop(&mut self) {
+        let _ = self.flush_writes();
         if crate::hooks::has_hooks(&self.paths.root) {
             crate::hooks::run_exit(&self.paths.root);
         }

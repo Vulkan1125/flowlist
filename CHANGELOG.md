@@ -4,7 +4,7 @@
 
 ### Core
 
-- **Incremental undo history.** History is stored as per-entry snapshots under `history.d/` with a small `history.json` manifest; edits write only the new snapshot instead of rewriting the whole undo log, and transactions no longer duplicate it. This removes the ~1 s UI hitch when moving cards in large libraries. Legacy `history.json` files migrate on open.
+- **Incremental undo history and background saves.** History is stored as per-entry snapshots under `history.d/` with a small `history.json` manifest; edits write only the new snapshot instead of rewriting the whole undo log, and transactions no longer duplicate it. The Mac GUI now applies each command in memory immediately and writes the data, history and ledger files on a background worker, so dragging a card between columns animates without waiting for disk sync; the next command flushes any pending save. Legacy `history.json` files migrate on open.
 - **Kanban boards.** Added first-class Boards with ordered columns, filter
   expressions, optional swimlane/card-field metadata, per-board card placements
   and manual fractional ordering. Columns support **Block** (default) and
