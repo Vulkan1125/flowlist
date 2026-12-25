@@ -4,6 +4,7 @@
 
 ### Core
 
+- **Incremental undo history.** History is stored as per-entry snapshots under `history.d/` with a small `history.json` manifest; edits write only the new snapshot instead of rewriting the whole undo log, and transactions no longer duplicate it. This removes the ~1 s UI hitch when moving cards in large libraries. Legacy `history.json` files migrate on open.
 - **Kanban boards.** Added first-class Boards with ordered columns, filter
   expressions, optional swimlane/card-field metadata, per-board card placements
   and manual fractional ordering. Columns support **Block** (default) and

@@ -764,7 +764,7 @@ fn pending_transaction_is_completed_on_open() {
     let mut transaction = flowlist_core::persist::TransactionFile {
         schema_version: flowlist_core::persist::SCHEMA_VERSION,
         data: store.data().clone(),
-        history: store.history().clone(),
+        history: Some(store.history().clone()),
         archive: None,
         ledger: None,
     };
@@ -772,18 +772,16 @@ fn pending_transaction_is_completed_on_open() {
     transaction.data.db.touch();
     transaction.data.revision = transaction.data.revision.saturating_add(1);
     transaction.data.updated_at = chrono::Utc::now();
-    transaction
-        .history
-        .entries
-        .push(flowlist_core::persist::HistoryEntry {
-            label: "Add task B".to_string(),
-            at: chrono::Utc::now(),
-            revision: transaction.data.revision,
-            state: transaction.data.db.clone(),
-            vault: None,
-            archive: None,
-        });
-    transaction.history.cursor = transaction.history.entries.len() - 1;
+    let history = transaction.history.as_mut().unwrap();
+    history.entries.push(flowlist_core::persist::HistoryEntry {
+        label: "Add task B".to_string(),
+        at: chrono::Utc::now(),
+        revision: transaction.data.revision,
+        state: transaction.data.db.clone(),
+        vault: None,
+        archive: None,
+    });
+    history.cursor = history.entries.len() - 1;
     flowlist_core::persist::save_transaction(&paths, &transaction).unwrap();
     drop(store);
 
@@ -5170,6 +5168,14 @@ fn locking_a_folder_encrypts_content_and_survives_unlock_edit_and_undo() {
     assert!(data_text.contains("locked"));
     let history_text = std::fs::read_to_string(paths.history()).unwrap();
     assert!(!history_text.contains("Hidden task about gifts"));
+    for entry in std::fs::read_dir(paths.history_dir()).unwrap().flatten() {
+        let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
+        assert!(
+            !text.contains("Hidden task about gifts"),
+            "history snapshot {} leaked plaintext",
+            entry.path().display()
+        );
+    }
     let journal = paths.journal();
     assert!(
         !journal.exists()
@@ -5237,6 +5243,14 @@ fn locking_a_folder_encrypts_content_and_survives_unlock_edit_and_undo() {
             && !history_text.contains("Hidden task about gifts"),
         "history labels and snapshots never store locked titles"
     );
+    for entry in std::fs::read_dir(paths.history_dir()).unwrap().flatten() {
+        let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
+        assert!(
+            !text.contains("Changed secret title") && !text.contains("Hidden task about gifts"),
+            "history snapshot {} leaked locked titles",
+            entry.path().display()
+        );
+    }
     if paths.journal().exists() {
         let journal_text = std::fs::read_to_string(paths.journal()).unwrap();
         assert!(!journal_text.contains("Changed secret title"));

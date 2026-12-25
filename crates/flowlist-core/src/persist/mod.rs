@@ -4,6 +4,7 @@ pub mod atomic;
 pub mod lock;
 pub mod migrate;
 
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 
@@ -254,12 +255,89 @@ pub fn save_data(paths: &DataPaths, file: &DataFile) -> Result<()> {
     atomic::write_json(&paths.data(), file)
 }
 
+const HISTORY_MANIFEST_FORMAT: &str = "snapshots-v1";
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct HistoryManifest {
+    format: String,
+    schema_version: u32,
+    cursor: usize,
+    next_seq: u64,
+    entries: Vec<HistoryManifestEntry>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct HistoryManifestEntry {
+    seq: u64,
+    revision: u64,
+    at: DateTime<Utc>,
+    label: String,
+}
+
+pub fn history_manifest_missing(paths: &DataPaths) -> bool {
+    read_manifest(paths).is_none()
+}
+
+fn read_manifest(paths: &DataPaths) -> Option<HistoryManifest> {
+    let bytes = fs::read(paths.history()).ok()?;
+    // A manifest is a few KB; skip large legacy all-in-one history files.
+    if bytes.len() > 512 * 1024 {
+        return None;
+    }
+    let manifest: HistoryManifest = serde_json::from_slice(&bytes).ok()?;
+    (manifest.format == HISTORY_MANIFEST_FORMAT).then_some(manifest)
+}
+
 pub fn load_history(
     paths: &DataPaths,
     current: &Db,
     archive: Option<&ArchiveFile>,
     revision: u64,
 ) -> HistoryFile {
+    // Per-entry snapshot history (small manifest + history.d/*.json).
+    if let Some(manifest) = read_manifest(paths) {
+        let dir = paths.history_dir();
+        let mut entries = Vec::with_capacity(manifest.entries.len());
+        let mut complete = true;
+        for item in &manifest.entries {
+            let path = dir.join(format!("{}.json", item.seq));
+            match fs::read(&path)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<HistoryEntry>(&bytes).ok())
+            {
+                Some(entry) => entries.push(entry),
+                None => {
+                    complete = false;
+                    break;
+                }
+            }
+        }
+        if complete && !entries.is_empty() {
+            let mut history = HistoryFile {
+                schema_version: manifest.schema_version,
+                cursor: manifest.cursor.min(entries.len().saturating_sub(1)),
+                entries,
+            };
+            if history.current() != Some(current)
+                && let Some(index) = history
+                    .entries
+                    .iter()
+                    .rposition(|entry| &entry.state == current)
+            {
+                history.cursor = index;
+            }
+            if history.current() == Some(current) {
+                if let Some(entry) = history.entries.get_mut(history.cursor)
+                    && entry.archive.is_none()
+                    && let Some(archive) = archive.filter(|archive| !archive.is_empty())
+                {
+                    entry.archive = Some(archive.clone());
+                }
+                return history;
+            }
+        }
+    }
+    // Legacy all-in-one history files and their backups.
     let history_path = paths.history();
     let mut candidates = vec![history_path.clone()];
     candidates.extend(atomic::backup_candidates(&history_path));
@@ -270,10 +348,21 @@ pub fn load_history(
         let Ok(mut history) = serde_json::from_slice::<HistoryFile>(&bytes) else {
             continue;
         };
-        if !history.entries.is_empty()
-            && history.cursor < history.entries.len()
-            && history.current() == Some(current)
+        if history.entries.is_empty() {
+            continue;
+        }
+        if history.cursor >= history.entries.len() {
+            history.cursor = history.entries.len() - 1;
+        }
+        if history.current() != Some(current)
+            && let Some(index) = history
+                .entries
+                .iter()
+                .rposition(|entry| &entry.state == current)
         {
+            history.cursor = index;
+        }
+        if history.current() == Some(current) {
             if let Some(entry) = history.entries.get_mut(history.cursor)
                 && entry.archive.is_none()
                 && let Some(archive) = archive.filter(|archive| !archive.is_empty())
@@ -292,8 +381,104 @@ pub fn load_history(
     history
 }
 
+/// Persist history incrementally: each snapshot is stored as its own file
+/// and the manifest points at them, so a normal edit writes only the new
+/// snapshot (~hundreds of KB) instead of rewriting the whole undo log.
 pub fn save_history(paths: &DataPaths, history: &HistoryFile) -> Result<()> {
-    atomic::write_json(&paths.history(), history)
+    save_history_inner(paths, history, true)
+}
+
+/// Rewrite every snapshot file. Used after lock/import/sync rewrites history
+/// states that incremental saves would otherwise leave on disk.
+pub fn save_history_full(paths: &DataPaths, history: &HistoryFile) -> Result<()> {
+    save_history_inner(paths, history, false)
+}
+
+fn save_history_inner(paths: &DataPaths, history: &HistoryFile, incremental: bool) -> Result<()> {
+    let old = if incremental {
+        read_manifest(paths)
+    } else {
+        None
+    };
+    let full_write = old.is_none();
+    let dir = paths.history_dir();
+    fs::create_dir_all(&dir)?;
+    let mut next_seq = old
+        .as_ref()
+        .map(|manifest| {
+            manifest.next_seq.max(
+                manifest
+                    .entries
+                    .iter()
+                    .map(|entry| entry.seq + 1)
+                    .max()
+                    .unwrap_or(0),
+            )
+        })
+        .unwrap_or(0);
+    let key = |entry: &HistoryEntry| (entry.revision, entry.at.to_rfc3339(), entry.label.clone());
+    let old_by_key: HashMap<_, u64> = old
+        .iter()
+        .flat_map(|manifest| manifest.entries.iter())
+        .map(|item| {
+            (
+                (item.revision, item.at.to_rfc3339(), item.label.clone()),
+                item.seq,
+            )
+        })
+        .collect();
+    let mut used = HashSet::new();
+    let mut manifest_entries = Vec::with_capacity(history.entries.len());
+    for entry in &history.entries {
+        let seq = match old_by_key.get(&key(entry)).copied() {
+            Some(seq) => seq,
+            None => {
+                let seq = next_seq;
+                next_seq += 1;
+                let bytes = serde_json::to_vec(entry)?;
+                let path = dir.join(format!("{seq}.json"));
+                if full_write {
+                    fs::write(&path, &bytes)?;
+                } else {
+                    atomic::atomic_write_clean(&path, &bytes)?;
+                }
+                seq
+            }
+        };
+        used.insert(seq);
+        manifest_entries.push(HistoryManifestEntry {
+            seq,
+            revision: entry.revision,
+            at: entry.at,
+            label: entry.label.clone(),
+        });
+    }
+    if let Ok(entries) = fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            let Some(stem) = name.strip_suffix(".json") else {
+                continue;
+            };
+            let Ok(seq) = stem.parse::<u64>() else {
+                continue;
+            };
+            if !used.contains(&seq) {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+    let manifest = HistoryManifest {
+        format: HISTORY_MANIFEST_FORMAT.to_string(),
+        schema_version: history.schema_version,
+        cursor: history.cursor,
+        next_seq,
+        entries: manifest_entries,
+    };
+    let bytes = serde_json::to_vec(&manifest)?;
+    atomic::atomic_write_clean(&paths.history(), &bytes)
 }
 
 /// A data+history pair that must land together. Written first, replayed on
@@ -303,7 +488,11 @@ pub struct TransactionFile {
     #[serde(default = "current_schema")]
     pub schema_version: u32,
     pub data: DataFile,
-    pub history: HistoryFile,
+    /// Undo history. Normal mutations omit it because the history file can be
+    /// large and is written separately right after; recovery still accepts a
+    /// transaction that carries it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history: Option<HistoryFile>,
     /// The compacted archive when this transaction changed it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archive: Option<ArchiveFile>,
@@ -337,7 +526,9 @@ pub fn clear_transaction(paths: &DataPaths) -> Result<()> {
 
 pub fn apply_transaction(paths: &DataPaths, transaction: &TransactionFile) -> Result<()> {
     save_data(paths, &transaction.data)?;
-    save_history(paths, &transaction.history)?;
+    if let Some(history) = &transaction.history {
+        save_history(paths, history)?;
+    }
     if let Some(archive) = &transaction.archive {
         save_archive(paths, archive)?;
     }
@@ -408,7 +599,7 @@ pub fn save_data_clean(paths: &DataPaths, file: &DataFile) -> Result<()> {
 }
 
 pub fn save_history_clean(paths: &DataPaths, history: &HistoryFile) -> Result<()> {
-    atomic::write_json_clean(&paths.history(), history)
+    save_history_full(paths, history)
 }
 
 /// Delete every local copy that could still contain plaintext for a newly

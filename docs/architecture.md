@@ -94,7 +94,7 @@ Command::Import { db, mode }
 2. reload the latest data if another process wrote it;
 3. apply the command;
 4. validate the resulting database;
-5. append the previous state to `history.json`;
+5. write the new undo snapshot to `history.d/` and update the small `history.json` manifest;
 6. write `data.json` atomically.
 
 Undo and redo restore snapshots; `HISTORY_LIMIT` keeps 80 states (40 undo plus

@@ -48,6 +48,11 @@ impl DataPaths {
         self.root.join("history.json.bak")
     }
 
+    /// Per-entry undo snapshots referenced by the `history.json` manifest.
+    pub fn history_dir(&self) -> PathBuf {
+        self.root.join("history.d")
+    }
+
     /// One line per mutation, used to explain what a backup recovery lost.
     pub fn journal(&self) -> PathBuf {
         self.root.join("journal.jsonl")

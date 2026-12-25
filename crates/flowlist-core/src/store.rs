@@ -217,6 +217,11 @@ impl Store {
             warning = joined_warning(warning, Some(format!("Compacted archive: {message}")));
         }
         let history = persist::load_history(&paths, &data.db, Some(&archive), data.revision);
+        // Migrate a legacy all-in-one history file into per-entry snapshots
+        // once, at open, so the next edit does not rewrite the whole log.
+        if history.entries.len() > 1 && persist::history_manifest_missing(&paths) {
+            let _ = persist::save_history(&paths, &history);
+        }
         if recovered && history.entries.len() <= 1 {
             if let Some(message) = warning.as_mut() {
                 message.push_str(" Undo history starts fresh at the recovered state.");
@@ -309,13 +314,13 @@ impl Store {
         let transaction = persist::TransactionFile {
             schema_version: persist::SCHEMA_VERSION,
             data: data.clone(),
-            history: history.clone(),
+            history: None,
             archive: None,
             ledger: None,
         };
         persist::save_transaction(&self.paths, &transaction)?;
         persist::save_data(&self.paths, &data)?;
-        persist::save_history(&self.paths, &history)?;
+        persist::save_history_clean(&self.paths, &history)?;
         let _ = persist::clear_transaction(&self.paths);
         let journal_warning = persist::append_journal(
             &self.paths,
@@ -1553,21 +1558,27 @@ impl Store {
             Err(_) => self.archive.clone(),
         };
         let archive_before = archive.clone();
-        let mut history = persist::load_history(
-            &self.paths,
-            &disk.db,
-            (!archive.is_empty()).then_some(&archive),
-            disk.revision,
-        );
-        if history.current() != Some(&disk.db) {
-            history = HistoryFile::from_snapshot_with_archive(
-                "Initial state",
-                disk.db.clone(),
-                disk.vault.clone(),
-                (!archive.is_empty()).then(|| archive.clone()),
-                disk.revision,
-            );
-        }
+        let mut history =
+            if disk.revision == self.data.revision && self.history.current() == Some(&disk.db) {
+                self.history.clone()
+            } else {
+                let mut loaded = persist::load_history(
+                    &self.paths,
+                    &disk.db,
+                    (!archive.is_empty()).then_some(&archive),
+                    disk.revision,
+                );
+                if loaded.current() != Some(&disk.db) {
+                    loaded = HistoryFile::from_snapshot_with_archive(
+                        "Initial state",
+                        disk.db.clone(),
+                        disk.vault.clone(),
+                        (!archive.is_empty()).then(|| archive.clone()),
+                        disk.revision,
+                    );
+                }
+                loaded
+            };
         let mut runtime = self.reveal_runtime(&disk)?;
         if warning.is_some() {
             runtime.recovered_from = warning.clone();
@@ -1635,7 +1646,7 @@ impl Store {
         let transaction = persist::TransactionFile {
             schema_version: persist::SCHEMA_VERSION,
             data: sealed.clone(),
-            history: history.clone(),
+            history: None,
             archive: archive_changed.then(|| archive.clone()),
             ledger: Some(ledger.clone()),
         };
@@ -1742,7 +1753,7 @@ impl Store {
         let transaction = persist::TransactionFile {
             schema_version: persist::SCHEMA_VERSION,
             data: data.clone(),
-            history: history.clone(),
+            history: None,
             archive: Some(target_archive.clone()),
             ledger: Some(ledger.clone()),
         };
@@ -1857,7 +1868,9 @@ fn replay_pending_transaction(paths: &DataPaths) -> Result<Option<String>> {
         return Ok(None);
     };
     transaction.data.db.validate()?;
-    if transaction.history.current() != Some(&transaction.data.db) {
+    if let Some(history) = &transaction.history
+        && history.current() != Some(&transaction.data.db)
+    {
         return Err(Error::Corrupt(
             "pending save has data and history that do not match".to_string(),
         ));
