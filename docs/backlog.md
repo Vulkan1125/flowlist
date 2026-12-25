@@ -561,38 +561,29 @@ while CI owns build and test.
 
 Follow-up from the Android ↔ Mac gap audit. Priorities for the next pass:
 
-- [ ] **Locked folders and projects (vault)** — Mac can lock a folder/project
-      subtree with a passphrase, generate a recovery key, use credential-store
-      quick unlock and auto-lock; Android has no lock/unlock UI or vault
-      commands (locked items from imports are hidden placeholders). Add the
-      Android vault flows and verify locked import/sync.
-- [ ] **Project headings editing** — Android renders Mac-created headings and
-      collapses them, but cannot add, rename, reorder or delete headings, or
-      assign a task to a heading from the task editor.
-- [ ] **Import/export parity** — add TaskPaper import and export, a
-      merge-vs-replace choice on import, and `.eml` email import if wanted;
-      keep the existing JSON export/replace backup.
-- [ ] **Archive / Completed cleanup automation** — Mac has per-device cleanup
-      rules that move archived projects and completed tasks older than N days
-      to Trash (daily/launch + Run now); Android only has the auto-archive
-      closed-projects switch. Port the cleanup settings and runner.
-- [ ] **Review calendar panel** — pair the Android Review list with a compact
-      month grid showing upcoming review dates (tap/drag to reschedule),
-      matching the Mac dashboard.
+- [x] **Locked folders and projects (vault)** — Android now has vault setup,
+      lock/unlock, recovery key, quick unlock with a saved key and locked
+      placeholder handling through the shared local core.
+- [x] **Project headings editing** — Android adds, renames, deletes and moves
+      project headings up/down, and the task editor assigns a heading.
+- [x] **Import/export parity** — Android exports/imports JSON and TaskPaper,
+      chooses merge vs replace, and imports `.eml` messages as tasks.
+- [x] **Archive / Completed cleanup automation** — Android has per-device
+      cleanup day rules with scheduled daily runs and Run now.
+- [x] **Review calendar panel** — Android Review pairs the queue with a compact
+      month grid, day selection and reschedule controls.
 - [x] **Android note editor extras** — note text-size setting, word/character
       counts and reading time, in-note Undo/Redo, expanded full-screen note
       view, wrapped formatting toolbar and note colour settings.
-- [ ] **Freeform custom accent picker** — Android currently offers preset
-      accent pairs and wallpaper-derived colour; add the Mac-style saturation/
-      brightness/hue picker and eyedropper.
-- [ ] **Layout customisation (phone-appropriate subset)** — Mac has per-view
-      Fluid/Columns layouts, density, hideable fields, column widths/order and
-      inline cell editing. Android keeps only the metadata-line switch today;
-      decide which pieces fit a phone (likely Compact density and per-field
-      metadata toggles first; Columns stays Mac-only unless requested).
-- [ ] **Latest Start as Forecast filter / sort key** — shared with Mac: the
-      Latest Start notification exists, but the derived date is not a Forecast
-      filter or sort key yet.
+- [x] **Freeform custom accent picker** — Android has the saturation/brightness
+      square and hue strip per appearance (phone skips the screen-sampling
+      eyedropper).
+- [x] **Layout customisation (phone-appropriate subset)** — Android offers
+      compact row density and per-field metadata toggles; Mac-only Columns
+      layout stays desktop-only.
+- [ ] **Latest Start as a rule-tree filter key** — Latest Start sort exists on
+      Mac/Android and Android Forecast includes latest-start dates; add a
+      shared rule-tree filter condition if needed.
 - [x] **Per-date time zones** — every stamp now carries either a floating
       wall-clock time or a fixed IANA-zone instant. Legacy dates migrate to
       fixed instants in the current zone; Mac and Android date pickers switch
