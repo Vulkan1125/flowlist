@@ -813,8 +813,9 @@ working domain and GUI. This page tracks what is implemented and verified.
       Scrolling is excluded from layout motion, and Reduce Motion snaps.
 - [x] Android board UI: Browse lists boards and opens a board page with
       horizontally scrollable column cards tinted with the column colour
-      (background, border and header), WIP counts/Done markers, colourful
-      cards with completion and metadata, long-press drag to move across
+      (background, border and header), WIP counts/Done markers, cards with
+      completion and metadata (the project name is hidden when the board is
+      filtered to that project), long-press drag to move across
       columns or reorder with drop indicators and edge auto-scroll, card
       move/colour/remove menus, per-column quick add and **Add existing**
       search, column editing (name, WIP limit, Block/Warn policy, colour,

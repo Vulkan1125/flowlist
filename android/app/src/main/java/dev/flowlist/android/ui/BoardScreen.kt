@@ -189,14 +189,6 @@ private data class BoardDropTarget(
     val position: JsonElement,
 )
 
-private fun boardCardStripe(task: TaskView, placementColor: String?, colors: dev.flowlist.android.ui.FlowColors): Color =
-    boardColor(placementColor) ?: when (task.priority) {
-        "high" -> colors.danger
-        "medium" -> colors.warning
-        "low" -> LowPriorityBlue
-        else -> colors.accent.copy(alpha = 0.35f)
-    }
-
 private fun computeBoardDropTarget(
     pointer: Offset,
     draggedTaskId: String,
@@ -285,7 +277,10 @@ private fun boardCardMeta(db: Db?, board: BoardDto, task: TaskView): String {
     val fields = board.cardFields
     if (fields.isEmpty()) return ""
     val parts = mutableListOf<String>()
-    if ("project" in fields) task.projectName?.takeIf { it.isNotBlank() }?.let { parts.add(it) }
+    val filterProject = boardFilterProjectId(board.filter)
+    if ("project" in fields && task.projectId != filterProject) {
+        task.projectName?.takeIf { it.isNotBlank() }?.let { parts.add(it) }
+    }
     if ("tags" in fields && task.tags.isNotEmpty()) {
         parts.add(task.tags.take(2).joinToString(" ") { "#$it" })
     }
@@ -759,16 +754,11 @@ fun BoardPage(
         }
     }
     dragState?.let { state ->
-        val placement = view.columns
-            .flatMap { it.cards }
-            .firstOrNull { it.task.id == state.task.id }
-            ?.placement
-        val stripe = boardCardStripe(state.task, placement?.color, colors)
         val x = state.pointer.x - rootOrigin.value.x - state.grabOffset.x
         val y = state.pointer.y - rootOrigin.value.y - state.grabOffset.y
         BoardDragPreview(
             task = state.task,
-            stripe = stripe,
+            meta = boardCardMeta(db, board, state.task),
             modifier = Modifier
                 .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
                 .width(250.dp)
@@ -967,7 +957,6 @@ private fun BoardCard(
     val colors = flow
     val task = card.task
     val custom = boardColor(card.placement?.color)
-    val stripe = boardCardStripe(task, card.placement?.color, colors)
     val shape = RoundedCornerShape(16.dp)
     var menu by remember { mutableStateOf(false) }
     var cardRect by remember { mutableStateOf<Rect?>(null) }
@@ -1012,18 +1001,9 @@ private fun BoardCard(
                     onDragCancel = { latestEnd() },
                 )
             }
-            .padding(start = 8.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 10.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
-            Box(
-                modifier = Modifier
-                    .padding(top = 3.dp)
-                    .width(3.dp)
-                    .height(20.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(stripe),
-            )
-            Spacer(Modifier.width(7.dp))
             CheckCircle(
                 checked = task.completed,
                 onClick = onToggle,
@@ -1108,7 +1088,7 @@ private fun DropIndicatorLine() {
 @Composable
 private fun BoardDragPreview(
     task: TaskView,
-    stripe: Color,
+    meta: String,
     modifier: Modifier = Modifier,
 ) {
     val colors = flow
@@ -1119,18 +1099,9 @@ private fun BoardDragPreview(
             .clip(shape)
             .background(colors.card)
             .border(1.dp, colors.hairline.copy(alpha = 0.8f), shape)
-            .padding(start = 8.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Box(
-            modifier = Modifier
-                .padding(top = 3.dp)
-                .width(3.dp)
-                .height(20.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(stripe),
-        )
-        Spacer(Modifier.width(8.dp))
         Box(
             modifier = Modifier
                 .padding(top = 2.dp)
@@ -1147,12 +1118,13 @@ private fun BoardDragPreview(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            task.projectName?.takeIf { it.isNotBlank() }?.let { project ->
+            if (meta.isNotEmpty()) {
                 Text(
-                    text = project,
+                    text = meta,
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.faint,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
