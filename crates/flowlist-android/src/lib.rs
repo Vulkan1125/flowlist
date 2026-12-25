@@ -322,9 +322,17 @@ fn apply_ops(
 fn handle(request: Request) -> Result<Value, String> {
     match request {
         Request::Open { path } => {
+            // Close any existing local store first so its background save
+            // flushes before the new instance reads the library.
+            if let Ok(mut guard) = core().lock() {
+                *guard = None;
+            }
             let root = PathBuf::from(path);
             let paths = DataPaths::new(root.clone());
-            let store = Store::open(paths).map_err(error_text)?;
+            let mut store = Store::open(paths).map_err(error_text)?;
+            // Apply mutations in memory and persist on a worker thread so
+            // the Android UI never waits for disk sync after a tap.
+            store.set_defer_writes(true);
             let recent_ops = load_recent_ops(&root);
             let snapshot = snapshot_json(&store);
             let mut guard = core()
