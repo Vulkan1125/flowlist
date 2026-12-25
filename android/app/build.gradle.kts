@@ -24,8 +24,8 @@ android {
         applicationId = "dev.flowlist.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 81
-        versionName = "0.17.0"
+        versionCode = 82
+        versionName = "0.18.0"
 
         ndk {
             // The Rust core ships for 64-bit arm64 phones and the x86_64
