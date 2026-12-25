@@ -541,7 +541,7 @@ fun BoardPage(
                         .onGloballyPositioned { coordinates ->
                             columnBounds[column.id] = coordinates.boundsInWindow()
                         }
-                        .clip(RoundedCornerShape(22.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(
                             if (columnDrop) {
                                 colors.accent.copy(alpha = 0.06f).compositeOver(columnBackground)
@@ -556,7 +556,7 @@ fun BoardPage(
                                 columnTint != null -> columnTint.copy(alpha = 0.38f)
                                 else -> colors.hairline.copy(alpha = 0.7f)
                             },
-                            RoundedCornerShape(22.dp),
+                            RoundedCornerShape(16.dp),
                         ),
                 ) {
                     Column(
