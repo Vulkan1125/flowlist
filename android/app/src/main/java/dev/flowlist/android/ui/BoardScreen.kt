@@ -87,6 +87,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -964,7 +965,13 @@ private fun BoardCard(
                 onBounds(rect)
             }
             .clip(shape)
-            .background(if (custom != null) custom.copy(alpha = 0.10f) else colors.card)
+            .background(
+                if (custom != null) {
+                    custom.copy(alpha = 0.10f).compositeOver(colors.field)
+                } else {
+                    colors.card
+                },
+            )
             .border(
                 1.dp,
                 custom?.copy(alpha = 0.4f) ?: colors.hairline.copy(alpha = 0.7f),
