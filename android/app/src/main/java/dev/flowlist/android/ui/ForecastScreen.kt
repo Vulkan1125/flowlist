@@ -577,7 +577,7 @@ private fun AgendaDayGroup(
             Spacer(modifier = Modifier.height(4.dp))
             Box(
                 modifier = Modifier
-                    .width(2.dp)
+                    .width(1.5.dp)
                     .weight(1f)
                     .background(colors.faint.copy(alpha = 0.38f)),
             )
