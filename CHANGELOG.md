@@ -30,6 +30,16 @@
   main window and bring all to front; Help adds the shortcut sheet and project
   links. Copy/cut/paste/select-all and undo/redo stay context-aware for text
   fields, Quick Open and modal sheets.
+- **Board membership from existing tasks.** Boards can now take existing tasks
+  directly from Inbox, projects or another board without changing their
+  project, tags or dates. A task outside the board's filter is stored as an
+  explicit manual card (`manual` on its placement) so it stays until removed;
+  filter-matching cards keep filter-governed membership, and creating a new card
+  from a board no longer fails when its quick-entry text misses the filter. The
+  Mac board toolbar has an **Add existing** search picker, the CLI adds
+  `flowlist board add-tasks`, MCP adds `add_tasks_to_board`, and JSON board
+  output includes the manual flag. Completing a manual card from a list moves it
+  to the board's Done column and reopening restores its previous column.
 - **Kanban board interface.** The Mac app now has a **Boards** section in the
   sidebar and a proper board surface with horizontally scrolling columns,
   WIP counts and policy markers, swimlanes, configurable card fields and

@@ -409,6 +409,9 @@ Until then, Flowlist compensates with:
 - Android tasks with subtasks show a progress bar and count, expand into a
   grouped indented panel, and expose drag-handle icons with “Drag to reorder”
   labels in the inspector.
+- Mac boards expose an **Add existing** search picker with a labelled search
+  field and result rows, alongside the regular **Add card** quick-entry sheet;
+  manual cards state their explicit membership in the inspector.
 - Android attachments use explicit **Choose file** and **Add link** buttons,
   readable link domains/file types, offline status text, and labelled overflow
   menus; the Attachments perspective rows are labelled cards with task titles

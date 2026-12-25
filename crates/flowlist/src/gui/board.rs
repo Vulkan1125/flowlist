@@ -199,23 +199,45 @@ impl FlowlistApp {
         };
         let mut toolbar = div().flex().items_center().gap_2();
         if let Some(column) = first_column.clone() {
-            toolbar = toolbar.child(
-                div()
-                    .on_children_prepainted(self.theme_probe("board-add-card".into()))
-                    .id("board-add-card")
-                    .child(widgets::button_with_icon(
-                        theme,
-                        Icon::Plus,
-                        "Add card",
-                        true,
-                    ))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.open_modal(
-                            modals::Modal::board_card(card_board.clone(), column.clone()),
-                            cx,
-                        );
-                    })),
-            );
+            toolbar = toolbar
+                .child(
+                    div()
+                        .on_children_prepainted(self.theme_probe("board-add-card".into()))
+                        .id("board-add-card")
+                        .child(widgets::button_with_icon(
+                            theme,
+                            Icon::Plus,
+                            "Add card",
+                            true,
+                        ))
+                        .on_click(cx.listener({
+                            let card_board = card_board.clone();
+                            let column = column.clone();
+                            move |this, _, _, cx| {
+                                this.open_modal(
+                                    modals::Modal::board_card(card_board.clone(), column.clone()),
+                                    cx,
+                                );
+                            }
+                        })),
+                )
+                .child(
+                    div()
+                        .on_children_prepainted(self.view_probe("board-add-existing".into()))
+                        .id("board-add-existing")
+                        .child(widgets::button_with_icon(
+                            theme,
+                            Icon::Search,
+                            "Add existing",
+                            false,
+                        ))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.open_modal(
+                                modals::Modal::board_add_task(card_board.clone(), column.clone()),
+                                cx,
+                            );
+                        })),
+                );
         }
         toolbar = toolbar
             .child(
@@ -2886,6 +2908,206 @@ impl FlowlistApp {
                 }
                 form.into_any_element()
             }
+            modals::Modal::BoardAddTask {
+                board,
+                column,
+                query,
+                force,
+            } => {
+                let at = now();
+                let Some(board_ref) = db.boards.get(board) else {
+                    return div().into_any_element();
+                };
+                let column_ref = board_ref.column(column).ok();
+                let column_name = column_ref
+                    .map(|column| column.name.clone())
+                    .unwrap_or_default();
+                let limit = column_ref.and_then(|column| column.wip_limit);
+                let wip_policy = column_ref
+                    .map(|column| column.wip_policy)
+                    .unwrap_or_default();
+                let count = query::board_view(db, board_ref, at)
+                    .columns
+                    .iter()
+                    .find(|entry| &entry.column.id == column)
+                    .map(|entry| entry.count)
+                    .unwrap_or(0);
+                let can_force = limit
+                    .is_some_and(|limit| count >= limit as usize && wip_policy == WipPolicy::Block);
+                let ids = board_add_task_candidates(db, board_ref, query.text());
+                let mut form = div().flex().flex_col().gap_3().w_full();
+                form = form.child(self.board_modal_field(
+                    cx,
+                    0,
+                    "Search tasks",
+                    "Title, project or tag",
+                    Some(Icon::Search),
+                    Some(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .text_xs()
+                            .text_color(theme.text_faint)
+                            .child(icons::icon(Icon::Board, 12.0, theme.accent))
+                            .child(format!(
+                                "Adds to “{column_name}” · non-matching tasks stay on this board until removed."
+                            ))
+                            .into_any_element(),
+                    ),
+                ));
+                let mut results = div().flex().flex_col().gap_1p5().w_full();
+                if ids.is_empty() {
+                    results = results.child(
+                        div()
+                            .px_2()
+                            .py_3()
+                            .rounded_md()
+                            .bg(theme.field.opacity(0.55))
+                            .text_sm()
+                            .text_color(theme.text_faint)
+                            .child(if query.text().trim().is_empty() {
+                                "No other open tasks to add."
+                            } else {
+                                "No matching open tasks."
+                            }),
+                    );
+                } else {
+                    for id in ids {
+                        let Some(task) = db.tasks.get(&id) else {
+                            continue;
+                        };
+                        let title = task.title.clone();
+                        let meta = task
+                            .project
+                            .as_ref()
+                            .and_then(|project_id| db.projects.get(project_id))
+                            .map(|project| project.name.clone())
+                            .filter(|name| !name.trim().is_empty())
+                            .unwrap_or_else(|| "Inbox".to_string());
+                        let board_click = board.clone();
+                        let column_click = column.clone();
+                        let task_click = id.clone();
+                        let force_click = *force;
+                        results = results.child(
+                            div()
+                                .id(gpui::SharedString::from(format!(
+                                    "board-add-task:{}",
+                                    task_click
+                                )))
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .px_2()
+                                .py(px(7.))
+                                .rounded_md()
+                                .border_1()
+                                .border_color(theme.border_soft)
+                                .bg(theme.field.opacity(0.45))
+                                .cursor_pointer()
+                                .hover(|style| style.bg(theme.hover))
+                                .child(icons::icon(Icon::CircleDashed, 14.0, theme.text_faint))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_0p5()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .font_weight(gpui::FontWeight::MEDIUM)
+                                                .text_color(theme.text)
+                                                .truncate()
+                                                .child(title),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(theme.text_faint)
+                                                .truncate()
+                                                .child(meta),
+                                        ),
+                                )
+                                .child(icons::icon(Icon::Plus, 14.0, theme.accent))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if this
+                                        .execute(Command::AddTasksToBoard {
+                                            board: board_click.clone(),
+                                            column: column_click.clone(),
+                                            ids: vec![task_click.clone()],
+                                            position: CardPosition::Bottom,
+                                            force: force_click,
+                                        })
+                                        .is_some()
+                                    {
+                                        this.select_only(task_click.clone());
+                                        this.close_modal(cx);
+                                    }
+                                    cx.notify();
+                                })),
+                        );
+                    }
+                }
+                form = form.child(results);
+                if let Some(limit) = limit
+                    && can_force
+                {
+                    form = form.child(
+                        div()
+                            .id("board-add-task-force")
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .p_2p5()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(if *force {
+                                theme.warning.opacity(0.6)
+                            } else {
+                                theme.border_soft
+                            })
+                            .bg(if *force {
+                                theme.warning.opacity(0.08)
+                            } else {
+                                theme.clear
+                            })
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.hover))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_0p5()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_weight(gpui::FontWeight::MEDIUM)
+                                            .text_color(theme.text)
+                                            .child(format!("Override WIP limit of {limit}")),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(theme.text_faint)
+                                            .child("Add even when this column is full."),
+                                    ),
+                            )
+                            .child(widgets::switch(theme, *force))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(modals::Modal::BoardAddTask { force, .. }) =
+                                    this.modal.as_mut()
+                                {
+                                    *force = !*force;
+                                }
+                                cx.notify();
+                            })),
+                    );
+                }
+                form.into_any_element()
+            }
             _ => div().into_any_element(),
         }
     }
@@ -3059,6 +3281,17 @@ impl FlowlistApp {
                             .text_color(theme.text_dim)
                             .child(column.column.name.clone()),
                     ),
+            )
+            .when(
+                placement.is_some_and(|placement| placement.manual),
+                |this| {
+                    this.child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.text_faint)
+                            .child("Explicit card · stays on this board even outside its filter."),
+                    )
+                },
             )
             .child(
                 div()
@@ -3266,6 +3499,50 @@ impl FlowlistApp {
 }
 
 // ------------------------------------------------------------------- helpers
+
+pub(super) fn board_add_task_candidates(db: &Db, board: &Board, query: &str) -> Vec<TaskId> {
+    let at = now();
+    let on_board: HashSet<TaskId> = query::board_view(db, board, at)
+        .columns
+        .into_iter()
+        .flat_map(|column| column.cards.into_iter().map(|card| card.task))
+        .collect();
+    let needle = query.trim().to_lowercase();
+    let terms: Vec<&str> = needle.split_whitespace().collect();
+    let mut matches: Vec<(String, TaskId)> = db
+        .tasks
+        .values()
+        .filter(|task| !task.is_trashed() && !task.completed && !on_board.contains(&task.id))
+        .filter(|task| {
+            if terms.is_empty() {
+                return true;
+            }
+            let title = task.title.to_lowercase();
+            let project = task
+                .project
+                .as_ref()
+                .and_then(|id| db.projects.get(id))
+                .map(|project| project.name.to_lowercase())
+                .unwrap_or_default();
+            let tags: Vec<String> = task
+                .tags
+                .iter()
+                .filter_map(|id| db.tags.get(id))
+                .map(|tag| tag.name.to_lowercase())
+                .collect();
+            let id = task.id.as_str().to_lowercase();
+            terms.iter().all(|term| {
+                title.contains(term)
+                    || project.contains(term)
+                    || id.contains(term)
+                    || tags.iter().any(|tag| tag.contains(term))
+            })
+        })
+        .map(|task| (task.title.to_lowercase(), task.id.clone()))
+        .collect();
+    matches.sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
+    matches.into_iter().take(12).map(|(_, id)| id).collect()
+}
 
 fn filter_is_empty(filter: &FilterNode) -> bool {
     match filter {

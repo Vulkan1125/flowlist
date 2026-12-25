@@ -566,8 +566,8 @@ fn board_filters_keep_placements_dormant_and_board_task_creation_checks_filter()
     let view = board_view_for(store.db(), &board_id, Utc::now()).unwrap();
     assert_eq!(view.columns[1].count, 1);
 
-    // Add a board task: matching succeeds, non-matching rejects without leaving
-    // a task behind in the library.
+    // Add a board task: a matching task joins through the filter, while an
+    // outside card is created as an explicit manual member.
     let mut good = NewTask::new("New alpha card");
     good.project = Some(alpha.clone());
     let created = store
@@ -583,18 +583,20 @@ fn board_filters_keep_placements_dormant_and_board_task_creation_checks_filter()
     let mut bad = NewTask::new("Outside card");
     bad.project = Some(beta.clone());
     let before = store.db().tasks.len();
-    assert!(
-        store
-            .execute(Command::CreateBoardTask {
-                board: board_id.clone(),
-                column: doing.id.clone(),
-                task: bad,
-                position: CardPosition::Bottom,
-                force: false,
-            })
-            .is_err()
-    );
-    assert_eq!(store.db().tasks.len(), before);
+    let bad_outcome = store
+        .execute(Command::CreateBoardTask {
+            board: board_id.clone(),
+            column: doing.id.clone(),
+            task: bad,
+            position: CardPosition::Bottom,
+            force: false,
+        })
+        .unwrap();
+    assert_eq!(store.db().tasks.len(), before + 1);
+    let bad_id = store.db().resolve_task(&bad_outcome.created[0]).unwrap();
+    assert!(store.db().board(&board_id).unwrap().placements[&bad_id].manual);
+    let view = board_view_for(store.db(), &board_id, Utc::now()).unwrap();
+    assert_eq!(view.columns[1].count, 3);
 
     // Removing a column with cards needs a move-to target.
     assert!(
@@ -616,7 +618,7 @@ fn board_filters_keep_placements_dormant_and_board_task_creation_checks_filter()
         .unwrap();
     let view = board_view_for(store.db(), &board_id, Utc::now()).unwrap();
     assert_eq!(view.columns.len(), 1);
-    assert_eq!(view.columns[0].count, 2);
+    assert_eq!(view.columns[0].count, 3);
 
     // Remove explicit placement; matching card returns to the first column
     // virtually.
@@ -653,7 +655,7 @@ fn board_filters_keep_placements_dormant_and_board_task_creation_checks_filter()
     assert!(store.db().tasks[&alpha_task].completed);
     let first_view = board_view_for(store.db(), &board_id, Utc::now()).unwrap();
     let second_view = board_view_for(store.db(), &second_id, Utc::now()).unwrap();
-    assert_eq!(first_view.columns[0].count, 1);
+    assert_eq!(first_view.columns[0].count, 2);
     assert_eq!(second_view.columns[1].count, 1);
 }
 
@@ -882,6 +884,148 @@ fn card_colors_validate_and_survive_undo_and_export() {
             .as_deref(),
         Some("teal")
     );
+}
+
+#[test]
+fn explicit_board_membership_survives_filters_and_done() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths).unwrap();
+    let alpha = add_project(&mut store, "Alpha");
+    let beta = add_project(&mut store, "Beta");
+    let matching = add_task(&mut store, "Alpha task");
+    store
+        .execute(Command::UpdateTask {
+            id: matching.clone(),
+            patch: TaskPatch {
+                project: Some(Some(alpha.clone())),
+                ..TaskPatch::default()
+            },
+        })
+        .unwrap();
+    let outside = add_task(&mut store, "Beta task");
+    store
+        .execute(Command::UpdateTask {
+            id: outside.clone(),
+            patch: TaskPatch {
+                project: Some(Some(beta.clone())),
+                ..TaskPatch::default()
+            },
+        })
+        .unwrap();
+    let filter = flowlist_core::query::filter::parse_filter(
+        &format!("project:{}", alpha.short()),
+        store.db(),
+        Utc::now(),
+    )
+    .unwrap();
+    let backlog = BoardColumn::new("Backlog");
+    let doing = BoardColumn::new("Doing");
+    let done = BoardColumn::done("Done");
+    let mut new_board = NewBoard::new("Alpha delivery");
+    new_board.filter = filter;
+    new_board.columns = vec![backlog.clone(), doing.clone(), done.clone()];
+    let board_id = BoardId::from(
+        store
+            .execute(Command::CreateBoard(new_board))
+            .unwrap()
+            .created[0]
+            .clone(),
+    );
+
+    // An explicit add brings an outside task in even though it misses the filter.
+    store
+        .execute(Command::AddTasksToBoard {
+            board: board_id.clone(),
+            column: doing.id.clone(),
+            ids: vec![outside.clone(), matching.clone()],
+            position: CardPosition::Bottom,
+            force: false,
+        })
+        .unwrap();
+    let board = store.db().board(&board_id).unwrap().clone();
+    assert!(board.placements[&outside].manual);
+    assert!(!board.placements[&matching].manual);
+    let view = board_view_for(store.db(), &board_id, Utc::now()).unwrap();
+    assert_eq!(view.columns[0].count, 0);
+    assert_eq!(view.columns[1].count, 2);
+
+    // Moving a manual card preserves its explicit membership.
+    store
+        .execute(Command::MoveCard {
+            board: board_id.clone(),
+            task: outside.clone(),
+            column: backlog.id.clone(),
+            position: CardPosition::Top,
+            force: false,
+        })
+        .unwrap();
+    let board = store.db().board(&board_id).unwrap().clone();
+    assert!(board.placements[&outside].manual);
+    assert_eq!(board.placements[&outside].column, backlog.id);
+
+    // Completing a manual card from a list moves it into Done; reopening
+    // restores its previous column and keeps the manual flag.
+    store
+        .execute(Command::CompleteTasks {
+            ids: vec![outside.clone()],
+            completed: true,
+        })
+        .unwrap();
+    let board = store.db().board(&board_id).unwrap().clone();
+    assert_eq!(board.placements[&outside].column, done.id);
+    assert!(board.placements[&outside].manual);
+    let view = board_view_for(store.db(), &board_id, Utc::now()).unwrap();
+    assert_eq!(view.columns[2].count, 1);
+    store
+        .execute(Command::CompleteTasks {
+            ids: vec![outside.clone()],
+            completed: false,
+        })
+        .unwrap();
+    let board = store.db().board(&board_id).unwrap().clone();
+    assert_eq!(board.placements[&outside].column, backlog.id);
+    assert!(board.placements[&outside].manual);
+    let view = board_view_for(store.db(), &board_id, Utc::now()).unwrap();
+    assert_eq!(view.columns[0].count, 1);
+
+    // A completed task can only be explicitly added to Done.
+    store
+        .execute(Command::CompleteTasks {
+            ids: vec![matching.clone()],
+            completed: true,
+        })
+        .unwrap();
+    assert!(
+        store
+            .execute(Command::AddTasksToBoard {
+                board: board_id.clone(),
+                column: doing.id.clone(),
+                ids: vec![matching.clone()],
+                position: CardPosition::Bottom,
+                force: false,
+            })
+            .is_err()
+    );
+    store
+        .execute(Command::CompleteTasks {
+            ids: vec![matching.clone()],
+            completed: false,
+        })
+        .unwrap();
+
+    // Removing the explicit placement hides the outside task again.
+    store
+        .execute(Command::RemoveCardPlacement {
+            board: board_id.clone(),
+            task: outside.clone(),
+        })
+        .unwrap();
+    let view = board_view_for(store.db(), &board_id, Utc::now()).unwrap();
+    assert_eq!(view.columns[0].count, 0);
+    assert_eq!(view.columns[1].count, 1);
+    let exported = store.export_json().unwrap();
+    let imported = flowlist_core::export::from_json(&exported).unwrap();
+    assert!(imported.tasks.contains_key(&outside));
 }
 
 #[test]

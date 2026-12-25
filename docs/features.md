@@ -763,6 +763,11 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] Default first-column placement for filter-matching tasks with dormant
       memory when a task leaves and returns to a filter, plus manual fractional
       ranks, top/bottom/before/after placement and one undoable command per move.
+      Existing tasks from Inbox, projects or another board can be added directly
+      to a column (`board add-tasks`, MCP `add_tasks_to_board`, Mac **Add
+      existing** picker); tasks outside the filter become explicit manual cards
+      with `manual` on the placement, while filter-matched cards remain governed
+      by the filter.
 - [x] Column WIP limits with **Block** (default; rejects over-limit moves with
       an explicit `--force` override) and **Warn** policies, counts and
       over-limit markers.
@@ -778,8 +783,9 @@ working domain and GUI. This page tracks what is implemented and verified.
       colour on each board; priority colours drive the default accent stripe
       when no custom colour is set.
 - [x] CLI `flowlist board` command tree (list/show/add/edit/remove, column
-      add/edit/move/remove, move, add-task, remove-task, card-color) and
-      matching MCP tools with JSON board/card output including card colour.
+      add/edit/move/remove, move, add-task, add-tasks, remove-task, card-color)
+      and matching MCP tools with JSON board/card output including card colour
+      and manual membership.
 - [x] Mac GPUI board UI: sidebar **Boards** section with New board and
       context menu, scrollable column canvas, coloured column headers and card
       accent stripes/tints, keyboard card moves (H/L, Shift+J/K, N, Space),

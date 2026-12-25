@@ -257,6 +257,7 @@ impl Server {
             "move_board_column" => self.tool_move_board_column(args),
             "remove_board_column" => self.tool_remove_board_column(args),
             "move_card" => self.tool_move_card(args),
+            "add_tasks_to_board" | "add_cards_to_board" => self.tool_add_tasks_to_board(args),
             "remove_card" => self.tool_remove_card(args),
             "set_card_color" => self.tool_set_card_color(args),
             "get_settings" => self.tool_get_settings(args),
@@ -1901,6 +1902,40 @@ impl Server {
         }))
     }
 
+    fn tool_add_tasks_to_board(&mut self, args: &Value) -> Result<Value> {
+        let board = resolve_board_id(self.store.db(), &require_string(args, "board")?)?;
+        let column =
+            resolve_board_column_id(self.store.db(), &board, &require_string(args, "column")?)?;
+        let specs = id_list(args, "ids").or_else(|_| id_list(args, "tasks"))?;
+        let mut ids = Vec::with_capacity(specs.len());
+        for spec in specs {
+            ids.push(self.store.db().resolve_task(&spec)?);
+        }
+        let position = if bool_arg(args, "top")?.unwrap_or(false) {
+            CardPosition::Top
+        } else if let Some(before) = string_arg(args, "before")? {
+            CardPosition::Before(self.store.db().resolve_task(&before)?)
+        } else if let Some(after) = string_arg(args, "after")? {
+            CardPosition::After(self.store.db().resolve_task(&after)?)
+        } else {
+            CardPosition::Bottom
+        };
+        let force = bool_arg(args, "force")?.unwrap_or(false);
+        let outcome = self.store.execute(CoreCommand::AddTasksToBoard {
+            board: board.clone(),
+            column,
+            ids,
+            position,
+            force,
+        })?;
+        Ok(json!({
+            "message": outcome.message,
+            "label": outcome.label,
+            "affected": outcome.affected,
+            "board": render::board_value(self.store.db(), &board, now()),
+        }))
+    }
+
     fn tool_remove_card(&mut self, args: &Value) -> Result<Value> {
         let board = resolve_board_id(self.store.db(), &require_string(args, "board")?)?;
         let task = self
@@ -3024,6 +3059,22 @@ fn tool_definitions() -> Vec<Value> {
                     "force": b("Exceed a Block WIP limit deliberately"),
                 }),
                 &["board", "task", "column"],
+            ),
+        ),
+        tool(
+            "add_tasks_to_board",
+            "Add existing tasks from anywhere in the library to a board column. Non-matching tasks become explicit manual cards that stay on the board until removed.",
+            schema(
+                json!({
+                    "board": s("Board id, short id or name"),
+                    "column": s("Destination column id or name"),
+                    "ids": arr("Task ids or prefixes (alias: tasks)"),
+                    "top": b("Place at the top of the column"),
+                    "before": s("Place before this task id"),
+                    "after": s("Place after this task id"),
+                    "force": b("Exceed a Block WIP limit deliberately"),
+                }),
+                &["board", "column", "ids"],
             ),
         ),
         tool(
@@ -4306,5 +4357,36 @@ mod tests {
         assert_eq!(removed["board"]["columns"].as_array().unwrap().len(), 2);
         let listed = server.tool_list_boards(&json!({})).unwrap();
         assert_eq!(listed["boards"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn board_tools_add_existing_task_as_manual_card() {
+        let (_dir, mut server) = server();
+        let task = server
+            .tool_add_task(&json!({"title": "Inbox errand"}))
+            .unwrap();
+        let task_id = task["id"].as_str().unwrap().to_string();
+        let board = server
+            .tool_create_board(&json!({
+                "name": "Filtered",
+                "filter": "project:Missing",
+                "columns": [{"name": "Backlog"}, {"name": "Done", "kind": "done"}]
+            }))
+            .unwrap();
+        assert_eq!(board["card_count"], 0);
+        let board_id = board["id"].as_str().unwrap().to_string();
+        let added = server
+            .tool_add_tasks_to_board(&json!({
+                "board": board_id,
+                "column": "Backlog",
+                "ids": [task_id]
+            }))
+            .unwrap();
+        assert_eq!(added["board"]["columns"][0]["count"], 1);
+        assert_eq!(added["board"]["columns"][0]["cards"][0]["manual"], true);
+        let removed = server
+            .tool_remove_card(&json!({"board": board_id, "task": task_id}))
+            .unwrap();
+        assert_eq!(removed["board"]["columns"][0]["count"], 0);
     }
 }

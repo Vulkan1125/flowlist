@@ -10118,6 +10118,52 @@ impl FlowlistApp {
                     }
                 }
             }
+            modals::Modal::BoardAddTask {
+                board,
+                column,
+                query,
+                force,
+            } => {
+                let Some(board_ref) = self.store.db().boards.get(board).cloned() else {
+                    return Err("This board no longer exists".to_string());
+                };
+                let ids =
+                    board::board_add_task_candidates(self.store.db(), &board_ref, query.text());
+                let Some(task) = ids.first().cloned() else {
+                    return Err("No matching open task to add".to_string());
+                };
+                if !*force
+                    && let Ok(target) = board_ref.column(column)
+                    && target.wip_policy == WipPolicy::Block
+                    && let Some(limit) = target.wip_limit
+                {
+                    let count =
+                        flowlist_core::query::board_view(self.store.db(), &board_ref, now())
+                            .columns
+                            .iter()
+                            .find(|entry| &entry.column.id == column)
+                            .map(|entry| entry.count)
+                            .unwrap_or(0);
+                    if count >= limit as usize {
+                        return Err(format!(
+                            "Column “{}” is at its WIP limit of {limit}. Turn on “Override WIP limit” to add anyway.",
+                            target.name
+                        ));
+                    }
+                }
+                if self
+                    .execute(Command::AddTasksToBoard {
+                        board: board.clone(),
+                        column: column.clone(),
+                        ids: vec![task.clone()],
+                        position: CardPosition::Bottom,
+                        force: *force,
+                    })
+                    .is_some()
+                {
+                    self.select_only(task);
+                }
+            }
         }
         Ok(())
     }
@@ -13721,6 +13767,7 @@ impl FlowlistApp {
                                 "placed": card.placement.is_some(),
                                 "rank": card.placement.as_ref().map(|placement| placement.rank),
                                 "color": card.placement.as_ref().and_then(|placement| placement.color.clone()),
+                                "manual": card.placement.as_ref().is_some_and(|placement| placement.manual),
                             })).collect::<Vec<_>>(),
                         })).collect::<Vec<_>>(),
                     })

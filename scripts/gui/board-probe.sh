@@ -26,6 +26,8 @@ t1=$("$bin" --data-dir "$lib" --json add 'Task one ::Android' |
 	python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
 t2=$("$bin" --data-dir "$lib" --json add 'Task two ::Android' |
 	python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+inbox=$("$bin" --data-dir "$lib" --json add 'Inbox errand' |
+	python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
 board=$("$bin" --data-dir "$lib" --json board add 'Sprint' \
 	--filter 'project:Android' --columns 'Backlog,Doing,Review,Done' |
 	python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
@@ -152,6 +154,18 @@ expect "backlog cards" "$(get_state 's["board"]["columns"][0]["count"]')" "2"
 expect "doing WIP" "$(get_state 's["board"]["columns"][1]["wip_limit"]')" "1"
 render
 wait_state 'len(s.get("board_card_boxes", {})) == 2'
+
+echo "1b. Add existing task from Inbox as an explicit card, then undo"
+render
+wait_state '"board-add-existing" in s.get("view_boxes", {})'
+click_box view_boxes board-add-existing
+wait_state 's.get("modal") == "Add existing task"'
+paste 'Inbox errand'
+"$helpers/flowctl" key 36
+wait_state 's.get("modal") is None and any(card["task"] == "'"$inbox"'" and card.get("manual") is True for card in s["board"]["columns"][0]["cards"])'
+expect "manual card added" "$(get_state 'next(card.get("manual") for card in s["board"]["columns"][0]["cards"] if card["task"] == "'"$inbox"'")')" "True"
+"$helpers/flowctl" key 6 cmd
+wait_state 's["board"]["columns"][0]["count"] == 2'
 
 echo "2. Select a card, colour it, and move it right with the keyboard"
 click_card "$t1"

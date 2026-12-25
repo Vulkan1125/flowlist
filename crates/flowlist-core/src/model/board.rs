@@ -206,6 +206,14 @@ pub struct CardPlacement {
     /// Optional card colour: one of [`CARD_COLORS`] or `#RRGGBB`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// Explicitly added to the board without matching its filter. Filter-
+    /// matched cards stay governed by the filter until removed.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub manual: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// The card and column colour palette. Each token resolves to the same tone

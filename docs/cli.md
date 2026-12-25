@@ -678,6 +678,8 @@ flowlist board move <BOARD> <TASK> <COLUMN> \
   [--top|--bottom|--before TASK|--after TASK] [--force]
 flowlist board add-task <BOARD> <COLUMN> [TEXT] [quick-entry flags] \
   [--top|--bottom|--before TASK|--after TASK] [--force]
+flowlist board add-tasks <BOARD> <COLUMN> <TASK>... \
+  [--top|--bottom|--before TASK|--after TASK] [--force]
 flowlist board remove-task <BOARD> <TASK>
 flowlist board card-color <BOARD> <TASK> <COLOR|none>
 ```
@@ -705,10 +707,15 @@ Flags:
 - Removing a non-empty column requires `--move-to <COLUMN>`; resolving a column
   by name is case-insensitive and accepts a full or short column id. A board
   keeps at least one column and at most one Done column.
-- `board add-task` captures quick-entry task text and places it on the column in
-  one undoable command; it fails without creating a task if the new task does
-  not match the board filter. `board remove-task` clears an explicit placement
-  (a matching task falls back to the first column).
+- `board add-task` captures quick-entry task text and places it on the column
+  in one undoable command. If the new task does not match the board filter it
+  is stored as an explicit manual card so it stays on the board until removed.
+- `board add-tasks` adds existing tasks from Inbox, projects or another board
+  directly to a column without changing their project/tags/dates. Tasks that
+  do not match the filter become explicit manual cards; filter-matching tasks
+  keep filter-governed membership. `board remove-task` clears an explicit
+  placement (a matching task falls back to the first column, while a manual
+  non-matching card disappears).
 - `board card-color` sets a card's colour on one board without changing the
   task. It accepts `red`, `orange`, `amber`, `green`, `teal`, `blue`, `indigo`,
   `purple`, `pink`, `gray`, a `#RRGGBB` value, or `none` to clear it. Colouring
@@ -719,8 +726,9 @@ Every board/column/card mutation is one undoable command and appears in
 `flowlist log` (`Move “Task” to “Doing” on board “Sprint”`). `board list`,
 `board show`, `board add`, `board edit` and `board column ...` support `--json`
 with ids, columns, WIP state and cards. `board show --json` includes the full
-task value for each card, including the per-board placement `color` (or null),
-and text `board show` appends `color:<value>` to coloured cards. Locked tasks'
+task value for each card, including the per-board placement `color` (or null)
+and `manual` flag, and text `board show` appends `color:<value>` to coloured
+cards. Locked tasks'
 board placements live in the encrypted vault and stay hidden until unlocked.
 
 ## Review

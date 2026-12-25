@@ -513,6 +513,13 @@ pub enum Modal {
         text: TextBuffer,
         force: bool,
     },
+    /// Search the library and add an existing task to a board column.
+    BoardAddTask {
+        board: BoardId,
+        column: ColumnId,
+        query: TextBuffer,
+        force: bool,
+    },
     Help,
 }
 
@@ -1282,6 +1289,15 @@ impl Modal {
         }
     }
 
+    pub fn board_add_task(board: BoardId, column: ColumnId) -> Self {
+        Modal::BoardAddTask {
+            board,
+            column,
+            query: TextBuffer::empty(),
+            force: false,
+        }
+    }
+
     pub fn title(&self) -> &'static str {
         match self {
             Modal::Rename { .. } => "Rename",
@@ -1358,6 +1374,7 @@ impl Modal {
             Modal::DeleteBoardColumn { .. } => "Remove column",
             Modal::BoardWipOverride { .. } => "WIP limit reached",
             Modal::BoardCard { .. } => "Add card",
+            Modal::BoardAddTask { .. } => "Add existing task",
         }
     }
 
@@ -1469,6 +1486,7 @@ impl Modal {
             Modal::DeleteBoardColumn { .. } => "Cards move to the column you choose.",
             Modal::BoardWipOverride { .. } => "Block WIP policy. Move anyway deliberately?",
             Modal::BoardCard { .. } => "Quick entry accepts ::Project, +tag and due:Friday.",
+            Modal::BoardAddTask { .. } => "From Inbox, projects or another board.",
         }
     }
 
@@ -1518,6 +1536,7 @@ impl Modal {
             Modal::DeleteBoardColumn { .. } => "Remove column",
             Modal::BoardWipOverride { .. } => "Move anyway",
             Modal::BoardCard { .. } => "Add card",
+            Modal::BoardAddTask { .. } => "Add task",
             _ => "Save",
         }
     }
@@ -1583,6 +1602,7 @@ impl Modal {
             Modal::DeleteBoard { .. } | Modal::DeleteBoardColumn { .. } => 0,
             Modal::BoardWipOverride { .. } => 0,
             Modal::BoardCard { .. } => 1,
+            Modal::BoardAddTask { .. } => 1,
         }
     }
 
@@ -1750,6 +1770,7 @@ impl Modal {
             | Modal::DeleteBoardColumn { .. }
             | Modal::BoardWipOverride { .. } => None,
             Modal::BoardCard { text, .. } => (index == 0).then_some(text),
+            Modal::BoardAddTask { query, .. } => (index == 0).then_some(query),
         }
     }
 
@@ -1917,6 +1938,7 @@ impl Modal {
             | Modal::DeleteBoardColumn { .. }
             | Modal::BoardWipOverride { .. } => None,
             Modal::BoardCard { text, .. } => (index == 0).then_some(text),
+            Modal::BoardAddTask { query, .. } => (index == 0).then_some(query),
         }
     }
 
@@ -2068,6 +2090,13 @@ impl Modal {
                     ""
                 }
             }
+            Modal::BoardAddTask { .. } => {
+                if index == 0 {
+                    "Search tasks"
+                } else {
+                    ""
+                }
+            }
         }
     }
 
@@ -2113,6 +2142,7 @@ impl Modal {
             Modal::DeleteBoardColumn { .. } => 520.0,
             Modal::BoardWipOverride { .. } => 520.0,
             Modal::BoardCard { .. } => 520.0,
+            Modal::BoardAddTask { .. } => 560.0,
             _ => 460.0,
         }
     }
@@ -2345,6 +2375,7 @@ impl FlowlistApp {
             Modal::Board { .. } => Some((Icon::Board, theme.accent)),
             Modal::BoardColumn { .. } => Some((Icon::ListChecks, theme.accent)),
             Modal::BoardCard { .. } => Some((Icon::Plus, theme.accent)),
+            Modal::BoardAddTask { .. } => Some((Icon::Search, theme.accent)),
             Modal::DeleteBoard { .. } | Modal::DeleteBoardColumn { .. } => {
                 Some((Icon::Trash, theme.danger))
             }
@@ -2371,6 +2402,7 @@ impl FlowlistApp {
                 | Modal::DeleteBoardColumn { .. }
                 | Modal::BoardWipOverride { .. }
                 | Modal::BoardCard { .. }
+                | Modal::BoardAddTask { .. }
         );
         let mut header = div().flex().items_start().justify_between().child(
             div()
@@ -4453,6 +4485,7 @@ impl FlowlistApp {
             Some(Modal::BoardCard { .. }) if index == 0 => {
                 "What needs to be done?  ::Project  #tag  due:Friday"
             }
+            Some(Modal::BoardAddTask { .. }) if index == 0 => "Search by title, project or tag",
             _ => "",
         };
         self.render_modal_field_with(index, placeholder, false, None, cx)

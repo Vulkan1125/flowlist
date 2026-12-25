@@ -77,9 +77,9 @@ pub fn board_view(db: &Db, board: &Board, at: DateTime<Utc>) -> BoardView {
                 if task.completed {
                     continue;
                 }
-                if !perspective::matches(db, task, &board.filter, at) {
-                    // Keep the placement dormant while the task is outside
-                    // the board filter; moving it back restores its column.
+                if !placement.manual && !perspective::matches(db, task, &board.filter, at) {
+                    // Keep a filter-matched placement dormant while the task
+                    // is outside the board filter; explicitly added cards stay.
                     continue;
                 }
                 buckets

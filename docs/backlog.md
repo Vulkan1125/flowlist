@@ -14,7 +14,8 @@ landed and verified.
 ## Kanban boards (in progress)
 
 - [x] Core board model, per-board placements, filters, WIP policies, Done
-      completion/reopen/repeat integration, manual ranks, vault handling,
+      completion/reopen/repeat integration, manual ranks, explicit manual card
+      membership for existing tasks added outside the filter, vault handling,
       validation, export/import/merge and undo.
 - [x] CLI `flowlist board` commands and MCP board tools (see `docs/cli.md` and
       `docs/mcp.md`).

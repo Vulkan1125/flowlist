@@ -40,8 +40,10 @@ Entities:
 Kanban boards are first-class entities in `model/board.rs`. A board's filter
 selects matching tasks; open matches without an explicit placement appear in the
 first column virtually. Moving a card writes a `CardPlacement` (column, rank,
-`entered_at`, remembered previous placement for Done, and an optional
-per-board card colour token/hex). The single Done column
+`entered_at`, remembered previous placement for Done, an optional per-board
+card colour token/hex, and `manual` for cards explicitly added outside the
+filter so they stay on the board until removed). Filter-matched placements stay
+dormant when the task leaves the filter; manual placements stay visible. The single Done column
 completes tasks on entry and reopens them on exit through the normal
 `CompleteTasks` semantics, so repeats still spawn. `query/board.rs` renders
 columns in rank order and computes WIP counts/over-limit markers. Placements for

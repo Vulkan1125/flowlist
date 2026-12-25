@@ -208,8 +208,8 @@ fn board_cli_crud_columns_move_wip_done_and_undo() {
     let store = Store::open(DataPaths::new(root.clone())).unwrap();
     assert!(!store.db().tasks[&task_id].completed);
 
-    // Add a card directly into a column; one that does not match the filter
-    // fails and leaves no task behind.
+    // Add a card directly into a column. Matching tasks keep filter
+    // membership; a non-matching quick-entry card becomes a manual card.
     let before_tasks = store.db().tasks.len();
     let added = json(
         &root,
@@ -224,9 +224,10 @@ fn board_cli_crud_columns_move_wip_done_and_undo() {
     );
     assert_eq!(added["title"], "New board card");
     assert!(added["project_path"].as_str().unwrap().contains("Android"));
-    let failed = run(
+    let outside = json(
         &root,
         &[
+            "--json",
             "board",
             "add-task",
             "Android App",
@@ -234,9 +235,50 @@ fn board_cli_crud_columns_move_wip_done_and_undo() {
             "Outside card",
         ],
     );
-    assert!(!failed.status.success());
+    assert_eq!(outside["title"], "Outside card");
     let store = Store::open(DataPaths::new(root.clone())).unwrap();
-    assert_eq!(store.db().tasks.len(), before_tasks + 1);
+    assert_eq!(store.db().tasks.len(), before_tasks + 2);
+    let view = json(&root, &["--json", "board", "show", "Android App"]);
+    let manual_card = view["columns"][0]["cards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|card| card["title"] == "Outside card")
+        .expect("outside card is placed explicitly");
+    assert_eq!(manual_card["manual"], true);
+    let outside_id = outside["id"].as_str().unwrap();
+    ok(&root, &["board", "remove-task", "Android App", outside_id]);
+
+    // Add an existing Inbox task directly to the board, then remove it.
+    let inbox = json(&root, &["--json", "add", "Inbox errand"]);
+    let inbox_id = inbox["id"].as_str().unwrap();
+    let added_existing = json(
+        &root,
+        &[
+            "--json",
+            "board",
+            "add-tasks",
+            "Android App",
+            "Backlog",
+            inbox_id,
+        ],
+    );
+    let existing_card = added_existing["board"]["columns"][0]["cards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|card| card["title"] == "Inbox errand")
+        .expect("existing task added to board");
+    assert_eq!(existing_card["manual"], true);
+    ok(&root, &["board", "remove-task", "Android App", inbox_id]);
+    let view = json(&root, &["--json", "board", "show", "Android App"]);
+    assert!(
+        !view["columns"][0]["cards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|card| card["title"] == "Inbox errand")
+    );
 
     // Column add/reorder/edit/remove with --move-to.
     let added_col = json(

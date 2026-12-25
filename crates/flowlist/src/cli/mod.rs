@@ -1384,6 +1384,9 @@ pub enum BoardCommand {
     Move(BoardMoveArgs),
     /// Create a task directly on a board column.
     AddTask(BoardAddTaskArgs),
+    /// Add existing tasks to a board column from anywhere in the library.
+    #[command(name = "add-tasks", alias = "add-existing")]
+    AddTasks(BoardAddTasksArgs),
     /// Remove a task's explicit placement from a board.
     RemoveTask { board: String, task: String },
     /// Set or clear a card's colour on a board.
@@ -1565,6 +1568,26 @@ pub struct BoardAddTaskArgs {
     pub column: String,
     #[command(flatten)]
     pub add: AddArgs,
+    #[arg(long, conflicts_with_all = ["bottom", "before", "after"])]
+    pub top: bool,
+    #[arg(long, conflicts_with_all = ["before", "after"])]
+    pub bottom: bool,
+    #[arg(long, conflicts_with_all = ["after"])]
+    pub before: Option<String>,
+    #[arg(long)]
+    pub after: Option<String>,
+    /// Exceed a Block WIP limit deliberately.
+    #[arg(long)]
+    pub force: bool,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct BoardAddTasksArgs {
+    pub board: String,
+    pub column: String,
+    /// Task ids or prefixes to add (repeat or separate with spaces).
+    #[arg(required = true, value_name = "TASK")]
+    pub tasks: Vec<String>,
     #[arg(long, conflicts_with_all = ["bottom", "before", "after"])]
     pub top: bool,
     #[arg(long, conflicts_with_all = ["before", "after"])]
@@ -7038,6 +7061,36 @@ fn cmd_board(cli: &Cli, args: BoardArgs, paint: &Paint) -> Result<()> {
                     paint.bold(&task.title),
                     paint.dim(&format!("→ {}", column.name))
                 );
+            }
+        }
+        BoardCommand::AddTasks(args) => {
+            let board_id = resolve_board(store.db(), &args.board)?;
+            let column_id = resolve_board_column(store.db(), &board_id, &args.column)?;
+            let mut ids = Vec::with_capacity(args.tasks.len());
+            for task in &args.tasks {
+                ids.push(store.db().resolve_task(task)?);
+            }
+            let position =
+                card_position(store.db(), args.top, args.bottom, &args.before, &args.after)?;
+            let outcome = store.execute(CoreCommand::AddTasksToBoard {
+                board: board_id.clone(),
+                column: column_id,
+                ids,
+                position,
+                force: args.force,
+            })?;
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "label": outcome.label,
+                        "affected": outcome.affected,
+                        "message": outcome.message,
+                        "board": render::board_value(store.db(), &board_id, now()),
+                    }))?
+                );
+            } else if let Some(message) = outcome.message {
+                inform!("{}", paint.green(&message));
             }
         }
         BoardCommand::RemoveTask { board, task } => {

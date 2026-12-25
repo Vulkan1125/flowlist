@@ -746,6 +746,16 @@ pub enum Command {
         #[serde(default)]
         force: bool,
     },
+    /// Add existing tasks to a board column; tasks outside the board's filter
+    /// are stored as explicit manual cards so they stay on the board.
+    AddTasksToBoard {
+        board: BoardId,
+        column: ColumnId,
+        ids: Vec<TaskId>,
+        position: CardPosition,
+        #[serde(default)]
+        force: bool,
+    },
     /// Create or replace a named report definition.
     SaveReport {
         report: ReportDef,
@@ -1339,6 +1349,14 @@ impl Command {
             } => format!(
                 "Add task “{}” to “{}” on board “{}”",
                 task.title,
+                column_name(board, column).unwrap_or_else(|| "column".to_string()),
+                board_name(board).unwrap_or_else(|| "board".to_string())
+            ),
+            Command::AddTasksToBoard {
+                board, column, ids, ..
+            } => format!(
+                "Add {} to “{}” on board “{}”",
+                task_count(ids.len()),
                 column_name(board, column).unwrap_or_else(|| "column".to_string()),
                 board_name(board).unwrap_or_else(|| "board".to_string())
             ),
@@ -3681,21 +3699,7 @@ impl Command {
                     ));
                 }
                 let task_id = create_task(db, task, at)?;
-                let matches = {
-                    let board_ref = db.board(&board)?;
-                    match db.tasks.get(&task_id) {
-                        Some(task) => {
-                            crate::query::perspective::matches(db, task, &board_ref.filter, at)
-                        }
-                        None => false,
-                    }
-                };
-                if !matches {
-                    return Err(Error::invalid(
-                        "new task does not match this board's filter; add the matching project/tag or change the board filter",
-                    ));
-                }
-                let message = move_card(
+                let message = move_card_inner(
                     db,
                     &board,
                     &task_id,
@@ -3704,9 +3708,50 @@ impl Command {
                     force,
                     at,
                     &mut outcome,
+                    true,
                 )?;
                 outcome.created.push(task_id.to_string());
                 outcome.message = Some(format!("Added task to board: {message}"));
+            }
+            Command::AddTasksToBoard {
+                board,
+                column,
+                ids,
+                position,
+                force,
+            } => {
+                if ids.is_empty() {
+                    return Err(Error::invalid("no tasks to add"));
+                }
+                let board_name = db.board(&board)?.name.clone();
+                let column_name = db.board(&board)?.column(&column)?.name.clone();
+                for id in &ids {
+                    move_card_inner(
+                        db,
+                        &board,
+                        id,
+                        &column,
+                        position.clone(),
+                        force,
+                        at,
+                        &mut outcome,
+                        true,
+                    )?;
+                    outcome.affected.push(id.to_string());
+                }
+                outcome.affected.push(board.to_string());
+                outcome.message = Some(if ids.len() == 1 {
+                    let title = db
+                        .task(&ids[0])
+                        .map(|task| task.title.clone())
+                        .unwrap_or_default();
+                    format!("Added “{title}” to “{column_name}” on board “{board_name}”")
+                } else {
+                    format!(
+                        "Added {} to “{column_name}” on board “{board_name}”",
+                        task_count(ids.len())
+                    )
+                });
             }
             Command::Import { db: imported, mode } => {
                 if imported.tasks.is_empty()
@@ -4204,6 +4249,7 @@ fn materialize_first_column(db: &mut Db, board_id: &BoardId, at: DateTime<Utc>) 
                     entered_at: at,
                     previous: None,
                     color: None,
+                    manual: false,
                 },
             };
             (card.task.clone(), placement)
@@ -4323,6 +4369,7 @@ fn place_card(
             entered_at: at,
             previous: None,
             color: None,
+            manual: false,
         },
     };
     let same_column = existing
@@ -4359,7 +4406,23 @@ fn move_card(
     at: DateTime<Utc>,
     outcome: &mut Outcome,
 ) -> Result<String> {
-    let (board_name, column_name, target_kind, task_title, task_completed) = {
+    move_card_inner(
+        db, board_id, task_id, column_id, position, force, at, outcome, false,
+    )
+}
+
+fn move_card_inner(
+    db: &mut Db,
+    board_id: &BoardId,
+    task_id: &TaskId,
+    column_id: &ColumnId,
+    position: CardPosition,
+    force: bool,
+    at: DateTime<Utc>,
+    outcome: &mut Outcome,
+    explicit_manual: bool,
+) -> Result<String> {
+    let (board_name, column_name, target_kind, task_title, task_completed, matches) = {
         let board = db.board(board_id)?;
         let task = db.task(task_id)?;
         if task.is_trashed() {
@@ -4368,8 +4431,13 @@ fn move_card(
         let target = board.column(column_id)?;
         let existing = board.placements.get(task_id).cloned();
         let matches = crate::query::perspective::matches(db, task, &board.filter, at);
-        if existing.is_none() && !matches {
+        if existing.is_none() && !matches && !explicit_manual {
             return Err(Error::invalid("task does not match this board's filter"));
+        }
+        if explicit_manual && task.completed && target.kind != BoardColumnKind::Done {
+            return Err(Error::invalid(
+                "a completed task can only be added to the Done column",
+            ));
         }
         (
             board.name.clone(),
@@ -4377,6 +4445,7 @@ fn move_card(
             target.kind,
             task.title.clone(),
             task.completed,
+            matches,
         )
     };
     let view = {
@@ -4428,6 +4497,14 @@ fn move_card(
         .apply(db, at)?;
     }
     place_card(db, board_id, task_id, column_id, &position, at)?;
+    if explicit_manual && !matches {
+        let board_mut = db.board_mut(board_id)?;
+        if let Some(placement) = board_mut.placements.get_mut(task_id) {
+            placement.manual = true;
+        }
+        board_mut.modified_at = at;
+        db.touch();
+    }
     Ok(format!(
         "Moved “{task_title}” to “{column_name}” on board “{board_name}”"
     ))
@@ -4448,7 +4525,11 @@ fn board_targets_for_completion(
             .values()
             .filter(|board| {
                 board.done_column().is_some()
-                    && crate::query::perspective::matches(db, task, &board.filter, at)
+                    && (board
+                        .placements
+                        .get(&task_id)
+                        .is_some_and(|placement| placement.manual)
+                        || crate::query::perspective::matches(db, task, &board.filter, at))
             })
             .map(|board| board.id.clone())
             .collect();
@@ -4496,6 +4577,7 @@ fn move_cards_to_done(db: &mut Db, targets: BTreeMap<TaskId, Vec<BoardId>>, at: 
                     color: existing
                         .as_ref()
                         .and_then(|placement| placement.color.clone()),
+                    manual: existing.as_ref().is_some_and(|placement| placement.manual),
                 },
             );
             board.modified_at = at;
@@ -4528,10 +4610,40 @@ fn restore_cards_from_done(db: &mut Db, task_ids: &[TaskId], at: DateTime<Utc>) 
                         entered_at: at,
                         previous: None,
                         color: placement.color.clone(),
+                        manual: placement.manual,
                     },
                 );
                 board.modified_at = at;
                 continue;
+            }
+            if placement.manual {
+                let fallback = board
+                    .columns
+                    .iter()
+                    .find(|column| column.kind != BoardColumnKind::Done)
+                    .map(|column| (column.id.clone(), column.id.clone()));
+                if let Some((column, _)) = fallback {
+                    let rank = board
+                        .placements
+                        .values()
+                        .filter(|entry| entry.column == column)
+                        .map(|entry| entry.rank)
+                        .fold(f64::NEG_INFINITY, f64::max)
+                        + 1024.0;
+                    board.placements.insert(
+                        task_id.clone(),
+                        CardPlacement {
+                            column,
+                            rank: if rank.is_finite() { rank } else { 0.0 },
+                            entered_at: at,
+                            previous: None,
+                            color: placement.color.clone(),
+                            manual: true,
+                        },
+                    );
+                    board.modified_at = at;
+                    continue;
+                }
             }
             board.placements.remove(task_id);
             board.modified_at = at;
