@@ -1348,6 +1348,8 @@ impl FlowlistApp {
             theme.accent
         } else if let Some(tint) = custom_color {
             tint.opacity(0.55)
+        } else if theme.appearance() == theme::Appearance::Dark {
+            theme.border
         } else {
             theme.border_soft
         };

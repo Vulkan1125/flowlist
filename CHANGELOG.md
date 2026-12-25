@@ -20,7 +20,7 @@
 
 ### GUI
 
-- **Board focus and column contrast.** Kanban boards now follow Focus mode: boards with no tasks in the active focus hide in Hide mode (and dim with an explanatory toast in Grey-out mode), and a focused board shows only cards for tasks inside the focus with recalculated counts and WIP state. Starting on a board outside the focus switches to the focused project view. Board column headers and bodies now use the theme field surface with a stronger border, so columns stay visible in light themes and read slightly brighter in dark themes.
+- **Board focus and column contrast.** Kanban boards now follow Focus mode: boards with no tasks in the active focus hide in Hide mode (and dim with an explanatory toast in Grey-out mode), and a focused board shows only cards for tasks inside the focus with recalculated counts and WIP state. Starting on a board outside the focus switches to the focused project view. Board column headers and bodies now use the theme field surface with a stronger border, so columns stay visible in light themes and read slightly brighter in dark themes; board card borders use the stronger border colour in dark appearances so task cards stay clearly outlined.
 - **Native macOS menu bar.** Added the application menu and **File**, **Edit**,
   **View**, **Perspectives**, **Organize**, **Window** and **Help** menus with
   working actions and key equivalents. File covers new task/project/folder/tag/
