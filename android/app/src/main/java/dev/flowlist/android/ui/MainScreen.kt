@@ -632,6 +632,7 @@ fun MainScreen(
     val openPerspective: (Perspective) -> Unit = { item ->
         savedPerspective = null
         project = null
+        openBoardId = null
         val targetTab = item.tab
         if (targetTab != null) {
             tab = targetTab
@@ -852,6 +853,7 @@ fun MainScreen(
                     onUndo = { scope.launch { repository.undo() } },
                     onRedo = { scope.launch { repository.redo() } },
                     onPerspective = { item ->
+                        openBoardId = null
                         val targetTab = item.tab
                         if (targetTab != null) {
                             tab = targetTab
@@ -865,6 +867,7 @@ fun MainScreen(
                     onSaved = { item ->
                         moreView = null
                         project = null
+                        openBoardId = null
                         savedPerspective = item
                         scope.launch { drawer.close() }
                     },
@@ -979,6 +982,7 @@ fun MainScreen(
                                 moreView = null
                                 savedPerspective = null
                                 project = null
+                                openBoardId = null
                             },
                             modifier = Modifier.weight(1f),
                         )
@@ -1097,6 +1101,7 @@ fun MainScreen(
                     onSaved = { item ->
                         moreView = null
                         project = null
+                        openBoardId = null
                         savedPerspective = item
                     },
                     onPerspective = { item -> openPerspective(item) },
@@ -1105,6 +1110,7 @@ fun MainScreen(
                         settingsSection = null
                         moreView = null
                         savedPerspective = null
+                        openBoardId = null
                     },
                 )
                 Box(

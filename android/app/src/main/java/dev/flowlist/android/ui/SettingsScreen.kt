@@ -127,6 +127,7 @@ import dev.flowlist.android.notify.NearbyReminders
 import dev.flowlist.android.data.UpdateChecker
 import dev.flowlist.android.data.UpdateInfo
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.toArgb
 import dev.flowlist.android.icon.AppIcons
@@ -2822,8 +2823,10 @@ private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> U
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .shadow(if (colors.dark) 0.dp else 1.5.dp, FlowCardShape)
                 .clip(FlowCardShape)
                 .background(colors.card)
+                .border(1.dp, colors.hairline.copy(alpha = 0.55f), FlowCardShape)
                 .padding(18.dp),
         ) {
             content()

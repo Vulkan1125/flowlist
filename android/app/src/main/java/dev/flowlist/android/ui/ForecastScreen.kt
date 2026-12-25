@@ -579,7 +579,7 @@ private fun AgendaDayGroup(
                 modifier = Modifier
                     .width(2.dp)
                     .weight(1f)
-                    .background(colors.hairline.copy(alpha = 0.85f)),
+                    .background(colors.faint.copy(alpha = 0.38f)),
             )
         }
         Spacer(modifier = Modifier.width(10.dp))

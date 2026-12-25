@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -779,6 +780,7 @@ private fun BoardCard(
             .fillMaxWidth()
             .padding(horizontal = 10.dp)
             .alpha(if (dragging) 0.25f else 1f)
+            .shadow(if (colors.dark) 0.dp else 1.5.dp, shape)
             .onGloballyPositioned { coordinates ->
                 val rect = coordinates.boundsInWindow()
                 cardRect = rect
@@ -849,6 +851,20 @@ private fun BoardCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onColor),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Palette,
+                    contentDescription = "Card colour",
+                    tint = custom ?: colors.faint,
+                    modifier = Modifier.size(17.dp),
+                )
             }
             Box {
                 IconButton(onClick = { menu = true }, modifier = Modifier.size(30.dp)) {

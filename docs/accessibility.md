@@ -414,7 +414,8 @@ Until then, Flowlist compensates with:
   manual cards state their explicit membership in the inspector.
 - Android boards use labelled headers, column action menus, card action menus
   and searchable board/task/column pickers. Cards expose their completion
-  checkbox, title, metadata and a labelled Card actions menu; the task
+  checkbox, title, metadata, a labelled Card colour palette button and a
+  labelled Card actions menu; the task
   inspector shows current board memberships in Info and adds to a board/column
   through searchable pickers. Cards support touch-and-hold drag to move or
   reorder, while the same operation stays available through the labelled card

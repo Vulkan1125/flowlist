@@ -590,6 +590,10 @@ working domain and GUI. This page tracks what is implemented and verified.
       subtitle, focused writing/preview canvas and a formatting dock visible
       above the keyboard; the normal notes toolbar uses two explicit rows so
       all formatting icons are visible without horizontal scrolling.
+- [x] Android cards stay distinct across theme families with soft light-theme
+      shadows, theme-aware borders and a minimum-contrast hairline; the Agenda
+      timeline uses a stronger tinted line. Bottom-bar/drawer navigation closes
+      an open board before switching views.
 - [x] Android Agenda calendar pin state is remembered in app preferences across
       tab switches and restarts.
 - [x] Android Forecast Week and Agenda views: **Week** is a swipeable seven-day
@@ -808,7 +812,8 @@ working domain and GUI. This page tracks what is implemented and verified.
       Scrolling is excluded from layout motion, and Reduce Motion snaps.
 - [x] Android board UI: Browse lists boards and opens a board page with
       horizontally scrollable columns, WIP counts/Done markers, colourful
-      cards with completion and metadata, long-press drag to move across
+      cards with completion and metadata, a direct palette button for card
+      colour, long-press drag to move across
       columns or reorder with drop indicators and edge auto-scroll, card
       move/colour/remove menus, per-column quick add and **Add existing**
       search, add/remove column, and create/edit/delete board with All tasks or

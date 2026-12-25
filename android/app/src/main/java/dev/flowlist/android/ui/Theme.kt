@@ -372,6 +372,24 @@ private fun blend(from: Color, to: Color, fraction: Float): Color =
 private fun onColor(color: Color): Color =
     if (color.luminance() > 0.55f) Color(0xFF111111) else Color.White
 
+private fun contrastRatio(first: Color, second: Color): Float {
+    val a = first.luminance()
+    val b = second.luminance()
+    return (maxOf(a, b) + 0.05f) / (minOf(a, b) + 0.05f)
+}
+
+private fun visibleHairline(raw: Color, surface: Color, ink: Color): Color {
+    if (contrastRatio(raw, surface) >= 1.25f) return raw
+    var fraction = 0.04f
+    var result = raw
+    while (fraction <= 0.5f) {
+        result = blend(raw, ink, fraction)
+        if (contrastRatio(result, surface) >= 1.25f) return result
+        fraction += 0.04f
+    }
+    return result
+}
+
 fun themeColors(settings: ThemeSettings, dark: Boolean): FlowColors {
     val family = if (dark) settings.darkFamily else settings.family
     val pair = palettes[family] ?: palettes.getValue(Family.Tomato)
@@ -431,6 +449,11 @@ fun themeColors(settings: ThemeSettings, dark: Boolean): FlowColors {
     } else {
         Color(if (dark) 0xFFFF7066 else 0xFFDC4C3E)
     }
+    val hairline = if (amoled) {
+        Color(0xFF242424)
+    } else {
+        visibleHairline(Color(palette.hairline), field, ink)
+    }
     return FlowColors(
         dark = dark,
         background = background,
@@ -438,7 +461,7 @@ fun themeColors(settings: ThemeSettings, dark: Boolean): FlowColors {
         raised = raised,
         ink = ink,
         faint = Color(palette.faint),
-        hairline = if (amoled) Color(0xFF242424) else Color(palette.hairline),
+        hairline = hairline,
         success = Color(palette.success),
         warning = warning,
         danger = danger,
