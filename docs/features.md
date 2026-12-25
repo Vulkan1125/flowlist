@@ -591,9 +591,10 @@ working domain and GUI. This page tracks what is implemented and verified.
       above the keyboard; the normal notes toolbar uses two explicit rows so
       all formatting icons are visible without horizontal scrolling.
 - [x] Android cards stay distinct across theme families with soft light-theme
-      shadows, theme-aware borders and a minimum-contrast hairline; the Agenda
-      timeline uses a stronger tinted line. Bottom-bar/drawer navigation closes
-      an open board before switching views.
+      shadows, theme-aware borders and a minimum-contrast hairline; kanban task
+      cards use the border and tint without a shadow, and the Agenda timeline
+      uses a thinner 1.5 dp tinted line. Bottom-bar/drawer navigation closes an
+      open board before switching views.
 - [x] Android Agenda calendar pin state is remembered in app preferences across
       tab switches and restarts.
 - [x] Android Forecast Week and Agenda views: **Week** is a swipeable seven-day

@@ -980,7 +980,6 @@ private fun BoardCard(
             .fillMaxWidth()
             .padding(horizontal = 10.dp)
             .alpha(if (dragging) 0.25f else 1f)
-            .shadow(if (colors.dark) 0.dp else 1.5.dp, shape)
             .onGloballyPositioned { coordinates ->
                 val rect = coordinates.boundsInWindow()
                 cardRect = rect
