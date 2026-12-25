@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.text.Html
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -88,23 +89,40 @@ class MainActivity : FragmentActivity() {
         shared = sharedPayload(intent)
     }
 
-    /** What another app shared: a file, a link, or plain text. */
+    /** What another app shared: a file, an email, a link, or plain text. */
     private fun sharedPayload(intent: Intent?): SharedPayload? {
         if (intent == null) return null
         when (intent.action) {
             Intent.ACTION_SEND -> {
                 (streamUri(intent) ?: intent.data)?.let { uri ->
                     if (uri.scheme != "flowlist") {
-                        return SharedPayload.File(uri, displayName(uri))
+                        val name = displayName(uri)
+                        return if (isEmailFile(intent, uri, name)) {
+                            SharedPayload.EmailFile(uri, name)
+                        } else {
+                            SharedPayload.File(uri, name)
+                        }
                     }
                 }
                 val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()
+                val subject = intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT)
+                    ?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                if (subject != null) {
+                    return SharedPayload.Email(subject, plainText(intent, text.orEmpty()))
+                }
                 if (!text.isNullOrEmpty()) return classify(intent, text)
             }
             Intent.ACTION_SEND_MULTIPLE -> {
                 val uris = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
                 val uri = uris?.firstOrNull()
-                if (uri != null) return SharedPayload.File(uri, displayName(uri))
+                if (uri != null) {
+                    val name = displayName(uri)
+                    return if (isEmailFile(intent, uri, name)) {
+                        SharedPayload.EmailFile(uri, name)
+                    } else {
+                        SharedPayload.File(uri, name)
+                    }
+                }
             }
             Intent.ACTION_PROCESS_TEXT -> {
                 val text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()?.trim()
@@ -112,6 +130,26 @@ class MainActivity : FragmentActivity() {
             }
         }
         return null
+    }
+
+    private fun plainText(intent: Intent, text: String): String {
+        if (text.isEmpty()) return text
+        if (intent.type?.startsWith("text/html", ignoreCase = true) != true) return text
+        return runCatching {
+            Html.fromHtml(text, Html.FROM_HTML_MODE_LEGACY).toString().trim()
+        }.getOrDefault(text)
+    }
+
+    private fun isEmailFile(intent: Intent, uri: Uri, name: String?): Boolean {
+        if (name?.endsWith(".eml", ignoreCase = true) == true) return true
+        val types = listOf(
+            intent.type,
+            runCatching { contentResolver.getType(uri) }.getOrNull(),
+        )
+        return types.any { type ->
+            type.equals("message/rfc822", ignoreCase = true) ||
+                type.equals("application/eml", ignoreCase = true)
+        }
     }
 
     private fun classify(intent: Intent, text: String): SharedPayload {

@@ -422,6 +422,9 @@ Until then, Flowlist compensates with:
   move or reorder, while the same operation stays available through the
   labelled card **Move to…** menu and column picker. Column and board editors
   expose labelled WIP/policy, colour, swimlane and card-field controls.
+- Android email sharing opens the capture sheet with a labelled **Email body**
+  field next to the title; shared `.eml` messages import directly and open the
+  new task with its notes and attachments.
 - Android attachments use explicit **Choose file** and **Add link** buttons,
   readable link domains/file types, offline status text, and labelled overflow
   menus; the Attachments perspective rows are labelled cards with task titles

@@ -39,11 +39,10 @@ only where you choose to send them.
 - **Location (optional):** Nearby asks for foreground location when you open
   it; if you grant location permission, Flowlist uses your device's location
   while the app is open to measure distances in Nearby and save place
-  coordinates to tags. In the sideloaded Android build, enabling
-  Settings → Notifications → Location reminders also registers arrival
-  reminders (geofences) for geotagged tags, which can notify you when you
-  arrive even when the app is closed. The Google Play build does not request
-  background location and does not register geofences. Place coordinates you
+  coordinates to tags. Enabling Settings → Notifications → Location reminders
+  also registers arrival reminders (geofences) for geotagged tags, which can
+  notify you when you arrive even when the app is closed. Flowlist requests
+  background location only for this feature. Place coordinates you
   save to a tag are part of your library and are also synced to your paired Mac
   if Mac sync is enabled. Location is processed on your device for these
   features; we do not receive it, and we do not use it for advertising or

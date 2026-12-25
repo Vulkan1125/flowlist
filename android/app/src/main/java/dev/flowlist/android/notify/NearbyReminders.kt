@@ -29,7 +29,7 @@ object NearbyReminders {
     private const val ENABLED = "nearby"
     private const val RADIUS_METERS = 250f
 
-    /** Geofences need background location, which the Play flavor omits. */
+    /** Geofences need background location. */
     fun available(): Boolean = BuildConfig.ARRIVAL_REMINDERS
 
     fun enabled(context: Context): Boolean =

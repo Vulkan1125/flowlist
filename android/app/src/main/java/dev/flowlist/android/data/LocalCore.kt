@@ -88,6 +88,7 @@ class LocalApi(val root: String) {
                             buildJsonObject {
                                 put("id", op.id)
                                 op.text?.let { put("text", it) }
+                                op.notes?.let { put("notes", it) }
                                 op.taskId?.let { put("task_id", it) }
                                 op.command?.let { put("command", it) }
                             },

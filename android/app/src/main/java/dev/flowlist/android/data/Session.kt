@@ -191,6 +191,7 @@ class SessionStore(context: Context) {
 data class PendingOp(
     val id: String,
     val text: String? = null,
+    val notes: String? = null,
     val taskId: String? = null,
     val command: kotlinx.serialization.json.JsonObject? = null,
     val label: String = "",

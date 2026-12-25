@@ -205,8 +205,16 @@ class Repository(context: Context) {
 
     /// Add an .eml message as one task with its attachments. The message is
     /// parsed and its attachments copied by the shared Rust core.
-    suspend fun importEmail(bytes: ByteArray): Boolean = applyImported {
-        localApi.importEmail(bytes)
+    suspend fun importEmail(bytes: ByteArray): Boolean = importEmailTask(bytes) != null
+
+    /// Import an .eml message and return the task it created, so a share can
+    /// open the new task for review.
+    suspend fun importEmailTask(bytes: ByteArray): TaskDto? {
+        val before = _state.value.snapshot?.db?.tasks?.keys.orEmpty()
+        if (!applyImported { localApi.importEmail(bytes) }) return null
+        val tasks = _state.value.snapshot?.db?.tasks.orEmpty()
+        val created = tasks.keys.firstOrNull { it !in before } ?: return null
+        return tasks[created]
     }
 
     private suspend fun applyImported(import: suspend () -> Snapshot): Boolean {
@@ -892,15 +900,17 @@ class Repository(context: Context) {
         }
     }
 
-    suspend fun capture(text: String, project: String? = null): TaskDto? {
+    suspend fun capture(text: String, project: String? = null, notes: String = ""): TaskDto? {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return null
         val id = Ulid.next()
         val title = displayTitle(trimmed)
+        val cleanNotes = notes.trim()
         val now = java.time.Instant.now().toString()
         val task = TaskDto(
             id = id,
             title = title,
+            notes = cleanNotes,
             project = project,
             createdAt = now,
             modifiedAt = now,
@@ -915,7 +925,16 @@ class Repository(context: Context) {
         )
         _state.update { it.copy(snapshot = updated) }
         persist(updated)
-        enqueue(PendingOp(id = "op_${UUID.randomUUID()}", text = trimmed, taskId = id, label = title), id)
+        enqueue(
+            PendingOp(
+                id = "op_${UUID.randomUUID()}",
+                text = trimmed,
+                notes = cleanNotes.takeIf { it.isNotEmpty() },
+                taskId = id,
+                label = title,
+            ),
+            id,
+        )
         if (project != null) {
             enqueue(
                 PendingOp(
@@ -935,13 +954,19 @@ class Repository(context: Context) {
 
     /// Creates a task with an exact title and attachments, no quick-entry
     /// parsing, so a shared file name or page title keeps every character.
-    suspend fun captureShared(title: String, attachments: List<String> = emptyList()): TaskDto? {
+    suspend fun captureShared(
+        title: String,
+        attachments: List<String> = emptyList(),
+        notes: String = "",
+    ): TaskDto? {
         val clean = title.trim().ifEmpty { "Shared item" }
+        val cleanNotes = notes.trim()
         val id = Ulid.next()
         val now = java.time.Instant.now().toString()
         val task = TaskDto(
             id = id,
             title = clean,
+            notes = cleanNotes,
             attachments = attachments,
             createdAt = now,
             modifiedAt = now,
@@ -959,7 +984,7 @@ class Repository(context: Context) {
         enqueue(
             PendingOp(
                 id = "op_${UUID.randomUUID()}",
-                command = addTaskCommand(clean, attachments),
+                command = addTaskCommand(clean, attachments, cleanNotes),
                 label = clean,
             ),
             id,

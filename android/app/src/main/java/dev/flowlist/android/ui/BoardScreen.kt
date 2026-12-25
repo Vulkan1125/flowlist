@@ -889,10 +889,10 @@ fun BoardPage(
         CaptureSheet(
             destination = "${board.name} → ${column.name}",
             onDismiss = { quickAddColumn = null },
-            onAdd = { text, _ ->
+            onAdd = { text, _, notes ->
                 quickAddColumn = null
                 scope.launch {
-                    val task = repository.capture(text)
+                    val task = repository.capture(text, notes = notes)
                     if (task != null) repository.addTaskToBoard(board, task, column)
                 }
             },

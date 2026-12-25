@@ -462,18 +462,11 @@ while CI owns build and test.
       normal notes toolbar wraps instead of hiding icons; Forecast month
       switching animates and shows adjacent-month dates; single-line task rows
       no longer reserve a second line.
-- [x] **Play Store readiness audit** — Android now builds against API 36
+- [x] **Android build readiness** — Android builds against API 36
       (`compileSdk`/`targetSdk` 36, AGP 8.10.1), packages 64-bit-only native
-      libraries, and `scripts/release.sh` signs both the sideloaded APK and a
-      Play-ready AAB; both native libraries are 16 KB page aligned. The audit
-      in `docs/android-play.md` writes the Play Console declarations and
-      justification text for the `specialUse` foreground service, full-screen
-      intents, exact alarms, overlay access, location, calendar and data
-      safety, and lists the blockers: the background-location declaration
-      (recommended Play variant without geofenced arrival reminders), a hosted
-      privacy policy URL with an in-app link, Play Console account actions and
-      the `specialUse` review risk. Sideloaded builds keep all features.
-      Privacy policy text is drafted in `docs/android-privacy.md`.
+      libraries, and both native libraries are 16 KB page aligned.
+      `scripts/release.sh` signs the sideloaded release APK. Privacy policy
+      text is drafted in `docs/android-privacy.md`.
 - [x] **Android layout and design overhaul** — replaced the old list-style
       shell with a layout pass built around a calm layered canvas, Manrope
       typography and Material 3 Expressive surfaces. The main header is an
@@ -589,20 +582,6 @@ Follow-up from the Android ↔ Mac gap audit. Priorities for the next pass:
       between **Floating** and **Fixed**, quick entry/CLI/MCP accept an IANA zone
       suffix (for example `2026-12-20 09:00 America/New_York`), and reminders,
       repeats, Forecast and sorts honor each date's mode.
-- [~] **Play Store listing blockers** — repository work is done: the
-      `play` flavor omits `ACCESS_BACKGROUND_LOCATION` and geofences while
-      `sideload` keeps arrival reminders; the privacy policy is hosted at
-      <https://vulkan1125.github.io/flowlist/privacy/> with an in-app
-      Settings → About → Privacy link; Settings has a Support tile; and
-      `docs/play/` carries the paste-ready listing copy and alt text, 512 px
-      full-square icon, 1024×500 feature graphic and seven 1080×1920
-      screenshots (icon and feature graphic regenerate with
-      `scripts/make-play-assets.sh`). Remaining owner-only steps are in Play
-      Console: upload the listing copy and graphics, enter the contact email,
-      paste the privacy URL, complete declarations and demo videos, enroll
-      Play App Signing, run the closed test if required, bump the version for
-      a fresh signed AAB and submit `specialUse` for review; see
-      `docs/android-play.md` and `docs/play/listing.md`.
 
 ## Interaction polish
 

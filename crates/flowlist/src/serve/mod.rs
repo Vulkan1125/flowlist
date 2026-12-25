@@ -1068,6 +1068,10 @@ struct OpRequest {
     /// and tag rules as the Mac. Either `text` or `command` is required.
     #[serde(default)]
     text: Option<String>,
+    /// Optional notes attached to a quick-entry capture (for example a shared
+    /// email body).
+    #[serde(default)]
+    notes: Option<String>,
     /// The id the phone already shows for an offline capture.
     #[serde(default)]
     task_id: Option<flowlist_core::ids::TaskId>,
@@ -1121,6 +1125,9 @@ fn ops(request: &Request, shared: &Shared) -> Response {
                 Ok(entry) => {
                     let mut task = entry.into_new_task();
                     task.id = op.task_id;
+                    if let Some(notes) = op.notes {
+                        task.notes = notes;
+                    }
                     Command::CreateTask(task)
                 }
                 Err(error) => {
@@ -1505,7 +1512,7 @@ mod tests {
 
         let task_id = flowlist_core::ids::TaskId::new().to_string();
         let capture = format!(
-            r#"{{"ops":[{{"id":"op-1","text":"Buy stamps due:tomorrow","task_id":"{task_id}"}}],"snapshot":true}}"#
+            r#"{{"ops":[{{"id":"op-1","text":"Buy stamps due:tomorrow","notes":"Shared email body","task_id":"{task_id}"}}],"snapshot":true}}"#
         );
         let (status, body) = http(
             "POST",
@@ -1517,6 +1524,7 @@ mod tests {
         let value: Value = serde_json::from_str(&body).unwrap();
         assert_eq!(value["results"][0]["ok"], true, "{value}");
         assert!(value["db"]["tasks"][&task_id].is_object(), "{value}");
+        assert_eq!(value["db"]["tasks"][&task_id]["notes"], "Shared email body");
 
         let (status, body) = http(
             "POST",

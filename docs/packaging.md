@@ -57,9 +57,8 @@ asset. To publish one:
 # 2. Build the app and its zip.
 scripts/package.sh
 
-# 3. Build and sign the Android release APK and Play AAB. The sideloaded APK
-#    is attached to the GitHub release and read by Android's update checker;
-#    the AAB is for Google Play Console uploads.
+# 3. Build and sign the Android release APK. The APK is attached to the
+#    GitHub release and read by Android's update checker.
 android/scripts/release.sh --console=plain
 
 # 4. Build a GitHub-ready notes file from the changelog. This joins the
@@ -78,11 +77,9 @@ gh release create "v$version" \
   --latest
 ```
 
-Always attach `android/dist/Flowlist-Android-$version.apk` to the release
-(not the `.aab`, which Google Play accepts); Android's update checker looks
-for an asset whose name starts with `Flowlist-Android-` and ends with `.apk`.
-The signed Play bundle stays in `android/dist/Flowlist-Android-$version.aab`
-for upload to Play Console.
+Always attach `android/dist/Flowlist-Android-$version.apk` to the release;
+Android's update checker looks for an asset whose name starts with
+`Flowlist-Android-` and ends with `.apk`.
 
 The app only offers an update when the release tag is numerically newer than
 the running version (`v0.2.0` beats `0.1.0`; a suffix such as `-beta.1` is

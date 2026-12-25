@@ -177,6 +177,7 @@ class Api(
                             buildJsonObject {
                                 put("id", op.id)
                                 op.text?.let { put("text", it) }
+                                op.notes?.let { put("notes", it) }
                                 op.taskId?.let { put("task_id", it) }
                                 op.command?.let { put("command", it) }
                             },
@@ -316,13 +317,17 @@ fun completeCommand(ids: List<String>, completed: Boolean): JsonObject = buildJs
     )
 }
 
-fun addTaskCommand(title: String, attachments: List<String> = emptyList()): JsonObject =
+fun addTaskCommand(
+    title: String,
+    attachments: List<String> = emptyList(),
+    notes: String = "",
+): JsonObject =
     buildJsonObject {
         put(
             "create_task",
             buildJsonObject {
                 put("title", title)
-                put("notes", "")
+                put("notes", notes)
                 put("project", JsonNull)
                 put("project_path", JsonNull)
                 put("parent", JsonNull)

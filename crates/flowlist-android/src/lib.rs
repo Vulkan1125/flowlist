@@ -118,6 +118,8 @@ struct OpInput {
     #[serde(default)]
     text: Option<String>,
     #[serde(default)]
+    notes: Option<String>,
+    #[serde(default)]
     task_id: Option<TaskId>,
     #[serde(default)]
     command: Option<Command>,
@@ -260,6 +262,9 @@ fn apply_ops(
                 Ok(entry) => {
                     let mut task = entry.into_new_task();
                     task.id = op.task_id;
+                    if let Some(notes) = op.notes {
+                        task.notes = notes;
+                    }
                     Command::CreateTask(task)
                 }
                 Err(error) => {
@@ -612,6 +617,7 @@ mod tests {
             "ops": [{
                 "id": "op-1",
                 "text": "Buy milk due:tomorrow #errand",
+                "notes": "From the shared email",
                 "task_id": task_id()
             }],
             "snapshot": true
@@ -620,6 +626,7 @@ mod tests {
         let db = &created["db"];
         let task = db["tasks"].get(task_id()).expect("task");
         assert_eq!(task["title"], "Buy milk");
+        assert_eq!(task["notes"], "From the shared email");
         assert_eq!(task["tags"].as_array().unwrap().len(), 1);
 
         // Duplicate op ids are ignored instead of creating another change.

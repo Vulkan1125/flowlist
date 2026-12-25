@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -58,8 +59,9 @@ import kotlinx.coroutines.delay
 @Composable
 fun CaptureSheet(
     onDismiss: () -> Unit,
-    onAdd: (String, Boolean) -> Unit,
+    onAdd: (String, Boolean, String) -> Unit,
     initialText: String = "",
+    initialNotes: String = "",
     attachmentLabel: String? = null,
     destination: String = "Inbox",
 ) {
@@ -74,6 +76,8 @@ fun CaptureSheet(
             ),
         )
     }
+    var notes by rememberSaveable(initialNotes) { mutableStateOf(initialNotes) }
+    val showNotes = initialNotes.isNotBlank()
     val focus = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
@@ -100,6 +104,7 @@ fun CaptureSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .imePadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 26.dp),
@@ -138,13 +143,39 @@ fun CaptureSheet(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(
                     onDone = {
-                        if (text.text.isNotBlank()) onAdd(text.text, fullscreenReminder)
+                        if (text.text.isNotBlank()) {
+                            onAdd(text.text, fullscreenReminder, notes.trim())
+                        }
                     },
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(focus),
             )
+            if (showNotes) {
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text("Email body", color = colors.faint) },
+                    textStyle = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, color = colors.ink),
+                    minLines = 3,
+                    maxLines = 8,
+                    shape = FlowFieldShape,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.accent,
+                        unfocusedBorderColor = colors.hairline.copy(alpha = 0.75f),
+                        cursorColor = colors.accent,
+                        focusedContainerColor = colors.field,
+                        unfocusedContainerColor = colors.field,
+                        focusedTextColor = colors.ink,
+                        unfocusedTextColor = colors.ink,
+                        focusedLabelColor = colors.accent,
+                        unfocusedLabelColor = colors.faint,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             if (attachmentLabel != null) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(
@@ -233,7 +264,11 @@ fun CaptureSheet(
             }
             Spacer(modifier = Modifier.height(18.dp))
             Button(
-                onClick = { if (text.text.isNotBlank()) onAdd(text.text, fullscreenReminder) },
+                onClick = {
+                    if (text.text.isNotBlank()) {
+                        onAdd(text.text, fullscreenReminder, notes.trim())
+                    }
+                },
                 enabled = text.text.isNotBlank(),
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(

@@ -53,12 +53,6 @@ android {
             // Sideloaded builds keep arrival reminders (background location + geofences).
             buildConfigField("boolean", "ARRIVAL_REMINDERS", "true")
         }
-        create("play") {
-            dimension = "distribution"
-            // Play builds omit ACCESS_BACKGROUND_LOCATION and geofence registration;
-            // Nearby foreground distances still work.
-            buildConfigField("boolean", "ARRIVAL_REMINDERS", "false")
-        }
     }
 
     buildTypes {

@@ -216,9 +216,11 @@ import dev.flowlist.android.data.tagBlocking
 import dev.flowlist.android.data.tasksForTag
 import dev.flowlist.android.data.trashedTasks
 import dev.flowlist.android.data.isToday
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -346,6 +348,7 @@ fun MainScreen(
     onPreferencesChange: (AppPreferences) -> Unit,
 ) {
     val colors = flow
+    val context = LocalContext.current
     var tab by rememberSaveable {
         mutableStateOf(
             when (preferences.startTab) {
@@ -358,12 +361,14 @@ fun MainScreen(
     }
     var capture by rememberSaveable { mutableStateOf(false) }
     var captureInitial by rememberSaveable { mutableStateOf("") }
+    var captureNotes by rememberSaveable { mutableStateOf("") }
     var captureProject by remember { mutableStateOf<String?>(null) }
     var captureAttachment by remember { mutableStateOf<String?>(null) }
     var captureAttachmentLabel by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(initialCapture) {
         if (initialCapture) {
             captureInitial = ""
+            captureNotes = ""
             captureAttachment = null
             captureAttachmentLabel = null
             capture = true
@@ -589,9 +594,45 @@ fun MainScreen(
         when (payload) {
             is SharedPayload.Text -> {
                 captureInitial = payload.text
+                captureNotes = ""
                 captureAttachment = null
                 captureAttachmentLabel = null
                 capture = true
+            }
+            is SharedPayload.Email -> {
+                captureInitial = payload.subject
+                captureNotes = payload.body
+                captureAttachment = null
+                captureAttachmentLabel = null
+                capture = true
+            }
+            is SharedPayload.EmailFile -> scope.launch {
+                val bytes = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(payload.uri)?.use { it.readBytes() }
+                    }.getOrNull()
+                }
+                if (bytes == null) {
+                    toasts.show(
+                        message = "Couldn't read that email",
+                        duration = SnackbarDuration.Short,
+                    )
+                } else {
+                    val task = repository.importEmailTask(bytes)
+                    if (task == null) {
+                        toasts.show(
+                            message = "That email couldn't be imported",
+                            duration = SnackbarDuration.Short,
+                        )
+                    } else {
+                        toasts.show(
+                            message = "Added “${task.title}”",
+                            duration = SnackbarDuration.Short,
+                        )
+                        detail = repository.state.value.snapshot?.db?.taskViews()
+                            ?.firstOrNull { it.id == task.id }
+                    }
+                }
             }
             is SharedPayload.Link -> sharePrompt = payload
             is SharedPayload.File -> sharePrompt = payload
@@ -1013,6 +1054,7 @@ fun MainScreen(
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
                         captureInitial = ""
+                        captureNotes = ""
                         captureProject = project?.id ?: validFocusTargets
                             .singleOrNull()
                             ?.takeIf { it.startsWith("project:") }
@@ -1682,6 +1724,8 @@ fun MainScreen(
             is SharedPayload.Link -> payload.title?.takeIf { it.isNotBlank() } ?: payload.url
             is SharedPayload.File -> payload.name ?: "Shared file"
             is SharedPayload.Text -> payload.text
+            is SharedPayload.Email -> payload.subject
+            is SharedPayload.EmailFile -> payload.name ?: "Shared email"
         }
         if (sharePicking) {
             ShareTaskPickerSheet(
@@ -1724,7 +1768,9 @@ fun MainScreen(
                                 )
                             }
                         }
-                        is SharedPayload.Text -> Unit
+                        is SharedPayload.Text,
+                        is SharedPayload.Email,
+                        is SharedPayload.EmailFile -> Unit
                     }
                 },
             )
@@ -1738,6 +1784,7 @@ fun MainScreen(
                             captureInitial = payload.title?.takeIf { it.isNotBlank() }
                                 ?: android.net.Uri.parse(payload.url).host
                                 ?: payload.url
+                            captureNotes = ""
                             captureAttachment = linkWithName(payload.url, payload.title.orEmpty())
                             captureAttachmentLabel =
                                 payload.title?.takeIf { it.isNotBlank() } ?: payload.url
@@ -1756,12 +1803,15 @@ fun MainScreen(
                                 )
                             } else {
                                 captureInitial = title
+                                captureNotes = ""
                                 captureAttachment = path
                                 captureAttachmentLabel = payload.name ?: path.substringAfterLast('/')
                                 capture = true
                             }
                         }
-                        is SharedPayload.Text -> Unit
+                        is SharedPayload.Text,
+                        is SharedPayload.Email,
+                        is SharedPayload.EmailFile -> Unit
                     }
                 },
                 onExisting = { sharePicking = true },
@@ -2507,6 +2557,7 @@ fun MainScreen(
     if (capture) {
         CaptureSheet(
             initialText = captureInitial,
+            initialNotes = captureNotes,
             attachmentLabel = captureAttachmentLabel,
             destination = project?.name
                 ?: captureProject?.let { snapshot?.db?.projects?.get(it)?.name }
@@ -2516,22 +2567,24 @@ fun MainScreen(
                 captureProject = null
                 captureAttachment = null
                 captureAttachmentLabel = null
+                captureNotes = ""
             },
-            onAdd = { text, fullscreen ->
+            onAdd = { text, fullscreen, notes ->
                 capture = false
                 val captureInto = captureProject
                 captureProject = null
                 val attachment = captureAttachment
                 captureAttachment = null
                 captureAttachmentLabel = null
+                captureNotes = ""
                 if (preferences.haptics) {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 }
                 scope.launch {
                     val task = if (attachment == null) {
-                        repository.capture(text, captureInto)
+                        repository.capture(text, captureInto, notes)
                     } else {
-                        repository.captureShared(text, listOf(attachment)).also { created ->
+                        repository.captureShared(text, listOf(attachment), notes).also { created ->
                             if (created != null) {
                                 toasts.show(
                                     message = "Added “${created.title}” with its attachment",
