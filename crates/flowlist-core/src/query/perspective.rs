@@ -246,6 +246,7 @@ fn project_date_for(project: &Project, field: DateField) -> Option<DateTime<Utc>
         DateField::Due => project.due.map(|stamp| stamp.instant()),
         DateField::Planned => project.planned.map(|stamp| stamp.instant()),
         DateField::Defer => project.defer.map(|stamp| stamp.instant()),
+        DateField::LatestStart => None,
         DateField::Completed => project
             .completed_at
             .or_else(|| (project.status == ProjectStatus::Done).then_some(project.modified_at)),
@@ -876,6 +877,9 @@ fn date_for(db: &Db, task: &Task, field: DateField, _at: DateTime<Utc>) -> Optio
         DateField::Due => db.effective_due(&task.id).map(|stamp| stamp.instant()),
         DateField::Planned => db.effective_planned(&task.id).map(|stamp| stamp.instant()),
         DateField::Defer => db.effective_defer(&task.id).map(|stamp| stamp.instant()),
+        DateField::LatestStart => db
+            .effective_latest_start(&task.id)
+            .map(|stamp| stamp.instant()),
         DateField::Completed => task.completed_at,
         DateField::Dropped => task.trashed_at.or_else(|| {
             db.effective_project(&task.id)
@@ -1216,6 +1220,34 @@ mod tests {
             },
         });
         assert!(matches(&db, &task, &next, Utc::now()));
+    }
+
+    #[test]
+    fn latest_start_date_rules_use_the_derived_start() {
+        let today = local_date(Utc::now());
+        let mut task = Task::new("latest start");
+        task.due = Some(Stamp::date_only(today + Duration::days(1)));
+        task.estimate_min = Some(60);
+        let (db, task) = db_with_task(task);
+
+        let latest_today = FilterNode::condition(Condition::DateRange {
+            field: DateField::LatestStart,
+            range: DateRangeFilter::Today,
+        });
+        assert!(!matches(&db, &task, &latest_today, Utc::now()));
+        let latest_tomorrow = FilterNode::condition(Condition::DateRange {
+            field: DateField::LatestStart,
+            range: DateRangeFilter::Tomorrow,
+        });
+        assert!(matches(&db, &task, &latest_tomorrow, Utc::now()));
+        let has_latest = FilterNode::condition(Condition::HasDate {
+            field: DateField::LatestStart,
+            value: true,
+        });
+        assert!(matches(&db, &task, &has_latest, Utc::now()));
+        let parsed =
+            crate::query::filter::parse_filter("latest_start:tomorrow", &db, Utc::now()).unwrap();
+        assert!(matches(&db, &task, &parsed, Utc::now()));
     }
 
     #[test]

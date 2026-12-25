@@ -446,6 +446,7 @@ private fun fieldLabel(field: String?): String = when (field) {
     "due" -> "Due date"
     "planned" -> "Planned date"
     "defer" -> "Defer date"
+    "latest_start" -> "Latest start"
     "completed" -> "Completed date"
     "dropped" -> "Dropped date"
     "added" -> "Added date"
@@ -1244,6 +1245,7 @@ private val dateFieldOptions = listOf(
     "due" to "Due date",
     "planned" to "Planned date",
     "defer" to "Defer date",
+    "latest_start" to "Latest start",
     "completed" to "Completed date",
     "dropped" to "Dropped date",
     "added" to "Added date",

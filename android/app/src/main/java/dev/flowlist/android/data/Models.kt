@@ -843,7 +843,7 @@ fun Db.forecast(): Map<LocalDate, List<TaskView>> {
 /// Forecast's dated tasks: due dates always, defer dates unless due-only, and
 /// planned dates when the planned toggle is on. A task appears once per day
 /// even when two of its dates land together.
-private fun TaskDto.latestStartDate(): LocalDate? {
+fun TaskDto.latestStartDate(): LocalDate? {
     val dueStamp = due ?: return null
     val estimate = estimateMin ?: return null
     val local = dueStamp.local() ?: return null

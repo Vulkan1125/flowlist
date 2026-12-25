@@ -377,6 +377,9 @@ impl<'a> Parser<'a> {
             "due" => self.date_term(DateKind::Due, modifier, value),
             "defer" | "wait" | "deferred" => self.date_term(DateKind::Defer, modifier, value),
             "planned" | "plan" => self.date_term(DateKind::Planned, modifier, value),
+            "latest_start" | "latest-start" | "lateststart" => {
+                self.date_field_term(DateField::LatestStart, modifier, value)
+            }
             "created" | "entry" | "added" => {
                 self.date_field_term(DateField::Added, modifier, value)
             }

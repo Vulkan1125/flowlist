@@ -1946,6 +1946,7 @@ fn date_field_phrase(field: DateField) -> &'static str {
         DateField::Due => "a due date",
         DateField::Planned => "a planned date",
         DateField::Defer => "a defer date",
+        DateField::LatestStart => "a latest start date",
         DateField::Completed => "a completed date",
         DateField::Dropped => "a dropped date",
         DateField::Added => "an added date",

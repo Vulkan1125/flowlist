@@ -558,6 +558,7 @@ pub enum DateField {
     Due,
     Planned,
     Defer,
+    LatestStart,
     Completed,
     Dropped,
     Added,
@@ -566,10 +567,11 @@ pub enum DateField {
 
 impl DateField {
     /// The order OmniFocus lists these in the date-range pop-up.
-    pub const ALL: [DateField; 7] = [
+    pub const ALL: [DateField; 8] = [
         DateField::Due,
         DateField::Planned,
         DateField::Defer,
+        DateField::LatestStart,
         DateField::Completed,
         DateField::Dropped,
         DateField::Added,
@@ -581,6 +583,7 @@ impl DateField {
             DateField::Due => "Due Date",
             DateField::Planned => "Planned Date",
             DateField::Defer => "Defer Date",
+            DateField::LatestStart => "Latest Start",
             DateField::Completed => "Completed Date",
             DateField::Dropped => "Dropped Date",
             DateField::Added => "Added Date",

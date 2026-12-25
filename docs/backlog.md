@@ -573,9 +573,10 @@ Follow-up from the Android ↔ Mac gap audit. Priorities for the next pass:
 - [x] **Layout customisation (phone-appropriate subset)** — Android offers
       compact row density and per-field metadata toggles; Mac-only Columns
       layout stays desktop-only.
-- [ ] **Latest Start as a rule-tree filter key** — Latest Start sort exists on
-      Mac/Android and Android Forecast includes latest-start dates; add a
-      shared rule-tree filter condition if needed.
+- [x] **Latest Start as a rule-tree filter key** — `DateField::LatestStart`
+      works in Has date and Date in range rules on Mac and Android, and in
+      filter expressions (`latest_start:today`, `latest_start.between(...)`),
+      using the derived due-minus-estimate date; projects have no latest start.
 - [x] **Per-date time zones** — every stamp now carries either a floating
       wall-clock time or a fixed IANA-zone instant. Legacy dates migrate to
       fixed instants in the current zone; Mac and Android date pickers switch

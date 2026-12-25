@@ -75,6 +75,7 @@ import dev.flowlist.android.data.reminderStamp
 import dev.flowlist.android.data.effectiveProject
 import dev.flowlist.android.data.folderPath
 import dev.flowlist.android.data.isAvailableNow
+import dev.flowlist.android.data.latestStartDate
 import dev.flowlist.android.data.taskViews
 import dev.flowlist.android.data.wantsFullscreenReminder
 import java.time.Instant
@@ -1878,6 +1879,7 @@ private fun dateFor(db: Db?, task: TaskView, field: String): LocalDate? = when (
     "due" -> task.due?.local()?.toLocalDate()
     "planned" -> task.planned?.local()?.toLocalDate()
     "defer" -> task.defer?.local()?.toLocalDate()
+    "latest_start" -> db?.tasks?.get(task.id)?.latestStartDate()
     "completed" -> task.completedAt?.let { parseDate(it) }
     "added" -> parseDate(task.createdAt)
     "changed" -> parseDate(task.modifiedAt)
