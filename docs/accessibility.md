@@ -419,7 +419,8 @@ Until then, Flowlist compensates with:
   inspector shows current board memberships in Info and adds to a board/column
   through searchable pickers. Cards support touch-and-hold drag to move or
   reorder, while the same operation stays available through the labelled card
-  **Move to…** menu and column picker.
+  **Move to…** menu and column picker. Column and board editors expose
+  labelled WIP/policy, colour, swimlane and card-field controls.
 - Android attachments use explicit **Choose file** and **Add link** buttons,
   readable link domains/file types, offline status text, and labelled overflow
   menus; the Attachments perspective rows are labelled cards with task titles

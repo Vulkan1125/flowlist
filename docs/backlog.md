@@ -35,8 +35,10 @@ landed and verified.
       move/colour/remove menu, per-column quick add and Add existing picker,
       task-inspector Boards section, add/remove column, offline outbox commands
       and labelled actions.
-- [ ] Android board polish: column WIP/colour editor, swimlanes and card-field
-      configuration.
+- [x] Android board polish: column editor (name, WIP limit/policy, colour,
+      description), board-editor swimlanes (Project, Folder, Tag, Priority,
+      Flag) and card-field metadata selection, with swimlane lane headings in
+      columns and card metadata following the chosen fields.
 - [ ] Flow metrics: cycle-time/WIP-aging/cumulative-flow reports from
       `entered_at` and board move ledger events.
 

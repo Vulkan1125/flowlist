@@ -2652,6 +2652,8 @@ class Repository(context: Context) {
         description: String,
         filter: JsonElement,
         columns: List<BoardColumnDto>? = null,
+        swimlaneBy: String? = null,
+        cardFields: List<String> = listOf("project", "tags", "due", "priority"),
     ) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
@@ -2661,7 +2663,7 @@ class Repository(context: Context) {
             BoardColumnDto(id = Ulid.next(), name = "Done", kind = "done"),
         )
         send(
-            createBoardCommand(trimmed, description.trim(), filter, defaults),
+            createBoardCommand(trimmed, description.trim(), filter, defaults, swimlaneBy, cardFields),
             "New board “$trimmed”",
         )
     }
@@ -2671,11 +2673,13 @@ class Repository(context: Context) {
         name: String,
         description: String,
         filter: JsonElement,
+        swimlaneBy: String? = null,
+        cardFields: List<String> = listOf("project", "tags", "due", "priority"),
     ) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
         send(
-            updateBoardCommand(board.id, trimmed, description.trim(), filter),
+            updateBoardCommand(board.id, trimmed, description.trim(), filter, swimlaneBy, cardFields),
             "Edit board “$trimmed”",
         )
     }
@@ -2684,11 +2688,20 @@ class Repository(context: Context) {
         send(deleteBoardCommand(board.id), "Delete board “${board.name}”")
     }
 
-    suspend fun addBoardColumn(boardId: String, name: String) {
-        val trimmed = name.trim()
+    suspend fun addBoardColumn(boardId: String, column: BoardColumnDto) {
+        val trimmed = column.name.trim()
         if (trimmed.isEmpty()) return
-        val column = BoardColumnDto(id = Ulid.next(), name = trimmed)
-        send(addBoardColumnCommand(boardId, column), "Add column “$trimmed”")
+        val saved = column.copy(id = column.id.ifBlank { Ulid.next() }, name = trimmed)
+        send(addBoardColumnCommand(boardId, saved), "Add column “$trimmed”")
+    }
+
+    suspend fun updateBoardColumn(boardId: String, column: BoardColumnDto) {
+        val trimmed = column.name.trim()
+        if (trimmed.isEmpty()) return
+        send(
+            updateBoardColumnCommand(boardId, column.id, column.copy(name = trimmed)),
+            "Edit column “$trimmed”",
+        )
     }
 
     suspend fun removeBoardColumn(boardId: String, column: BoardColumnDto, moveTo: String? = null) {

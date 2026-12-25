@@ -816,12 +816,12 @@ working domain and GUI. This page tracks what is implemented and verified.
       colour, long-press drag to move across
       columns or reorder with drop indicators and edge auto-scroll, card
       move/colour/remove menus, per-column quick add and **Add existing**
-      search, add/remove column, and create/edit/delete board with All tasks or
-      Project filter. Tasks from Inbox, projects or other boards can be added
-      from the board picker or the task inspector **Boards** section; all
-      commands use the shared core/outbox.
-- [ ] Android board polish: column WIP/colour editing, swimlane and card-field
-      configuration.
+      search, column editing (name, WIP limit, Block/Warn policy, colour,
+      description), add/remove column, and create/edit/delete board with All
+      tasks or Project filter, swimlane grouping and card-field metadata
+      selection. Tasks from Inbox, projects or other boards can be added from
+      the board picker or the task inspector **Boards** section; all commands
+      use the shared core/outbox.
 
 ## Packaging and quality
 

@@ -2132,9 +2132,17 @@ fun MainScreen(
             board = null,
             db = snapshot?.db,
             onDismiss = { newBoardOpen = false },
-            onSave = { name, description, filter ->
+            onSave = { name, description, filter, swimlaneBy, cardFields ->
                 newBoardOpen = false
-                scope.launch { repository.createBoard(name, description, filter) }
+                scope.launch {
+                    repository.createBoard(
+                        name,
+                        description,
+                        filter,
+                        swimlaneBy = swimlaneBy,
+                        cardFields = cardFields,
+                    )
+                }
             },
         )
     }

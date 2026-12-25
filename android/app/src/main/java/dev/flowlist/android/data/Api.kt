@@ -1030,6 +1030,8 @@ fun createBoardCommand(
     description: String,
     filter: JsonElement,
     columns: List<BoardColumnDto>,
+    swimlaneBy: String? = null,
+    cardFields: List<String> = listOf("project", "tags", "due", "priority"),
 ): JsonObject = buildJsonObject {
     put(
         "create_board",
@@ -1038,10 +1040,8 @@ fun createBoardCommand(
             put("description", description)
             put("filter", filter)
             put("columns", buildJsonArray { columns.forEach { add(boardColumnJson(it)) } })
-            put("swimlane_by", JsonNull)
-            put("card_fields", buildJsonArray {
-                listOf("project", "tags", "due", "priority").forEach { add(JsonPrimitive(it)) }
-            })
+            put("swimlane_by", swimlaneBy?.let { JsonPrimitive(it) } ?: JsonNull)
+            put("card_fields", buildJsonArray { cardFields.forEach { add(JsonPrimitive(it)) } })
             put("icon", JsonNull)
         },
     )
@@ -1052,6 +1052,8 @@ fun updateBoardCommand(
     name: String,
     description: String,
     filter: JsonElement,
+    swimlaneBy: String? = null,
+    cardFields: List<String> = listOf("project", "tags", "due", "priority"),
 ): JsonObject = buildJsonObject {
     put(
         "update_board",
@@ -1063,6 +1065,8 @@ fun updateBoardCommand(
                     put("name", name)
                     put("description", description)
                     put("filter", filter)
+                    put("swimlane_by", swimlaneBy?.let { JsonPrimitive(it) } ?: JsonNull)
+                    put("card_fields", buildJsonArray { cardFields.forEach { add(JsonPrimitive(it)) } })
                 },
             )
         },
@@ -1080,6 +1084,30 @@ fun addBoardColumnCommand(boardId: String, column: BoardColumnDto): JsonObject =
             put("board", boardId)
             put("column", boardColumnJson(column))
             put("position", "end")
+        },
+    )
+}
+
+fun updateBoardColumnCommand(
+    boardId: String,
+    columnId: String,
+    column: BoardColumnDto,
+): JsonObject = buildJsonObject {
+    put(
+        "update_board_column",
+        buildJsonObject {
+            put("board", boardId)
+            put("column", columnId)
+            put(
+                "patch",
+                buildJsonObject {
+                    put("name", column.name)
+                    put("wip_limit", column.wipLimit?.let { JsonPrimitive(it) } ?: JsonNull)
+                    put("wip_policy", column.wipPolicy)
+                    put("color", column.color?.let { JsonPrimitive(it) } ?: JsonNull)
+                    put("description", column.description)
+                },
+            )
         },
     )
 }

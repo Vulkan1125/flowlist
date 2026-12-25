@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -100,6 +103,7 @@ import dev.flowlist.android.data.ProjectDto
 import dev.flowlist.android.data.Repository
 import dev.flowlist.android.data.TaskDto
 import dev.flowlist.android.data.TaskView
+import dev.flowlist.android.data.Ulid
 import dev.flowlist.android.data.boardCandidates
 import dev.flowlist.android.data.boardView
 import dev.flowlist.android.data.projectFilterJson
@@ -194,6 +198,8 @@ private fun computeBoardDropTarget(
     pointer: Offset,
     draggedTaskId: String,
     view: BoardView,
+    db: Db?,
+    board: BoardDto,
     columnBounds: Map<String, Rect>,
     cardBounds: Map<String, Rect>,
 ): BoardDropTarget? {
@@ -213,7 +219,7 @@ private fun computeBoardDropTarget(
             }
         }?.first
         ?: return null
-    val others = target.cards.map { it.task }.filter { it.id != draggedTaskId }
+    val others = boardVisualOrder(db, board, target).filter { it.id != draggedTaskId }
     val before = others.firstOrNull { task ->
         cardBounds[task.id]?.let { rect -> pointer.y < rect.center.y } == true
     }
@@ -225,6 +231,121 @@ private fun computeBoardDropTarget(
     }
     return BoardDropTarget(target.column.id, position)
 }
+
+private val boardCardFieldOrder = listOf(
+    "project", "tags", "due", "defer", "planned", "priority", "flag",
+    "estimate", "checklist", "attachments", "description", "created", "changed", "urgency",
+)
+
+private val boardSwimlaneChoices = listOf(
+    null to "None",
+    "project" to "Project",
+    "folder" to "Folder",
+    "tag" to "Tag",
+    "priority" to "Priority",
+    "flag" to "Flag",
+)
+
+private fun boardCardFieldLabel(field: String): String = when (field) {
+    "project" -> "Project"
+    "tags" -> "Tags"
+    "due" -> "Due"
+    "defer" -> "Defer"
+    "planned" -> "Planned"
+    "priority" -> "Priority"
+    "flag" -> "Flag"
+    "estimate" -> "Estimate"
+    "checklist" -> "Checklist"
+    "attachments" -> "Attachments"
+    "description" -> "Description"
+    "created" -> "Created"
+    "changed" -> "Changed"
+    "urgency" -> "Urgency"
+    else -> field
+}
+
+private fun boardFolderPath(db: Db?, folderId: String?): String {
+    if (folderId == null) return ""
+    val folders = db?.folders.orEmpty()
+    val parts = mutableListOf<String>()
+    var current: String? = folderId
+    var guard = 0
+    while (current != null && guard++ < 16) {
+        val folder = folders[current] ?: break
+        parts.add(0, folder.name)
+        current = folder.parent
+    }
+    return parts.joinToString(" / ")
+}
+
+private fun boardCardMeta(db: Db?, board: BoardDto, task: TaskView): String {
+    val fields = board.cardFields
+    if (fields.isEmpty()) return ""
+    val parts = mutableListOf<String>()
+    if ("project" in fields) task.projectName?.takeIf { it.isNotBlank() }?.let { parts.add(it) }
+    if ("tags" in fields && task.tags.isNotEmpty()) {
+        parts.add(task.tags.take(2).joinToString(" ") { "#$it" })
+    }
+    if ("due" in fields) task.due?.let { parts.add(it.label()) }
+    if ("defer" in fields) task.defer?.let { parts.add("Defer ${it.label()}") }
+    if ("planned" in fields) task.planned?.let { parts.add("Plan ${it.label()}") }
+    if ("priority" in fields && task.priority != null) {
+        parts.add(task.priority.replaceFirstChar { it.uppercase() })
+    }
+    if ("flag" in fields && task.flagged) parts.add("Flagged")
+    if ("estimate" in fields) task.estimateMin?.let { minutes ->
+        if (minutes > 0) parts.add(formatEstimate(minutes))
+    }
+    if ("checklist" in fields && task.checklistTotal > 0) {
+        parts.add("${task.checklistDone}/${task.checklistTotal}")
+    }
+    if ("attachments" in fields && task.attachments.isNotEmpty()) {
+        parts.add("${task.attachments.size} ${if (task.attachments.size == 1) "attachment" else "attachments"}")
+    }
+    if ("description" in fields && task.notes.isNotBlank()) parts.add("Notes")
+    if ("created" in fields) task.createdAt.takeIf { it.length >= 10 }?.let { parts.add(it.take(10)) }
+    if ("changed" in fields) task.modifiedAt.takeIf { it.length >= 10 }?.let { parts.add(it.take(10)) }
+    return parts.joinToString("  ·  ")
+}
+
+private fun boardLaneLabel(db: Db?, board: BoardDto, card: BoardCardView): String {
+    val task = card.task
+    return when (board.swimlaneBy) {
+        "project" -> task.projectName?.takeIf { it.isNotBlank() } ?: "Inbox"
+        "folder" -> boardFolderPath(db, task.projectId?.let { db?.projects?.get(it)?.folder }).ifBlank { "No folder" }
+        "tag" -> task.tags.firstOrNull() ?: "No tag"
+        "priority" -> when (task.priority) {
+            "high" -> "High priority"
+            "medium" -> "Medium priority"
+            "low" -> "Low priority"
+            else -> "No priority"
+        }
+        "flag" -> if (task.flagged) "Flagged" else "Not flagged"
+        else -> ""
+    }
+}
+
+private fun boardLaneGroups(
+    db: Db?,
+    board: BoardDto,
+    cards: List<BoardCardView>,
+): List<Pair<String?, List<BoardCardView>>> {
+    if (board.swimlaneBy == null) return listOf(null to cards)
+    val groups = LinkedHashMap<String, MutableList<BoardCardView>>()
+    cards.forEach { card ->
+        groups.getOrPut(boardLaneLabel(db, board, card)) { mutableListOf() }.add(card)
+    }
+    return groups.map { (label, laneCards) -> label to laneCards.toList() }
+}
+
+private fun boardVisualOrder(
+    db: Db?,
+    board: BoardDto,
+    column: dev.flowlist.android.data.BoardColumnView,
+): List<TaskView> =
+    boardLaneGroups(db, board, column.cards)
+        .flatMap { it.second }
+        .map { it.task }
 
 @Composable
 fun BoardPage(
@@ -241,6 +362,7 @@ fun BoardPage(
     var showEdit by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
     var addColumnOpen by remember { mutableStateOf(false) }
+    var editColumn by remember { mutableStateOf<BoardColumnDto?>(null) }
     var removeColumn by remember { mutableStateOf<BoardColumnDto?>(null) }
     var quickAddColumn by remember { mutableStateOf<BoardColumnDto?>(null) }
     var addExistingColumn by remember { mutableStateOf<BoardColumnDto?>(null) }
@@ -262,7 +384,7 @@ fun BoardPage(
     val cardBounds = remember { mutableStateMapOf<String, Rect>() }
     var dragState by remember { mutableStateOf<BoardCardDrag?>(null) }
     val dropTarget = dragState?.let { state ->
-        computeBoardDropTarget(state.pointer, state.task.id, view, columnBounds, cardBounds)
+        computeBoardDropTarget(state.pointer, state.task.id, view, db, board, columnBounds, cardBounds)
     }
     val dropObject = dropTarget?.position as? JsonObject
     val dropBeforeId = (dropObject?.get("before") as? JsonPrimitive)?.contentOrNull
@@ -279,6 +401,8 @@ fun BoardPage(
             state.pointer,
             state.task.id,
             view,
+            db,
+            board,
             columnBounds,
             cardBounds,
         )
@@ -468,6 +592,7 @@ fun BoardPage(
                                 canRemove = view.columns.size > 1,
                                 onAddCard = { quickAddColumn = column },
                                 onAddExisting = { addExistingColumn = column },
+                                onEdit = { editColumn = column },
                                 onRemove = { removeColumn = column },
                             )
                         }
@@ -493,48 +618,81 @@ fun BoardPage(
                             )
                         }
                     }
+                    val laneGroups = remember(db, board, columnView.cards) {
+                        boardLaneGroups(db, board, columnView.cards)
+                    }
                     LazyColumn(
                         modifier = Modifier.fillMaxWidth().weight(1f),
                         contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(columnView.cards, key = { it.task.id }) { card ->
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                if (dropBeforeId == card.task.id) {
-                                    DropIndicatorLine()
-                                }
-                                BoardCard(
-                                    card = card,
-                                    column = column,
-                                    dragging = dragState?.task?.id == card.task.id,
-                                    onClick = { onOpenTask(card.task) },
-                                    onToggle = { onToggleTask(card.task) },
-                                    onMove = { moveCard = card.task },
-                                    onColor = { colorCard = card.task },
-                                    onRemove = {
-                                        scope.launch {
-                                            repository.removeCardFromBoard(board, card.task)
-                                        }
-                                    },
-                                    onBounds = { rect -> cardBounds[card.task.id] = rect },
-                                    onDragStart = { rect, local ->
-                                        if (hapticsEnabled) {
-                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        }
-                                        dragState = BoardCardDrag(
-                                            task = card.task,
-                                            fromColumnId = column.id,
-                                            grabOffset = local,
-                                            pointer = rect.topLeft + local,
+                        laneGroups.forEach { (lane, laneCards) ->
+                            if (lane != null) {
+                                item(key = "lane-${column.id}-$lane") {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(columnColor),
                                         )
-                                    },
-                                    onDrag = { delta ->
-                                        dragState = dragState?.let { it.copy(pointer = it.pointer + delta) }
-                                    },
-                                    onDragEnd = { finishDrag() },
-                                )
-                                if (dropAfterId == card.task.id) {
-                                    DropIndicatorLine()
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = lane,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                            color = colors.faint,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                            items(laneCards, key = { it.task.id }) { card ->
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    if (dropBeforeId == card.task.id) {
+                                        DropIndicatorLine()
+                                    }
+                                    BoardCard(
+                                        card = card,
+                                        column = column,
+                                        metaLine = boardCardMeta(db, board, card.task),
+                                        dragging = dragState?.task?.id == card.task.id,
+                                        onClick = { onOpenTask(card.task) },
+                                        onToggle = { onToggleTask(card.task) },
+                                        onMove = { moveCard = card.task },
+                                        onColor = { colorCard = card.task },
+                                        onRemove = {
+                                            scope.launch {
+                                                repository.removeCardFromBoard(board, card.task)
+                                            }
+                                        },
+                                        onBounds = { rect -> cardBounds[card.task.id] = rect },
+                                        onDragStart = { rect, local ->
+                                            if (hapticsEnabled) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            }
+                                            dragState = BoardCardDrag(
+                                                task = card.task,
+                                                fromColumnId = column.id,
+                                                grabOffset = local,
+                                                pointer = rect.topLeft + local,
+                                            )
+                                        },
+                                        onDrag = { delta ->
+                                            dragState = dragState?.let { it.copy(pointer = it.pointer + delta) }
+                                        },
+                                        onDragEnd = { finishDrag() },
+                                    )
+                                    if (dropAfterId == card.task.id) {
+                                        DropIndicatorLine()
+                                    }
                                 }
                             }
                         }
@@ -591,20 +749,38 @@ fun BoardPage(
             board = board,
             db = db,
             onDismiss = { showEdit = false },
-            onSave = { name, description, filter ->
+            onSave = { name, description, filter, swimlaneBy, cardFields ->
                 showEdit = false
-                scope.launch { repository.updateBoard(board, name, description, filter) }
+                scope.launch {
+                    repository.updateBoard(
+                        board,
+                        name,
+                        description,
+                        filter,
+                        swimlaneBy,
+                        cardFields,
+                    )
+                }
             },
         )
     }
     if (addColumnOpen) {
-        BoardColumnPromptDialog(
-            title = "New column",
-            initial = "",
+        BoardColumnEditSheet(
+            column = null,
             onDismiss = { addColumnOpen = false },
-            onSave = { name ->
+            onSave = { column ->
                 addColumnOpen = false
-                scope.launch { repository.addBoardColumn(board.id, name) }
+                scope.launch { repository.addBoardColumn(board.id, column) }
+            },
+        )
+    }
+    editColumn?.let { column ->
+        BoardColumnEditSheet(
+            column = column,
+            onDismiss = { editColumn = null },
+            onSave = { updated ->
+                editColumn = null
+                scope.launch { repository.updateBoardColumn(board.id, updated) }
             },
         )
     }
@@ -707,6 +883,7 @@ private fun ColumnHeaderMenu(
     canRemove: Boolean,
     onAddCard: () -> Unit,
     onAddExisting: () -> Unit,
+    onEdit: () -> Unit,
     onRemove: () -> Unit,
 ) {
     val colors = flow
@@ -734,6 +911,10 @@ private fun ColumnHeaderMenu(
                 text = { Text("Add existing task") },
                 onClick = { menu = false; onAddExisting() },
             )
+            DropdownMenuItem(
+                text = { Text("Edit column") },
+                onClick = { menu = false; onEdit() },
+            )
             if (canRemove) {
                 DropdownMenuItem(
                     text = { Text("Remove column", color = colors.danger) },
@@ -748,6 +929,7 @@ private fun ColumnHeaderMenu(
 private fun BoardCard(
     card: BoardCardView,
     column: BoardColumnDto,
+    metaLine: String = "",
     dragging: Boolean = false,
     onClick: () -> Unit,
     onToggle: () -> Unit,
@@ -769,12 +951,7 @@ private fun BoardCard(
     val latestStart by rememberUpdatedState(onDragStart)
     val latestDrag by rememberUpdatedState(onDrag)
     val latestEnd by rememberUpdatedState(onDragEnd)
-    val meta = buildList {
-        task.projectName?.takeIf { it.isNotBlank() }?.let { add(it) }
-        task.due?.let { add(it.label()) }
-        task.planned?.let { add("Plan ${it.label()}") }
-        if (task.tags.isNotEmpty()) add(task.tags.take(2).joinToString(" ") { "#$it" })
-    }.joinToString("  ·  ")
+    val meta = metaLine
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -1381,13 +1558,19 @@ fun BoardColorSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun BoardEditSheet(
     board: BoardDto?,
     db: Db?,
     onDismiss: () -> Unit,
-    onSave: (name: String, description: String, filter: JsonElement) -> Unit,
+    onSave: (
+        name: String,
+        description: String,
+        filter: JsonElement,
+        swimlaneBy: String?,
+        cardFields: List<String>,
+    ) -> Unit,
 ) {
     val colors = flow
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1406,6 +1589,10 @@ fun BoardEditSheet(
         )
     }
     var projectId by remember(board?.id) { mutableStateOf(initialProject) }
+    var swimlaneBy by remember(board?.id) { mutableStateOf(board?.swimlaneBy) }
+    var cardFields by remember(board?.id) {
+        mutableStateOf(board?.cardFields ?: listOf("project", "tags", "due", "priority"))
+    }
     var showProjectPicker by remember { mutableStateOf(false) }
     val projects = remember(db) { db?.projects?.values?.filter { !it.archived }.orEmpty().sortedBy { it.name.lowercase() } }
     val folders = remember(db) { db?.folders?.values?.toList().orEmpty() }
@@ -1423,6 +1610,7 @@ fun BoardEditSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .imePadding()
                 .padding(horizontal = 20.dp)
@@ -1436,7 +1624,7 @@ fun BoardEditSheet(
                         color = colors.ink,
                     )
                     Text(
-                        text = if (board == null) "Starts with Backlog, Doing and Done." else "Name, description and task filter.",
+                        text = if (board == null) "Starts with Backlog, Doing and Done." else "Name, filter, swimlanes and card fields.",
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.faint,
                     )
@@ -1509,6 +1697,70 @@ fun BoardEditSheet(
                     color = colors.faint,
                 )
             }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = "SWIMLANES",
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
+                fontWeight = FontWeight.Bold,
+                color = colors.faint,
+            )
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                boardSwimlaneChoices.forEach { (value, label) ->
+                    BoardFilterPill(label, swimlaneBy == value) { swimlaneBy = value }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = "CARD FIELDS",
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
+                fontWeight = FontWeight.Bold,
+                color = colors.faint,
+            )
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                boardCardFieldOrder.forEach { field ->
+                    val active = field in cardFields
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (active) colors.accent.copy(alpha = 0.14f) else colors.card)
+                            .border(
+                                1.dp,
+                                if (active) colors.accent.copy(alpha = 0.6f) else colors.hairline.copy(alpha = 0.85f),
+                                CircleShape,
+                            )
+                            .clickable {
+                                cardFields = if (active) cardFields - field else cardFields + field
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (active) {
+                            Icon(
+                                Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = colors.accent,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Spacer(Modifier.width(3.dp))
+                        }
+                        Text(
+                            text = boardCardFieldLabel(field),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (active) colors.accent else colors.ink,
+                        )
+                    }
+                }
+            }
             if (board == null) {
                 Spacer(Modifier.height(14.dp))
                 Text(
@@ -1531,7 +1783,13 @@ fun BoardEditSheet(
                             "custom" -> board?.filter ?: allTasksFilterJson()
                             else -> allTasksFilterJson()
                         }
-                        onSave(trimmed, description.trim(), filter)
+                        onSave(
+                            trimmed,
+                            description.trim(),
+                            filter,
+                            swimlaneBy,
+                            boardCardFieldOrder.filter { it in cardFields },
+                        )
                     },
                     enabled = name.isNotBlank() && (filterMode != "project" || projectId != null),
                     shape = CircleShape,
@@ -1588,36 +1846,194 @@ private fun BoardFilterPill(label: String, selected: Boolean, onClick: () -> Uni
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun BoardColumnPromptDialog(
-    title: String,
-    initial: String,
+fun BoardColumnEditSheet(
+    column: BoardColumnDto?,
     onDismiss: () -> Unit,
-    onSave: (String) -> Unit,
+    onSave: (BoardColumnDto) -> Unit,
 ) {
     val colors = flow
-    var value by remember(initial) { mutableStateOf(initial) }
-    AlertDialog(
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var name by remember(column?.id) { mutableStateOf(column?.name.orEmpty()) }
+    var wipLimit by remember(column?.id) { mutableStateOf(column?.wipLimit?.toString().orEmpty()) }
+    var wipPolicy by remember(column?.id) { mutableStateOf(column?.wipPolicy ?: "block") }
+    var color by remember(column?.id) {
+        mutableStateOf(column?.color?.trim()?.lowercase()?.takeIf { it.isNotBlank() })
+    }
+    var description by remember(column?.id) { mutableStateOf(column?.description.orEmpty()) }
+    val wipValid = wipLimit.isBlank() || (wipLimit.toIntOrNull()?.let { it > 0 } == true)
+    val canSave = name.isNotBlank() && wipValid
+
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
+        modifier = Modifier.flowSheetInsets(),
+        sheetState = sheet,
+        containerColor = colors.sheet,
+        shape = FlowSheetShape,
+        dragHandle = { SheetHandle() },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 30.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (column == null) "New column" else "Edit column",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = colors.ink,
+                    )
+                    Text(
+                        text = "Name, WIP limit, policy, colour and description.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.faint,
+                    )
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Rounded.Close, "Close", tint = colors.ink, modifier = Modifier.size(20.dp))
+                }
+            }
+            Spacer(Modifier.height(12.dp))
             OutlinedTextField(
-                value = value,
-                onValueChange = { value = it },
+                value = name,
+                onValueChange = { name = it },
                 placeholder = { Text("Column name", color = colors.faint) },
                 singleLine = true,
                 shape = FlowFieldShape,
                 modifier = Modifier.fillMaxWidth(),
             )
-        },
-        confirmButton = {
-            TextButton(onClick = { onSave(value.trim()) }, enabled = value.isNotBlank()) {
-                Text("Add", color = colors.accent)
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = wipLimit,
+                    onValueChange = { value ->
+                        if (value.all { it.isDigit() }) wipLimit = value
+                    },
+                    placeholder = { Text("Unlimited", color = colors.faint) },
+                    label = { Text("WIP limit", color = colors.faint) },
+                    singleLine = true,
+                    isError = !wipValid,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+                        imeAction = ImeAction.Next,
+                    ),
+                    shape = FlowFieldShape,
+                    modifier = Modifier.weight(1f),
+                )
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = colors.faint) }
-        },
-        containerColor = colors.sheet,
-    )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "WHEN FULL",
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
+                fontWeight = FontWeight.Bold,
+                color = colors.faint,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BoardFilterPill("Block", wipPolicy == "block") { wipPolicy = "block" }
+                BoardFilterPill("Warn", wipPolicy == "warn") { wipPolicy = "warn" }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = "COLOUR",
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
+                fontWeight = FontWeight.Bold,
+                color = colors.faint,
+            )
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val auto = color == null
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (auto) colors.accent.copy(alpha = 0.14f) else colors.field)
+                        .border(
+                            1.dp,
+                            if (auto) colors.accent else colors.hairline.copy(alpha = 0.85f),
+                            CircleShape,
+                        )
+                        .clickable { color = null }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.Close, null, tint = colors.faint, modifier = Modifier.size(12.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Automatic", style = MaterialTheme.typography.labelSmall, color = colors.ink)
+                }
+                boardColorChoices.forEach { token ->
+                    val active = color == token
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(colors.card)
+                            .border(
+                                if (active) 2.dp else 1.dp,
+                                if (active) colors.ink else colors.hairline,
+                                CircleShape,
+                            )
+                            .clickable { color = token },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(17.dp)
+                                .clip(CircleShape)
+                                .background(boardPalette.getValue(token)),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            OutlinedTextField(
+                value = description,
+                onValueChange = { description = it },
+                placeholder = { Text("Description (optional)", color = colors.faint) },
+                shape = FlowFieldShape,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(20.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TextButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
+                    Text("Cancel", color = colors.faint)
+                }
+                Surface(
+                    onClick = {
+                        val limit = wipLimit.toIntOrNull()?.takeIf { it > 0 }
+                        onSave(
+                            BoardColumnDto(
+                                id = column?.id ?: Ulid.next(),
+                                name = name.trim(),
+                                kind = column?.kind ?: "normal",
+                                wipLimit = limit,
+                                wipPolicy = wipPolicy,
+                                color = color,
+                                description = description.trim(),
+                            ),
+                        )
+                    },
+                    enabled = canSave,
+                    shape = CircleShape,
+                    color = colors.accent,
+                    contentColor = colors.onAccent,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.weight(1.3f).height(50.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(if (column == null) "Add column" else "Save", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+        }
+    }
 }
