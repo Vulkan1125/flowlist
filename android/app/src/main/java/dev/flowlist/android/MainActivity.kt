@@ -110,7 +110,10 @@ class MainActivity : FragmentActivity() {
                 if (subject != null) {
                     return SharedPayload.Email(subject, plainText(intent, text.orEmpty()))
                 }
-                if (!text.isNullOrEmpty()) return classify(intent, text)
+                if (!text.isNullOrEmpty()) {
+                    emailFromSharedText(text)?.let { return it }
+                    return classify(intent, text)
+                }
             }
             Intent.ACTION_SEND_MULTIPLE -> {
                 val uris = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
@@ -132,13 +135,41 @@ class MainActivity : FragmentActivity() {
         return null
     }
 
+    /**
+     * Some mail apps (Thunderbird/K-9 Mail) share the message as plain text
+     * whose first lines are a Subject/Date/From/To header block followed by a
+     * blank line and the body. Lift the subject out as the task title.
+     */
+    private fun emailFromSharedText(text: String): SharedPayload.Email? {
+        val lines = text.lines()
+        val headerEnd = lines.indexOfFirst { it.isBlank() }
+        if (headerEnd <= 0) return null
+        val headerLines = lines.take(headerEnd)
+        if (headerLines.size > 10) return null
+        val known = setOf("subject", "date", "from", "to", "cc", "bcc")
+        val firstKey = headerLines.firstOrNull()
+            ?.substringBefore(':', "")
+            ?.trim()?.lowercase()
+        if (firstKey !in known) return null
+        val headers = headerLines.mapNotNull { line ->
+            val index = line.indexOf(':')
+            if (index <= 0) return@mapNotNull null
+            line.substring(0, index).trim().lowercase() to line.substring(index + 1).trim()
+        }.toMap()
+        val subject = headers["subject"]?.takeIf { it.isNotEmpty() } ?: return null
+        val body = lines.drop(headerEnd + 1).joinToString("\n").trim()
+        return SharedPayload.Email(subject, plainText(body))
+    }
+
     private fun plainText(intent: Intent, text: String): String {
         if (text.isEmpty()) return text
         if (intent.type?.startsWith("text/html", ignoreCase = true) != true) return text
-        return runCatching {
-            Html.fromHtml(text, Html.FROM_HTML_MODE_LEGACY).toString().trim()
-        }.getOrDefault(text)
+        return plainText(text)
     }
+
+    private fun plainText(text: String): String = runCatching {
+        Html.fromHtml(text, Html.FROM_HTML_MODE_LEGACY).toString().trim()
+    }.getOrDefault(text)
 
     private fun isEmailFile(intent: Intent, uri: Uri, name: String?): Boolean {
         if (name?.endsWith(".eml", ignoreCase = true) == true) return true
