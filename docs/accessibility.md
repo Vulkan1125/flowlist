@@ -427,7 +427,8 @@ Until then, Flowlist compensates with:
   keeping the calendar pinned; empty dates do nothing. Scrolling the agenda
   collapses the calendar into a labelled month bar (month, selected day and
   “Expand calendar”) that expands it again on tap or when the agenda is
-  scrolled all the way back to the top.
+  scrolled all the way back to the top. A labelled pin button beside the month
+  arrows toggles whether scrolling may collapse the calendar.
   The **Show month** / **Show week** pill is a labelled text button; the
   contextual **Today** shortcut appears beside the drag handle whenever another
   day is selected.

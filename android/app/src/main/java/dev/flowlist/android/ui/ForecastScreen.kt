@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -131,6 +132,7 @@ fun ForecastScreen(
     val agendaListState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var agendaCalendarExpanded by rememberSaveable { mutableStateOf(true) }
+    var agendaCalendarPinned by rememberSaveable { mutableStateOf(false) }
     var agendaJumping by remember { mutableStateOf(false) }
     val agendaScrollAccum = remember { mutableFloatStateOf(0f) }
     val agendaScrollConnection = remember {
@@ -144,7 +146,7 @@ fun ForecastScreen(
                 val dy = consumed.y
                 if (dy < -0.5f) {
                     if (agendaScrollAccum.floatValue > 0f) agendaScrollAccum.floatValue = 0f
-                    if (agendaCalendarExpanded) {
+                    if (agendaCalendarExpanded && !agendaCalendarPinned) {
                         agendaScrollAccum.floatValue =
                             (agendaScrollAccum.floatValue + dy).coerceAtLeast(-140f)
                         if (agendaScrollAccum.floatValue < -44f) {
@@ -287,6 +289,7 @@ fun ForecastScreen(
                 Spacer(modifier = Modifier.height(8.dp))
                 AgendaCalendarHeader(
                     expanded = agendaCalendarExpanded,
+                    pinned = agendaCalendarPinned,
                     month = month,
                     selected = selected,
                     today = today,
@@ -312,6 +315,7 @@ fun ForecastScreen(
                         agendaCalendarExpanded = true
                         agendaScrollAccum.floatValue = 0f
                     },
+                    onTogglePin = { agendaCalendarPinned = !agendaCalendarPinned },
                 )
                 LazyColumn(
                     state = agendaListState,
@@ -988,6 +992,34 @@ private fun weekRangeLabel(weekStart: LocalDate): String {
 }
 
 @Composable
+private fun CalendarPinButton(
+    pinned: Boolean,
+    onToggle: () -> Unit,
+) {
+    val colors = flow
+    Box(
+        modifier = Modifier
+            .size(26.dp)
+            .clip(CircleShape)
+            .background(if (pinned) colors.accent.copy(alpha = 0.14f) else colors.card)
+            .border(
+                1.dp,
+                if (pinned) colors.accent.copy(alpha = 0.5f) else colors.hairline.copy(alpha = 0.8f),
+                CircleShape,
+            )
+            .clickable(onClick = onToggle),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.PushPin,
+            contentDescription = if (pinned) "Unpin calendar" else "Pin calendar",
+            tint = if (pinned) colors.accent else colors.faint,
+            modifier = Modifier.size(14.dp),
+        )
+    }
+}
+
+@Composable
 private fun MonthNavButton(
     icon: ImageVector,
     description: String,
@@ -1045,6 +1077,7 @@ private fun WeekdayLabels(
 @Composable
 private fun AgendaCalendarHeader(
     expanded: Boolean,
+    pinned: Boolean,
     month: YearMonth,
     selected: LocalDate,
     today: LocalDate,
@@ -1054,6 +1087,7 @@ private fun AgendaCalendarHeader(
     onNext: () -> Unit,
     onSelect: (LocalDate) -> Unit,
     onExpand: () -> Unit,
+    onTogglePin: () -> Unit,
 ) {
     val density = LocalDensity.current
     var fullHeight by remember { mutableStateOf(236.dp) }
@@ -1097,9 +1131,11 @@ private fun AgendaCalendarHeader(
                         today = today,
                         weekStartsMonday = weekStartsMonday,
                         counts = counts,
+                        pinned = pinned,
                         onPrevious = onPrevious,
                         onNext = onNext,
                         onSelect = onSelect,
+                        onTogglePin = onTogglePin,
                     )
                 }
             }
@@ -1193,9 +1229,11 @@ private fun CompactMonthCard(
     today: LocalDate,
     weekStartsMonday: Boolean,
     counts: Map<LocalDate, Int>,
+    pinned: Boolean,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onSelect: (LocalDate) -> Unit,
+    onTogglePin: () -> Unit,
 ) {
     val colors = flow
     val formatter = remember { DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()) }
@@ -1227,6 +1265,11 @@ private fun CompactMonthCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                CalendarPinButton(
+                    pinned = pinned,
+                    onToggle = onTogglePin,
+                )
+                Spacer(modifier = Modifier.width(4.dp))
                 MonthNavButton(
                     icon = Icons.Rounded.ChevronLeft,
                     description = "Previous month",

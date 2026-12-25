@@ -134,7 +134,8 @@ A Flowlist release with Taskwarrior-matched urgency and a short actionable `next
   the calendar stays visible during the jump. Manually scrolling down
   collapses the calendar into a slim sticky month bar with the selected date
   using one smooth height/fade transition; scrolling all the way to the top or
-  tapping the bar expands it again. Month changes slide/fade,
+  tapping the bar expands it again. A pin button left of the month arrows
+  locks the calendar open so scrolling never collapses it. Month changes slide/fade,
   adjacent dates stay visible in muted text, the header subtitle reads
   “Your week and agenda”, and the New task button no longer covers Forecast.
 - **Single-line task rows and subtasks.** Rows hug their content instead of
