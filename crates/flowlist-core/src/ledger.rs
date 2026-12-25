@@ -12,8 +12,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::db::Db;
-use crate::ids::TaskId;
-use crate::model::Task;
+use crate::ids::{BoardId, ColumnId, TaskId};
+use crate::model::{Board, Task};
 
 pub const LEDGER_SCHEMA_VERSION: u32 = 1;
 
@@ -28,6 +28,8 @@ pub enum LedgerEventKind {
     Deleted,
     Started,
     Stopped,
+    /// A card entered, changed column on, or left a board.
+    BoardMoved,
 }
 
 impl LedgerEventKind {
@@ -41,6 +43,7 @@ impl LedgerEventKind {
             LedgerEventKind::Deleted => "deleted",
             LedgerEventKind::Started => "started",
             LedgerEventKind::Stopped => "stopped",
+            LedgerEventKind::BoardMoved => "board_moved",
         }
     }
 }
@@ -52,6 +55,12 @@ pub struct LedgerEvent {
     pub revision: u64,
     pub kind: LedgerEventKind,
     pub task: TaskId,
+    /// Board for `board_moved` events.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board: Option<BoardId>,
+    /// Destination column for `board_moved`; `None` means the card left.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column: Option<ColumnId>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -100,6 +109,8 @@ fn bootstrap_events(db: &Db) -> Vec<LedgerEvent> {
             revision: 0,
             kind: LedgerEventKind::Created,
             task: task.id.clone(),
+            board: None,
+            column: None,
         });
         if task.completed {
             events.push(LedgerEvent {
@@ -107,6 +118,8 @@ fn bootstrap_events(db: &Db) -> Vec<LedgerEvent> {
                 revision: 0,
                 kind: LedgerEventKind::Completed,
                 task: task.id.clone(),
+                board: None,
+                column: None,
             });
         }
         if let Some(trashed_at) = task.trashed_at {
@@ -115,6 +128,8 @@ fn bootstrap_events(db: &Db) -> Vec<LedgerEvent> {
                 revision: 0,
                 kind: LedgerEventKind::Trashed,
                 task: task.id.clone(),
+                board: None,
+                column: None,
             });
         }
         if !task.completed
@@ -126,10 +141,102 @@ fn bootstrap_events(db: &Db) -> Vec<LedgerEvent> {
                 revision: 0,
                 kind: LedgerEventKind::Started,
                 task: task.id.clone(),
+                board: None,
+                column: None,
             });
         }
     }
     events.sort_by_key(|event| event.at);
+    events
+}
+
+impl LedgerFile {
+    /// Seed one `board_moved` event per current board card when the ledger has
+    /// no board history yet, anchored at the placement's `entered_at` (or the
+    /// task's creation date for filter-matched virtual cards). Returns whether
+    /// any events were added.
+    pub fn ensure_board_events(&mut self, db: &Db) -> bool {
+        if self
+            .events
+            .iter()
+            .any(|event| event.kind == LedgerEventKind::BoardMoved)
+        {
+            return false;
+        }
+        let at = crate::time::now();
+        let mut added = Vec::new();
+        for board in db.boards.values() {
+            let view = crate::query::board_view(db, board, at);
+            for column in &view.columns {
+                for card in &column.cards {
+                    let entered = card
+                        .placement
+                        .as_ref()
+                        .map(|placement| placement.entered_at)
+                        .or_else(|| db.tasks.get(&card.task).map(|task| task.created_at))
+                        .unwrap_or(at);
+                    added.push(LedgerEvent {
+                        at: entered,
+                        revision: 0,
+                        kind: LedgerEventKind::BoardMoved,
+                        task: card.task.clone(),
+                        board: Some(board.id.clone()),
+                        column: Some(column.column.id.clone()),
+                    });
+                }
+            }
+        }
+        if added.is_empty() {
+            return false;
+        }
+        self.events.extend(added);
+        self.events.sort_by_key(|event| (event.at, event.revision));
+        true
+    }
+}
+
+/// Board placement changes (entering/leaving a column) for flow reports.
+pub fn diff_board_events(
+    before: &BTreeMap<BoardId, Board>,
+    after: &BTreeMap<BoardId, Board>,
+    at: DateTime<Utc>,
+    revision: u64,
+) -> Vec<LedgerEvent> {
+    let mut events = Vec::new();
+    for (board_id, board) in after {
+        let previous = before.get(board_id);
+        for (task, placement) in &board.placements {
+            let changed = previous.is_none_or(|old| {
+                old.placements
+                    .get(task)
+                    .is_none_or(|prior| prior.column != placement.column)
+            });
+            if changed {
+                events.push(LedgerEvent {
+                    at,
+                    revision,
+                    kind: LedgerEventKind::BoardMoved,
+                    task: task.clone(),
+                    board: Some(board_id.clone()),
+                    column: Some(placement.column.clone()),
+                });
+            }
+        }
+        if let Some(old) = previous {
+            for task in old.placements.keys() {
+                if !board.placements.contains_key(task) {
+                    events.push(LedgerEvent {
+                        at,
+                        revision,
+                        kind: LedgerEventKind::BoardMoved,
+                        task: task.clone(),
+                        board: Some(board_id.clone()),
+                        column: None,
+                    });
+                }
+            }
+        }
+    }
     events
 }
 
@@ -149,6 +256,8 @@ pub fn diff_events(
             revision,
             kind,
             task: task.clone(),
+            board: None,
+            column: None,
         });
     };
 

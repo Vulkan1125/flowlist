@@ -20,13 +20,15 @@ pub enum BuiltinReport {
     Summary,
     History,
     Burndown,
+    Flow,
 }
 
 impl BuiltinReport {
-    pub const ALL: [BuiltinReport; 3] = [
+    pub const ALL: [BuiltinReport; 4] = [
         BuiltinReport::Summary,
         BuiltinReport::History,
         BuiltinReport::Burndown,
+        BuiltinReport::Flow,
     ];
 
     pub fn slug(self) -> &'static str {
@@ -34,6 +36,7 @@ impl BuiltinReport {
             BuiltinReport::Summary => "summary",
             BuiltinReport::History => "history",
             BuiltinReport::Burndown => "burndown",
+            BuiltinReport::Flow => "flow",
         }
     }
 
@@ -42,6 +45,7 @@ impl BuiltinReport {
             BuiltinReport::Summary => "Summary",
             BuiltinReport::History => "History",
             BuiltinReport::Burndown => "Burndown",
+            BuiltinReport::Flow => "Flow",
         }
     }
 
@@ -50,6 +54,7 @@ impl BuiltinReport {
             BuiltinReport::Summary => "Open, overdue and completed tasks by project.",
             BuiltinReport::History => "Created, completed and open tasks by week.",
             BuiltinReport::Burndown => "Open tasks left at the end of each week.",
+            BuiltinReport::Flow => "Cycle time, WIP aging and cumulative flow for a board.",
         }
     }
 
@@ -63,6 +68,11 @@ impl BuiltinReport {
                 periods: 8,
             },
             BuiltinReport::Burndown => ReportKind::Burndown {
+                by: ReportPeriod::Week,
+                periods: 8,
+            },
+            BuiltinReport::Flow => ReportKind::Flow {
+                board: None,
                 by: ReportPeriod::Week,
                 periods: 8,
             },

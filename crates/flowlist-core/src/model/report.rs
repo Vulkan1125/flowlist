@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::ReportId;
+use crate::ids::{BoardId, ReportId};
 use crate::model::{FilterNode, GroupBy, SortBy};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,6 +112,18 @@ pub enum ReportKind {
         by: ReportPeriod,
         periods: usize,
     },
+    /// Board flow metrics: WIP aging, cycle time and cumulative flow.
+    Flow {
+        #[serde(default)]
+        board: Option<BoardId>,
+        by: ReportPeriod,
+        #[serde(default = "default_flow_periods")]
+        periods: usize,
+    },
+}
+
+fn default_flow_periods() -> usize {
+    8
 }
 
 impl ReportKind {
@@ -121,6 +133,7 @@ impl ReportKind {
             ReportKind::List { .. } => "list",
             ReportKind::History { .. } => "history",
             ReportKind::Burndown { .. } => "burndown",
+            ReportKind::Flow { .. } => "flow",
         }
     }
 }

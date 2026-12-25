@@ -7,9 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use chrono::{DateTime, Datelike, Duration, Months, Utc};
 
 use crate::db::Db;
-use crate::ids::TagId;
+use crate::ids::{BoardId, ColumnId, TagId, TaskId};
 use crate::ledger::{LedgerEvent, LedgerEventKind, LedgerFile};
-use crate::model::{FilterNode, Task};
+use crate::model::{Board, BoardColumnKind, FilterNode, Task};
 pub use crate::model::{ReportPeriod, SummaryBy};
 use crate::query::perspective;
 use crate::time::local_date;
@@ -314,7 +314,412 @@ fn apply_event(
         LedgerEventKind::Stopped => {
             state.started = false;
         }
+        LedgerEventKind::BoardMoved => {}
     }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlowColumn {
+    pub id: ColumnId,
+    pub name: String,
+    pub kind: BoardColumnKind,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlowCardAge {
+    pub task: TaskId,
+    pub title: String,
+    pub entered_at: DateTime<Utc>,
+    pub age_hours: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlowAgingColumn {
+    pub id: ColumnId,
+    pub name: String,
+    pub kind: BoardColumnKind,
+    pub wip_limit: Option<u32>,
+    pub count: usize,
+    pub over_wip: bool,
+    pub avg_age_hours: Option<f64>,
+    pub oldest_age_hours: Option<f64>,
+    pub cards: Vec<FlowCardAge>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlowCycleItem {
+    pub task: TaskId,
+    pub title: String,
+    pub started_at: DateTime<Utc>,
+    pub completed_at: DateTime<Utc>,
+    pub cycle_hours: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlowCycleSummary {
+    pub count: usize,
+    pub avg_hours: Option<f64>,
+    pub median_hours: Option<f64>,
+    pub p90_hours: Option<f64>,
+    pub completed: Vec<FlowCycleItem>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlowPoint {
+    pub start: chrono::NaiveDate,
+    pub end: chrono::NaiveDate,
+    /// Counts aligned with `FlowReport::columns`.
+    pub counts: Vec<usize>,
+    pub total: usize,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlowReport {
+    pub board: BoardId,
+    pub name: String,
+    pub columns: Vec<FlowColumn>,
+    pub aging: Vec<FlowAgingColumn>,
+    pub cycle: FlowCycleSummary,
+    pub cumulative: Vec<FlowPoint>,
+}
+
+fn round_hours(value: f64) -> f64 {
+    (value.max(0.0) * 100.0).round() / 100.0
+}
+
+fn board_event_time(
+    events: &[&LedgerEvent],
+    board: &BoardId,
+    task: &TaskId,
+    column: Option<&ColumnId>,
+) -> Option<DateTime<Utc>> {
+    events
+        .iter()
+        .rev()
+        .find(|event| {
+            event.kind == LedgerEventKind::BoardMoved
+                && event.board.as_ref() == Some(board)
+                && &event.task == task
+                && match column {
+                    Some(column) => event.column.as_ref() == Some(column),
+                    None => event.column.is_some(),
+                }
+        })
+        .map(|event| event.at)
+}
+
+fn sorted_board_events<'a>(ledger: &'a LedgerFile) -> Vec<&'a LedgerEvent> {
+    let mut events: Vec<&LedgerEvent> = ledger
+        .events
+        .iter()
+        .filter(|event| {
+            event.kind == LedgerEventKind::BoardMoved
+                || matches!(
+                    event.kind,
+                    LedgerEventKind::Deleted | LedgerEventKind::Trashed
+                )
+        })
+        .collect();
+    events.sort_by(|left, right| {
+        left.at
+            .cmp(&right.at)
+            .then(left.revision.cmp(&right.revision))
+    });
+    events
+}
+
+/// Per-card age in each column of a board, based on placement `entered_at`
+/// (falling back to the latest board-move event or task creation).
+pub fn flow_aging(
+    db: &Db,
+    ledger: &LedgerFile,
+    board: &Board,
+    at: DateTime<Utc>,
+) -> Vec<FlowAgingColumn> {
+    let view = crate::query::board_view(db, board, at);
+    let events = sorted_board_events(ledger);
+    view.columns
+        .iter()
+        .map(|column| {
+            let mut cards: Vec<FlowCardAge> = column
+                .cards
+                .iter()
+                .map(|card| {
+                    let title = db
+                        .tasks
+                        .get(&card.task)
+                        .map(|task| task.title.clone())
+                        .unwrap_or_else(|| "Deleted task".to_string());
+                    let entered_at = card
+                        .placement
+                        .as_ref()
+                        .map(|placement| placement.entered_at)
+                        .or_else(|| {
+                            board_event_time(
+                                &events,
+                                &board.id,
+                                &card.task,
+                                Some(&column.column.id),
+                            )
+                        })
+                        .or_else(|| board_event_time(&events, &board.id, &card.task, None))
+                        .or_else(|| db.tasks.get(&card.task).map(|task| task.created_at))
+                        .unwrap_or(at);
+                    let age_hours = (at - entered_at).num_seconds().max(0) as f64 / 3600.0;
+                    FlowCardAge {
+                        task: card.task.clone(),
+                        title,
+                        entered_at,
+                        age_hours: round_hours(age_hours),
+                    }
+                })
+                .collect();
+            cards.sort_by(|left, right| {
+                right
+                    .age_hours
+                    .total_cmp(&left.age_hours)
+                    .then_with(|| left.title.cmp(&right.title))
+            });
+            let count = cards.len();
+            let avg_age_hours = (count > 0).then(|| {
+                round_hours(cards.iter().map(|card| card.age_hours).sum::<f64>() / count as f64)
+            });
+            let oldest_age_hours = cards
+                .iter()
+                .map(|card| card.age_hours)
+                .max_by(|a, b| a.total_cmp(b))
+                .map(round_hours);
+            FlowAgingColumn {
+                id: column.column.id.clone(),
+                name: column.column.name.clone(),
+                kind: column.column.kind,
+                wip_limit: column.column.wip_limit,
+                count,
+                over_wip: column
+                    .column
+                    .wip_limit
+                    .is_some_and(|limit| count > limit as usize),
+                avg_age_hours,
+                oldest_age_hours,
+                cards,
+            }
+        })
+        .collect()
+}
+
+/// Cycle time from first board entry to entering a Done column for completed
+/// cards, with average, median and 90th-percentile hours.
+pub fn flow_cycle(
+    db: &Db,
+    ledger: &LedgerFile,
+    board: &Board,
+    at: DateTime<Utc>,
+) -> FlowCycleSummary {
+    let done_columns: BTreeSet<ColumnId> = board
+        .columns
+        .iter()
+        .filter(|column| column.kind == BoardColumnKind::Done)
+        .map(|column| column.id.clone())
+        .collect();
+    let events = sorted_board_events(ledger);
+    let mut first_entry: std::collections::HashMap<TaskId, DateTime<Utc>> =
+        std::collections::HashMap::new();
+    let mut done_entry: std::collections::HashMap<TaskId, DateTime<Utc>> =
+        std::collections::HashMap::new();
+    for event in &events {
+        if event.kind != LedgerEventKind::BoardMoved || event.board.as_ref() != Some(&board.id) {
+            continue;
+        }
+        if let Some(column) = &event.column {
+            first_entry.entry(event.task.clone()).or_insert(event.at);
+            if done_columns.contains(column) {
+                done_entry.insert(event.task.clone(), event.at);
+            }
+        }
+    }
+    // Include current Done cards even when no move event was recorded.
+    let view = crate::query::board_view(db, board, at);
+    for column in &view.columns {
+        if !done_columns.contains(&column.column.id) {
+            continue;
+        }
+        for card in &column.cards {
+            let done_at = card
+                .placement
+                .as_ref()
+                .map(|placement| placement.entered_at)
+                .or_else(|| done_entry.get(&card.task).copied())
+                .unwrap_or(at);
+            done_entry.entry(card.task.clone()).or_insert(done_at);
+            first_entry.entry(card.task.clone()).or_insert(done_at);
+        }
+    }
+    let mut completed: Vec<FlowCycleItem> = done_entry
+        .into_iter()
+        .filter_map(|(task_id, done_at)| {
+            let task = db.tasks.get(&task_id)?;
+            if task.is_trashed() {
+                return None;
+            }
+            let started_at = first_entry
+                .get(&task_id)
+                .copied()
+                .unwrap_or(task.created_at)
+                .min(done_at);
+            let cycle_hours = (done_at - started_at).num_seconds().max(0) as f64 / 3600.0;
+            Some(FlowCycleItem {
+                task: task_id,
+                title: task.title.clone(),
+                started_at,
+                completed_at: done_at,
+                cycle_hours: round_hours(cycle_hours),
+            })
+        })
+        .collect();
+    completed.sort_by(|left, right| right.completed_at.cmp(&left.completed_at));
+    let count = completed.len();
+    let mut hours: Vec<f64> = completed.iter().map(|item| item.cycle_hours).collect();
+    hours.sort_by(|a, b| a.total_cmp(b));
+    let avg_hours = (count > 0).then(|| round_hours(hours.iter().sum::<f64>() / count as f64));
+    let median_hours = (count > 0).then(|| {
+        if count % 2 == 0 {
+            round_hours((hours[count / 2 - 1] + hours[count / 2]) / 2.0)
+        } else {
+            hours[count / 2]
+        }
+    });
+    let p90_hours = (count > 0).then(|| {
+        let index = ((count as f64 * 0.9).ceil() as usize).saturating_sub(1);
+        hours[index.min(count - 1)]
+    });
+    FlowCycleSummary {
+        count,
+        avg_hours,
+        median_hours,
+        p90_hours,
+        completed,
+    }
+}
+
+/// End-of-bucket card counts per column by replaying board-move events.
+pub fn flow_cumulative(
+    db: &Db,
+    ledger: &LedgerFile,
+    board: &Board,
+    at: DateTime<Utc>,
+    period: ReportPeriod,
+    periods: usize,
+) -> (Vec<FlowColumn>, Vec<FlowPoint>) {
+    let periods = periods.clamp(1, 520);
+    let columns: Vec<FlowColumn> = board
+        .columns
+        .iter()
+        .map(|column| FlowColumn {
+            id: column.id.clone(),
+            name: column.name.clone(),
+            kind: column.kind,
+        })
+        .collect();
+    let index: std::collections::HashMap<ColumnId, usize> = columns
+        .iter()
+        .enumerate()
+        .map(|(position, column)| (column.id.clone(), position))
+        .collect();
+    let today = local_date(at);
+    let week_start = db.settings.week_start();
+    let current_start = bucket_start(period, today, week_start);
+    let mut buckets: Vec<(chrono::NaiveDate, chrono::NaiveDate)> = (0..periods)
+        .map(|back| {
+            let start = shift_bucket(period, current_start, back as u32);
+            (start, bucket_end(period, start))
+        })
+        .collect();
+    buckets.reverse();
+    let events = sorted_board_events(ledger);
+    let mut states: std::collections::HashMap<TaskId, ColumnId> = std::collections::HashMap::new();
+    let first_start = buckets.first().map(|(start, _)| *start).unwrap_or(today);
+    let mut cursor = 0usize;
+    let apply =
+        |states: &mut std::collections::HashMap<TaskId, ColumnId>, event: &LedgerEvent| match event
+            .kind
+        {
+            LedgerEventKind::Deleted | LedgerEventKind::Trashed => {
+                states.remove(&event.task);
+            }
+            LedgerEventKind::BoardMoved if event.board.as_ref() == Some(&board.id) => {
+                match &event.column {
+                    Some(column) if index.contains_key(column) => {
+                        states.insert(event.task.clone(), column.clone());
+                    }
+                    _ => {
+                        states.remove(&event.task);
+                    }
+                }
+            }
+            _ => {}
+        };
+    while cursor < events.len() && local_date(events[cursor].at) < first_start {
+        apply(&mut states, events[cursor]);
+        cursor += 1;
+    }
+    let mut points = Vec::with_capacity(buckets.len());
+    for (start, end) in buckets {
+        while cursor < events.len() {
+            if local_date(events[cursor].at) > end {
+                break;
+            }
+            apply(&mut states, events[cursor]);
+            cursor += 1;
+        }
+        let mut counts = vec![0usize; columns.len()];
+        for column in states.values() {
+            if let Some(position) = index.get(column) {
+                counts[*position] += 1;
+            }
+        }
+        let total = counts.iter().sum();
+        points.push(FlowPoint {
+            start,
+            end,
+            counts,
+            total,
+        });
+    }
+    (columns, points)
+}
+
+pub fn flow_report(
+    db: &Db,
+    ledger: &LedgerFile,
+    at: DateTime<Utc>,
+    board_id: Option<&BoardId>,
+    period: ReportPeriod,
+    periods: usize,
+) -> Option<FlowReport> {
+    let board = match board_id {
+        Some(id) => db.boards.get(id),
+        None => db
+            .boards
+            .values()
+            .filter(|board| !board.archived)
+            .min_by_key(|board| (board.position, board.name.to_lowercase()))
+            .or_else(|| {
+                db.boards
+                    .values()
+                    .min_by_key(|board| (board.position, board.name.to_lowercase()))
+            }),
+    }?;
+    let aging = flow_aging(db, ledger, board, at);
+    let cycle = flow_cycle(db, ledger, board, at);
+    let (columns, cumulative) = flow_cumulative(db, ledger, board, at, period, periods);
+    Some(FlowReport {
+        board: board.id.clone(),
+        name: board.name.clone(),
+        columns,
+        aging,
+        cycle,
+        cumulative,
+    })
 }
 
 /// Bucket the ledger into history points ending with the period containing
@@ -382,7 +787,9 @@ pub fn history(
                     LedgerEventKind::Trashed => point.trashed += 1,
                     LedgerEventKind::Restored => point.restored += 1,
                     LedgerEventKind::Deleted => point.deleted += 1,
-                    LedgerEventKind::Started | LedgerEventKind::Stopped => {}
+                    LedgerEventKind::Started
+                    | LedgerEventKind::Stopped
+                    | LedgerEventKind::BoardMoved => {}
                 }
             }
             apply_event(&mut states, events[cursor]);

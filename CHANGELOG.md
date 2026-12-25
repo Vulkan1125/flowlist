@@ -4,6 +4,7 @@
 
 ### Core
 
+- **Flow metrics.** Board column moves now write `board_moved` ledger events (including undo/redo and seeded `entered_at` history). The new **Flow** report shows WIP aging per column from card `entered_at`, cycle time from first board entry to Done (count, average, median, p90 and recent cards), and cumulative-flow counts per column over day/week/month/year buckets; available as a built-in Mac report, saved reports (`flowlist report add … --kind flow --board …`), JSON/text/table/CSV in the CLI and `run_report` in MCP.
 - **Latest Start filter key.** Date-field rules (`has_date`, `date_range`) accept **Latest Start** on Mac and Android, and filter expressions understand `latest_start` (`latest_start:today`, `latest_start.between(...)`), using the derived due-minus-estimate date.
 - **Incremental undo history and background saves.** History is stored as per-entry snapshots under `history.d/` with a small `history.json` manifest; edits write only the new snapshot instead of rewriting the whole undo log, and transactions no longer duplicate it. The Mac GUI and Android local core now apply each command in memory immediately and write the data, history and ledger files on a background worker, so dragging a card between columns and completing tasks respond without waiting for disk sync; the next command flushes any pending save. Legacy `history.json` files migrate on open.
 - **Kanban boards.** Added first-class Boards with ordered columns, filter

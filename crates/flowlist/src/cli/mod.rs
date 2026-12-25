@@ -394,15 +394,18 @@ pub enum ReportCommand {
 pub struct ReportAddArgs {
     #[arg(value_name = "NAME")]
     pub name: String,
-    /// summary | list | history | burndown.
+    /// summary | list | history | burndown | flow.
     #[arg(long, default_value = "summary")]
     pub kind: String,
-    /// For summary: project|folder|tag. For history/burndown: day|week|month|year.
+    /// For summary: project|folder|tag. For history/burndown/flow: day|week|month|year.
     #[arg(long)]
     pub by: Option<String>,
-    /// Buckets for history/burndown (defaults by period).
+    /// Buckets for history/burndown/flow (defaults by period).
     #[arg(long)]
     pub periods: Option<usize>,
+    /// Board name or id for a flow report (defaults to the first board).
+    #[arg(long)]
+    pub board: Option<String>,
     /// Filter expression applied by summary/list reports.
     #[arg(long, value_name = "EXPR", allow_hyphen_values = true)]
     pub filter: Option<String>,
@@ -436,6 +439,9 @@ pub struct ReportEditArgs {
     pub by: Option<String>,
     #[arg(long)]
     pub periods: Option<usize>,
+    /// Board name or id for a flow report.
+    #[arg(long)]
+    pub board: Option<String>,
     #[arg(long, value_name = "EXPR", allow_hyphen_values = true)]
     pub filter: Option<String>,
     #[arg(long)]
@@ -7728,6 +7734,189 @@ fn cmd_period_report(
     )
 }
 
+fn flow_report_json(
+    name: &str,
+    flow: &flowlist_core::query::report::FlowReport,
+) -> serde_json::Value {
+    json!({
+        "kind": "flow",
+        "name": name,
+        "board": {"id": flow.board.to_string(), "name": flow.name},
+        "columns": flow.columns.iter().map(|column| json!({
+            "id": column.id.to_string(),
+            "name": column.name,
+            "kind": column.kind.slug(),
+        })).collect::<Vec<_>>(),
+        "aging": flow.aging.iter().map(|column| json!({
+            "id": column.id.to_string(),
+            "name": column.name,
+            "wip_limit": column.wip_limit,
+            "count": column.count,
+            "over_wip": column.over_wip,
+            "avg_age_hours": column.avg_age_hours,
+            "oldest_age_hours": column.oldest_age_hours,
+            "cards": column.cards.iter().map(|card| json!({
+                "task": card.task.to_string(),
+                "title": card.title,
+                "entered_at": card.entered_at.to_rfc3339(),
+                "age_hours": card.age_hours,
+            })).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+        "cycle": {
+            "count": flow.cycle.count,
+            "avg_hours": flow.cycle.avg_hours,
+            "median_hours": flow.cycle.median_hours,
+            "p90_hours": flow.cycle.p90_hours,
+            "completed": flow.cycle.completed.iter().map(|item| json!({
+                "task": item.task.to_string(),
+                "title": item.title,
+                "started_at": item.started_at.to_rfc3339(),
+                "completed_at": item.completed_at.to_rfc3339(),
+                "cycle_hours": item.cycle_hours,
+            })).collect::<Vec<_>>(),
+        },
+        "cumulative": flow.cumulative.iter().map(|point| json!({
+            "start": point.start.to_string(),
+            "end": point.end.to_string(),
+            "counts": point.counts,
+            "total": point.total,
+        })).collect::<Vec<_>>(),
+    })
+}
+
+fn format_flow_hours(hours: f64) -> String {
+    if hours >= 24.0 {
+        format!("{:.1}d", hours / 24.0)
+    } else {
+        format!("{:.1}h", hours)
+    }
+}
+
+fn print_flow_report(
+    paint: &Paint,
+    flow: &flowlist_core::query::report::FlowReport,
+    by: flowlist_core::model::ReportPeriod,
+    periods: usize,
+    format: &str,
+) -> Result<()> {
+    if format == "csv" || format == "table" {
+        let mut header: Vec<String> =
+            vec!["period".to_string(), "start".to_string(), "end".to_string()];
+        header.extend(flow.columns.iter().map(|column| column.name.clone()));
+        header.push("total".to_string());
+        if format == "csv" {
+            inform!("{}", header.join(","));
+            for point in &flow.cumulative {
+                let label = period_label(by, point.start, point.end);
+                let mut row = vec![label, point.start.to_string(), point.end.to_string()];
+                row.extend(point.counts.iter().map(|count| count.to_string()));
+                row.push(point.total.to_string());
+                inform!("{}", row.join(","));
+            }
+        } else {
+            inform!("{}", header.join("  "));
+            for point in &flow.cumulative {
+                let label = period_label(by, point.start, point.end);
+                let mut row = vec![label, point.start.to_string(), point.end.to_string()];
+                row.extend(point.counts.iter().map(|count| count.to_string()));
+                row.push(point.total.to_string());
+                inform!("{}", row.join("  "));
+            }
+        }
+        return Ok(());
+    }
+    inform!(
+        "{}  {}  {}",
+        paint.bold(&format!("Board: {}", flow.name)),
+        paint.dim(&format!("{periods} × {}", by.slug())),
+        paint.dim(&format!("{} columns", flow.columns.len())),
+    );
+    inform!("\n{}", paint.bold("Cycle time"));
+    if flow.cycle.count == 0 {
+        inform!(
+            "  {}",
+            paint.dim("No completed cards in a Done column yet.")
+        );
+    } else {
+        inform!(
+            "  {} completed · avg {} · median {} · p90 {}",
+            flow.cycle.count,
+            flow.cycle
+                .avg_hours
+                .map(format_flow_hours)
+                .unwrap_or_else(|| "—".to_string()),
+            flow.cycle
+                .median_hours
+                .map(format_flow_hours)
+                .unwrap_or_else(|| "—".to_string()),
+            flow.cycle
+                .p90_hours
+                .map(format_flow_hours)
+                .unwrap_or_else(|| "—".to_string()),
+        );
+        for item in flow.cycle.completed.iter().take(10) {
+            inform!(
+                "  {}  {}  {}",
+                paint.dim(&format_flow_hours(item.cycle_hours)),
+                item.title,
+                paint.dim(&item.completed_at.format("%Y-%m-%d").to_string()),
+            );
+        }
+    }
+    inform!("\n{}", paint.bold("WIP aging"));
+    for column in &flow.aging {
+        let limit = column
+            .wip_limit
+            .map(|limit| format!("/{limit}"))
+            .unwrap_or_default();
+        let ages = match (column.avg_age_hours, column.oldest_age_hours) {
+            (Some(avg), Some(oldest)) => format!(
+                "  avg {} · oldest {}",
+                format_flow_hours(avg),
+                format_flow_hours(oldest)
+            ),
+            _ => String::new(),
+        };
+        let over = if column.over_wip { "  OVER WIP" } else { "" };
+        inform!(
+            "  {}{} · {}{}{}",
+            column.name,
+            limit,
+            column.count,
+            ages,
+            if column.over_wip {
+                paint.red(over.trim())
+            } else {
+                "".to_string()
+            },
+        );
+        for card in column.cards.iter().take(5) {
+            inform!(
+                "    {}  {}",
+                paint.dim(&format_flow_hours(card.age_hours)),
+                card.title
+            );
+        }
+    }
+    inform!("\n{}", paint.bold("Cumulative flow"));
+    let mut header = format!("  {:<20}", "Period");
+    for column in &flow.columns {
+        header.push_str(&format!("{:>12}", column.name));
+    }
+    header.push_str(&format!("{:>8}", "Total"));
+    inform!("{}", header);
+    for point in &flow.cumulative {
+        let label = period_label(by, point.start, point.end);
+        let mut line = format!("  {:<20}", label);
+        for count in &point.counts {
+            line.push_str(&format!("{count:>12}"));
+        }
+        line.push_str(&format!("{:>8}", point.total));
+        inform!("{}", line);
+    }
+    Ok(())
+}
+
 fn print_summary_rows(
     cli: &Cli,
     paint: &Paint,
@@ -7863,6 +8052,7 @@ fn build_report_kind(
     kind: &str,
     by: Option<&str>,
     periods: Option<usize>,
+    board: Option<flowlist_core::ids::BoardId>,
     group: Option<&str>,
     sort: Option<&str>,
     columns: Option<&str>,
@@ -7921,7 +8111,22 @@ fn build_report_kind(
                 })
             }
         }
-        other => bail!("unknown report kind: {other} (summary, list, history or burndown)"),
+        "flow" => {
+            let period = match by {
+                Some(value) => ReportPeriod::from_slug(value)
+                    .ok_or_else(|| anyhow!("--by for flow must be day, week, month or year"))?,
+                None => ReportPeriod::Week,
+            };
+            let periods = periods
+                .unwrap_or_else(|| period.default_periods())
+                .clamp(1, 520);
+            Ok(ReportKind::Flow {
+                board,
+                by: period,
+                periods,
+            })
+        }
+        other => bail!("unknown report kind: {other} (summary, list, history, burndown or flow)"),
     }
 }
 
@@ -7951,10 +8156,16 @@ fn cmd_report(cli: &Cli, args: ReportArgs, paint: &Paint) -> Result<()> {
         ReportCommand::Add(args) => {
             let mut report = ReportDef::new(args.name);
             report.description = args.description.unwrap_or_default();
+            let board = args
+                .board
+                .as_deref()
+                .map(|value| resolve_board(store.db(), value))
+                .transpose()?;
             report.kind = build_report_kind(
                 &args.kind,
                 args.by.as_deref(),
                 args.periods,
+                board,
                 args.group.as_deref(),
                 args.sort.as_deref(),
                 args.columns.as_deref(),
@@ -7992,6 +8203,7 @@ fn cmd_report(cli: &Cli, args: ReportArgs, paint: &Paint) -> Result<()> {
             let kind_touched = args.kind.is_some()
                 || args.by.is_some()
                 || args.periods.is_some()
+                || args.board.is_some()
                 || args.group.is_some()
                 || args.sort.is_some()
                 || args.columns.is_some()
@@ -8002,17 +8214,24 @@ fn cmd_report(cli: &Cli, args: ReportArgs, paint: &Paint) -> Result<()> {
                     .kind
                     .clone()
                     .unwrap_or_else(|| report.kind.slug().to_string());
-                let (cur_by, cur_periods, cur_group, cur_sort, cur_columns, cur_show) =
+                let (cur_by, cur_periods, cur_board, cur_group, cur_sort, cur_columns, cur_show) =
                     match &report.kind {
-                        ReportKind::Summary { by } => {
-                            (Some(by.slug().to_string()), None, None, None, None, false)
-                        }
+                        ReportKind::Summary { by } => (
+                            Some(by.slug().to_string()),
+                            None,
+                            None,
+                            None,
+                            None,
+                            None,
+                            false,
+                        ),
                         ReportKind::List {
                             group_by,
                             sort,
                             show_completed,
                             columns,
                         } => (
+                            None,
                             None,
                             None,
                             Some(group_by.slug().to_string()),
@@ -8027,11 +8246,23 @@ fn cmd_report(cli: &Cli, args: ReportArgs, paint: &Paint) -> Result<()> {
                             None,
                             None,
                             None,
+                            None,
+                            false,
+                        ),
+                        ReportKind::Flow { board, by, periods } => (
+                            Some(by.slug().to_string()),
+                            Some(*periods),
+                            board.clone(),
+                            None,
+                            None,
+                            None,
                             false,
                         ),
                     };
                 let summary_same = kind_slug.eq_ignore_ascii_case("summary")
                     && matches!(report.kind, ReportKind::Summary { .. });
+                let flow_same = kind_slug.eq_ignore_ascii_case("flow")
+                    && matches!(report.kind, ReportKind::Flow { .. });
                 let period_same = matches!(
                     kind_slug.to_ascii_lowercase().as_str(),
                     "history" | "burndown"
@@ -8042,15 +8273,29 @@ fn cmd_report(cli: &Cli, args: ReportArgs, paint: &Paint) -> Result<()> {
                 let list_same = kind_slug.eq_ignore_ascii_case("list")
                     && matches!(report.kind, ReportKind::List { .. });
                 let by = args.by.clone().or_else(|| {
-                    if summary_same || period_same {
+                    if summary_same || period_same || flow_same {
                         cur_by
                     } else {
                         None
                     }
                 });
-                let periods = args
-                    .periods
-                    .or_else(|| if period_same { cur_periods } else { None });
+                let board = if args.board.is_some() {
+                    args.board
+                        .as_deref()
+                        .map(|value| resolve_board(store.db(), value))
+                        .transpose()?
+                } else if flow_same {
+                    cur_board
+                } else {
+                    None
+                };
+                let periods = args.periods.or_else(|| {
+                    if period_same || flow_same {
+                        cur_periods
+                    } else {
+                        None
+                    }
+                });
                 let group = args
                     .group
                     .clone()
@@ -8076,6 +8321,7 @@ fn cmd_report(cli: &Cli, args: ReportArgs, paint: &Paint) -> Result<()> {
                     &kind_slug,
                     by.as_deref(),
                     periods,
+                    board,
                     group.as_deref(),
                     sort.as_deref(),
                     columns.as_deref(),
@@ -8184,6 +8430,39 @@ fn cmd_report(cli: &Cli, args: ReportArgs, paint: &Paint) -> Result<()> {
                         args.ascii,
                         &format,
                     );
+                }
+                ReportKind::Flow { board, by, periods } => {
+                    let Some(flow) = query::report::flow_report(
+                        db,
+                        store.ledger(),
+                        at,
+                        board.as_ref(),
+                        *by,
+                        *periods,
+                    ) else {
+                        if cli.json || format == "json" {
+                            inform!(
+                                "{}",
+                                serde_json::to_string_pretty(&json!({
+                                    "kind": "flow",
+                                    "name": report.name,
+                                    "board": null,
+                                    "message": "No boards yet",
+                                }))?
+                            );
+                        } else {
+                            inform!("{}", paint.dim("No boards to report on yet."));
+                        }
+                        return Ok(());
+                    };
+                    if cli.json || format == "json" {
+                        inform!(
+                            "{}",
+                            serde_json::to_string_pretty(&flow_report_json(&report.name, &flow))?
+                        );
+                        return Ok(());
+                    }
+                    return print_flow_report(paint, &flow, *by, *periods, &format);
                 }
                 ReportKind::List {
                     group_by,

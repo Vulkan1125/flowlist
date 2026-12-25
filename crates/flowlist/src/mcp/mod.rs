@@ -1577,6 +1577,67 @@ impl Server {
                     "points": values,
                 }))
             }
+            ReportKind::Flow { board, by, periods } => {
+                let Some(flow) = query::report::flow_report(
+                    db,
+                    self.store.ledger(),
+                    at,
+                    board.as_ref(),
+                    *by,
+                    *periods,
+                ) else {
+                    return Ok(json!({
+                        "kind": "flow",
+                        "name": report.name,
+                        "board": null,
+                        "message": "No boards yet",
+                    }));
+                };
+                Ok(json!({
+                    "kind": "flow",
+                    "name": report.name,
+                    "board": {"id": flow.board.to_string(), "name": flow.name},
+                    "columns": flow.columns.iter().map(|column| json!({
+                        "id": column.id.to_string(),
+                        "name": column.name,
+                        "kind": column.kind.slug(),
+                    })).collect::<Vec<_>>(),
+                    "aging": flow.aging.iter().map(|column| json!({
+                        "id": column.id.to_string(),
+                        "name": column.name,
+                        "wip_limit": column.wip_limit,
+                        "count": column.count,
+                        "over_wip": column.over_wip,
+                        "avg_age_hours": column.avg_age_hours,
+                        "oldest_age_hours": column.oldest_age_hours,
+                        "cards": column.cards.iter().map(|card| json!({
+                            "task": card.task.to_string(),
+                            "title": card.title,
+                            "entered_at": card.entered_at.to_rfc3339(),
+                            "age_hours": card.age_hours,
+                        })).collect::<Vec<_>>(),
+                    })).collect::<Vec<_>>(),
+                    "cycle": {
+                        "count": flow.cycle.count,
+                        "avg_hours": flow.cycle.avg_hours,
+                        "median_hours": flow.cycle.median_hours,
+                        "p90_hours": flow.cycle.p90_hours,
+                        "completed": flow.cycle.completed.iter().map(|item| json!({
+                            "task": item.task.to_string(),
+                            "title": item.title,
+                            "started_at": item.started_at.to_rfc3339(),
+                            "completed_at": item.completed_at.to_rfc3339(),
+                            "cycle_hours": item.cycle_hours,
+                        })).collect::<Vec<_>>(),
+                    },
+                    "cumulative": flow.cumulative.iter().map(|point| json!({
+                        "start": point.start.to_string(),
+                        "end": point.end.to_string(),
+                        "counts": point.counts,
+                        "total": point.total,
+                    })).collect::<Vec<_>>(),
+                }))
+            }
             ReportKind::List {
                 group_by,
                 sort,
@@ -2858,7 +2919,7 @@ fn tool_definitions() -> Vec<Value> {
         ),
         tool(
             "run_report",
-            "Run a saved report by name or id. Summary reports return rows; history/burndown return time-series points with open counts; list reports return grouped tasks.",
+            "Run a saved report by name or id. Summary reports return rows; history/burndown return time-series points with open counts; flow reports return board WIP aging, cycle time and cumulative-flow points; list reports return grouped tasks.",
             schema(
                 json!({
                     "name": s("Saved report name or id"),

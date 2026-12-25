@@ -39,8 +39,11 @@ landed and verified.
       description), board-editor swimlanes (Project, Folder, Tag, Priority,
       Flag) and card-field metadata selection, with swimlane lane headings in
       columns and card metadata following the chosen fields.
-- [ ] Flow metrics: cycle-time/WIP-aging/cumulative-flow reports from
-      `entered_at` and board move ledger events.
+- [x] Flow metrics: board-move ledger events (`board_moved`) feed a **Flow**
+      report with cycle time (average/median/p90 from first column entry to
+      Done), WIP aging per column from card `entered_at`, and cumulative-flow
+      counts per column. Available via saved/CLI/MCP reports, the Mac Reports
+      section and the built-in Flow report.
 
 ## Roadmap
 

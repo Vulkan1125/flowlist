@@ -233,6 +233,9 @@ impl Store {
         let recovery_warning = warning.clone();
         let mut ledger = persist::load_ledger(&paths);
         ledger.ensure_bootstrapped(&data.db);
+        if ledger.ensure_board_events(&data.db) {
+            let _ = persist::save_ledger(&paths, &ledger);
+        }
         // A fresh history is written by the first mutation. Rewriting the whole
         // undo log on every launch was a needless write (and it can be large).
         let last_mtime = mtime(&paths.data());
@@ -1597,8 +1600,10 @@ impl Store {
         };
         let hooks_present = crate::hooks::has_hooks(&self.paths.root);
         let before_tasks = runtime.db.tasks.clone();
+        let before_boards = runtime.db.boards.clone();
         let mut ledger = persist::load_ledger(&self.paths);
         ledger.ensure_bootstrapped(&disk.db);
+        ledger.ensure_board_events(&runtime.db);
         let outcome = apply(&mut runtime.db, &mut archive.db, at)?;
         if hooks_present {
             crate::hooks::after_mutation(
@@ -1645,8 +1650,15 @@ impl Store {
             sealed.vault.clone(),
             (!archive.is_empty()).then(|| archive.clone()),
         );
-        let events =
+        let mut events =
             crate::ledger::diff_events(&before_tasks, &runtime.db.tasks, at, runtime.revision);
+        events.extend(crate::ledger::diff_board_events(
+            &before_boards,
+            &runtime.db.boards,
+            at,
+            runtime.revision,
+        ));
+        events.sort_by_key(|event| event.at);
         ledger.append(events);
 
         let journal_warning = self.write_persisted(
@@ -1732,8 +1744,17 @@ impl Store {
         let runtime = self.reveal_runtime(&data)?;
         let mut ledger = persist::load_ledger(&self.paths);
         ledger.ensure_bootstrapped(&disk.db);
+        ledger.ensure_board_events(&disk.db);
         let at = now();
-        let events = crate::ledger::diff_events(&disk.db.tasks, &data.db.tasks, at, data.revision);
+        let mut events =
+            crate::ledger::diff_events(&disk.db.tasks, &data.db.tasks, at, data.revision);
+        events.extend(crate::ledger::diff_board_events(
+            &disk.db.boards,
+            &data.db.boards,
+            at,
+            data.revision,
+        ));
+        events.sort_by_key(|event| event.at);
         ledger.append(events);
 
         let journal_warning = self.write_persisted(

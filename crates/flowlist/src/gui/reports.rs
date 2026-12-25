@@ -47,7 +47,9 @@ pub(super) fn report_kind_icon(kind: &ReportKind) -> Icon {
     match kind {
         ReportKind::Summary { .. } => Icon::PieChart,
         ReportKind::List { .. } => Icon::FileText,
-        ReportKind::History { .. } | ReportKind::Burndown { .. } => Icon::ChartLine,
+        ReportKind::History { .. } | ReportKind::Burndown { .. } | ReportKind::Flow { .. } => {
+            Icon::ChartLine
+        }
     }
 }
 
@@ -96,6 +98,12 @@ pub(super) fn kind_description(kind: &ReportKind) -> String {
                 by.slug()
             )
         }
+        ReportKind::Flow { by, periods, .. } => {
+            format!(
+                "Board WIP aging, cycle time and cumulative flow · {} buckets over the last {periods} periods.",
+                by.slug()
+            )
+        }
     }
 }
 
@@ -112,6 +120,14 @@ fn fraction(part: usize, max: usize) -> DefiniteLength {
         DefiniteLength::Fraction(0.0)
     } else {
         DefiniteLength::Fraction((part as f32 / max as f32).clamp(0.0, 1.0))
+    }
+}
+
+fn format_flow_hours(hours: f64) -> String {
+    if hours >= 24.0 {
+        format!("{:.1}d", hours / 24.0)
+    } else {
+        format!("{:.1}h", hours)
     }
 }
 
@@ -856,6 +872,399 @@ impl FlowlistApp {
         }
     }
 
+    fn flow_content(
+        &self,
+        theme: Theme,
+        board: Option<&flowlist_core::ids::BoardId>,
+        by: ReportPeriod,
+        periods: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let at = now();
+        let Some(flow) = query::report::flow_report(
+            self.store.db(),
+            self.store.ledger(),
+            at,
+            board,
+            by,
+            periods,
+        ) else {
+            return div()
+                .px_4()
+                .pb_6()
+                .w_full()
+                .child(self.render_empty(
+                    "No boards yet",
+                    "Create a board and place cards to see cycle time, WIP aging and cumulative flow.",
+                ))
+                .into_any_element();
+        };
+        let total_cards: usize = flow.aging.iter().map(|column| column.count).sum();
+        let done_cards: usize = flow
+            .aging
+            .iter()
+            .filter(|column| column.kind == flowlist_core::model::BoardColumnKind::Done)
+            .map(|column| column.count)
+            .sum();
+        let wip_card = flow
+            .aging
+            .iter()
+            .find(|column| {
+                column.kind != flowlist_core::model::BoardColumnKind::Done && column.over_wip
+            })
+            .map(|column| column.name.clone());
+        let lead = format!(
+            "{} has {} {} in flow ({} in Done) across {} {}. Average cycle time is {}.",
+            flow.name,
+            total_cards,
+            plural(total_cards, "card", "cards"),
+            done_cards,
+            flow.columns.len(),
+            plural(flow.columns.len(), "column", "columns"),
+            flow.cycle
+                .avg_hours
+                .map(format_flow_hours)
+                .unwrap_or_else(|| "—".to_string()),
+        );
+        let meta = format!(
+            "Board flow · last {periods} {} {} · ledger board moves",
+            by.slug(),
+            plural(periods, "bucket", "buckets")
+        );
+        let figures = figures_line(
+            theme,
+            &[
+                ("IN FLOW", total_cards.to_string(), theme.accent),
+                (
+                    "AVG CYCLE",
+                    flow.cycle
+                        .avg_hours
+                        .map(format_flow_hours)
+                        .unwrap_or_else(|| "—".to_string()),
+                    theme.success,
+                ),
+                (
+                    "MEDIAN",
+                    flow.cycle
+                        .median_hours
+                        .map(format_flow_hours)
+                        .unwrap_or_else(|| "—".to_string()),
+                    accent_shift(theme, 0.12),
+                ),
+                (
+                    "P90",
+                    flow.cycle
+                        .p90_hours
+                        .map(format_flow_hours)
+                        .unwrap_or_else(|| "—".to_string()),
+                    theme.warning,
+                ),
+            ],
+        );
+        let mut aging_panel = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .w_full()
+            .p_3()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.border_soft)
+            .bg(theme.raised);
+        aging_panel = aging_panel.child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(theme.text)
+                        .child("WIP aging"),
+                )
+                .when_some(wip_card, |this, column| {
+                    this.child(
+                        div()
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme.danger)
+                            .child(format!("Over WIP: {column}")),
+                    )
+                }),
+        );
+        for column in &flow.aging {
+            let limit = column
+                .wip_limit
+                .map(|limit| format!(" / {limit}"))
+                .unwrap_or_default();
+            let ages = match (column.avg_age_hours, column.oldest_age_hours) {
+                (Some(avg), Some(oldest)) => format!(
+                    " · avg {} · oldest {}",
+                    format_flow_hours(avg),
+                    format_flow_hours(oldest)
+                ),
+                _ => String::new(),
+            };
+            let mut column_block = div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .py_1()
+                .border_t_1()
+                .border_color(theme.border_soft)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(theme.text)
+                                .child(format!("{}{limit} · {}", column.name, column.count)),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(if column.over_wip {
+                                    theme.danger
+                                } else {
+                                    theme.text_faint
+                                })
+                                .child(ages),
+                        ),
+                );
+            if column.cards.is_empty() {
+                column_block = column_block.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.text_faint)
+                        .child("No cards"),
+                );
+            } else {
+                for card in column.cards.iter().take(6) {
+                    column_block = column_block.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .text_xs()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .text_color(theme.text_dim)
+                                    .child(card.title.clone()),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_color(theme.text_faint)
+                                    .child(format_flow_hours(card.age_hours)),
+                            ),
+                    );
+                }
+                if column.cards.len() > 6 {
+                    column_block = column_block.child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.text_faint)
+                            .child(format!("+{} more", column.cards.len() - 6)),
+                    );
+                }
+            }
+            aging_panel = aging_panel.child(column_block);
+        }
+        let mut cycle_panel = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .w_full()
+            .p_3()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.border_soft)
+            .bg(theme.raised)
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(theme.text)
+                    .child(format!(
+                        "Cycle time · {} completed {}",
+                        flow.cycle.count,
+                        plural(flow.cycle.count, "card", "cards")
+                    )),
+            );
+        if flow.cycle.completed.is_empty() {
+            cycle_panel = cycle_panel.child(
+                div()
+                    .text_xs()
+                    .text_color(theme.text_faint)
+                    .child("Move cards into a Done column to measure cycle time."),
+            );
+        } else {
+            for item in flow.cycle.completed.iter().take(8) {
+                cycle_panel = cycle_panel.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .py_0p5()
+                        .border_t_1()
+                        .border_color(theme.border_soft)
+                        .text_xs()
+                        .child(
+                            div()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .text_color(theme.text_dim)
+                                .child(item.title.clone()),
+                        )
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .text_color(theme.text_faint)
+                                .child(format_flow_hours(item.cycle_hours)),
+                        ),
+                );
+            }
+            if flow.cycle.completed.len() > 8 {
+                cycle_panel = cycle_panel.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.text_faint)
+                        .child(format!("+{} more", flow.cycle.completed.len() - 8)),
+                );
+            }
+        }
+        let mut cumulative_panel = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .w_full()
+            .p_3()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.border_soft)
+            .bg(theme.raised)
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(theme.text)
+                    .child("Cumulative flow"),
+            );
+        let mut header = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .pt_1()
+            .border_t_1()
+            .border_color(theme.border_soft);
+        header = header.child(
+            div()
+                .w(px(160.))
+                .flex_shrink_0()
+                .text_xs()
+                .text_color(theme.text_faint)
+                .child("Period"),
+        );
+        for column in &flow.columns {
+            header = header.child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .text_right()
+                    .text_xs()
+                    .text_color(theme.text_faint)
+                    .child(column.name.clone()),
+            );
+        }
+        header = header.child(
+            div()
+                .w(px(48.))
+                .flex_shrink_0()
+                .text_right()
+                .text_xs()
+                .text_color(theme.text_faint)
+                .child("Total"),
+        );
+        cumulative_panel = cumulative_panel.child(header);
+        for point in &flow.cumulative {
+            let label = period_label(by, point.start, point.end);
+            let mut row = div().flex().items_center().gap_2().py_0p5();
+            row = row.child(
+                div()
+                    .w(px(160.))
+                    .flex_shrink_0()
+                    .text_xs()
+                    .text_color(theme.text_dim)
+                    .child(label),
+            );
+            for count in &point.counts {
+                row = row.child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .text_right()
+                        .text_xs()
+                        .text_color(theme.text)
+                        .child(count.to_string()),
+                );
+            }
+            row = row.child(
+                div()
+                    .w(px(48.))
+                    .flex_shrink_0()
+                    .text_right()
+                    .text_xs()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(theme.accent)
+                    .child(point.total.to_string()),
+            );
+            cumulative_panel = cumulative_panel.child(row);
+        }
+        let aging_key = Some(format!("flow-aging:{}", flow.board));
+        let _ = aging_key;
+        let mut content = div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .w_full()
+            .px_4()
+            .pb_6()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(report_lead(theme, lead))
+                    .child(report_meta(theme, meta))
+                    .child(figures),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_4()
+                    .w_full()
+                    .child(div().flex_1().min_w(px(320.)).child(aging_panel))
+                    .child(div().flex_1().min_w(px(320.)).child(cycle_panel)),
+            )
+            .child(cumulative_panel);
+        let _ = cx;
+        content.into_any_element()
+    }
+
     fn summary_content(
         &self,
         theme: Theme,
@@ -1325,6 +1734,7 @@ impl FlowlistApp {
                     LedgerEventKind::Restored => accent_shift(theme, 0.12),
                     LedgerEventKind::Started => theme.accent,
                     LedgerEventKind::Stopped => theme.text_dim,
+                    LedgerEventKind::BoardMoved => accent_shift(theme, 0.12),
                 };
                 let when = event
                     .at
@@ -2165,6 +2575,9 @@ impl FlowlistApp {
                 }
                 ReportKind::Burndown { by, periods } => {
                     self.burndown_content(theme, *by, *periods, cx)
+                }
+                ReportKind::Flow { board, by, periods } => {
+                    self.flow_content(theme, board.as_ref(), *by, *periods, cx)
                 }
                 ReportKind::List {
                     group_by,

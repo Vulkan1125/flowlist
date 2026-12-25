@@ -850,6 +850,13 @@ working domain and GUI. This page tracks what is implemented and verified.
       other boards can be added from the board picker or the task inspector
       **Boards** section; all commands use the shared core/outbox.
 
+- [x] Flow metrics and report: board moves record ledger events; the **Flow**
+      report shows cycle time (first entry → Done, avg/median/p90 and recent
+      cards), WIP aging per column from `entered_at`, and cumulative flow per
+      column over day/week/month/year buckets. Built in on Mac, saved via CLI
+      (`report add --kind flow --board …`) and exposed through MCP
+      `run_report`.
+
 ## Packaging and quality
 
 - [x] `scripts/package.sh` builds `dist/Flowlist.app` with an icon,
