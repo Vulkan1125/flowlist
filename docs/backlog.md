@@ -452,10 +452,9 @@ while CI owns build and test.
       keep a light and a dark wallpaper. Shared stays the default; turning the
       switch on carries the current photo into both slots, and the app and
       full-screen reminder follow the active appearance.
-- [ ] **Import and export parity** — Settings → Library → Backup already
-      exports Flowlist JSON and imports a JSON backup or Mac export (replace
-      only). Still missing: TaskPaper import/export, merge-vs-replace import
-      choice, and `.eml` email import.
+- [x] **Import and export parity** — Settings → Library → Backup exports
+      Flowlist JSON and TaskPaper, imports JSON backups/Mac exports with a
+      merge-or-replace choice, TaskPaper, and `.eml` messages as tasks.
 - [x] **Android interaction and layout polish** — long-press selects tasks and
       opens the selection bar instead of dragging; selection Move uses a
       searchable project picker plus heading picker; task inspector has Info
