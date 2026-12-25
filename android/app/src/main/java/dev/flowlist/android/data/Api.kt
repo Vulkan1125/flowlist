@@ -1103,6 +1103,7 @@ fun moveCardCommand(
     boardId: String,
     taskId: String,
     columnId: String,
+    position: JsonElement = JsonPrimitive("bottom"),
     force: Boolean = false,
 ): JsonObject = buildJsonObject {
     put(
@@ -1111,7 +1112,7 @@ fun moveCardCommand(
             put("board", boardId)
             put("task", taskId)
             put("column", columnId)
-            put("position", "bottom")
+            put("position", position)
             put("force", force)
         },
     )

@@ -2702,10 +2702,11 @@ class Repository(context: Context) {
         board: BoardDto,
         task: TaskView,
         column: BoardColumnDto,
+        position: JsonElement = JsonPrimitive("bottom"),
         force: Boolean = false,
     ) {
         send(
-            moveCardCommand(board.id, task.id, column.id, force),
+            moveCardCommand(board.id, task.id, column.id, position, force),
             "Move “${task.title}” to “${column.name}”",
         )
     }

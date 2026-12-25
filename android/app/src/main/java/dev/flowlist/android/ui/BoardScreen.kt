@@ -55,6 +55,30 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.isActive
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -145,6 +169,62 @@ fun boardFilterIsAll(filter: JsonElement?): Boolean {
     }
 }
 
+private data class BoardCardDrag(
+    val task: TaskView,
+    val fromColumnId: String,
+    val grabOffset: Offset,
+    val pointer: Offset,
+)
+
+private data class BoardDropTarget(
+    val columnId: String,
+    val position: JsonElement,
+)
+
+private fun boardCardStripe(task: TaskView, placementColor: String?, colors: dev.flowlist.android.ui.FlowColors): Color =
+    boardColor(placementColor) ?: when (task.priority) {
+        "high" -> colors.danger
+        "medium" -> colors.warning
+        "low" -> LowPriorityBlue
+        else -> colors.accent.copy(alpha = 0.35f)
+    }
+
+private fun computeBoardDropTarget(
+    pointer: Offset,
+    draggedTaskId: String,
+    view: BoardView,
+    columnBounds: Map<String, Rect>,
+    cardBounds: Map<String, Rect>,
+): BoardDropTarget? {
+    val bounds = view.columns.mapNotNull { column ->
+        columnBounds[column.column.id]?.let { column to it }
+    }
+    if (bounds.isEmpty()) return null
+    val top = bounds.minOf { it.second.top }
+    val bottom = bounds.maxOf { it.second.bottom }
+    if (pointer.y < top - 24f || pointer.y > bottom + 72f) return null
+    val target = bounds.firstOrNull { (_, rect) -> rect.contains(pointer) }?.first
+        ?: bounds.minByOrNull { (_, rect) ->
+            when {
+                pointer.x < rect.left -> rect.left - pointer.x
+                pointer.x > rect.right -> pointer.x - rect.right
+                else -> 0f
+            }
+        }?.first
+        ?: return null
+    val others = target.cards.map { it.task }.filter { it.id != draggedTaskId }
+    val before = others.firstOrNull { task ->
+        cardBounds[task.id]?.let { rect -> pointer.y < rect.center.y } == true
+    }
+    val last = others.lastOrNull { cardBounds.containsKey(it.id) }
+    val position: JsonElement = when {
+        before != null -> buildJsonObject { put("before", before.id) }
+        last != null -> buildJsonObject { put("after", last.id) }
+        else -> JsonPrimitive("bottom")
+    }
+    return BoardDropTarget(target.column.id, position)
+}
+
 @Composable
 fun BoardPage(
     board: BoardDto,
@@ -171,8 +251,77 @@ fun BoardPage(
     }
     val counts = remember(view) { view.columns.associate { it.column.id to it.count } }
     val totalCards = view.columns.sumOf { it.count }
+    val columnScroll = rememberScrollState()
+    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    val hapticsEnabled = LocalHapticsEnabled.current
+    val rootOrigin = remember { mutableStateOf(Offset.Zero) }
+    val rootSize = remember { mutableStateOf(IntSize.Zero) }
+    val columnBounds = remember { mutableStateMapOf<String, Rect>() }
+    val cardBounds = remember { mutableStateMapOf<String, Rect>() }
+    var dragState by remember { mutableStateOf<BoardCardDrag?>(null) }
+    val dropTarget = dragState?.let { state ->
+        computeBoardDropTarget(state.pointer, state.task.id, view, columnBounds, cardBounds)
+    }
+    val dropObject = dropTarget?.position as? JsonObject
+    val dropBeforeId = (dropObject?.get("before") as? JsonPrimitive)?.contentOrNull
+    val dropAfterId = (dropObject?.get("after") as? JsonPrimitive)?.contentOrNull
+    val dropBottomColumn = if ((dropTarget?.position as? JsonPrimitive)?.contentOrNull == "bottom") {
+        dropTarget?.columnId
+    } else {
+        null
+    }
 
-    Column(modifier = modifier.fillMaxSize()) {
+    fun finishDrag() {
+        val state = dragState ?: return
+        val target = computeBoardDropTarget(
+            state.pointer,
+            state.task.id,
+            view,
+            columnBounds,
+            cardBounds,
+        )
+        dragState = null
+        if (target == null) return
+        val column = view.columns.firstOrNull { it.column.id == target.columnId }?.column ?: return
+        scope.launch {
+            repository.moveCard(board, state.task, column, target.position)
+        }
+    }
+
+    LaunchedEffect(dragState != null) {
+        if (dragState == null) return@LaunchedEffect
+        while (isActive) {
+            val state = dragState ?: break
+            val size = rootSize.value
+            if (size.width > 0) {
+                val origin = rootOrigin.value
+                val edge = with(density) { 60.dp.toPx() }
+                val leftEdge = origin.x + edge
+                val rightEdge = origin.x + size.width - edge
+                val px = state.pointer.x
+                val amount = when {
+                    px < leftEdge -> -((leftEdge - px) / edge).coerceIn(0.18f, 1f)
+                    px > rightEdge -> ((px - rightEdge) / edge).coerceIn(0.18f, 1f)
+                    else -> 0f
+                }
+                if (amount != 0f) {
+                    columnScroll.scrollBy(amount * with(density) { 12.dp.toPx() })
+                }
+            }
+            withFrameNanos { }
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coordinates ->
+                rootOrigin.value = coordinates.boundsInWindow().topLeft
+                rootSize.value = coordinates.size
+            },
+    ) {
+    Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -243,21 +392,32 @@ fun BoardPage(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .horizontalScroll(rememberScrollState())
+                .horizontalScroll(columnScroll)
                 .padding(horizontal = 12.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             view.columns.forEach { columnView ->
                 val column = columnView.column
                 val columnColor = boardColor(column.color) ?: colors.accent
+                val columnDrop = dropTarget?.columnId == column.id
+                DisposableEffect(column.id) {
+                    onDispose { columnBounds.remove(column.id) }
+                }
                 Column(
                     modifier = Modifier
                         .width(280.dp)
                         .fillMaxHeight()
                         .padding(bottom = 6.dp)
+                        .onGloballyPositioned { coordinates ->
+                            columnBounds[column.id] = coordinates.boundsInWindow()
+                        }
                         .clip(RoundedCornerShape(22.dp))
-                        .background(colors.field)
-                        .border(1.dp, colors.hairline.copy(alpha = 0.7f), RoundedCornerShape(22.dp)),
+                        .background(if (columnDrop) colors.accent.copy(alpha = 0.06f) else colors.field)
+                        .border(
+                            if (columnDrop) 1.5.dp else 1.dp,
+                            if (columnDrop) colors.accent.copy(alpha = 0.7f) else colors.hairline.copy(alpha = 0.7f),
+                            RoundedCornerShape(22.dp),
+                        ),
                 ) {
                     Column(
                         modifier = Modifier
@@ -338,19 +498,49 @@ fun BoardPage(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(columnView.cards, key = { it.task.id }) { card ->
-                            BoardCard(
-                                card = card,
-                                column = column,
-                                onClick = { onOpenTask(card.task) },
-                                onToggle = { onToggleTask(card.task) },
-                                onMove = { moveCard = card.task },
-                                onColor = { colorCard = card.task },
-                                onRemove = {
-                                    scope.launch {
-                                        repository.removeCardFromBoard(board, card.task)
-                                    }
-                                },
-                            )
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                if (dropBeforeId == card.task.id) {
+                                    DropIndicatorLine()
+                                }
+                                BoardCard(
+                                    card = card,
+                                    column = column,
+                                    dragging = dragState?.task?.id == card.task.id,
+                                    onClick = { onOpenTask(card.task) },
+                                    onToggle = { onToggleTask(card.task) },
+                                    onMove = { moveCard = card.task },
+                                    onColor = { colorCard = card.task },
+                                    onRemove = {
+                                        scope.launch {
+                                            repository.removeCardFromBoard(board, card.task)
+                                        }
+                                    },
+                                    onBounds = { rect -> cardBounds[card.task.id] = rect },
+                                    onDragStart = { rect, local ->
+                                        if (hapticsEnabled) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        }
+                                        dragState = BoardCardDrag(
+                                            task = card.task,
+                                            fromColumnId = column.id,
+                                            grabOffset = local,
+                                            pointer = rect.topLeft + local,
+                                        )
+                                    },
+                                    onDrag = { delta ->
+                                        dragState = dragState?.let { it.copy(pointer = it.pointer + delta) }
+                                    },
+                                    onDragEnd = { finishDrag() },
+                                )
+                                if (dropAfterId == card.task.id) {
+                                    DropIndicatorLine()
+                                }
+                            }
+                        }
+                        if (dropBottomColumn == column.id && columnView.cards.isNotEmpty()) {
+                            item(key = "drop-bottom-${column.id}") {
+                                DropIndicatorLine()
+                            }
                         }
                         item(key = "add-card-${column.id}") {
                             Row(
@@ -375,6 +565,24 @@ fun BoardPage(
                 }
             }
         }
+    }
+    dragState?.let { state ->
+        val placement = view.columns
+            .flatMap { it.cards }
+            .firstOrNull { it.task.id == state.task.id }
+            ?.placement
+        val stripe = boardCardStripe(state.task, placement?.color, colors)
+        val x = state.pointer.x - rootOrigin.value.x - state.grabOffset.x
+        val y = state.pointer.y - rootOrigin.value.y - state.grabOffset.y
+        BoardDragPreview(
+            task = state.task,
+            stripe = stripe,
+            modifier = Modifier
+                .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
+                .width(250.dp)
+                .zIndex(20f),
+        )
+    }
     }
 
     if (showEdit) {
@@ -539,23 +747,27 @@ private fun ColumnHeaderMenu(
 private fun BoardCard(
     card: BoardCardView,
     column: BoardColumnDto,
+    dragging: Boolean = false,
     onClick: () -> Unit,
     onToggle: () -> Unit,
     onMove: () -> Unit,
     onColor: () -> Unit,
     onRemove: () -> Unit,
+    onBounds: (Rect) -> Unit = {},
+    onDragStart: (Rect, Offset) -> Unit = { _, _ -> },
+    onDrag: (Offset) -> Unit = {},
+    onDragEnd: () -> Unit = {},
 ) {
     val colors = flow
     val task = card.task
     val custom = boardColor(card.placement?.color)
-    val stripe = custom ?: when (task.priority) {
-        "high" -> colors.danger
-        "medium" -> colors.warning
-        "low" -> LowPriorityBlue
-        else -> colors.accent.copy(alpha = 0.35f)
-    }
+    val stripe = boardCardStripe(task, card.placement?.color, colors)
     val shape = RoundedCornerShape(16.dp)
     var menu by remember { mutableStateOf(false) }
+    var cardRect by remember { mutableStateOf<Rect?>(null) }
+    val latestStart by rememberUpdatedState(onDragStart)
+    val latestDrag by rememberUpdatedState(onDrag)
+    val latestEnd by rememberUpdatedState(onDragEnd)
     val meta = buildList {
         task.projectName?.takeIf { it.isNotBlank() }?.let { add(it) }
         task.due?.let { add(it.label()) }
@@ -566,6 +778,12 @@ private fun BoardCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 10.dp)
+            .alpha(if (dragging) 0.25f else 1f)
+            .onGloballyPositioned { coordinates ->
+                val rect = coordinates.boundsInWindow()
+                cardRect = rect
+                onBounds(rect)
+            }
             .clip(shape)
             .background(if (custom != null) custom.copy(alpha = 0.10f) else colors.card)
             .border(
@@ -574,6 +792,19 @@ private fun BoardCard(
                 shape,
             )
             .clickable(onClick = onClick)
+            .pointerInput(task.id, column.id) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { local ->
+                        cardRect?.let { rect -> latestStart(rect, local) }
+                    },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        latestDrag(dragAmount)
+                    },
+                    onDragEnd = { latestEnd() },
+                    onDragCancel = { latestEnd() },
+                )
+            }
             .padding(start = 8.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
@@ -649,6 +880,73 @@ private fun BoardCard(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DropIndicatorLine() {
+    val colors = flow
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 2.dp)
+            .height(3.dp)
+            .clip(CircleShape)
+            .background(colors.accent),
+    )
+}
+
+@Composable
+private fun BoardDragPreview(
+    task: TaskView,
+    stripe: Color,
+    modifier: Modifier = Modifier,
+) {
+    val colors = flow
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier = modifier
+            .shadow(8.dp, shape)
+            .clip(shape)
+            .background(colors.card)
+            .border(1.dp, colors.hairline.copy(alpha = 0.8f), shape)
+            .padding(start = 8.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(top = 3.dp)
+                .width(3.dp)
+                .height(20.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(stripe),
+        )
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .size(20.dp)
+                .clip(CircleShape)
+                .border(2.dp, colors.accent, CircleShape),
+        )
+        Spacer(Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = task.title,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = colors.ink,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            task.projectName?.takeIf { it.isNotBlank() }?.let { project ->
+                Text(
+                    text = project,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.faint,
+                    maxLines = 1,
+                )
             }
         }
     }
