@@ -416,7 +416,9 @@ Until then, Flowlist compensates with:
   and searchable board/task/column pickers. Cards expose their completion
   checkbox, title, metadata and a labelled Card actions menu; the task
   inspector shows current board memberships in Info and adds to a board/column
-  through searchable pickers.
+  through searchable pickers. Cards support touch-and-hold drag to move or
+  reorder, while the same operation stays available through the labelled card
+  **Move to…** menu and column picker.
 - Android attachments use explicit **Choose file** and **Add link** buttons,
   readable link domains/file types, offline status text, and labelled overflow
   menus; the Attachments perspective rows are labelled cards with task titles

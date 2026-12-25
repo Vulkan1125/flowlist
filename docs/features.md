@@ -808,13 +808,15 @@ working domain and GUI. This page tracks what is implemented and verified.
       Scrolling is excluded from layout motion, and Reduce Motion snaps.
 - [x] Android board UI: Browse lists boards and opens a board page with
       horizontally scrollable columns, WIP counts/Done markers, colourful
-      cards with completion and metadata, card move/colour/remove menus,
-      per-column quick add and **Add existing** search, add/remove column, and
-      create/edit/delete board with All tasks or Project filter. Tasks from
-      Inbox, projects or other boards can be added from the board picker or the
-      task inspector **Boards** section; all commands use the shared core/outbox.
-- [ ] Android board polish: drag/reorder, column WIP/colour editing, swimlane
-      and card-field configuration.
+      cards with completion and metadata, long-press drag to move across
+      columns or reorder with drop indicators and edge auto-scroll, card
+      move/colour/remove menus, per-column quick add and **Add existing**
+      search, add/remove column, and create/edit/delete board with All tasks or
+      Project filter. Tasks from Inbox, projects or other boards can be added
+      from the board picker or the task inspector **Boards** section; all
+      commands use the shared core/outbox.
+- [ ] Android board polish: column WIP/colour editing, swimlane and card-field
+      configuration.
 
 ## Packaging and quality
 

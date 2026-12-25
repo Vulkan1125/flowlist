@@ -30,11 +30,13 @@ landed and verified.
       scrolling is stable (`scripts/gui/content-motion-probe.sh`).
 - [x] Android board UI: Browse boards list, create/edit/delete board with
       All/Project filter, horizontal columns with WIP counts, cards with
-      colour/priority stripes and metadata, card move/colour/remove menu,
-      per-column quick add and Add existing picker, task-inspector Boards
-      section, add/remove column, offline outbox commands and labelled actions.
-- [ ] Android board polish: drag/reorder, column WIP/colour editor, swimlanes
-      and card-field configuration.
+      colour/priority stripes and metadata, long-press drag to move across
+      columns or reorder with drop indicators and edge auto-scroll, card
+      move/colour/remove menu, per-column quick add and Add existing picker,
+      task-inspector Boards section, add/remove column, offline outbox commands
+      and labelled actions.
+- [ ] Android board polish: column WIP/colour editor, swimlanes and card-field
+      configuration.
 - [ ] Flow metrics: cycle-time/WIP-aging/cumulative-flow reports from
       `entered_at` and board move ledger events.
 
