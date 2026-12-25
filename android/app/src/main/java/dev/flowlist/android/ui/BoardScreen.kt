@@ -59,6 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.DisposableEffect
@@ -76,6 +77,8 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.zIndex
@@ -523,8 +526,15 @@ fun BoardPage(
         ) {
             view.columns.forEach { columnView ->
                 val column = columnView.column
-                val columnColor = boardColor(column.color) ?: colors.accent
+                val columnTint = boardColor(column.color)
+                val columnColor = columnTint ?: colors.accent
                 val columnDrop = dropTarget?.columnId == column.id
+                var columnMenu by remember(column.id) { mutableStateOf(false) }
+                val columnBackground = if (columnTint != null) {
+                    columnTint.copy(alpha = 0.08f).compositeOver(colors.field)
+                } else {
+                    colors.field
+                }
                 DisposableEffect(column.id) {
                     onDispose { columnBounds.remove(column.id) }
                 }
@@ -537,58 +547,81 @@ fun BoardPage(
                             columnBounds[column.id] = coordinates.boundsInWindow()
                         }
                         .clip(RoundedCornerShape(22.dp))
-                        .background(if (columnDrop) colors.accent.copy(alpha = 0.06f) else colors.field)
+                        .background(
+                            if (columnDrop) {
+                                colors.accent.copy(alpha = 0.06f).compositeOver(columnBackground)
+                            } else {
+                                columnBackground
+                            },
+                        )
                         .border(
                             if (columnDrop) 1.5.dp else 1.dp,
-                            if (columnDrop) colors.accent.copy(alpha = 0.7f) else colors.hairline.copy(alpha = 0.7f),
+                            when {
+                                columnDrop -> colors.accent.copy(alpha = 0.7f)
+                                columnTint != null -> columnTint.copy(alpha = 0.38f)
+                                else -> colors.hairline.copy(alpha = 0.7f)
+                            },
                             RoundedCornerShape(22.dp),
                         ),
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(columnColor.copy(alpha = 0.06f)),
+                            .background(
+                                columnColor.copy(alpha = if (columnTint != null) 0.14f else 0.06f),
+                            ),
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            Row(
                                 modifier = Modifier
-                                    .width(4.dp)
-                                    .height(18.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(columnColor),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = column.name,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = colors.ink,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (column.kind == "done") {
-                                Icon(
-                                    Icons.Rounded.Check,
-                                    contentDescription = "Done column",
-                                    tint = colors.success,
-                                    modifier = Modifier.size(16.dp),
+                                    .fillMaxWidth()
+                                    .pointerInput(column.id) {
+                                        detectTapGestures(
+                                            onLongPress = {
+                                                if (hapticsEnabled) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                }
+                                                columnMenu = true
+                                            },
+                                        )
+                                    }
+                                    .semantics {
+                                        onLongClick(label = "Column options") {
+                                            columnMenu = true
+                                            true
+                                        }
+                                    }
+                                    .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = column.name,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = colors.ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
-                                Spacer(Modifier.width(4.dp))
+                                if (column.kind == "done") {
+                                    Icon(
+                                        Icons.Rounded.Check,
+                                        contentDescription = "Done column",
+                                        tint = colors.success,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                }
+                                val wip = column.wipLimit
+                                val countText = if (wip != null) "${columnView.count}/$wip" else "${columnView.count}"
+                                Text(
+                                    text = countText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (columnView.overWip) colors.danger else colors.faint,
+                                )
                             }
-                            val wip = column.wipLimit
-                            val countText = if (wip != null) "${columnView.count}/$wip" else "${columnView.count}"
-                            Text(
-                                text = countText,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (columnView.overWip) colors.danger else colors.faint,
-                            )
                             ColumnHeaderMenu(
-                                column = column,
+                                expanded = columnMenu,
+                                onDismiss = { columnMenu = false },
                                 canRemove = view.columns.size > 1,
                                 onAddCard = { quickAddColumn = column },
                                 onAddExisting = { addExistingColumn = column },
@@ -879,7 +912,8 @@ fun BoardPage(
 
 @Composable
 private fun ColumnHeaderMenu(
-    column: BoardColumnDto,
+    expanded: Boolean,
+    onDismiss: () -> Unit,
     canRemove: Boolean,
     onAddCard: () -> Unit,
     onAddExisting: () -> Unit,
@@ -887,40 +921,29 @@ private fun ColumnHeaderMenu(
     onRemove: () -> Unit,
 ) {
     val colors = flow
-    var menu by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { menu = true }, modifier = Modifier.size(32.dp)) {
-            Icon(
-                Icons.Rounded.MoreVert,
-                contentDescription = "Column actions",
-                tint = colors.faint,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-        DropdownMenu(
-            expanded = menu,
-            onDismissRequest = { menu = false },
-            containerColor = colors.raised,
-            shape = RoundedCornerShape(18.dp),
-        ) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        containerColor = colors.raised,
+        shape = RoundedCornerShape(18.dp),
+    ) {
+        DropdownMenuItem(
+            text = { Text("Add card") },
+            onClick = { onDismiss(); onAddCard() },
+        )
+        DropdownMenuItem(
+            text = { Text("Add existing task") },
+            onClick = { onDismiss(); onAddExisting() },
+        )
+        DropdownMenuItem(
+            text = { Text("Edit column") },
+            onClick = { onDismiss(); onEdit() },
+        )
+        if (canRemove) {
             DropdownMenuItem(
-                text = { Text("Add card") },
-                onClick = { menu = false; onAddCard() },
+                text = { Text("Remove column", color = colors.danger) },
+                onClick = { onDismiss(); onRemove() },
             )
-            DropdownMenuItem(
-                text = { Text("Add existing task") },
-                onClick = { menu = false; onAddExisting() },
-            )
-            DropdownMenuItem(
-                text = { Text("Edit column") },
-                onClick = { menu = false; onEdit() },
-            )
-            if (canRemove) {
-                DropdownMenuItem(
-                    text = { Text("Remove column", color = colors.danger) },
-                    onClick = { menu = false; onRemove() },
-                )
-            }
         }
     }
 }

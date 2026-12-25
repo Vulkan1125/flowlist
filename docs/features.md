@@ -811,17 +811,18 @@ working domain and GUI. This page tracks what is implemented and verified.
       glide rows, headings and displaced neighbours from their old places.
       Scrolling is excluded from layout motion, and Reduce Motion snaps.
 - [x] Android board UI: Browse lists boards and opens a board page with
-      horizontally scrollable columns, WIP counts/Done markers, colourful
-      cards with completion and metadata, a direct palette button for card
-      colour, long-press drag to move across
+      horizontally scrollable column cards tinted with the column colour
+      (background, border and header), WIP counts/Done markers, colourful
+      cards with completion and metadata, long-press drag to move across
       columns or reorder with drop indicators and edge auto-scroll, card
       move/colour/remove menus, per-column quick add and **Add existing**
       search, column editing (name, WIP limit, Block/Warn policy, colour,
       description), add/remove column, and create/edit/delete board with All
       tasks or Project filter, swimlane grouping and card-field metadata
-      selection. Tasks from Inbox, projects or other boards can be added from
-      the board picker or the task inspector **Boards** section; all commands
-      use the shared core/outbox.
+      selection. Column options open by long-pressing the column header (no
+      three-dot button or vertical colour bar). Tasks from Inbox, projects or
+      other boards can be added from the board picker or the task inspector
+      **Boards** section; all commands use the shared core/outbox.
 
 ## Packaging and quality
 

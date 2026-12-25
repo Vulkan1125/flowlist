@@ -412,15 +412,16 @@ Until then, Flowlist compensates with:
 - Mac boards expose an **Add existing** search picker with a labelled search
   field and result rows, alongside the regular **Add card** quick-entry sheet;
   manual cards state their explicit membership in the inspector.
-- Android boards use labelled headers, column action menus, card action menus
-  and searchable board/task/column pickers. Cards expose their completion
-  checkbox, title, metadata, a labelled Card colour palette button and a
-  labelled Card actions menu; the task
-  inspector shows current board memberships in Info and adds to a board/column
-  through searchable pickers. Cards support touch-and-hold drag to move or
-  reorder, while the same operation stays available through the labelled card
-  **Move to…** menu and column picker. Column and board editors expose
-  labelled WIP/policy, colour, swimlane and card-field controls.
+- Android boards use labelled headers, column action menus and card action
+  menus. Column options open by long-pressing the column header, which also
+  exposes a TalkBack long-click action labelled “Column options”; column cards
+  tint with the chosen column colour. Cards expose their completion checkbox,
+  title, metadata and a labelled Card actions menu (including card colour);
+  the task inspector shows current board memberships in Info and adds to a
+  board/column through searchable pickers. Cards support touch-and-hold drag to
+  move or reorder, while the same operation stays available through the
+  labelled card **Move to…** menu and column picker. Column and board editors
+  expose labelled WIP/policy, colour, swimlane and card-field controls.
 - Android attachments use explicit **Choose file** and **Add link** buttons,
   readable link domains/file types, offline status text, and labelled overflow
   menus; the Attachments perspective rows are labelled cards with task titles
