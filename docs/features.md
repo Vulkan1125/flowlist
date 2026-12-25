@@ -599,8 +599,9 @@ working domain and GUI. This page tracks what is implemented and verified.
       and does nothing otherwise, keeping the calendar visible during the
       jump. Scrolling down manually collapses the calendar into a slim sticky
       month bar with the selected date; scrolling all the way to the top or
-      tapping the bar expands it. A pin button left of the month arrows keeps
-      the calendar locked open while scrolling. Month changes slide/fade, adjacent-month dates stay visible in muted
+      tapping the bar expands it. The compact month calendar swipes left/right
+      between months with smooth title/grid transitions, and a pin button keeps
+      it locked open while scrolling. Month changes slide/fade, adjacent-month dates stay visible in muted
       text, the subtitle reads “Your week and agenda”, and the New task button
       is hidden on Forecast so it never covers rows.
 - [x] Android task rows hug single-line content instead of reserving an empty

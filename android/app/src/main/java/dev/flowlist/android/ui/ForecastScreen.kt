@@ -36,10 +36,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -64,7 +62,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -295,8 +292,13 @@ fun ForecastScreen(
                     today = today,
                     weekStartsMonday = weekStartsMonday,
                     counts = counts,
-                    onPrevious = { shiftMonth(-1) },
-                    onNext = { shiftMonth(1) },
+                    onMonthChange = { next ->
+                        selectedKey = if (YearMonth.from(today) == next) {
+                            today.toString()
+                        } else {
+                            next.atDay(1).toString()
+                        }
+                    },
                     onSelect = { date ->
                         if (date in agendaDates) {
                             selectedKey = date.toString()
@@ -1020,32 +1022,6 @@ private fun CalendarPinButton(
 }
 
 @Composable
-private fun MonthNavButton(
-    icon: ImageVector,
-    description: String,
-    onClick: () -> Unit,
-    size: Dp = 28.dp,
-) {
-    val colors = flow
-    Box(
-        modifier = Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(colors.card)
-            .border(1.dp, colors.hairline.copy(alpha = 0.8f), CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = description,
-            tint = colors.ink,
-            modifier = Modifier.size(if (size < 28.dp) 14.dp else 16.dp),
-        )
-    }
-}
-
-@Composable
 private fun WeekdayLabels(
     weekStartsMonday: Boolean,
     modifier: Modifier = Modifier,
@@ -1083,8 +1059,7 @@ private fun AgendaCalendarHeader(
     today: LocalDate,
     weekStartsMonday: Boolean,
     counts: Map<LocalDate, Int>,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
+    onMonthChange: (YearMonth) -> Unit,
     onSelect: (LocalDate) -> Unit,
     onExpand: () -> Unit,
     onTogglePin: () -> Unit,
@@ -1132,8 +1107,7 @@ private fun AgendaCalendarHeader(
                         weekStartsMonday = weekStartsMonday,
                         counts = counts,
                         pinned = pinned,
-                        onPrevious = onPrevious,
-                        onNext = onNext,
+                        onMonthChange = onMonthChange,
                         onSelect = onSelect,
                         onTogglePin = onTogglePin,
                     )
@@ -1230,13 +1204,28 @@ private fun CompactMonthCard(
     weekStartsMonday: Boolean,
     counts: Map<LocalDate, Int>,
     pinned: Boolean,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
+    onMonthChange: (YearMonth) -> Unit,
     onSelect: (LocalDate) -> Unit,
     onTogglePin: () -> Unit,
 ) {
     val colors = flow
     val formatter = remember { DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()) }
+    val baseMonth = remember { month.minusMonths(MONTH_CENTER_PAGE.toLong()) }
+    val pagerState = rememberPagerState(
+        initialPage = monthPage(month, baseMonth),
+        pageCount = { MONTH_PAGE_COUNT },
+    )
+    val shownMonth = baseMonth.plusMonths(pagerState.currentPage.toLong())
+    LaunchedEffect(pagerState.settledPage) {
+        val settledMonth = baseMonth.plusMonths(pagerState.settledPage.toLong())
+        if (settledMonth != month) onMonthChange(settledMonth)
+    }
+    LaunchedEffect(month) {
+        val target = monthPage(month, baseMonth)
+        if (target != pagerState.currentPage) {
+            pagerState.animateScrollToPage(target)
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1254,181 +1243,178 @@ private fun CompactMonthCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = month.format(formatter),
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = colors.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                AnimatedContent(
+                    targetState = shownMonth,
                     modifier = Modifier.weight(1f),
-                )
+                    transitionSpec = {
+                        val forward = targetState > initialState
+                        val direction = if (forward) 1 else -1
+                        (
+                            slideInHorizontally(
+                                animationSpec = tween(220, easing = FastOutSlowInEasing),
+                            ) { width -> direction * (width / 3) } +
+                                fadeIn(tween(160))
+                            ) togetherWith (
+                            slideOutHorizontally(
+                                animationSpec = tween(220, easing = FastOutSlowInEasing),
+                            ) { width -> -direction * (width / 3) } +
+                                fadeOut(tween(160))
+                            )
+                    },
+                    label = "agenda-month-title",
+                ) { titleMonth ->
+                    Text(
+                        text = titleMonth.format(formatter),
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = colors.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
                 CalendarPinButton(
                     pinned = pinned,
                     onToggle = onTogglePin,
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                MonthNavButton(
-                    icon = Icons.Rounded.ChevronLeft,
-                    description = "Previous month",
-                    onClick = onPrevious,
-                    size = 26.dp,
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                MonthNavButton(
-                    icon = Icons.Rounded.ChevronRight,
-                    description = "Next month",
-                    onClick = onNext,
-                    size = 26.dp,
                 )
             }
             Spacer(modifier = Modifier.height(7.dp))
             WeekdayLabels(weekStartsMonday = weekStartsMonday)
             Spacer(modifier = Modifier.height(1.dp))
-            CompactMonthGrid(
-                month = month,
-                selected = selected,
-                today = today,
-                weekStartsMonday = weekStartsMonday,
-                counts = counts,
-                onPrevious = onPrevious,
-                onNext = onNext,
-                onSelect = onSelect,
-            )
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics {
+                        customActions = listOf(
+                            CustomAccessibilityAction("Previous month") {
+                                onMonthChange(shownMonth.minusMonths(1))
+                                true
+                            },
+                            CustomAccessibilityAction("Next month") {
+                                onMonthChange(shownMonth.plusMonths(1))
+                                true
+                            },
+                        )
+                    },
+                beyondViewportPageCount = 1,
+            ) { page ->
+                val pageMonth = baseMonth.plusMonths(page.toLong())
+                CompactMonthPage(
+                    month = pageMonth,
+                    selected = selected,
+                    today = today,
+                    weekStartsMonday = weekStartsMonday,
+                    counts = counts,
+                    onSelect = onSelect,
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun CompactMonthGrid(
+private fun CompactMonthPage(
     month: YearMonth,
     selected: LocalDate,
     today: LocalDate,
     weekStartsMonday: Boolean,
     counts: Map<LocalDate, Int>,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
     onSelect: (LocalDate) -> Unit,
 ) {
     val colors = flow
-    AnimatedContent(
-        targetState = month,
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics {
-                customActions = listOf(
-                    CustomAccessibilityAction("Previous month") {
-                        onPrevious()
-                        true
-                    },
-                    CustomAccessibilityAction("Next month") {
-                        onNext()
-                        true
-                    },
-                )
-            },
-        transitionSpec = {
-            val forward = targetState > initialState
-            val direction = if (forward) 1 else -1
-            (
-                slideInHorizontally(
-                    animationSpec = tween(220, easing = FastOutSlowInEasing),
-                ) { width -> direction * (width / 3) } +
-                    fadeIn(tween(160))
-                ) togetherWith (
-                slideOutHorizontally(
-                    animationSpec = tween(220, easing = FastOutSlowInEasing),
-                ) { width -> -direction * (width / 3) } +
-                    fadeOut(tween(160))
-                )
-        },
-        label = "compact-month-grid",
-    ) { shownMonth ->
-        val startIndex = if (weekStartsMonday) 1 else 7
-        val firstOffset = (shownMonth.atDay(1).dayOfWeek.value - startIndex + 7) % 7
-        val weeks = (firstOffset + shownMonth.lengthOfMonth() + 6) / 7
-        val gridStart = shownMonth.atDay(1).minusDays(firstOffset.toLong())
-        Column(modifier = Modifier.fillMaxWidth()) {
-            repeat(weeks) { week ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(31.dp),
-                ) {
-                    repeat(7) { column ->
-                        val date = gridStart.plusDays((week * 7 + column).toLong())
-                        val inMonth = YearMonth.from(date) == shownMonth
-                        val isToday = date == today
-                        val isSelected = date == selected
-                        val count = counts[date] ?: 0
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .alpha(if (inMonth) 1f else 0.45f)
-                                .clickable { onSelect(date) },
-                            contentAlignment = Alignment.Center,
+    val startIndex = if (weekStartsMonday) 1 else 7
+    val firstOffset = (month.atDay(1).dayOfWeek.value - startIndex + 7) % 7
+    val gridStart = month.atDay(1).minusDays(firstOffset.toLong())
+    Column(modifier = Modifier.fillMaxWidth()) {
+        repeat(6) { week ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(30.dp),
+            ) {
+                repeat(7) { column ->
+                    val date = gridStart.plusDays((week * 7 + column).toLong())
+                    val inMonth = YearMonth.from(date) == month
+                    val isToday = date == today
+                    val isSelected = date == selected
+                    val count = counts[date] ?: 0
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .alpha(if (inMonth) 1f else 0.45f)
+                            .clickable { onSelect(date) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
                         ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 25.dp, height = 22.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(
+                                        if (isSelected) colors.accent.copy(alpha = 0.13f) else Color.Transparent,
+                                    ),
+                                contentAlignment = Alignment.Center,
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(width = 25.dp, height = 22.dp)
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .background(
-                                            if (isSelected) colors.accent.copy(alpha = 0.13f) else Color.Transparent,
-                                        ),
+                                        .size(19.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isToday) colors.accent else Color.Transparent),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(19.dp)
-                                            .clip(CircleShape)
-                                            .background(if (isToday) colors.accent else Color.Transparent),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = "${date.dayOfMonth}",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 10.5.sp,
-                                                lineHeight = 12.sp,
-                                                fontWeight = if (isToday || isSelected) {
-                                                    FontWeight.Bold
-                                                } else {
-                                                    FontWeight.Medium
-                                                },
-                                            ),
-                                            color = when {
-                                                isToday -> colors.onAccent
-                                                isSelected -> colors.accent
-                                                inMonth -> colors.ink
-                                                else -> colors.faint
-                                            },
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(1.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .size(3.5.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            when {
-                                                count <= 0 -> Color.Transparent
-                                                isSelected || isToday -> colors.accent
-                                                else -> colors.accent.copy(alpha = 0.55f)
+                                    Text(
+                                        text = "${date.dayOfMonth}",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.5.sp,
+                                            lineHeight = 12.sp,
+                                            fontWeight = if (isToday || isSelected) {
+                                                FontWeight.Bold
+                                            } else {
+                                                FontWeight.Medium
                                             },
                                         ),
-                                )
+                                        color = when {
+                                            isToday -> colors.onAccent
+                                            isSelected -> colors.accent
+                                            inMonth -> colors.ink
+                                            else -> colors.faint
+                                        },
+                                    )
+                                }
                             }
+                            Spacer(modifier = Modifier.height(1.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(3.5.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            count <= 0 -> Color.Transparent
+                                            isSelected || isToday -> colors.accent
+                                            else -> colors.accent.copy(alpha = 0.55f)
+                                        },
+                                    ),
+                            )
                         }
                     }
                 }
             }
         }
     }
+}
+
+private const val MONTH_PAGE_COUNT = 2_400
+private const val MONTH_CENTER_PAGE = 1_200
+
+private fun monthPage(month: YearMonth, base: YearMonth): Int {
+    val months = (month.year * 12 + month.monthValue) -
+        (base.year * 12 + base.monthValue)
+    return months.coerceIn(0, MONTH_PAGE_COUNT - 1)
 }

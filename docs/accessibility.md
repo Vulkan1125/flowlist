@@ -421,14 +421,15 @@ Until then, Flowlist compensates with:
   current day **Today**, and expose custom TalkBack actions for Previous week,
   Next week, Previous month and Next month on the week strip and month grid;
   the Week strip exposes custom Previous week/Next week TalkBack actions and
-  the compact Agenda month card has labelled previous/next month buttons, and
-  Forecast hides the New task button so no date or agenda card is covered.
+  the swipeable compact Agenda month card exposes custom Previous month/Next
+  month actions (no arrow buttons), and Forecast hides the New task button so
+  no date or agenda card is covered.
   Tapping a compact month date with tasks scrolls the agenda to that day while
   keeping the calendar pinned; empty dates do nothing. Scrolling the agenda
   collapses the calendar into a labelled month bar (month, selected day and
   “Expand calendar”) that expands it again on tap or when the agenda is
-  scrolled all the way back to the top. A labelled pin button beside the month
-  arrows toggles whether scrolling may collapse the calendar.
+  scrolled all the way back to the top. A labelled pin button in the month
+  header toggles whether scrolling may collapse the calendar.
   The **Show month** / **Show week** pill is a labelled text button; the
   contextual **Today** shortcut appears beside the drag handle whenever another
   day is selected.
