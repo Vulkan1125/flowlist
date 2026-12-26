@@ -433,6 +433,10 @@ Until then, Flowlist compensates with:
   move or reorder, while the same operation stays available through the
   labelled card **Move to…** menu and column picker. Column and board editors
   expose labelled WIP/policy, colour, swimlane and card-field controls.
+- Android's launch **Update available** dialog is a standard labelled alert
+  dialog: TalkBack reads the title, version message and the **Update** /
+  **Cancel** text buttons, Back or the scrim dismisses it like Cancel, and
+  Update opens the download through the system browser.
 - Android email sharing opens the capture sheet with a labelled **Email body**
   field next to the title; shared `.eml` messages import directly and open the
   new task with its notes and attachments.

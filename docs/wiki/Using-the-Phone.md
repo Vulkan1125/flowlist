@@ -221,8 +221,11 @@ visible sidebar during a drag. A project move, Inbox move or tag add shows a
 snackbar Undo. The whole row tints while it is the target.
 
 
-Settings → About → **Check for updates** reads the latest GitHub release and
-offers the APK when a newer version exists.
+Opening the app checks the latest GitHub release in the background. When a
+newer version exists, an **Update available** dialog names the new and current
+versions: **Update** opens the APK or release page, and **Cancel** dismisses it
+for that launch. Settings → About → **Check for updates** can also check on
+demand and offer the APK when a newer version exists.
 
 ## Boards
 

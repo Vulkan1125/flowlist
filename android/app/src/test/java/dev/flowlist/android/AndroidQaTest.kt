@@ -43,6 +43,7 @@ import dev.flowlist.android.data.searchText
 import dev.flowlist.android.data.taskSubtreeIds
 import dev.flowlist.android.data.trashedTasks
 import dev.flowlist.android.data.createProjectCommand
+import dev.flowlist.android.data.isNewerVersion
 import dev.flowlist.android.notify.itemReminders
 import dev.flowlist.android.ui.PerspectiveDraft
 import dev.flowlist.android.ui.toFilter
@@ -846,6 +847,15 @@ class AndroidQaTest {
         assertEquals(2, counts["child"])
         assertEquals(1, counts["other"])
         assertEquals(db.tagUsageCount("parent"), counts["parent"])
+    }
+
+    @Test
+    fun update_version_comparison_handles_tags_and_padding() {
+        assertTrue(isNewerVersion("v0.19.0", "0.18.0"))
+        assertTrue(isNewerVersion("1.0", "0.99.99"))
+        assertFalse(isNewerVersion("v0.18.0", "0.18.0"))
+        assertFalse(isNewerVersion("0.17.9", "0.18.0"))
+        assertFalse(isNewerVersion("v0.18.0", "0.18.0-sideload"))
     }
 
 }

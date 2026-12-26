@@ -37,7 +37,7 @@ object UpdateChecker {
                     error("GitHub answered ${response.code}")
                 }
                 val release = json.decodeFromString<Release>(response.body?.string().orEmpty())
-                if (!newer(release.tagName, BuildConfig.VERSION_NAME)) {
+                if (!isNewerVersion(release.tagName, BuildConfig.VERSION_NAME)) {
                     null
                 } else {
                     val apk = release.assets.firstOrNull {
@@ -53,16 +53,18 @@ object UpdateChecker {
         }
     }
 
-    private fun newer(candidate: String, current: String): Boolean {
-        val left = candidate.removePrefix("v").split('.').mapNotNull { it.toIntOrNull() }
-        val right = current.removePrefix("v").split('.').mapNotNull { it.toIntOrNull() }
-        for (index in 0 until maxOf(left.size, right.size)) {
-            val a = left.getOrElse(index) { 0 }
-            val b = right.getOrElse(index) { 0 }
-            if (a != b) return a > b
-        }
-        return false
+}
+
+/** Compare dotted version tags such as `v0.19.0` and `0.18.0`. */
+internal fun isNewerVersion(candidate: String, current: String): Boolean {
+    val left = candidate.removePrefix("v").split('.').mapNotNull { it.toIntOrNull() }
+    val right = current.removePrefix("v").split('.').mapNotNull { it.toIntOrNull() }
+    for (index in 0 until maxOf(left.size, right.size)) {
+        val a = left.getOrElse(index) { 0 }
+        val b = right.getOrElse(index) { 0 }
+        if (a != b) return a > b
     }
+    return false
 }
 
 @Serializable

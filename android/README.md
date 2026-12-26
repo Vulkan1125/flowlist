@@ -204,3 +204,6 @@ fingerprint and Enable / Sync now / Compact log / Compact store actions.
   remote traffic; the bearer token still guards every request.
 - Offline captures get a client-generated ULID, so local and synced modes
   share the same identity rules.
+- On launch the app checks the latest GitHub release in the background and
+  shows an **Update available** dialog with **Update** and **Cancel** when a
+  newer version exists. Settings → About can check on demand.

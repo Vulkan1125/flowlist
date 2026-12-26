@@ -31,7 +31,10 @@ import dev.flowlist.android.icon.AppIcons
 import dev.flowlist.android.icon.IconThemes
 import dev.flowlist.android.data.PreferencesStore
 import dev.flowlist.android.data.ThemeStore
+import dev.flowlist.android.data.UpdateChecker
+import dev.flowlist.android.data.UpdateInfo
 import dev.flowlist.android.ui.FlowlistTheme
+import dev.flowlist.android.ui.UpdateDialog
 import dev.flowlist.android.ui.backgroundFor
 import dev.flowlist.android.ui.MainScreen
 import dev.flowlist.android.data.SharedPayload
@@ -250,6 +253,7 @@ private fun FlowlistApp(
     val preferencesStore = remember { PreferencesStore(context.applicationContext) }
     var theme by remember { mutableStateOf(themeStore.load()) }
     var preferences by remember { mutableStateOf(preferencesStore.load()) }
+    var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
     val state by repository.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val view = LocalView.current
@@ -325,6 +329,26 @@ private fun FlowlistApp(
                 },
             )
         }
+    }
+
+    LaunchedEffect(Unit) {
+        UpdateChecker.check().onSuccess { found ->
+            if (found != null) updateInfo = found
+        }
+    }
+
+    updateInfo?.let { info ->
+        UpdateDialog(
+            info = info,
+            currentVersion = BuildConfig.VERSION_NAME,
+            onUpdate = {
+                updateInfo = null
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl)))
+                }
+            },
+            onDismiss = { updateInfo = null },
+        )
     }
 
     LaunchedEffect(Unit) {
