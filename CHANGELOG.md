@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Core
+
+- **Ledger rollup compaction.** `flowlist ledger compact` folds raw lifecycle and board events older than a cutoff (default: keep the last 90 days including today) into daily rollups, keeping recent raw events plus compact replay and board-flow state so `history`, `burndown` and `flow` reports stay exact across the boundary. `flowlist ledger show` and MCP `ledger_info` report raw event/rollup counts and the compaction boundary; MCP `compact_ledger` mirrors the CLI with `days`, `before` and `dry_run`. Compacting extends existing rollups safely and reopening never re-bootstraps over compacted history.
+
 ## 0.18.0 — 2026-12-25
 
 ### Core

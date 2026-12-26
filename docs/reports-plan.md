@@ -9,10 +9,10 @@ definitions (`summary`, `list`, `history`, `burndown`) persist in the library
 with `flowlist report add|edit|list|remove|run`, the GUI **REPORTS** sidebar
 section with flat report pages (lead summary, key-figures rule, numbered
 figures: status donut, stacked workload bars, interactive area charts and
-throughput bars) and MCP `list_reports`/`run_report`. Raw events are still
-retained;
-ledger rollup compaction and the R4 extras (per-task journal history, timesheet
-sessions, forecast/review charts) remain.
+throughput bars) and MCP `list_reports`/`run_report`. Ledger rollup
+compaction folds old events into daily rollups with carried replay/board state
+while keeping recent raw events; the R4 extras (per-task journal history,
+timesheet sessions, forecast/review charts) remain.
 
 ## What we already have
 

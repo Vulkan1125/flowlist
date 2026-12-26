@@ -164,9 +164,11 @@ Checklist steps are not tasks and never appear as tasks in a list.
 | `search` | Tasks, projects, folders, tags and perspectives. |
 | `stats` | Open, available, flagged, due, overdue, projects and review counts. |
 | `undo` / `redo` | Step through the shared history. |
+| `ledger_info` | Raw event/rollup counts, compaction boundary, raw range and carried task/board state. |
+| `compact_ledger` | Fold events older than `before` or the last `days` (default 90) into daily rollups; `dry_run` previews without writing. |
 | `export_library` | Export JSON or TaskPaper. |
 | `import_library` | Import JSON or TaskPaper, replacing or merging. |
-| `library_info` | Paths, schema revision, undo state, counters and built-in views. |
+| `library_info` | Paths, schema revision, undo state, ledger summary, counters and built-in views. |
 
 ### Trash
 

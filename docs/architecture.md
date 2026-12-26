@@ -119,9 +119,11 @@ perspectives.
 
 - `data.json` as `{schema_version, revision, updated_at, db}`;
 - `ledger.json` as the append-only task lifecycle ledger (`created`, `completed`,
-  `reopened`, `trashed`, `restored`, `deleted`) used by `history` and
-  `burndown`; it is written in the same transaction as `data.json`, and
-  undo/redo append corrective events;
+  `reopened`, `trashed`, `restored`, `deleted`) used by `history`, `burndown`
+  and `flow`; it is written in the same transaction as `data.json`, and
+  undo/redo append corrective events. Old events can be compacted into daily
+  `rollups` plus carried task-replay and board-flow state while recent raw
+  events stay exact;
 - `archive.json` as the separate compacted archive database: archived projects
   with their task trees plus completed task entries, folder paths and tag
   snapshots. Compaction/restore/delete commands go through the store so history

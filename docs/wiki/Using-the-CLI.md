@@ -394,6 +394,23 @@ stable shapes as `summary`/`history`/`burndown`, and for list reports adds
 also available in the GUI **REPORTS** section and over MCP with
 `list_reports` and `run_report`.
 
+### `ledger`
+
+```sh
+flowlist ledger [show] [--json]
+flowlist ledger compact [--days N | --before DATE] [--dry-run] [--json]
+```
+
+`ledger show` reports the ledger schema, raw event count and range, daily
+rollups, compaction boundary and carried task/board state. `ledger compact`
+folds events before the cutoff into daily rollups: `--days N` keeps the last N
+days including today (default 90), `--before DATE` takes a local date or date
+phrase, and `--dry-run` previews without writing. Rollups preserve daily
+history totals, end-of-day burndown counts and cumulative-flow counts plus
+carried replay state, so `history`, `burndown` and `flow` stay exact across the
+boundary; newer events continue from the carried state. Future cutoffs are
+rejected.
+
 ### `next`, `ready` and `timesheet`
 
 ```sh

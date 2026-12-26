@@ -181,7 +181,10 @@ working domain and GUI. This page tracks what is implemented and verified.
       table/CSV/JSON output; `list --format csv` with RFC 4180 quoting
 - [x] Append-only task lifecycle ledger (`ledger.json`) written in the same
       transaction as `data.json`, including undo/redo corrective events and
-      bootstrap for pre-ledger libraries
+      bootstrap for pre-ledger libraries; old raw events can be compacted into
+      daily rollups (`flowlist ledger compact [--days N | --before DATE]`,
+      MCP `compact_ledger`) while keeping recent events and carried replay/board
+      state so history, burndown and flow reports stay exact
 - [x] `history` and `burndown` reports (`--by day|week|month|year`,
       `--periods`, table/CSV/JSON, `--ascii`) with real width-aware terminal
       charts: grouped Created/Completed bars plus open sparkline, and stacked

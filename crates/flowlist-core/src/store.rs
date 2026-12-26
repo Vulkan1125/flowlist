@@ -6,13 +6,13 @@
 
 use std::time::{Duration, SystemTime};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 
 use crate::archive::{ArchiveDb, ArchiveFile};
 use crate::command::{Command, Outcome};
 use crate::db::Db;
 use crate::error::{Error, Result};
-use crate::ledger::LedgerFile;
+use crate::ledger::{LedgerCompaction, LedgerFile};
 use crate::lock as vault_lock;
 use crate::model::{
     Condition, DueWindow, FilterNode, GroupBy, IconSpec, Perspective, ProjectIcon, SortBy,
@@ -1231,6 +1231,31 @@ impl Store {
 
     pub fn ledger(&self) -> &LedgerFile {
         &self.ledger
+    }
+
+    /// Fold ledger events older than `cutoff` (a local date) into daily
+    /// rollups. With `dry_run` the outcome is computed but nothing is saved.
+    pub fn compact_ledger(&mut self, cutoff: NaiveDate, dry_run: bool) -> Result<LedgerCompaction> {
+        let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+        let (disk, _warning) = self.load_latest_locked()?;
+        if let Err(problem) = disk.db.validate() {
+            return Err(Error::Corrupt(format!(
+                "library on disk is invalid: {problem}"
+            )));
+        }
+        if cutoff > crate::time::local_date(crate::time::now()) {
+            return Err(Error::invalid("compaction cutoff cannot be in the future"));
+        }
+        let runtime = self.reveal_runtime(&disk).unwrap_or_else(|_| disk.clone());
+        let mut ledger = persist::load_ledger(&self.paths);
+        ledger.ensure_bootstrapped(&runtime.db);
+        ledger.ensure_board_events(&runtime.db);
+        let outcome = ledger.compact(&runtime.db, cutoff);
+        if !dry_run && outcome.changed {
+            persist::save_ledger(&self.paths, &ledger)?;
+            self.ledger = ledger;
+        }
+        Ok(outcome)
     }
 
     pub fn revision(&self) -> u64 {

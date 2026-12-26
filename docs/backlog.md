@@ -11,7 +11,7 @@ landed and verified.
 > `flowlist.md` supersedes the unreadable Things 3 database. Keep both files in
 > sync when work lands; do not treat silence as "done".
 
-## Kanban boards (in progress)
+## Kanban boards (complete)
 
 - [x] Core board model, per-board placements, filters, WIP policies, Done
       completion/reopen/repeat integration, manual ranks, explicit manual card
@@ -1071,8 +1071,14 @@ Follow-up from the Android ↔ Mac gap audit. Priorities for the next pass:
 - [x] **History and burndown reports (R2).** `flowlist history` and
       `flowlist burndown` with day/week/month/year buckets (`--periods`,
       text/table/CSV/JSON, text bars) replaying the ledger.
-- [ ] **Ledger rollup compaction.** Keep recent raw events and merge older
-      periods into daily totals without breaking open-state replay.
+- [x] **Ledger rollup compaction.** `LedgerFile::compact` folds raw events
+      older than a cutoff into daily `rollups` (event counts, end-of-day task
+      statuses and per-board column counts) and carries compact task replay and
+      board-flow state (`task_states`, `boards`) so `history`, `burndown` and
+      `flow` reports stay exact across the boundary and newer events replay
+      correctly. `flowlist ledger show|compact [--days N | --before DATE]
+      [--dry-run]` and MCP `ledger_info`/`compact_ledger` expose it; reopening
+      does not re-bootstrap over rollups, and compactions extend safely.
 - [x] **Named custom reports, GUI Reports section and MCP report tools (R3).**
       `ReportDef` persistence in the library (`summary`, `list`, `history`,
       `burndown`), `flowlist report add|edit|list|remove|run`, sidebar REPORTS

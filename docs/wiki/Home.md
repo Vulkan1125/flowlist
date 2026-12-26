@@ -217,6 +217,9 @@ the full rule tree, project rules, date ranges and comments.
 - Archive for archived projects, including finished and dropped ones.
 - Trash with restore, permanent delete, retention and empty-trash.
 - Undo and redo across every surface.
+- Report history stays compact: `flowlist ledger compact` folds old raw events
+  into daily rollups while keeping recent events and exact history, burndown
+  and flow totals.
 - JSON and TaskPaper import/export.
 - `doctor` for dangling references and ordering arrays.
 

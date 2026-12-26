@@ -195,6 +195,8 @@ per-command file (add the printed script to $PROFILE).")]
     Burndown(PeriodReportArgs),
     /// Save and run named reports.
     Report(ReportArgs),
+    /// Inspect the event ledger or compact old events into daily rollups.
+    Ledger(LedgerArgs),
     /// Read or change library-wide settings.
     Settings(SettingsArgs),
     /// Export the library as JSON or TaskPaper.
@@ -475,6 +477,33 @@ pub struct ReportRunArgs {
     /// Use ASCII glyphs in terminal charts.
     #[arg(long)]
     pub ascii: bool,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct LedgerArgs {
+    #[command(subcommand)]
+    pub command: Option<LedgerCommand>,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum LedgerCommand {
+    /// Show raw event counts, rollups and compaction state.
+    Show,
+    /// Merge events older than the cutoff into daily rollups.
+    Compact(LedgerCompactArgs),
+}
+
+#[derive(Args, Debug, Clone, Default)]
+pub struct LedgerCompactArgs {
+    /// Keep raw events from the last N days, including today (default 90).
+    #[arg(long, conflicts_with = "before")]
+    pub days: Option<u32>,
+    /// Compact events before this local date (for example 2026-09-01).
+    #[arg(long, conflicts_with = "days", value_name = "DATE")]
+    pub before: Option<String>,
+    /// Report what would be compacted without writing.
+    #[arg(long)]
+    pub dry_run: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -1958,6 +1987,7 @@ fn try_run() -> Result<()> {
         CliCommand::History(args) => cmd_period_report(&cli, args, false, &paint),
         CliCommand::Burndown(args) => cmd_period_report(&cli, args, true, &paint),
         CliCommand::Report(args) => cmd_report(&cli, args, &paint),
+        CliCommand::Ledger(args) => cmd_ledger(&cli, args, &paint),
         CliCommand::Settings(args) => cmd_settings(&cli, args, &paint),
         CliCommand::Export(args) => cmd_export(&cli, args),
         CliCommand::Import(args) => cmd_import(&cli, args, &paint),
@@ -7732,6 +7762,124 @@ fn cmd_period_report(
         args.ascii,
         &format,
     )
+}
+
+fn ledger_summary_json(summary: &flowlist_core::ledger::LedgerSummary) -> serde_json::Value {
+    json!({
+        "schema_version": summary.schema_version,
+        "events": summary.events,
+        "rollups": summary.rollups,
+        "compacted_through": summary.compacted_through.map(|date| date.to_string()),
+        "oldest_event": summary.oldest_event.map(|at| at.to_rfc3339()),
+        "newest_event": summary.newest_event.map(|at| at.to_rfc3339()),
+        "task_states": summary.task_states,
+        "boards": summary.boards,
+        "active_board_cards": summary.active_board_cards,
+    })
+}
+
+fn cmd_ledger(cli: &Cli, args: LedgerArgs, paint: &Paint) -> Result<()> {
+    let mut store = open_store(cli)?;
+    store.refresh()?;
+    match args.command.unwrap_or(LedgerCommand::Show) {
+        LedgerCommand::Show => {
+            let summary = store.ledger().summary();
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&ledger_summary_json(&summary))?
+                );
+                return Ok(());
+            }
+            let range = match (summary.oldest_event, summary.newest_event) {
+                (Some(oldest), Some(newest)) => {
+                    format!("{} → {}", oldest.to_rfc3339(), newest.to_rfc3339())
+                }
+                _ => "—".to_string(),
+            };
+            inform!("Ledger schema {}", summary.schema_version);
+            inform!("  raw events        {}", summary.events);
+            inform!("  daily rollups     {}", summary.rollups);
+            inform!(
+                "  compacted through {}",
+                summary
+                    .compacted_through
+                    .map(|date| date.to_string())
+                    .unwrap_or_else(|| "—".to_string())
+            );
+            inform!("  raw range         {range}");
+            inform!("  carried tasks     {}", summary.task_states);
+            inform!(
+                "  carried boards    {} ({} active cards)",
+                summary.boards,
+                summary.active_board_cards
+            );
+            Ok(())
+        }
+        LedgerCommand::Compact(args) => {
+            let today = local_date(now());
+            let cutoff = if let Some(before) = args.before.as_deref() {
+                parse_stamp(before, now())
+                    .map_err(|error| anyhow!("invalid --before date: {error}"))?
+                    .local_date()
+            } else {
+                let days = args.days.unwrap_or(90);
+                if days == 0 {
+                    bail!("--days must be at least 1");
+                }
+                today - Duration::days(days as i64 - 1)
+            };
+            if cutoff > today {
+                bail!("compact cutoff cannot be in the future");
+            }
+            let outcome = store.compact_ledger(cutoff, args.dry_run)?;
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "dry_run": args.dry_run,
+                        "cutoff": outcome.cutoff.to_string(),
+                        "compacted_through": outcome.compacted_through.map(|date| date.to_string()),
+                        "changed": outcome.changed,
+                        "removed_events": outcome.removed_events,
+                        "kept_events": outcome.kept_events,
+                        "rollup_days": outcome.rollup_days,
+                        "new_rollup_days": outcome.new_rollup_days,
+                    }))?
+                );
+                return Ok(());
+            }
+            if !outcome.changed {
+                inform!(
+                    "{}",
+                    paint.dim(&format!("No events before {} to compact.", outcome.cutoff))
+                );
+                return Ok(());
+            }
+            let through = outcome
+                .compacted_through
+                .map(|date| date.to_string())
+                .unwrap_or_else(|| outcome.cutoff.to_string());
+            if args.dry_run {
+                inform!(
+                    "Would compact {} events into {} daily rollups ({} new), keeping {} raw events; compacted through {through}.",
+                    outcome.removed_events,
+                    outcome.rollup_days,
+                    outcome.new_rollup_days,
+                    outcome.kept_events
+                );
+            } else {
+                inform!(
+                    "Compacted {} events into {} daily rollups ({} new), keeping {} raw events; compacted through {through}.",
+                    outcome.removed_events,
+                    outcome.rollup_days,
+                    outcome.new_rollup_days,
+                    outcome.kept_events
+                );
+            }
+            Ok(())
+        }
+    }
 }
 
 fn flow_report_json(

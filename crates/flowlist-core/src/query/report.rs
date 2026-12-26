@@ -8,7 +8,7 @@ use chrono::{DateTime, Datelike, Duration, Months, Utc};
 
 use crate::db::Db;
 use crate::ids::{BoardId, ColumnId, TagId, TaskId};
-use crate::ledger::{LedgerEvent, LedgerEventKind, LedgerFile};
+use crate::ledger::{LedgerEvent, LedgerEventKind, LedgerFile, LedgerTaskState};
 use crate::model::{Board, BoardColumnKind, FilterNode, Task};
 pub use crate::model::{ReportPeriod, SummaryBy};
 use crate::query::perspective;
@@ -171,28 +171,6 @@ pub struct HistoryPoint {
     pub open: usize,
 }
 
-#[derive(Clone, Copy, Default)]
-struct ReplayState {
-    exists: bool,
-    completed: bool,
-    trashed: bool,
-    started: bool,
-}
-
-impl ReplayState {
-    fn is_open(self) -> bool {
-        self.exists && !self.completed && !self.trashed
-    }
-
-    fn is_started(self) -> bool {
-        self.is_open() && self.started
-    }
-
-    fn is_done(self) -> bool {
-        self.exists && self.completed && !self.trashed
-    }
-}
-
 /// Status counts at the end of a burndown bucket.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BurndownPoint {
@@ -266,56 +244,20 @@ fn shift_bucket(
 }
 
 fn apply_event(
-    states: &mut std::collections::HashMap<crate::ids::TaskId, ReplayState>,
+    states: &mut std::collections::HashMap<crate::ids::TaskId, LedgerTaskState>,
     event: &LedgerEvent,
 ) {
-    let state = states.entry(event.task.clone()).or_default();
-    match event.kind {
-        LedgerEventKind::Created => {
-            *state = ReplayState {
-                exists: true,
-                completed: false,
-                trashed: false,
-                started: false,
-            };
-        }
-        LedgerEventKind::Completed => {
-            if state.exists {
-                state.completed = true;
-                state.started = false;
-            }
-        }
-        LedgerEventKind::Reopened => {
-            if state.exists {
-                state.completed = false;
-                state.started = false;
-            }
-        }
-        LedgerEventKind::Trashed => {
-            if state.exists {
-                state.trashed = true;
-                state.started = false;
-            }
-        }
-        LedgerEventKind::Restored => {
-            if state.exists {
-                state.trashed = false;
-                state.started = false;
-            }
-        }
-        LedgerEventKind::Deleted => {
-            *state = ReplayState::default();
-        }
-        LedgerEventKind::Started => {
-            if state.exists && !state.completed && !state.trashed {
-                state.started = true;
-            }
-        }
-        LedgerEventKind::Stopped => {
-            state.started = false;
-        }
-        LedgerEventKind::BoardMoved => {}
-    }
+    states.entry(event.task.clone()).or_default().apply(event);
+}
+
+fn carried_states(
+    ledger: &LedgerFile,
+) -> std::collections::HashMap<crate::ids::TaskId, LedgerTaskState> {
+    ledger
+        .task_states
+        .iter()
+        .map(|(task, state)| (task.clone(), *state))
+        .collect()
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -408,6 +350,27 @@ fn board_event_time(
         .map(|event| event.at)
 }
 
+fn carried_board_event_time(
+    ledger: &LedgerFile,
+    board: &BoardId,
+    task: &TaskId,
+    column: Option<&ColumnId>,
+) -> Option<DateTime<Utc>> {
+    let moved = ledger.boards.get(board)?.last_moves.get(task)?;
+    match column {
+        Some(column) => {
+            if moved.column.as_ref() == Some(column) {
+                Some(moved.at)
+            } else if moved.last_entered_column.as_ref() == Some(column) {
+                moved.last_entered_at
+            } else {
+                None
+            }
+        }
+        None => moved.last_entered_at,
+    }
+}
+
 fn sorted_board_events<'a>(ledger: &'a LedgerFile) -> Vec<&'a LedgerEvent> {
     let mut events: Vec<&LedgerEvent> = ledger
         .events
@@ -463,6 +426,15 @@ pub fn flow_aging(
                             )
                         })
                         .or_else(|| board_event_time(&events, &board.id, &card.task, None))
+                        .or_else(|| {
+                            carried_board_event_time(
+                                ledger,
+                                &board.id,
+                                &card.task,
+                                Some(&column.column.id),
+                            )
+                        })
+                        .or_else(|| carried_board_event_time(ledger, &board.id, &card.task, None))
                         .or_else(|| db.tasks.get(&card.task).map(|task| task.created_at))
                         .unwrap_or(at);
                     let age_hours = (at - entered_at).num_seconds().max(0) as f64 / 3600.0;
@@ -522,10 +494,25 @@ pub fn flow_cycle(
         .map(|column| column.id.clone())
         .collect();
     let events = sorted_board_events(ledger);
-    let mut first_entry: std::collections::HashMap<TaskId, DateTime<Utc>> =
-        std::collections::HashMap::new();
-    let mut done_entry: std::collections::HashMap<TaskId, DateTime<Utc>> =
-        std::collections::HashMap::new();
+    let carried = ledger.boards.get(&board.id);
+    let mut first_entry: std::collections::HashMap<TaskId, DateTime<Utc>> = carried
+        .map(|state| {
+            state
+                .first_entry
+                .iter()
+                .map(|(task, at)| (task.clone(), *at))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut done_entry: std::collections::HashMap<TaskId, DateTime<Utc>> = carried
+        .map(|state| {
+            state
+                .done_entry
+                .iter()
+                .map(|(task, at)| (task.clone(), *at))
+                .collect()
+        })
+        .unwrap_or_default();
     for event in &events {
         if event.kind != LedgerEventKind::BoardMoved || event.board.as_ref() != Some(&board.id) {
             continue;
@@ -636,7 +623,17 @@ pub fn flow_cumulative(
         .collect();
     buckets.reverse();
     let events = sorted_board_events(ledger);
-    let mut states: std::collections::HashMap<TaskId, ColumnId> = std::collections::HashMap::new();
+    let mut states: std::collections::HashMap<TaskId, ColumnId> = ledger
+        .boards
+        .get(&board.id)
+        .map(|state| {
+            state
+                .active
+                .iter()
+                .map(|(task, column)| (task.clone(), column.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
     let first_start = buckets.first().map(|(start, _)| *start).unwrap_or(today);
     let mut cursor = 0usize;
     let apply =
@@ -671,12 +668,30 @@ pub fn flow_cumulative(
             apply(&mut states, events[cursor]);
             cursor += 1;
         }
-        let mut counts = vec![0usize; columns.len()];
-        for column in states.values() {
-            if let Some(position) = index.get(column) {
-                counts[*position] += 1;
+        let counts = if ledger
+            .compacted_through
+            .is_some_and(|through| end <= through)
+        {
+            let rolled =
+                rollup_at(ledger, end).and_then(|rollup| rollup.board_counts.get(&board.id));
+            columns
+                .iter()
+                .map(|column| {
+                    rolled
+                        .and_then(|counts| counts.get(&column.id))
+                        .copied()
+                        .unwrap_or(0) as usize
+                })
+                .collect::<Vec<_>>()
+        } else {
+            let mut counts = vec![0usize; columns.len()];
+            for column in states.values() {
+                if let Some(position) = index.get(column) {
+                    counts[*position] += 1;
+                }
             }
-        }
+            counts
+        };
         let total = counts.iter().sum();
         points.push(FlowPoint {
             start,
@@ -722,6 +737,23 @@ pub fn flow_report(
     })
 }
 
+fn rollup_at(ledger: &LedgerFile, date: chrono::NaiveDate) -> Option<&crate::ledger::LedgerRollup> {
+    ledger
+        .rollups
+        .iter()
+        .filter(|rollup| rollup.date <= date)
+        .max_by_key(|rollup| rollup.date)
+}
+
+fn add_rollup_counts(point: &mut HistoryPoint, rollup: &crate::ledger::LedgerRollup) {
+    point.created += rollup.created as usize;
+    point.completed += rollup.completed as usize;
+    point.reopened += rollup.reopened as usize;
+    point.trashed += rollup.trashed as usize;
+    point.restored += rollup.restored as usize;
+    point.deleted += rollup.deleted as usize;
+}
+
 /// Bucket the ledger into history points ending with the period containing
 /// `at`. Works for both history and burndown (the latter uses `open`).
 pub fn history(
@@ -749,11 +781,9 @@ pub fn history(
             .cmp(&right.at)
             .then(left.revision.cmp(&right.revision))
     });
-    let mut states: std::collections::HashMap<crate::ids::TaskId, ReplayState> =
-        std::collections::HashMap::new();
+    let mut states = carried_states(ledger);
 
     let first_start = buckets.first().map(|(start, _)| *start).unwrap_or(today);
-    let last_end = buckets.last().map(|(_, end)| *end).unwrap_or(today);
     let mut cursor = 0usize;
     // Warm up state with events before the first bucket.
     while cursor < events.len() && local_date(events[cursor].at) < first_start {
@@ -774,6 +804,13 @@ pub fn history(
             deleted: 0,
             open: 0,
         };
+        for rollup in ledger
+            .rollups
+            .iter()
+            .filter(|rollup| rollup.date >= start && rollup.date <= end)
+        {
+            add_rollup_counts(&mut point, rollup);
+        }
         while cursor < events.len() {
             let date = local_date(events[cursor].at);
             if date > end {
@@ -795,8 +832,16 @@ pub fn history(
             apply_event(&mut states, events[cursor]);
             cursor += 1;
         }
-        let _ = last_end;
-        point.open = states.values().filter(|state| state.is_open()).count();
+        let rolled = ledger
+            .compacted_through
+            .is_some_and(|through| end <= through);
+        point.open = if rolled {
+            rollup_at(ledger, end)
+                .map(|rollup| rollup.open as usize)
+                .unwrap_or(0)
+        } else {
+            states.values().filter(|state| state.is_open()).count()
+        };
         points.push(point);
     }
     points
@@ -829,8 +874,7 @@ pub fn burndown(
             .cmp(&right.at)
             .then(left.revision.cmp(&right.revision))
     });
-    let mut states: std::collections::HashMap<crate::ids::TaskId, ReplayState> =
-        std::collections::HashMap::new();
+    let mut states = carried_states(ledger);
     let first_start = buckets.first().map(|(start, _)| *start).unwrap_or(today);
     let mut cursor = 0usize;
     while cursor < events.len() && local_date(events[cursor].at) < first_start {
@@ -846,19 +890,35 @@ pub fn burndown(
             apply_event(&mut states, events[cursor]);
             cursor += 1;
         }
-        let started = states.values().filter(|state| state.is_started()).count();
-        let pending = states
-            .values()
-            .filter(|state| state.is_open() && !state.is_started())
-            .count();
-        let done = states.values().filter(|state| state.is_done()).count();
+        let rolled = ledger
+            .compacted_through
+            .is_some_and(|through| end <= through);
+        let (pending, started, done, open) = if rolled {
+            match rollup_at(ledger, end) {
+                Some(rollup) => (
+                    rollup.pending as usize,
+                    rollup.active as usize,
+                    rollup.done as usize,
+                    rollup.open as usize,
+                ),
+                None => (0, 0, 0, 0),
+            }
+        } else {
+            let started = states.values().filter(|state| state.is_started()).count();
+            let pending = states
+                .values()
+                .filter(|state| state.is_open() && !state.is_started())
+                .count();
+            let done = states.values().filter(|state| state.is_done()).count();
+            (pending, started, done, pending + started)
+        };
         points.push(BurndownPoint {
             start,
             end,
             pending,
             started,
             done,
-            open: pending + started,
+            open,
         });
     }
     points

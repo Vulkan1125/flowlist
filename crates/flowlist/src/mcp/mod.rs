@@ -243,6 +243,8 @@ impl Server {
             "delete_folder" => self.tool_delete_folder(args),
             "list_reports" => self.tool_list_reports(args),
             "run_report" => self.tool_run_report(args),
+            "ledger_info" => self.tool_ledger_info(args),
+            "compact_ledger" => self.tool_compact_ledger(args),
             "list_perspectives" => self.tool_list_perspectives(args),
             "create_perspective" => self.tool_create_perspective(args),
             "update_perspective" => self.tool_update_perspective(args),
@@ -2161,12 +2163,65 @@ impl Server {
         }))
     }
 
+    fn tool_ledger_info(&mut self, _args: &Value) -> Result<Value> {
+        self.store.refresh()?;
+        let summary = self.store.ledger().summary();
+        Ok(json!({
+            "schema_version": summary.schema_version,
+            "events": summary.events,
+            "rollups": summary.rollups,
+            "compacted_through": summary.compacted_through.map(|date| date.to_string()),
+            "oldest_event": summary.oldest_event.map(|at| at.to_rfc3339()),
+            "newest_event": summary.newest_event.map(|at| at.to_rfc3339()),
+            "task_states": summary.task_states,
+            "boards": summary.boards,
+            "active_board_cards": summary.active_board_cards,
+        }))
+    }
+
+    fn tool_compact_ledger(&mut self, args: &Value) -> Result<Value> {
+        self.store.refresh()?;
+        let today = local_date(now());
+        let before = string_arg(args, "before")?;
+        let days = optional_u32(args, "days")?;
+        if before.is_some() && days.is_some() {
+            bail!("pass either days or before, not both");
+        }
+        let cutoff = if let Some(before) = before {
+            parse_stamp(&before, now())
+                .map_err(|error| anyhow!("invalid before date: {error}"))?
+                .local_date()
+        } else {
+            let days = days.unwrap_or(90);
+            if days == 0 {
+                bail!("days must be at least 1");
+            }
+            today - chrono::Duration::days(days as i64 - 1)
+        };
+        if cutoff > today {
+            bail!("compaction cutoff cannot be in the future");
+        }
+        let dry_run = bool_arg(args, "dry_run")?.unwrap_or(false);
+        let outcome = self.store.compact_ledger(cutoff, dry_run)?;
+        Ok(json!({
+            "dry_run": dry_run,
+            "cutoff": outcome.cutoff.to_string(),
+            "compacted_through": outcome.compacted_through.map(|date| date.to_string()),
+            "changed": outcome.changed,
+            "removed_events": outcome.removed_events,
+            "kept_events": outcome.kept_events,
+            "rollup_days": outcome.rollup_days,
+            "new_rollup_days": outcome.new_rollup_days,
+        }))
+    }
+
     fn tool_library_info(&mut self, args: &Value) -> Result<Value> {
         self.store.refresh()?;
         let _ = args;
         let db = self.store.db();
         let counts = stats::compute(db, now());
         let paths = self.store.paths();
+        let ledger = self.store.ledger().summary();
         Ok(json!({
             "name": "Flowlist",
             "version": SERVER_VERSION,
@@ -2175,6 +2230,11 @@ impl Server {
             "root": paths.root.display().to_string(),
             "data_file": paths.data().display().to_string(),
             "history_file": paths.history().display().to_string(),
+            "ledger": {
+                "events": ledger.events,
+                "rollups": ledger.rollups,
+                "compacted_through": ledger.compacted_through.map(|date| date.to_string()),
+            },
             "can_undo": self.store.can_undo(),
             "can_redo": self.store.can_redo(),
             "undo_label": self.store.undo_label(),
@@ -2926,6 +2986,23 @@ fn tool_definitions() -> Vec<Value> {
                     "limit": n("Optional row limit for list reports"),
                 }),
                 &["name"],
+            ),
+        ),
+        tool(
+            "ledger_info",
+            "Show raw lifecycle event counts, daily rollup counts, compaction boundary and carried replay/board state.",
+            schema(json!({}), &[]),
+        ),
+        tool(
+            "compact_ledger",
+            "Fold ledger events older than a cutoff into daily rollups while keeping recent raw events and carried state, so history, burndown and flow reports stay exact.",
+            schema(
+                json!({
+                    "days": n("Keep raw events from the last N days including today (default 90)"),
+                    "before": s("Compact events before this local date (YYYY-MM-DD or date phrase)"),
+                    "dry_run": b("Report what would be compacted without writing"),
+                }),
+                &[],
             ),
         ),
         tool(
@@ -4418,6 +4495,60 @@ mod tests {
         assert_eq!(removed["board"]["columns"].as_array().unwrap().len(), 2);
         let listed = server.tool_list_boards(&json!({})).unwrap();
         assert_eq!(listed["boards"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn ledger_tools_report_and_compact_old_events() {
+        let (_dir, mut server) = server();
+        server
+            .tool_add_task(&json!({"title": "Ledger task"}))
+            .unwrap();
+        let paths = server.store.paths().clone();
+        let old_task = flowlist_core::ids::TaskId::new();
+        let mut ledger = persist::load_ledger(&paths);
+        ledger.events.push(flowlist_core::ledger::LedgerEvent {
+            at: now() - chrono::Duration::days(5),
+            revision: 1,
+            kind: flowlist_core::ledger::LedgerEventKind::Created,
+            task: old_task,
+            board: None,
+            column: None,
+        });
+        persist::save_ledger(&paths, &ledger).unwrap();
+        let mut server = Server {
+            store: Store::open(paths).unwrap(),
+            protocol: MODERN_PROTOCOL.to_string(),
+            shutting_down: false,
+        };
+        let info = server.tool_ledger_info(&json!({})).unwrap();
+        assert_eq!(info["events"].as_u64(), Some(2));
+        assert_eq!(info["rollups"].as_u64(), Some(0));
+        let before = (local_date(now()) - chrono::Duration::days(2)).to_string();
+        let preview = server
+            .tool_compact_ledger(&json!({"before": before, "dry_run": true}))
+            .unwrap();
+        assert_eq!(preview["dry_run"], true);
+        assert_eq!(preview["removed_events"].as_u64(), Some(1));
+        assert_eq!(
+            server.tool_ledger_info(&json!({})).unwrap()["events"].as_u64(),
+            Some(2)
+        );
+        let outcome = server
+            .tool_compact_ledger(&json!({"before": before}))
+            .unwrap();
+        assert_eq!(outcome["changed"], true);
+        assert_eq!(outcome["removed_events"].as_u64(), Some(1));
+        let info = server.tool_ledger_info(&json!({})).unwrap();
+        assert_eq!(info["events"].as_u64(), Some(1));
+        assert_eq!(info["rollups"].as_u64(), Some(1));
+        let library = server.tool_library_info(&json!({})).unwrap();
+        assert_eq!(library["ledger"]["rollups"].as_u64(), Some(1));
+        assert!(server.tool_compact_ledger(&json!({"days": 0})).is_err());
+        assert!(
+            server
+                .tool_compact_ledger(&json!({"days": 5, "before": before}))
+                .is_err()
+        );
     }
 
     #[test]
