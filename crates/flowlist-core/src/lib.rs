@@ -26,6 +26,7 @@ pub mod query;
 pub mod search;
 pub mod stats;
 pub mod store;
+pub mod sync;
 pub mod taskpaper;
 pub mod time;
 pub mod urgency;

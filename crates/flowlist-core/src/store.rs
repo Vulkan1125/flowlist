@@ -1258,6 +1258,196 @@ impl Store {
         Ok(outcome)
     }
 
+    /// Enable multi-replica sync on this library, recording a baseline
+    /// snapshot so another replica can seed itself from the sync store.
+    pub fn sync_init(&mut self) -> Result<crate::sync::SyncInitOutcome> {
+        let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+        let (disk, _warning) = self.load_latest_locked()?;
+        let runtime = self.reveal_runtime(&disk)?;
+        if runtime.vault.is_some() || !runtime.db.locked.is_empty() {
+            return Err(Error::invalid(
+                "Multi-replica sync does not support locked libraries yet; remove the vault lock first.",
+            ));
+        }
+        let archive = match persist::load_archive(&self.paths) {
+            Ok((archive, _)) => archive,
+            Err(_) => self.archive.clone(),
+        };
+        crate::sync::init_state(&self.paths, &runtime.db, &archive.db)
+    }
+
+    pub fn sync_status(&self, store: Option<&std::path::Path>) -> Result<crate::sync::SyncStatus> {
+        self.flush_writes()?;
+        crate::sync::local_status(&self.paths, store)
+    }
+
+    pub fn sync_push(
+        &mut self,
+        store_dir: &std::path::Path,
+    ) -> Result<crate::sync::SyncPushOutcome> {
+        let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+        self.flush_writes()?;
+        replay_pending_transaction(&self.paths)?;
+        if crate::sync::load_state(&self.paths)?.is_none() {
+            return Err(Error::invalid(
+                "sync is not enabled; run `flowlist sync init` first",
+            ));
+        }
+        if self.data.vault.is_some() || !self.data.db.locked.is_empty() {
+            return Err(Error::invalid(
+                "Multi-replica sync is paused while the vault lock is set.",
+            ));
+        }
+        let ops = crate::sync::read_local_ops(&self.paths)?;
+        let store = crate::sync::SyncStore::open(store_dir)?;
+        store.push(&ops)
+    }
+
+    pub fn sync_pull(
+        &mut self,
+        store_dir: &std::path::Path,
+    ) -> Result<crate::sync::SyncPullOutcome> {
+        let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+        self.flush_writes()?;
+        replay_pending_transaction(&self.paths)?;
+        let mut state = crate::sync::load_state(&self.paths)?
+            .ok_or_else(|| Error::invalid("sync is not enabled; run `flowlist sync init` first"))?;
+        let (disk, _warning) = self.load_latest_locked()?;
+        let runtime = self.reveal_runtime(&disk).unwrap_or(disk);
+        if runtime.vault.is_some() || !runtime.db.locked.is_empty() {
+            return Err(Error::invalid(
+                "Multi-replica sync is paused while the vault lock is set.",
+            ));
+        }
+        let store = crate::sync::SyncStore::open(store_dir)?;
+        let meta = store.meta()?;
+        let store_key = meta.store_id.to_string();
+        let cursor = *state.cursors.get(&store_key).unwrap_or(&0);
+        let stored = store.ops_after(cursor)?;
+        let mut outcome = crate::sync::SyncPullOutcome {
+            store_id: meta.store_id.clone(),
+            applied: 0,
+            skipped_own: 0,
+            skipped_stale: 0,
+            conflicts: Vec::new(),
+            latest_order: cursor,
+            cursor,
+        };
+        for entry in stored {
+            let op = entry.op.clone();
+            if op.replica == state.replica {
+                outcome.skipped_own += 1;
+                state.cursors.insert(store_key.clone(), entry.order);
+                outcome.cursor = entry.order;
+                crate::sync::save_state(&self.paths, &state)?;
+                continue;
+            }
+            let version = op.version();
+            let mut conflict = None;
+            match &op.kind {
+                crate::sync::SyncOpKind::Snapshot {
+                    db: snapshot_db,
+                    archive: snapshot_archive,
+                } => {
+                    let (latest, _) = self.load_latest_locked()?;
+                    let latest_runtime = self.reveal_runtime(&latest).unwrap_or(latest);
+                    let latest_archive = match persist::load_archive(&self.paths) {
+                        Ok((archive, _)) => archive,
+                        Err(_) => self.archive.clone(),
+                    };
+                    if crate::sync::library_has_data(&latest_runtime.db)
+                        || !latest_archive.is_empty()
+                    {
+                        conflict = Some(format!(
+                            "snapshot from {} skipped: the local library is not empty",
+                            op.replica
+                        ));
+                    } else {
+                        let mut trial = state.versions.clone();
+                        let snapshot_db = snapshot_db.clone();
+                        let snapshot_archive = snapshot_archive.clone();
+                        let operation = op.clone();
+                        let result = self.mutate_locked(
+                            |db, archive, _at| {
+                                crate::sync::apply_snapshot(
+                                    &mut trial,
+                                    db,
+                                    archive,
+                                    &snapshot_db,
+                                    snapshot_archive.as_deref(),
+                                    &version,
+                                );
+                                Ok(Outcome::new(format!(
+                                    "Sync snapshot from {}",
+                                    operation.replica
+                                )))
+                            },
+                            false,
+                            false,
+                        );
+                        match result {
+                            Ok(_) => {
+                                state.versions = trial;
+                                state.lamport = state.lamport.max(op.lamport);
+                                outcome.applied += 1;
+                            }
+                            Err(error) => {
+                                conflict =
+                                    Some(format!("snapshot from {} skipped: {error}", op.replica));
+                            }
+                        }
+                    }
+                }
+                crate::sync::SyncOpKind::Changes { changes } => {
+                    if !crate::sync::changes_would_apply(&state.versions, changes, &version) {
+                        outcome.skipped_stale += 1;
+                        state.lamport = state.lamport.max(op.lamport);
+                    } else {
+                        let mut trial = state.versions.clone();
+                        let changes = changes.clone();
+                        let operation = op.clone();
+                        let result = self.mutate_locked(
+                            |db, _archive, _at| {
+                                crate::sync::apply_changes(&mut trial, db, &changes, &version);
+                                Ok(Outcome::new(format!("Sync from {}", operation.replica)))
+                            },
+                            false,
+                            false,
+                        );
+                        match result {
+                            Ok(_) => {
+                                state.versions = trial;
+                                state.lamport = state.lamport.max(op.lamport);
+                                outcome.applied += 1;
+                            }
+                            Err(error) => {
+                                conflict = Some(format!(
+                                    "operation {}:{} skipped: {error}",
+                                    op.replica, op.seq
+                                ));
+                                state.lamport = state.lamport.max(op.lamport);
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(message) = conflict {
+                outcome.conflicts.push(message);
+            }
+            state.cursors.insert(store_key.clone(), entry.order);
+            outcome.cursor = entry.order;
+            crate::sync::save_state(&self.paths, &state)?;
+        }
+        outcome.latest_order = store.status()?.latest_order.max(outcome.cursor);
+        Ok(outcome)
+    }
+
+    pub fn sync_run(&mut self, store_dir: &std::path::Path) -> Result<crate::sync::SyncRunOutcome> {
+        let pull = self.sync_pull(store_dir)?;
+        let push = self.sync_push(store_dir)?;
+        Ok(crate::sync::SyncRunOutcome { pull, push })
+    }
+
     pub fn revision(&self) -> u64 {
         self.data.revision
     }
@@ -1421,17 +1611,20 @@ impl Store {
                 return self.mutate_inner(
                     |db, archive, at| crate::archive::compact(db, archive, &projects, &tasks, at),
                     false,
+                    false,
                 );
             }
             Command::RestoreArchive { projects, tasks } => {
                 return self.mutate_inner(
                     |db, archive, at| crate::archive::restore(db, archive, &projects, &tasks, at),
                     false,
+                    false,
                 );
             }
             Command::DeleteArchive { projects, tasks } => {
                 return self.mutate_inner(
                     |_db, archive, _at| crate::archive::delete(archive, &projects, &tasks),
+                    false,
                     false,
                 );
             }
@@ -1451,6 +1644,7 @@ impl Store {
                             command.apply(db, at)
                         },
                         clear_vault,
+                        true,
                     );
                 }
                 self.mutate(|db, at| command.apply(db, at))
@@ -1578,14 +1772,26 @@ impl Store {
     where
         F: FnOnce(&mut Db, DateTime<Utc>) -> Result<Outcome>,
     {
-        self.mutate_inner(|db, _archive, at| apply(db, at), false)
+        self.mutate_inner(|db, _archive, at| apply(db, at), false, true)
     }
 
-    fn mutate_inner<F>(&mut self, apply: F, clear_vault: bool) -> Result<Outcome>
+    fn mutate_inner<F>(&mut self, apply: F, clear_vault: bool, record_sync: bool) -> Result<Outcome>
     where
         F: FnOnce(&mut Db, &mut ArchiveDb, DateTime<Utc>) -> Result<Outcome>,
     {
         let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+        self.mutate_locked(apply, clear_vault, record_sync)
+    }
+
+    fn mutate_locked<F>(
+        &mut self,
+        apply: F,
+        clear_vault: bool,
+        record_sync: bool,
+    ) -> Result<Outcome>
+    where
+        F: FnOnce(&mut Db, &mut ArchiveDb, DateTime<Utc>) -> Result<Outcome>,
+    {
         let (disk, warning) = self.load_latest_locked()?;
         let mut archive = match persist::load_archive(&self.paths) {
             Ok((archive, _)) => archive,
@@ -1617,6 +1823,11 @@ impl Store {
         if warning.is_some() {
             runtime.recovered_from = warning.clone();
         }
+        let sync_active = record_sync
+            && crate::sync::enabled(&self.paths)
+            && runtime.vault.is_none()
+            && runtime.db.locked.is_empty();
+        let before_sync_db = sync_active.then(|| runtime.db.clone());
         let at = now();
         let mut label_terms = if self.vault_key.is_some() {
             vault_lock::locked_label_terms(&runtime.db)
@@ -1693,6 +1904,11 @@ impl Store {
             &ledger,
             persisted_label,
         )?;
+        let sync_warning = before_sync_db.as_ref().and_then(|before| {
+            crate::sync::record_changes(&self.paths, before, &runtime.db)
+                .err()
+                .map(|error| format!("sync log: {error}"))
+        });
 
         runtime.vault = sealed.vault;
         self.data = runtime;
@@ -1703,7 +1919,7 @@ impl Store {
         self.history = history;
         self.ledger = ledger;
         self.last_mtime = mtime(&self.paths.data());
-        self.warning = joined_warning(warning, journal_warning);
+        self.warning = joined_warning(warning, joined_warning(journal_warning, sync_warning));
         Ok(outcome)
     }
 
@@ -1766,6 +1982,14 @@ impl Store {
         if target_archive != disk_archive {
             target_archive.updated_at = now();
         }
+        let before_travel_db = if crate::sync::enabled(&self.paths) && data.vault.is_none() {
+            self.reveal_runtime(&disk)
+                .ok()
+                .map(|runtime| runtime.db)
+                .filter(|db| db.locked.is_empty())
+        } else {
+            None
+        };
         let runtime = self.reveal_runtime(&data)?;
         let mut ledger = persist::load_ledger(&self.paths);
         ledger.ensure_bootstrapped(&disk.db);
@@ -1795,13 +2019,18 @@ impl Store {
                 }
             ),
         )?;
+        let sync_warning = before_travel_db.as_ref().and_then(|before| {
+            crate::sync::record_changes(&self.paths, before, &runtime.db)
+                .err()
+                .map(|error| format!("sync log: {error}"))
+        });
 
         self.data = runtime;
         self.archive = target_archive;
         self.history = history;
         self.ledger = ledger;
         self.last_mtime = mtime(&self.paths.data());
-        self.warning = joined_warning(warning, journal_warning);
+        self.warning = joined_warning(warning, joined_warning(journal_warning, sync_warning));
         Ok(Outcome {
             label: format!(
                 "{} {label}",

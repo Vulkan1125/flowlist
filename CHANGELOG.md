@@ -16,6 +16,7 @@
 
 ### Core
 
+- **Multi-replica sync backend.** Added an opt-in replica log (`sync/state.json` and `sync/ops.jsonl` in the library) and a file-backed sync store with a global operation order. `flowlist sync init|status|push|pull|run` exchanges entity/order/settings changes between independently edited libraries; a baseline snapshot seeds new replicas, local mutations record diff operations automatically, remote operations apply with Lamport-versioned last-writer-wins per entity/collection and deterministic order repair, and duplicate pushes/pulls are idempotent. Covered by two- and three-replica convergence tests. Unlocked libraries only for now; archive baseline is included, later archive edits and HTTP transport remain follow-ups.
 - **Ledger rollup compaction.** `flowlist ledger compact` folds raw lifecycle and board events older than a cutoff (default: keep the last 90 days including today) into daily rollups, keeping recent raw events plus compact replay and board-flow state so `history`, `burndown` and `flow` reports stay exact across the boundary. `flowlist ledger show` and MCP `ledger_info` report raw event/rollup counts and the compaction boundary; MCP `compact_ledger` mirrors the CLI with `days`, `before` and `dry_run`. Compacting extends existing rollups safely and reopening never re-bootstraps over compacted history.
 
 ## 0.18.0 — 2026-12-25

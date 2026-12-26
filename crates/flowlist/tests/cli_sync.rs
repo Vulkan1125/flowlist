@@ -1,0 +1,113 @@
+//! CLI coverage for the file-backed multi-replica sync commands.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use serde_json::Value;
+use tempfile::TempDir;
+
+fn library() -> (TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("library");
+    std::fs::create_dir_all(&root).unwrap();
+    (dir, root)
+}
+
+fn run(root: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_flowlist"))
+        .arg("--data-dir")
+        .arg(root)
+        .env("COLUMNS", "120")
+        .env_remove("NO_COLOR")
+        .env_remove("FLOWLIST_HOME")
+        .args(args)
+        .output()
+        .expect("run flowlist")
+}
+
+fn ok(root: &Path, args: &[&str]) -> Output {
+    let output = run(root, args);
+    assert!(output.status.success(), "{args:?}\n{output:?}");
+    output
+}
+
+fn json(root: &Path, args: &[&str]) -> Value {
+    let mut full = vec!["--json"];
+    full.extend(args.iter().copied().filter(|arg| *arg != "--json"));
+    let output = run(root, &full);
+    assert!(
+        output.status.success(),
+        "{args:?}\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
+        panic!(
+            "invalid JSON for {args:?}: {error}\n{}",
+            String::from_utf8_lossy(&output.stdout)
+        )
+    })
+}
+
+fn task_ids(root: &Path, args: &[&str]) -> Vec<String> {
+    let mut full = args.to_vec();
+    full.push("--json");
+    let value = json(root, &full);
+    value["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|group| group["tasks"].as_array().cloned().unwrap_or_default())
+        .filter_map(|task| task["id"].as_str().map(ToString::to_string))
+        .collect()
+}
+
+#[test]
+fn sync_cli_enables_pushes_pulls_and_reports_status() {
+    let (_dir_a, a) = library();
+    let (_dir_b, b) = library();
+    let (_dir_store, store) = library();
+    let store_str = store.to_str().unwrap();
+
+    let created = json(&a, &["add", "Plan launch", "--json"]);
+    let id = created["id"].as_str().unwrap().to_string();
+
+    let init_a = json(&a, &["sync", "init"]);
+    assert_eq!(init_a["already_enabled"], false);
+    assert_eq!(init_a["local_ops"], 1);
+    let again = json(&a, &["sync", "init"]);
+    assert_eq!(again["already_enabled"], true);
+
+    let push = json(&a, &["sync", "push", "--store", store_str]);
+    assert_eq!(push["accepted"], 1);
+    assert_eq!(push["duplicates"], 0);
+    assert_eq!(push["latest_order"], 1);
+
+    let init_b = json(&b, &["sync", "init"]);
+    assert_eq!(init_b["local_ops"], 0);
+    let pull = json(&b, &["sync", "pull", "--store", store_str]);
+    assert_eq!(pull["applied"], 1);
+    assert_eq!(pull["conflicts"].as_array().unwrap().len(), 0);
+    assert_eq!(task_ids(&b, &["list"]), vec![id.clone()]);
+
+    ok(&b, &["done", &id, "-q"]);
+    let push_b = json(&b, &["sync", "push", "--store", store_str]);
+    assert!(push_b["accepted"].as_u64().unwrap() >= 1);
+    let run_a = json(&a, &["sync", "run", "--store", store_str]);
+    assert!(run_a["pull"]["applied"].as_u64().unwrap() >= 1);
+    assert!(run_a["push"]["accepted"].as_u64().unwrap() == 0);
+    let shown = json(&a, &["show", &id]);
+    assert_eq!(shown["completed"], true);
+
+    let status = json(&a, &["sync", "status", "--store", store_str]);
+    assert_eq!(status["enabled"], true);
+    assert!(status["local_ops"].as_u64().unwrap() >= 1);
+    assert_eq!(status["store"]["latest_order"].as_u64().unwrap(), 2);
+
+    let text = ok(&a, &["sync", "status"]);
+    assert!(
+        String::from_utf8_lossy(&text.stdout).contains("Sync replica"),
+        "{}",
+        String::from_utf8_lossy(&text.stdout)
+    );
+}

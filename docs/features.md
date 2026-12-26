@@ -179,6 +179,11 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] `summary` report grouped by project, folder or tag (open, overdue, due
       today, completed-in-window, average urgency), with `--filter`, `--days`,
       table/CSV/JSON output; `list --format csv` with RFC 4180 quoting
+- [x] Multi-replica sync foundation: opt-in replica log in `<library>/sync/`,
+      baseline snapshot seeding, diff-based entity/order/settings operations,
+      file-backed sync store with global ordering, Lamport last-writer-wins
+      merge plus deterministic order repair, `flowlist sync
+      init|status|push|pull|run`, idempotent replay and convergence tests
 - [x] Append-only task lifecycle ledger (`ledger.json`) written in the same
       transaction as `data.json`, including undo/redo corrective events and
       bootstrap for pre-ledger libraries; old raw events can be compacted into

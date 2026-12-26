@@ -118,6 +118,11 @@ perspectives.
 `persist/mod.rs`, `persist/atomic.rs` and `persist/lock.rs` implement:
 
 - `data.json` as `{schema_version, revision, updated_at, db}`;
+- `sync/state.json` and `sync/ops.jsonl` hold an optional replica id, Lamport
+  versions, store cursors and the append-only local operation log for
+  multi-replica sync; a shared sync store directory (`store.json` + ordered
+  `ops.jsonl`) exchanges changes between libraries, and remote ops apply
+  through the store transaction path with deterministic order repair;
 - `ledger.json` as the append-only task lifecycle ledger (`created`, `completed`,
   `reopened`, `trashed`, `restored`, `deleted`) used by `history`, `burndown`
   and `flow`; it is written in the same transaction as `data.json`, and

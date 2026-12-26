@@ -1089,9 +1089,17 @@ Follow-up from the Android ↔ Mac gap audit. Priorities for the next pass:
       `ReportDef` definitions already provide custom report config
       (`summary`/`list`/`history`/`burndown`/`flow`, filter, grouping, sort,
       columns, periods, board). Both commands support `--json`.
-- [ ] **Multi-replica sync backend** — TaskChampion-style sync server/storage
-      so several independently edited libraries can merge changes through a
-      shared store; separate from the current phone↔Mac snapshot/ops sync.
+- [x] **Multi-replica sync backend.** Added a core sync log and file-backed
+      sync store (`crates/flowlist-core/src/sync.rs`): `sync init` creates a
+      replica id and baseline snapshot, every local mutation records entity,
+      ordering-list and settings changes in `sync/ops.jsonl`, and the store
+      assigns one global operation order. `sync push|pull|run|status` exchange
+      operations through a shared directory; remote changes apply with
+      Lamport-versioned last-writer-wins per entity/collection plus
+      deterministic order repair, and replayed/duplicate operations are
+      idempotent. Covered by two/three-replica convergence tests and CLI
+      tests. Currently for unlocked libraries; archive baseline is synced but
+      later archive edits and HTTP transport remain separate follow-ups.
 
 ## Task-manager gap research (first pass, November 2026)
 

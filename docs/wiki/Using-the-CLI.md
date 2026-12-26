@@ -443,6 +443,26 @@ the command parser sees the arguments. Global flags stay in place and extra
 arguments are appended. Built-in command names cannot be shadowed. Use them
 for shortcuts such as `flowlist alias add sprint 'report run "Sprint flow"'`.
 
+### `sync`
+
+```sh
+flowlist sync init
+flowlist sync status [--store DIR]
+flowlist sync push --store DIR
+flowlist sync pull --store DIR
+flowlist sync run --store DIR
+```
+
+Opt a library into multi-replica sync with `sync init`; this creates a replica
+id and baseline snapshot in `<library>/sync/`. Use a shared `--store`
+directory as the mailbox: `push` sends local changes, `pull` applies remote
+changes and `run` pulls then pushes. The store assigns one global order and
+merged edits converge with last-writer-wins per entity/collection plus
+deterministic order repair; repeated pushes/pulls are safe. A fresh empty
+replica seeds from the baseline snapshot; a baseline will not overwrite a
+library that already has data (it reports a conflict). Unlocked libraries
+only; `sync status` shows local operations, cursors and optional store stats.
+
 ### `next`, `ready` and `timesheet`
 
 ```sh

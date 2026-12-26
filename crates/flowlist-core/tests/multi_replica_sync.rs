@@ -1,0 +1,258 @@
+//! Multi-replica sync convergence tests over the file-backed sync store.
+
+use flowlist_core::command::{Command, NewProject, NewTask, SettingsPatch, TaskPatch};
+use flowlist_core::ids::{ProjectId, TaskId};
+use flowlist_core::model::{Priority, TagStatus};
+use flowlist_core::paths::DataPaths;
+use flowlist_core::store::Store;
+use tempfile::TempDir;
+
+fn setup() -> (TempDir, DataPaths, DataPaths, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let a = DataPaths::new(dir.path().join("a"));
+    let b = DataPaths::new(dir.path().join("b"));
+    let store = dir.path().join("sync-store");
+    (dir, a, b, store)
+}
+
+fn add_project(store: &mut Store, name: &str) -> ProjectId {
+    let id = store
+        .execute(Command::CreateProject(NewProject::new(name)))
+        .unwrap()
+        .created[0]
+        .clone();
+    store.db().resolve_project(&id).unwrap()
+}
+
+fn add_task(store: &mut Store, title: &str, project: Option<&ProjectId>) -> TaskId {
+    let mut task = NewTask::new(title);
+    task.project = project.cloned();
+    let id = store.execute(Command::CreateTask(task)).unwrap().created[0].clone();
+    store.db().resolve_task(&id).unwrap()
+}
+
+fn assert_same_data(a: &Store, b: &Store) {
+    let da = a.db();
+    let db = b.db();
+    assert_eq!(da.tasks, db.tasks, "tasks differ");
+    assert_eq!(da.projects, db.projects, "projects differ");
+    assert_eq!(da.folders, db.folders, "folders differ");
+    assert_eq!(da.tags, db.tags, "tags differ");
+    assert_eq!(da.perspectives, db.perspectives, "perspectives differ");
+    assert_eq!(da.reports, db.reports, "reports differ");
+    assert_eq!(da.boards, db.boards, "boards differ");
+    assert_eq!(da.root, db.root, "root order differs");
+    assert_eq!(da.tag_roots, db.tag_roots, "tag roots differ");
+    assert_eq!(da.inbox_order, db.inbox_order, "inbox order differs");
+    assert_eq!(da.locked, db.locked, "locked differs");
+    assert_eq!(da.settings, db.settings, "settings differ");
+    a.db().validate().unwrap();
+    b.db().validate().unwrap();
+}
+
+#[test]
+fn baseline_pull_offline_edits_and_repair_converge() {
+    let (_dir, paths_a, paths_b, store_dir) = setup();
+    let mut a = Store::open(paths_a).unwrap();
+    let work = add_project(&mut a, "Work");
+    let plan = add_task(&mut a, "Plan release", Some(&work));
+    let errand = add_task(&mut a, "Buy milk", None);
+    let init = a.sync_init().unwrap();
+    assert!(!init.already_enabled);
+    assert_eq!(init.local_ops, 1);
+    let again = a.sync_init().unwrap();
+    assert!(again.already_enabled);
+    assert_eq!(again.replica, init.replica);
+
+    let pushed = a.sync_push(&store_dir).unwrap();
+    assert_eq!(pushed.accepted, 1);
+    assert_eq!(pushed.duplicates, 0);
+    assert_eq!(pushed.latest_order, 1);
+
+    let mut b = Store::open(paths_b).unwrap();
+    let b_init = b.sync_init().unwrap();
+    assert_eq!(b_init.local_ops, 0, "fresh replica has no baseline yet");
+    let pulled = b.sync_pull(&store_dir).unwrap();
+    assert_eq!(pulled.applied, 1);
+    assert_eq!(pulled.skipped_own, 0);
+    assert!(pulled.conflicts.is_empty());
+    assert_eq!(pulled.cursor, 1);
+    assert_same_data(&a, &b);
+
+    // Offline edits on both replicas: additions to the same project, inbox
+    // ordering and a concurrent edit of the same task's priority.
+    let task_a = add_task(&mut a, "Offline A", Some(&work));
+    let task_b = add_task(&mut b, "Offline B", Some(&work));
+    a.execute(Command::SetTaskPriority {
+        ids: vec![plan.clone()],
+        priority: Some(Priority::High),
+        series: false,
+    })
+    .unwrap();
+    b.execute(Command::SetTaskPriority {
+        ids: vec![plan.clone()],
+        priority: Some(Priority::Low),
+        series: false,
+    })
+    .unwrap();
+    b.execute(Command::CompleteTasks {
+        ids: vec![errand.clone()],
+        completed: true,
+    })
+    .unwrap();
+    b.execute(Command::UpdateTask {
+        id: task_b.clone(),
+        patch: TaskPatch {
+            title: Some("Offline B edited".to_string()),
+            ..TaskPatch::default()
+        },
+    })
+    .unwrap();
+
+    let push_a = a.sync_push(&store_dir).unwrap();
+    assert_eq!(
+        push_a.accepted, 2,
+        "baseline already pushed earlier, two new ops"
+    );
+    let push_b = b.sync_push(&store_dir).unwrap();
+    assert_eq!(
+        push_b.accepted, 4,
+        "one create + priority + complete + edit"
+    );
+
+    let pull_a = a.sync_pull(&store_dir).unwrap();
+    assert!(pull_a.conflicts.is_empty(), "{:?}", pull_a.conflicts);
+    assert_eq!(pull_a.applied, 4);
+    assert_eq!(pull_a.skipped_own, 3);
+    let pull_b = b.sync_pull(&store_dir).unwrap();
+    assert!(pull_b.conflicts.is_empty(), "{:?}", pull_b.conflicts);
+    assert_eq!(pull_b.applied + pull_b.skipped_stale, 2);
+    assert_eq!(pull_b.skipped_own, 4);
+
+    assert_same_data(&a, &b);
+    assert!(a.db().tasks.contains_key(&task_a));
+    assert!(a.db().tasks.contains_key(&task_b));
+    assert_eq!(a.db().tasks[&task_b].title, "Offline B edited");
+    assert_eq!(a.db().tasks[&errand].completed, true);
+    let priority_a = a.db().tasks[&plan].priority;
+    assert_eq!(priority_a, b.db().tasks[&plan].priority);
+    assert!(matches!(priority_a, Some(Priority::High | Priority::Low)));
+    let project_order = &a.db().projects[&work].task_order;
+    assert!(project_order.contains(&plan));
+    assert!(project_order.contains(&task_a));
+    assert!(project_order.contains(&task_b));
+    assert_eq!(project_order, &b.db().projects[&work].task_order);
+
+    // Pushing again is idempotent; pulling again applies nothing.
+    let duplicates = a.sync_push(&store_dir).unwrap();
+    assert_eq!(duplicates.accepted, 0);
+    assert!(duplicates.duplicates >= 3);
+    let noop = b.sync_pull(&store_dir).unwrap();
+    assert_eq!(noop.applied, 0);
+    assert_eq!(noop.skipped_own, 0);
+
+    // A subsequent local edit flows in both directions too.
+    a.execute(Command::UpdateTask {
+        id: plan.clone(),
+        patch: TaskPatch {
+            notes: Some("ship it".to_string()),
+            ..TaskPatch::default()
+        },
+    })
+    .unwrap();
+    let run = a.sync_run(&store_dir).unwrap();
+    assert_eq!(run.push.accepted, 1);
+    assert_eq!(run.pull.applied, 0);
+    let pulled = b.sync_pull(&store_dir).unwrap();
+    assert_eq!(pulled.applied, 1);
+    assert_eq!(b.db().tasks[&plan].notes, "ship it");
+    assert_same_data(&a, &b);
+
+    let status = a.sync_status(Some(&store_dir)).unwrap();
+    assert!(status.enabled);
+    assert_eq!(status.store.unwrap().latest_order, 8);
+    assert_eq!(status.replica, Some(init.replica));
+}
+
+#[test]
+fn three_replicas_converge_with_concurrent_deletes_and_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths_a = DataPaths::new(dir.path().join("a"));
+    let paths_b = DataPaths::new(dir.path().join("b"));
+    let paths_c = DataPaths::new(dir.path().join("c"));
+    let store_dir = dir.path().join("store");
+
+    let mut a = Store::open(paths_a).unwrap();
+    let inbox_task = add_task(&mut a, "Shared inbox", None);
+    let project = add_project(&mut a, "Project");
+    let del_task = add_task(&mut a, "Delete me", Some(&project));
+    a.sync_init().unwrap();
+    a.sync_push(&store_dir).unwrap();
+
+    let mut b = Store::open(paths_b).unwrap();
+    b.sync_init().unwrap();
+    b.sync_pull(&store_dir).unwrap();
+    let mut c = Store::open(paths_c).unwrap();
+    c.sync_init().unwrap();
+    c.sync_pull(&store_dir).unwrap();
+    assert_same_data(&a, &b);
+    assert_same_data(&a, &c);
+
+    // Offline: A deletes a task and renames the project; B adds a tag and
+    // changes week start; C completes the inbox task and adds a folder.
+    a.execute(Command::PurgeTasks {
+        ids: vec![del_task.clone()],
+    })
+    .unwrap();
+    b.execute(Command::CreateTag {
+        name: "errand".to_string(),
+        parent: None,
+        status: TagStatus::Available,
+        location: None,
+        position: flowlist_core::db::Position::End,
+    })
+    .unwrap();
+    b.execute(Command::UpdateSettings(SettingsPatch {
+        week_starts_on: Some(2),
+        ..SettingsPatch::default()
+    }))
+    .unwrap();
+    c.execute(Command::CompleteTasks {
+        ids: vec![inbox_task.clone()],
+        completed: true,
+    })
+    .unwrap();
+
+    a.sync_push(&store_dir).unwrap();
+    c.sync_push(&store_dir).unwrap();
+    b.sync_push(&store_dir).unwrap();
+
+    let pa = a.sync_pull(&store_dir).unwrap();
+    let pb = b.sync_pull(&store_dir).unwrap();
+    let pc = c.sync_pull(&store_dir).unwrap();
+    assert!(pa.conflicts.is_empty(), "{:?}", pa.conflicts);
+    assert!(pb.conflicts.is_empty(), "{:?}", pb.conflicts);
+    assert!(pc.conflicts.is_empty(), "{:?}", pc.conflicts);
+    assert_same_data(&a, &b);
+    assert_same_data(&a, &c);
+    assert!(!a.db().tasks.contains_key(&del_task));
+    assert!(a.db().tags.values().any(|tag| tag.name == "errand"));
+    assert!(a.db().tasks[&inbox_task].completed);
+    assert_eq!(a.db().settings.week_starts_on, 2);
+}
+
+#[test]
+fn sync_is_opt_in_and_status_reports_disabled_library() {
+    let (_dir, paths_a, paths_b, store_dir) = setup();
+    let mut store = Store::open(paths_a.clone()).unwrap();
+    add_task(&mut store, "Local only", None);
+    assert!(!flowlist_core::sync::enabled(&paths_a));
+    let status = store.sync_status(None).unwrap();
+    assert!(!status.enabled);
+    assert_eq!(status.local_ops, 0);
+    assert!(store.sync_push(&store_dir).is_err());
+    assert!(!store.paths().sync_state().exists());
+
+    let _ = Store::open(paths_b.clone()).unwrap();
+    assert!(!flowlist_core::sync::enabled(&paths_b));
+}

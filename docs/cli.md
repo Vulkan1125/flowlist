@@ -396,6 +396,31 @@ itself be an alias (cycles are ignored). Alias names cannot shadow a built-in
 command. Aliases are ideal for saved-report shortcuts, for example
 `flowlist alias add sprint 'report run "Sprint flow"'`.
 
+### `sync`
+
+```sh
+flowlist sync init [--json]
+flowlist sync status [--store DIR] [--json]
+flowlist sync push --store DIR [--json]
+flowlist sync pull --store DIR [--json]
+flowlist sync run --store DIR [--json]
+```
+
+Multi-replica sync is opt-in per library. `sync init` creates a local replica
+id in `<library>/sync/` and records a baseline snapshot of the current library
+and compacted archive; later mutations automatically append entity, ordering
+and settings diffs to `sync/ops.jsonl`. The `--store` directory is a shared
+file-backed mailbox: `push` sends local operations, `pull` applies remote
+operations in the store's single global order, and `run` does pull then push.
+Remote operations use a Lamport-versioned last-writer-wins rule per
+entity/collection with deterministic order repair, so offline edits converge
+even when received in different local orders; duplicate pushes and re-pulls
+are idempotent. `sync status` shows the local replica, operation count,
+Lamport clock, store cursors and (with `--store`) the store's operation count.
+A new empty replica pulls the baseline snapshot; pulling a baseline into a
+library that already has user data reports a conflict instead of overwriting
+it. Sync currently requires an unlocked library (no vault lock).
+
 ### `next`, `ready` and `timesheet`
 
 ```sh

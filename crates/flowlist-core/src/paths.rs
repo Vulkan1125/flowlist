@@ -80,6 +80,19 @@ impl DataPaths {
         self.root.join("backups")
     }
 
+    /// Local multi-replica sync state and op log.
+    pub fn sync_dir(&self) -> PathBuf {
+        self.root.join("sync")
+    }
+
+    pub fn sync_state(&self) -> PathBuf {
+        self.sync_dir().join("state.json")
+    }
+
+    pub fn sync_ops(&self) -> PathBuf {
+        self.sync_dir().join("ops.jsonl")
+    }
+
     pub fn ensure(&self) -> Result<()> {
         std::fs::create_dir_all(&self.root)?;
         Ok(())

@@ -201,6 +201,8 @@ per-command file (add the printed script to $PROFILE).")]
     Alias(AliasArgs),
     /// Define named filter contexts and choose the active context.
     Context(ContextArgs),
+    /// Sync this library with other replicas through a file-backed store.
+    Sync(SyncArgs),
     /// Read or change library-wide settings.
     Settings(SettingsArgs),
     /// Export the library as JSON or TaskPaper.
@@ -584,6 +586,42 @@ pub struct ContextWriteArgs {
 pub struct ContextNameArgs {
     #[arg(value_name = "NAME")]
     pub name: String,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct SyncArgs {
+    #[command(subcommand)]
+    pub command: Option<SyncCommand>,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum SyncCommand {
+    /// Enable sync on this library and record a baseline snapshot.
+    Init,
+    /// Show local replica status and optional store status.
+    #[command(alias = "show")]
+    Status(SyncStatusArgs),
+    /// Send local operations to a sync store.
+    Push(SyncStoreArgs),
+    /// Apply operations from a sync store.
+    Pull(SyncStoreArgs),
+    /// Pull then push against a sync store.
+    #[command(alias = "sync")]
+    Run(SyncStoreArgs),
+}
+
+#[derive(Args, Debug, Clone, Default)]
+pub struct SyncStatusArgs {
+    /// Also show this sync store's operation count and latest order.
+    #[arg(long, value_name = "DIR")]
+    pub store: Option<PathBuf>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct SyncStoreArgs {
+    /// Sync store directory.
+    #[arg(long, value_name = "DIR")]
+    pub store: PathBuf,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -2071,6 +2109,7 @@ fn try_run() -> Result<()> {
         CliCommand::Ledger(args) => cmd_ledger(&cli, args, &paint),
         CliCommand::Alias(args) => cmd_alias(&cli, args, &paint),
         CliCommand::Context(args) => cmd_context(&cli, args, &paint),
+        CliCommand::Sync(args) => cmd_sync(&cli, args, &paint),
         CliCommand::Settings(args) => cmd_settings(&cli, args, &paint),
         CliCommand::Export(args) => cmd_export(&cli, args),
         CliCommand::Import(args) => cmd_import(&cli, args, &paint),
@@ -7888,6 +7927,196 @@ fn cmd_period_report(
         args.ascii,
         &format,
     )
+}
+
+fn cmd_sync(cli: &Cli, args: SyncArgs, paint: &Paint) -> Result<()> {
+    let mut store = open_store(cli)?;
+    match args
+        .command
+        .unwrap_or(SyncCommand::Status(SyncStatusArgs::default()))
+    {
+        SyncCommand::Init => {
+            store.refresh()?;
+            let outcome = store.sync_init()?;
+            if cli.json {
+                inform!("{}", serde_json::to_string_pretty(&outcome)?);
+            } else if outcome.already_enabled {
+                inform!(
+                    "{} {} ({} local operations)",
+                    paint.dim("Sync already enabled for replica"),
+                    paint.cyan(outcome.replica.short()),
+                    outcome.local_ops
+                );
+            } else {
+                inform!(
+                    "{} {} {}",
+                    paint.green("Enabled sync for replica"),
+                    paint.cyan(outcome.replica.short()),
+                    paint.dim(&format!(
+                        "· baseline logged ({} local {})",
+                        outcome.local_ops,
+                        if outcome.local_ops == 1 {
+                            "operation"
+                        } else {
+                            "operations"
+                        }
+                    ))
+                );
+            }
+        }
+        SyncCommand::Status(args) => {
+            store.refresh()?;
+            let status = store.sync_status(args.store.as_deref())?;
+            if cli.json {
+                inform!("{}", serde_json::to_string_pretty(&status)?);
+            } else if !status.enabled {
+                inform!(
+                    "{}",
+                    paint.dim("Sync is not enabled. Run `flowlist sync init`.")
+                );
+                if let Some(store_status) = &status.store {
+                    inform!(
+                        "Store {} · {} operations · latest order {}",
+                        paint.cyan(store_status.store_id.short()),
+                        store_status.ops,
+                        store_status.latest_order
+                    );
+                }
+            } else {
+                inform!(
+                    "{} {}",
+                    paint.bold("Sync replica"),
+                    paint.cyan(status.replica.as_ref().unwrap().short())
+                );
+                inform!("  local operations  {}", status.local_ops);
+                inform!("  lamport clock     {}", status.lamport);
+                if status.cursors.is_empty() {
+                    inform!("  stores            {}", paint.dim("none yet"));
+                } else {
+                    for (store_id, cursor) in &status.cursors {
+                        inform!("  store {store_id}    cursor {cursor}");
+                    }
+                }
+                if let Some(store_status) = &status.store {
+                    let cursor = status
+                        .cursors
+                        .get(&store_status.store_id.to_string())
+                        .copied()
+                        .unwrap_or(0);
+                    inform!(
+                        "  target store      {} · {} operations · latest order {} · cursor {}",
+                        paint.cyan(store_status.store_id.short()),
+                        store_status.ops,
+                        store_status.latest_order,
+                        cursor
+                    );
+                }
+            }
+        }
+        SyncCommand::Push(args) => {
+            store.refresh()?;
+            let outcome = store.sync_push(&args.store)?;
+            if cli.json {
+                inform!("{}", serde_json::to_string_pretty(&outcome)?);
+            } else if outcome.accepted == 0 {
+                inform!(
+                    "{} {} {}",
+                    paint.dim("Store up to date:"),
+                    outcome.duplicates,
+                    paint.dim(&format!(
+                        "duplicate{} ignored, latest order {}",
+                        if outcome.duplicates == 1 { "" } else { "s" },
+                        outcome.latest_order
+                    ))
+                );
+            } else {
+                inform!(
+                    "{} {} {} {}",
+                    paint.green("Pushed"),
+                    outcome.accepted,
+                    if outcome.accepted == 1 {
+                        "operation"
+                    } else {
+                        "operations"
+                    },
+                    paint.dim(&format!(
+                        "({} duplicate{}, latest order {})",
+                        outcome.duplicates,
+                        if outcome.duplicates == 1 { "" } else { "s" },
+                        outcome.latest_order
+                    ))
+                );
+            }
+        }
+        SyncCommand::Pull(args) => {
+            let outcome = store.sync_pull(&args.store)?;
+            print_sync_pull(&outcome, cli.json, paint)?;
+            if !cli.json {
+                for conflict in &outcome.conflicts {
+                    inform!("  {}", paint.yellow(conflict));
+                }
+            }
+        }
+        SyncCommand::Run(args) => {
+            let outcome = store.sync_run(&args.store)?;
+            if cli.json {
+                inform!("{}", serde_json::to_string_pretty(&outcome)?);
+            } else {
+                print_sync_pull(&outcome.pull, false, paint)?;
+                for conflict in &outcome.pull.conflicts {
+                    inform!("  {}", paint.yellow(conflict));
+                }
+                if outcome.push.accepted == 0 {
+                    inform!(
+                        "{} {}",
+                        paint.dim("Pushed nothing; store already has"),
+                        outcome.push.duplicates
+                    );
+                } else {
+                    inform!(
+                        "{} {} {}",
+                        paint.green("Pushed"),
+                        outcome.push.accepted,
+                        if outcome.push.accepted == 1 {
+                            "operation"
+                        } else {
+                            "operations"
+                        }
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn print_sync_pull(
+    outcome: &flowlist_core::sync::SyncPullOutcome,
+    json: bool,
+    paint: &Paint,
+) -> Result<()> {
+    if json {
+        inform!("{}", serde_json::to_string_pretty(outcome)?);
+    } else {
+        inform!(
+            "{} {} {} {}",
+            paint.green("Pulled"),
+            outcome.applied,
+            if outcome.applied == 1 {
+                "operation"
+            } else {
+                "operations"
+            },
+            paint.dim(&format!(
+                "(own {}, stale {}, conflicts {}, cursor {})",
+                outcome.skipped_own,
+                outcome.skipped_stale,
+                outcome.conflicts.len(),
+                outcome.cursor
+            ))
+        );
+    }
+    Ok(())
 }
 
 fn cmd_alias(cli: &Cli, args: AliasArgs, paint: &Paint) -> Result<()> {
