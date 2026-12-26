@@ -433,6 +433,12 @@ Until then, Flowlist compensates with:
   move or reorder, while the same operation stays available through the
   labelled card **Move to…** menu and column picker. Column and board editors
   expose labelled WIP/policy, colour, swimlane and card-field controls.
+- Android Trash rows use rounded cards with a readable title and deletion
+  metadata; touch-and-hold selects a task, the trailing **Trash actions** button
+  and menu expose Restore and Delete forever as text actions, and swipe
+  directions are named in a visible hint line. When swipes are off the same
+  Restore and Delete text buttons sit inside each card. The empty state names
+  **Trash is empty** beside its illustration.
 - Android's launch **Update available** dialog is a standard labelled alert
   dialog: TalkBack reads the title, version message and the **Update** /
   **Cancel** text buttons, Back or the scrim dismisses it like Cancel, and

@@ -143,9 +143,10 @@ fingerprint and Enable / Sync now / Compact log / Compact store actions.
   Attachments empty states use the same editorial family and are centred in
   the view (desk calendar, folder stack, pennant on a hill, hourglass, stamped
   check sheet, storage box, paper tags, folded map with pin, envelope with
-  photo and coral paperclip); Trash, Changed and Priorities stay quiet text.
-  Archive and Trash swipe rows use opaque cards and only reveal actions while
-  swiping. Settings home has a plain title-only header (no Preferences
+  photo and coral paperclip) and Trash (waste bin with tucked paper); Changed
+  and Priorities stay quiet text. Archive and Trash rows are rounded opaque
+  cards; Trash shows a labelled actions menu plus clear swipe backgrounds and
+  brings Restore/Delete buttons into each card when swipes are off. Settings home has a plain title-only header (no Preferences
   overline, menu or search) and the drawer is not triggerable inside Settings.
   Mist dark mode uses a seafoam teal accent matching light mode. Bottom dock press
   tint matches the selected icon pill exactly. Saved perspective menus include

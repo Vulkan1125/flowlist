@@ -434,11 +434,15 @@ in …** below it. If location access is denied, Nearby says it is
 using the home or library location and offers **Allow location**. Clear the
 search with × to return to the home or phone origin.
 
-In **Trash**, swipe right to restore a task and left to delete it permanently;
-the delete swipe still asks before purging. Settings → Tasks → **Trash swipes**
-can swap those sides or turn swipes off, which brings the Restore and Delete
-buttons back. Moving a parent to Trash, restoring it or purging it applies to
-its whole subtask tree, and deleting a repeating series does the same.
+In **Trash**, each deleted task sits in a rounded card with a delete glyph, its
+project and **Deleted today/yesterday/date** line, and a **Trash actions** menu
+(Restore or Delete forever). The hint line names the swipe directions: swipe
+right to restore and left to delete permanently; deleting still asks first.
+Settings → Tasks → **Trash swipes** can swap those sides or turn swipes off,
+which brings Restore and Delete buttons back inside each card. Moving a parent
+to Trash, restoring it or purging it applies to its whole subtask tree, and
+deleting a repeating series does the same. The empty Trash shows a waste-bin
+illustration and the **Trash is empty** message.
 
 The hamburger lists only the perspectives that are **not** on the bottom bar,
 under a **Perspectives** heading, with the connection status pinned at the

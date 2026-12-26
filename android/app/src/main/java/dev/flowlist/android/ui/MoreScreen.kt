@@ -9,7 +9,9 @@ import androidx.compose.ui.platform.LocalContext
 import dev.flowlist.android.notify.DeviceLocation
 import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -228,6 +230,30 @@ fun MoreScreen(db: Db?, onOpen: (MoreView) -> Unit) {
     }
 }
 
+private fun trashDeletedLabel(modifiedAt: String): String {
+    val date = runCatching {
+        java.time.Instant.parse(modifiedAt)
+            .atZone(java.time.ZoneId.systemDefault())
+            .toLocalDate()
+    }.getOrNull() ?: return "In Trash"
+    val today = LocalDate.now()
+    return when (date) {
+        today -> "Deleted today"
+        today.minusDays(1) -> "Deleted yesterday"
+        else -> if (date.year == today.year) {
+            "Deleted " + date.format(DateTimeFormatter.ofPattern("d MMM", Locale.getDefault()))
+        } else {
+            "Deleted " + date.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.getDefault()))
+        }
+    }
+}
+
+private fun trashMeta(task: TaskView): String = buildList {
+    if (task.completed) add("Completed")
+    task.projectName?.let { add(it) }
+    add(trashDeletedLabel(task.modifiedAt))
+}.joinToString(" · ")
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TrashRow(
@@ -298,9 +324,11 @@ private fun TrashRow(
             task = task,
             selected = selected,
             showActions = selection == null,
+            showMenu = false,
             onSelect = onSelect,
             onRestore = onRestore,
             onDelete = onDelete,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
         )
         return
     }
@@ -308,7 +336,7 @@ private fun TrashRow(
         state = state,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 2.dp)
+            .padding(horizontal = 12.dp, vertical = 3.dp)
             .clip(FlowSmallCardShape),
         enableDismissFromStartToEnd = true,
         enableDismissFromEndToStart = true,
@@ -321,7 +349,7 @@ private fun TrashRow(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(if (restores) colors.success else colors.danger)
-                        .padding(horizontal = 24.dp),
+                        .padding(horizontal = 22.dp),
                     contentAlignment = if (start) Alignment.CenterStart else Alignment.CenterEnd,
                 ) {
                     Row(
@@ -348,6 +376,7 @@ private fun TrashRow(
             task = task,
             selected = selected,
             showActions = false,
+            showMenu = selection == null,
             onSelect = onSelect,
             onRestore = onRestore,
             onDelete = onDelete,
@@ -355,29 +384,48 @@ private fun TrashRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TrashContent(
     task: TaskView,
     selected: Boolean,
     showActions: Boolean,
+    showMenu: Boolean,
     onSelect: () -> Unit,
     onRestore: () -> Unit,
     onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = flow
     val selection = LocalTaskSelection.current
+    val longPress = LocalTaskLongPress.current
+    var menu by remember { mutableStateOf(false) }
+    val clickModifier = if (longPress != null && selection == null) {
+        Modifier.combinedClickable(
+            onClick = {},
+            onLongClick = { longPress(task) },
+        )
+    } else {
+        Modifier.clickable(enabled = selection != null, onClick = onSelect)
+    }
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .clip(FlowSmallCardShape)
             .background(
                 if (selected) {
-                    colors.accent.copy(alpha = 0.10f).compositeOver(colors.background)
+                    colors.accent.copy(alpha = 0.10f).compositeOver(colors.card)
                 } else {
-                    colors.background
+                    colors.card
                 },
             )
-            .clickable(enabled = selection != null, onClick = onSelect)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .border(
+                1.dp,
+                if (selected) colors.accent.copy(alpha = 0.45f) else colors.hairline.copy(alpha = 0.55f),
+                FlowSmallCardShape,
+            )
+            .then(clickModifier)
+            .padding(start = 12.dp, end = if (showActions || showMenu) 6.dp else 14.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (selection != null) {
@@ -402,26 +450,87 @@ private fun TrashContent(
                     )
                 }
             }
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(11.dp))
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(colors.field),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Delete,
+                    contentDescription = null,
+                    tint = colors.faint,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+            Spacer(modifier = Modifier.width(11.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                task.title,
+                text = task.title,
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                 color = colors.ink,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = listOfNotNull(task.projectName, "In Trash").joinToString(" · "),
-                style = MaterialTheme.typography.labelMedium,
+                text = trashMeta(task),
+                style = MaterialTheme.typography.labelSmall,
                 color = colors.faint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         if (showActions) {
-            TextButton(onClick = onRestore) {
-                Text("Restore", color = colors.accent)
+            TextButton(
+                onClick = onRestore,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                Text("Restore", color = colors.accent, maxLines = 1)
             }
-            TextButton(onClick = onDelete) {
-                Text("Delete", color = colors.danger)
+            TextButton(
+                onClick = onDelete,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                Text("Delete", color = colors.danger, maxLines = 1)
+            }
+        } else if (showMenu) {
+            Box {
+                IconButton(
+                    onClick = { menu = true },
+                    modifier = Modifier.size(38.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "Trash actions",
+                        tint = colors.faint,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                DropdownMenu(
+                    expanded = menu,
+                    onDismissRequest = { menu = false },
+                    containerColor = colors.sheet,
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Restore", color = colors.accent) },
+                        onClick = {
+                            menu = false
+                            onRestore()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete forever", color = colors.danger) },
+                        onClick = {
+                            menu = false
+                            onDelete()
+                        },
+                    )
+                }
             }
         }
     }
@@ -764,28 +873,53 @@ fun MoreDestination(
                     )
                 }
             }
-            view == MoreView.Trash -> LazyColumn {
+            view == MoreView.Trash -> LazyColumn(
+                contentPadding = PaddingValues(bottom = 16.dp),
+            ) {
                 val trashTasks = sortTasks(db.trashedTasks(), sort)
                 if (trashTasks.isEmpty()) {
                     item(key = "trash-empty") {
-                        EmptyLine("Trash is empty.")
+                        Box(
+                            modifier = Modifier.fillParentMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SpotEmptyState(
+                                title = "Trash is empty",
+                                body = "Deleted tasks wait here until you restore or delete them forever.",
+                                art = { TrashIllustration() },
+                            )
+                        }
+                    }
+                } else {
+                    item(key = "trash-hint") {
+                        val hint = when (trashSwipe) {
+                            "off" -> "Restore a task or delete it forever from the actions on each card."
+                            "restore_left" -> "Swipe left to restore · right to delete forever"
+                            else -> "Swipe right to restore · left to delete forever"
+                        }
+                        Text(
+                            text = hint,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.faint,
+                            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 4.dp),
+                        )
                     }
                 }
                 taskSections(trashTasks, sort).forEach { section ->
                     section.label?.let { label ->
                         item(key = "trash-section-$label") { SectionLabel(label) }
                     }
-                items(section.tasks, key = { it.id }) { task ->
-                    val selection = LocalTaskSelection.current
-                    TrashRow(
-                        task = task,
-                        selected = selection?.ids?.contains(task.id) == true,
-                        swipe = trashSwipe,
-                        onSelect = { selection?.toggle(task.id) },
-                        onRestore = { onRestore(task.id) },
-                        onDelete = { purgeTarget = task },
-                    )
-                }
+                    items(section.tasks, key = { it.id }) { task ->
+                        val selection = LocalTaskSelection.current
+                        TrashRow(
+                            task = task,
+                            selected = selection?.ids?.contains(task.id) == true,
+                            swipe = trashSwipe,
+                            onSelect = { selection?.toggle(task.id) },
+                            onRestore = { onRestore(task.id) },
+                            onDelete = { purgeTarget = task },
+                        )
+                    }
                 }
             }
             view == MoreView.Nearby -> NearbyList(
@@ -1183,16 +1317,6 @@ private fun SpotEmptyState(
             )
         }
     }
-}
-
-@Composable
-private fun EmptyLine(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = flow.faint,
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
-    )
 }
 
 @Composable

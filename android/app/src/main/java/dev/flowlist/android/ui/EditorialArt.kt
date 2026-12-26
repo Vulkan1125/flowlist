@@ -1536,6 +1536,93 @@ fun ReviewIllustration(modifier: Modifier = Modifier) {
     }
 }
 
+/** Lidded waste bin with tucked paper for Trash. */
+@Composable
+fun TrashIllustration(modifier: Modifier = Modifier) {
+    val dark = flow.background.luminance() < 0.45f
+    val p = remember(dark) { editorialPalette(dark) }
+    Canvas(modifier.size(168.dp, 126.dp)) {
+        scaleEditorial {
+            val outline = p.ink.copy(alpha = if (dark) 0.72f else 0.62f)
+            drawOval(p.shadow, Offset(46f, 119f), Size(108f, 9f))
+
+            // Paper tucked under the lid.
+            val paper = Path().apply {
+                moveTo(88f, 42f)
+                lineTo(114f, 36f)
+                lineTo(126f, 60f)
+                lineTo(96f, 66f)
+                close()
+            }
+            drawEditorialFill(paper, p.cream, outline, 1.2f)
+            drawEditorialLine(
+                Path().apply {
+                    moveTo(97f, 47f)
+                    lineTo(115f, 43f)
+                },
+                p.ink.copy(alpha = 0.3f),
+                0.9f,
+            )
+            drawEditorialLine(
+                Path().apply {
+                    moveTo(100f, 54f)
+                    lineTo(112f, 51f)
+                },
+                p.ink.copy(alpha = 0.24f),
+                0.85f,
+            )
+
+            // Bin body.
+            val body = Path().apply {
+                moveTo(58f, 62f)
+                lineTo(150f, 62f)
+                lineTo(141f, 108f)
+                cubicTo(140f, 113f, 136f, 116f, 131f, 116f)
+                lineTo(77f, 116f)
+                cubicTo(72f, 116f, 68f, 113f, 67f, 108f)
+                close()
+            }
+            drawEditorialFill(body, p.sagePale, outline, 1.4f)
+            // Vertical ribs.
+            for (x in listOf(86f, 104f, 122f)) {
+                drawEditorialLine(
+                    Path().apply {
+                        moveTo(x, 76f)
+                        lineTo(x - 1.5f, 104f)
+                    },
+                    p.ink.copy(alpha = 0.24f),
+                    0.9f,
+                )
+            }
+            // Lid.
+            val lid = Path().apply {
+                moveTo(52f, 52f)
+                lineTo(156f, 52f)
+                lineTo(152f, 65f)
+                lineTo(56f, 65f)
+                close()
+            }
+            drawEditorialFill(lid, p.sage, outline, 1.3f)
+            // Lid handle.
+            val handle = Path().apply {
+                moveTo(88f, 44f)
+                lineTo(120f, 44f)
+                cubicTo(123f, 44f, 125f, 46f, 125f, 50f)
+                lineTo(83f, 50f)
+                cubicTo(83f, 46f, 85f, 44f, 88f, 44f)
+                close()
+            }
+            drawEditorialFill(handle, p.cream, outline, 1.15f)
+            // Small coral tag and dots.
+            drawCircle(p.coral, 3.2f, Offset(145f, 86f))
+            drawCircle(p.yellow, 2.4f, Offset(36f, 68f))
+            drawCircle(p.coral, 2.2f, Offset(164f, 78f))
+            drawCircle(p.sage, 2.0f, Offset(32f, 102f))
+            drawCircle(p.yellow.copy(alpha = 0.8f), 1.8f, Offset(164f, 104f))
+        }
+    }
+}
+
 /** Lidded storage box for Archive. */
 @Composable
 fun ArchiveIllustration(modifier: Modifier = Modifier) {

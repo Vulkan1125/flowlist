@@ -4458,7 +4458,7 @@ private fun headerSubtitle(more: MoreView?, tab: Tab, db: Db?): String {
             MoreView.Review -> "Projects due for a check-in"
             MoreView.Completed -> "Recently finished"
             MoreView.Archive -> "Projects put away"
-            MoreView.Trash -> "Deleted tasks, still recoverable"
+            MoreView.Trash -> "Recently deleted"
             MoreView.Tags -> "Browse the library by tag"
             MoreView.Flagged -> "Everything you flagged"
             MoreView.Priorities -> "Flagged and high-priority work"

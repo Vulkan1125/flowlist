@@ -514,9 +514,11 @@ while CI owns build and test.
       sheet), Archive (storage box), Tags (paper tags with coral string),
       Nearby (folded map with pin) and Attachments (envelope with photo and
       coral paperclip) share the same editorial ink-and-fill art and are
-      vertically centred like Inbox/Today; Trash, Changed and Priorities stay
-      quiet text. Archive and Trash swipe rows use opaque card surfaces with
-      actions only visible during swipes. Settings home shows only the
+      vertically centred like Inbox/Today; Changed and Priorities stay quiet
+      text. Trash uses the same editorial family with a waste-bin illustration
+      and rounded card rows with a labelled actions menu, a swipe hint and
+      Restore/Delete buttons when swipes are off. Archive rows use opaque cards
+      with actions shown while swiping. Settings home shows only the
       Settings title (no Preferences overline, menu or search button) and the
       sidebar cannot be swiped or opened from inside Settings. Mist dark mode
       uses a seafoam teal accent matching light mode rather than blue. The New task FAB shrinks to a round `+` only when
@@ -1200,6 +1202,7 @@ All six follow-up candidates from this list are now implemented and verified:
 - [x] **Parity and archive correctness** — Android query helpers now share the core's archive/inherited-project rules across active views, project pages, search, Today, Forecast, saved perspectives, tag counts, availability and reminder rules; effective dates/tags drive filters and notification previews; orphan matching subtasks stay visible in saved views; project/archive totals include inherited subtasks; manual and child ordering match the library; task dependencies and sequential trash semantics match availability; `create_project` can create archived; date-range parsing handles hours/bad dates; sidebar `show_reports` syncs; Trash/series delete, purge and restore cascade over subtasks optimistically.
 - [x] **Search, sync, attachments and widgets** — search covers completed tasks, scoped Trash/archived/saved views and the full shared haystack (checklist, annotations, project notes/folder path, inherited tags, parent titles); widgets use the shared repository and keep the pre-onboarding outbox; quick capture files into a project in one undoable op; client task ids and duplicate operation ids are handled once; offline/Mac queues chunk to the server limits (200 ops and payload size); shared uploads fail loudly instead of falling back locally; saved-copy removal checks references; preview cache uses path hashes and atomic writes; pairing requires exactly six digits.
 - [x] **Reminder scheduling** — every selected full-screen reminder time schedules; snoozes survive syncs/restarts and cancel stale alarms; notification ids are positive and consistent across all reminder components; due-worker dedupe no longer depends on revision.
+- [x] **Trash UI revamp** — card rows with icon/selection circle, deletion date and project metadata, labelled **Trash actions** menu, swipe hint and restore/delete swipe backgrounds; actions return inside cards when swipes are off; shorter **Recently deleted** header overline and centred waste-bin illustration for the empty state.
 - [x] **Launch update prompt** — opening the app checks the latest GitHub release in the background and shows an **Update available** dialog naming the new/current versions, with **Update** to open the APK or release download and **Cancel** to dismiss it for that launch; check failures stay silent. Version comparison covered by JVM tests.
 - [x] **Nearby and query performance** — Nearby place counts match the shared nearest-located-tag rule; tag lists compute all usage counts in one pass and cache sorting; manual library order no longer scans every task per node; board task lookups build one view. Backed by JVM `AndroidQaTest` (22 new tests) and Rust JNI/serve tests; emulator smoke passed.
 - [ ] **Android local-core startup recovery** — if the native local library cannot open at launch, show a recoverable error and backup/restore path instead of failing repository construction (deferred; needs lazy `LocalApi` initialisation across the repository).
