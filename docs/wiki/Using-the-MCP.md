@@ -83,7 +83,10 @@ includes the affected ids.
 
 `update_task` also accepts notes, flag, priority, alerts, default notification
 removals, custom notifications, repeat, sequential mode, attachments and
-attachment clearing.
+attachment clearing. Project and parent clear with `null`/`"none"` and reject
+being set together in one update; `custom_notifications: null` clears the list.
+Date-only due/defer/custom notifications use the library default times, and
+invalid `step_mode` fails before other fields are written.
 
 ### List and filter values
 
@@ -91,17 +94,19 @@ attachment clearing.
 
 | Field | Values |
 | --- | --- |
-| `view` | `all`, `inbox`, `today`, `projects`, `forecast`, `flagged`, `tags`, `completed`, `changed`, `attachments`, `nearby`, `review`, `trash`, `custom`. |
-| `perspective` | Saved perspective name or id when `view` is `custom`. |
+| `view` | `all`, `inbox`, `today`, `projects`, `forecast`, `flagged`, `tags`, `completed`, `archive`, `changed`, `attachments`, `nearby`, `fullscreen`, `review`, `trash`, `custom`. Unknown names error. |
+| `perspective` | Saved perspective name or id when `view` is `custom`; may be passed without `view`. |
 | `tags` | Tag paths; every listed tag must match. |
 | `due` | `today`, `overdue`, `tomorrow`, `next7`, `next30`, `none`, or a date. |
 | `priority` | `low`, `medium`, `high`. |
-| `sort` | `manual`, `due`, `defer`, `planned`, `name`, `priority`, `flagged`, `estimate`, `created`, `completed`, `due_flagged`, `tag`, `added`, `changed`, `dropped`, `review`. |
+| `sort` | `manual`, `due`, `defer`, `planned`, `name`, `priority`, `flagged`, `estimate`, `created`, `completed`, `due_flagged`, `tag`, `added`, `changed`, `dropped`, `review`, `urgency`, `uda.<name>`. |
 | `group` | `none`, `project`, `folder`, `tag`, `tags_combined`, `due`, `defer`, `planned`, `completed`, `dropped`, `added`, `changed`, `review`, `flagged`, `estimate`. |
 
-`available`, `flagged`, `inbox` and `completed` are booleans. `show_completed`
-and `limit` control completed rows and the maximum result count. Date-field
-rules include **Latest Start** (`latest_start` in filter expressions).
+`available`, `flagged`, `inbox`, `completed`, `active` and `ready` are booleans.
+`show_completed` and `limit` control completed rows and the maximum result
+count. Built-in views combine with the other filters, sorting and grouping;
+`search` and `limit` also apply to `view=review`. Date-field rules include
+**Latest Start** (`latest_start` in filter expressions).
 
 ### Checklist
 
@@ -120,7 +125,7 @@ Checklist steps are not tasks and never appear as tasks in a list.
 | Tool | What it does |
 | --- | --- |
 | `list_projects` | Projects in library order; `include_closed` adds Done, Dropped and archived projects. |
-| `create_project` | Create a project, optionally inside a folder path. |
+| `create_project` | Create a project, optionally inside a folder path; `name` may be `Folder/Project`, and `archived` creates it in Archive. |
 | `update_project` | Name, notes, folder, dates, review interval, kind, completion mode, icon, attachments, notifications and `archived`. |
 | `set_project_status` | `active`, `on-hold`, `done` or `dropped`. |
 | `archive_projects` | Archive or unarchive several projects in one undo step. |
@@ -146,7 +151,7 @@ Checklist steps are not tasks and never appear as tasks in a list.
 | `create_board` / `update_board` / `delete_board` | Manage boards, filters, columns, swimlanes, card fields and archive state. |
 | `add_board_column` / `update_board_column` / `move_board_column` / `remove_board_column` | Manage columns, WIP limits/policies, colours and Done columns. |
 | `move_card` / `remove_card` / `set_card_color` | Move cards between columns or reorder, remove placements, and set card colours. |
-| `add_tasks_to_board` | Add existing tasks as manual cards; tasks outside the filter stay on the board. |
+| `add_tasks_to_board` / `add_cards_to_board` | Add existing tasks as manual cards; tasks outside the filter stay on the board. |
 
 ### Reports
 

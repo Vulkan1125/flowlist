@@ -65,6 +65,10 @@ commands = [
     ("list", "--changed", "--json"),
     ("list", "--search", "Task", "--json"),
     ("stats",),
+    ("summary", "--by", "project", "--json"),
+    ("next", "--limit", "0", "--json"),
+    ("list", "--columns", "task,urgency", "--format", "table"),
+    ("tags", "--json"),
 ]
 env = dict(os.environ)
 for args in commands:

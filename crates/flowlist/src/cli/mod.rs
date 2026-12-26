@@ -2584,6 +2584,22 @@ fn cmd_lock(cli: &Cli, args: LockArgs, paint: &Paint) -> Result<()> {
 
 // ------------------------------------------------------------------ commands
 
+fn parse_custom_notification(
+    db: &Db,
+    text: &str,
+    reference: chrono::DateTime<Utc>,
+) -> Result<Stamp> {
+    let stamp = parse_stamp(text, reference)?;
+    if stamp.has_time {
+        return Ok(stamp);
+    }
+    let time = db
+        .settings
+        .default_custom_notification_time
+        .unwrap_or_else(|| chrono::NaiveTime::from_hms_opt(9, 0, 0).unwrap());
+    Ok(stamp.with_time(time))
+}
+
 fn task_from_add_args(store: &Store, args: AddArgs) -> Result<flowlist_core::command::NewTask> {
     let mut text = args.text.join(" ");
     if args.stdin {
@@ -2667,7 +2683,7 @@ fn task_from_add_args(store: &Store, args: AddArgs) -> Result<flowlist_core::com
         task.removed_notifications.insert(kind);
     }
     for value in &args.custom_notifications {
-        let stamp = parse_stamp(value, reference)?;
+        let stamp = parse_custom_notification(store.db(), value, reference)?;
         if !task
             .custom_notifications
             .iter()
@@ -2738,6 +2754,9 @@ fn one_line(text: &str) -> Result<String> {
 }
 
 fn cmd_paste(cli: &Cli, args: PasteArgs, paint: &Paint) -> Result<()> {
+    if args.project.is_some() && args.parent.is_some() {
+        bail!("choose either --project or --parent, not both");
+    }
     let text = match args.file.as_deref() {
         Some(path) if path != std::path::Path::new("-") => std::fs::read_to_string(path)
             .with_context(|| format!("could not read {}", path.display()))?,
@@ -2861,8 +2880,64 @@ fn cmd_list(cli: &Cli, args: ListArgs, paint: &Paint) -> Result<()> {
         .map(str::to_string);
 
     if args.review {
-        let ids = query::review_projects(db, at);
-        if cli.json {
+        let mut ids = query::review_projects(db, at);
+        if let Some(project) = &args.project {
+            let wanted = db
+                .find_project_by_path(project)
+                .or_else(|| db.find_project_by_name(project))
+                .ok_or_else(|| anyhow!("project not found: {project}"))?;
+            ids.retain(|id| id == &wanted);
+        }
+        if let Some(folder) = &args.folder {
+            let folder = db
+                .find_folder_path(folder)
+                .ok_or_else(|| anyhow!("folder not found: {folder}"))?;
+            ids.retain(|id| db.project_is_in_folder(id, &folder, true));
+        }
+        if let Some(query_text) = &args.search {
+            let needle = query_text.to_lowercase();
+            ids.retain(|id| {
+                db.project_path(id).to_lowercase().contains(&needle)
+                    || db
+                        .projects
+                        .get(id)
+                        .is_some_and(|project| project.name.to_lowercase().contains(&needle))
+            });
+        }
+        if let Some(limit) = args.limit {
+            ids.truncate(limit);
+        }
+        if args.ids_only && args.count {
+            bail!("choose --ids-only or --count, not both");
+        }
+        if args.ids_only {
+            let ids: Vec<&str> = ids.iter().map(|id| id.short()).collect();
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&json!(ids))?);
+            } else {
+                for id in ids {
+                    println!("{id}");
+                }
+            }
+            return Ok(());
+        }
+        if args.count {
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({"count": ids.len()}))?
+                );
+            } else {
+                println!("{}", ids.len());
+            }
+            return Ok(());
+        }
+        let json_output = cli.json
+            || args
+                .format
+                .as_deref()
+                .is_some_and(|format| format.eq_ignore_ascii_case("json"));
+        if json_output {
             println!(
                 "{}",
                 serde_json::to_string_pretty(&render::project_values(db, &ids))?
@@ -2884,28 +2959,106 @@ fn cmd_list(cli: &Cli, args: ListArgs, paint: &Paint) -> Result<()> {
         return Ok(());
     }
 
-    let groups: Vec<Group> = if args.trash {
-        query::view(db, BuiltinPerspective::Trash, at)
+    let builtin_view = if args.trash {
+        Some(BuiltinPerspective::Trash)
     } else if args.today {
-        query::view(db, BuiltinPerspective::Today, at)
+        Some(BuiltinPerspective::Today)
     } else if args.changed {
-        query::view(db, BuiltinPerspective::Changed, at)
+        Some(BuiltinPerspective::Changed)
     } else if args.fullscreen {
-        query::view(db, BuiltinPerspective::Fullscreen, at)
+        Some(BuiltinPerspective::Fullscreen)
     } else if args.attachments {
-        query::view(db, BuiltinPerspective::Attachments, at)
+        Some(BuiltinPerspective::Attachments)
     } else if args.archive {
-        query::view(db, BuiltinPerspective::Archive, at)
+        Some(BuiltinPerspective::Archive)
     } else if args.forecast {
-        query::view(db, BuiltinPerspective::Forecast, at)
-    } else if args.inbox
-        && !args.include_completed
-        && !args.completed
-        && args.tag.is_empty()
-        && args.project.is_none()
-        && args.search.is_none()
-    {
-        query::view(db, BuiltinPerspective::Inbox, at)
+        Some(BuiltinPerspective::Forecast)
+    } else if args.inbox && !args.include_completed && !args.completed {
+        Some(BuiltinPerspective::Inbox)
+    } else {
+        None
+    };
+
+    let groups: Vec<Group> = if let Some(view) = builtin_view {
+        let mut groups = query::view(db, view, at);
+        let mut conditions: Vec<Condition> = Vec::new();
+        if args.inbox && !matches!(view, BuiltinPerspective::Inbox) {
+            conditions.push(Condition::InInbox);
+        }
+        if args.flagged {
+            conditions.push(Condition::Flagged { value: true });
+        }
+        if args.completed {
+            conditions.push(Condition::Status {
+                value: TaskStatus::Completed,
+            });
+        }
+        for tag in &args.tag {
+            let id = resolve_tag(db, tag)?;
+            conditions.push(Condition::Tag {
+                id,
+                include_children: true,
+            });
+        }
+        if let Some(project) = &args.project {
+            let id = db
+                .find_project_by_path(project)
+                .or_else(|| db.find_project_by_name(project))
+                .ok_or_else(|| anyhow!("project not found: {project}"))?;
+            conditions.push(Condition::Project { id });
+        }
+        if let Some(folder) = &args.folder {
+            let id = db
+                .find_folder_path(folder)
+                .ok_or_else(|| anyhow!("folder not found: {folder}"))?;
+            conditions.push(Condition::Folder {
+                id,
+                include_children: true,
+            });
+        }
+        if args.available {
+            conditions.push(Condition::Status {
+                value: TaskStatus::Available,
+            });
+        }
+        if let Some(due) = &args.due {
+            conditions.push(Condition::Due {
+                window: parse_due_window(due, at)?,
+            });
+        }
+        if let Some(planned) = &args.planned {
+            conditions.push(Condition::Planned {
+                window: parse_due_window(planned, at)?,
+            });
+        }
+        if let Some(priority) = &args.priority {
+            conditions.push(Condition::Priority {
+                value: parse_priority(priority)?,
+            });
+        }
+        if !conditions.is_empty() {
+            let filter = FilterNode::all_conditions(conditions);
+            groups = filter_groups_by_node(db, groups, &filter, at);
+        }
+        if let Some(group) = &args.group {
+            let group_by = parse_group(group)?;
+            let sort = if uda_sort.is_some() {
+                SortBy::Manual
+            } else {
+                parse_sort(&args.sort)?
+            };
+            groups = query::regroup_sorted(db, groups, sort, group_by, at);
+        } else if args.sort != "manual" || uda_sort.is_some() {
+            let sort = if uda_sort.is_some() {
+                SortBy::Manual
+            } else {
+                parse_sort(&args.sort)?
+            };
+            for group in &mut groups {
+                query::sort::sort_rows(db, &mut group.rows, sort);
+            }
+        }
+        groups
     } else if let Some(perspective) = &args.perspective {
         let id = resolve_perspective(db, perspective)?;
         query::custom(db, &db.perspectives[&id], at)
@@ -2998,22 +3151,23 @@ fn cmd_list(cli: &Cli, args: ListArgs, paint: &Paint) -> Result<()> {
                         return false;
                     };
                     if args.ready || args.next_shortlist {
-                        !task.completed
-                            && availability::availability(db, &row.id, at).is_available()
+                        if task.completed {
+                            args.include_completed
+                        } else {
+                            availability::availability(db, &row.id, at).is_available()
+                        }
                     } else {
                         !task.completed && task.started_at.is_some()
                     }
                 });
                 if args.ready && !args.next_shortlist {
-                    group.rows.sort_by(|left, right| {
-                        let started = |id: &TaskId| {
-                            db.tasks
-                                .get(id)
-                                .is_some_and(|task| task.started_at.is_some())
-                        };
-                        started(&right.id).cmp(&started(&left.id)).then_with(|| {
-                            flowlist_core::urgency::compare_ids(db, &left.id, &right.id, at)
-                        })
+                    // Sort by urgency once with a shared blocking map, then stable-sort
+                    // started tasks ahead so the comparator does not rescore every pair.
+                    query::sort::sort_rows(db, &mut group.rows, SortBy::Urgency);
+                    group.rows.sort_by_key(|row| {
+                        !db.tasks
+                            .get(&row.id)
+                            .is_some_and(|task| task.started_at.is_some())
                     });
                 }
                 group
@@ -3030,7 +3184,9 @@ fn cmd_list(cli: &Cli, args: ListArgs, paint: &Paint) -> Result<()> {
     }
     if let Some(query_text) = &args.search {
         let wanted: std::collections::HashSet<TaskId> =
-            search::task_ids(db, query_text, 1000).into_iter().collect();
+            search::task_ids(db, query_text, db.tasks.len().max(1))
+                .into_iter()
+                .collect();
         groups = groups
             .into_iter()
             .map(|mut group| {
@@ -3900,6 +4056,14 @@ fn print_table(
     columns: &[TableColumn],
 ) {
     let width = table_width();
+    let blockers: Option<std::collections::BTreeSet<TaskId>> = columns
+        .iter()
+        .any(|column| matches!(column, TableColumn::Urgency))
+        .then(|| {
+            availability::blocking_map(db)
+                .into_keys()
+                .collect::<std::collections::BTreeSet<_>>()
+        });
     let mut sections: Vec<(String, Vec<TableRow>)> = Vec::new();
     for group in groups {
         let tasks: Vec<TableRow> = group
@@ -3960,7 +4124,20 @@ fn print_table(
                     } else {
                         String::new()
                     },
-                    urgency: format!("{:.2}", flowlist_core::urgency::score(db, task, at)),
+                    urgency: blockers
+                        .as_ref()
+                        .map(|blockers| {
+                            format!(
+                                "{:.2}",
+                                flowlist_core::urgency::score_with_blocking(
+                                    db,
+                                    task,
+                                    at,
+                                    blockers.contains(&task.id)
+                                )
+                            )
+                        })
+                        .unwrap_or_default(),
                     udas: task.udas.clone(),
                 })
             })
@@ -4173,6 +4350,7 @@ fn row_column_values(
     row: &flowlist_core::query::TaskRow,
     columns: &[TableColumn],
     at: chrono::DateTime<Utc>,
+    blockers: &std::collections::BTreeSet<TaskId>,
 ) -> Vec<String> {
     columns
         .iter()
@@ -4221,7 +4399,15 @@ fn row_column_values(
                 }
             }
             TableColumn::Urgency => {
-                format!("{:.2}", flowlist_core::urgency::score(db, task, at))
+                format!(
+                    "{:.2}",
+                    flowlist_core::urgency::score_with_blocking(
+                        db,
+                        task,
+                        at,
+                        blockers.contains(&task.id)
+                    )
+                )
             }
             TableColumn::Uda(name) => task.udas.get(name).cloned().unwrap_or_default(),
         })
@@ -4232,6 +4418,14 @@ fn print_tsv(db: &Db, groups: &[Group], columns: &[TableColumn]) {
     let labels: Vec<String> = columns.iter().map(|column| column.label()).collect();
     println!("{}", labels.join("\t"));
     let at = now();
+    let blockers: std::collections::BTreeSet<TaskId> = if columns
+        .iter()
+        .any(|column| matches!(column, TableColumn::Urgency))
+    {
+        availability::blocking_map(db).into_keys().collect()
+    } else {
+        Default::default()
+    };
     for group in groups {
         if group.rows.is_empty() {
             continue;
@@ -4241,7 +4435,7 @@ fn print_tsv(db: &Db, groups: &[Group], columns: &[TableColumn]) {
             let Some(task) = db.tasks.get(&row.id) else {
                 continue;
             };
-            let values = row_column_values(db, task, row, columns, at);
+            let values = row_column_values(db, task, row, columns, at, &blockers);
             println!("{}", values.join("\t"));
         }
     }
@@ -4262,12 +4456,20 @@ fn print_csv(db: &Db, groups: &[Group], columns: &[TableColumn]) {
         .collect();
     println!("{}", labels.join(","));
     let at = now();
+    let blockers: std::collections::BTreeSet<TaskId> = if columns
+        .iter()
+        .any(|column| matches!(column, TableColumn::Urgency))
+    {
+        availability::blocking_map(db).into_keys().collect()
+    } else {
+        Default::default()
+    };
     for group in groups {
         for row in &group.rows {
             let Some(task) = db.tasks.get(&row.id) else {
                 continue;
             };
-            let values: Vec<String> = row_column_values(db, task, row, columns, at)
+            let values: Vec<String> = row_column_values(db, task, row, columns, at, &blockers)
                 .iter()
                 .map(|value| csv_cell(value))
                 .collect();
@@ -4498,8 +4700,12 @@ fn cmd_edit(cli: &Cli, args: EditArgs, paint: &Paint) -> Result<()> {
     if let Some(notes) = args.notes {
         patch.notes = Some(notes);
     }
-    patch.due = optional_stamp(&args.due, reference)?;
-    patch.defer = optional_stamp(&args.defer, reference)?;
+    patch.due = optional_stamp(&args.due, reference)?.map(|value| {
+        value.map(|stamp| with_default_time(stamp, store.db().settings.default_due_time))
+    });
+    patch.defer = optional_stamp(&args.defer, reference)?.map(|value| {
+        value.map(|stamp| with_default_time(stamp, store.db().settings.default_defer_time))
+    });
     patch.planned = optional_stamp(&args.planned, reference)?;
     if let Some(estimate) = &args.estimate {
         patch.estimate_min = if estimate.eq_ignore_ascii_case("none") {
@@ -4569,7 +4775,7 @@ fn cmd_edit(cli: &Cli, args: EditArgs, paint: &Paint) -> Result<()> {
                     .unwrap_or_default()
             };
             for value in &args.custom_notifications {
-                let stamp = parse_stamp(value, reference)?;
+                let stamp = parse_custom_notification(store.db(), value, reference)?;
                 if !custom
                     .iter()
                     .any(|existing| existing.instant() == stamp.instant())
@@ -4879,7 +5085,7 @@ fn cmd_urgency_report(
     };
     let list_args = ListArgs {
         filter: args.filter,
-        include_completed: args.include_completed && !ready,
+        include_completed: args.include_completed,
         ready,
         next_shortlist: !ready,
         sort: "urgency".to_string(),
@@ -4900,37 +5106,51 @@ fn cmd_timesheet(cli: &Cli, args: TimesheetArgs, paint: &Paint) -> Result<()> {
     let start_days = db.settings.week_start().num_days_from_monday() as i64;
     let today_index = today.weekday().num_days_from_monday() as i64;
     let current_start = today - Duration::days((today_index - start_days).rem_euclid(7));
-    let weeks = args.weeks.clamp(1, 52);
+    let weeks = args.weeks.clamp(1, 52) as usize;
+    let mut completed_by_week: Vec<Vec<&Task>> = vec![Vec::new(); weeks];
+    let mut started_by_week: Vec<Vec<&Task>> = vec![Vec::new(); weeks];
+    for task in db.tasks.values() {
+        if task.is_trashed() {
+            continue;
+        }
+        if task.completed {
+            if let Some(stamp) = task.completed_at {
+                let date = local_date(stamp);
+                let start = date
+                    - Duration::days(
+                        (date.weekday().num_days_from_monday() as i64 - start_days).rem_euclid(7),
+                    );
+                let offset = (current_start - start).num_days();
+                if offset >= 0 && offset % 7 == 0 {
+                    let index = offset / 7;
+                    if index >= 0 && index < weeks as i64 {
+                        completed_by_week[index as usize].push(task);
+                    }
+                }
+            }
+        } else if let Some(stamp) = task.started_at {
+            let date = local_date(stamp);
+            let start = date
+                - Duration::days(
+                    (date.weekday().num_days_from_monday() as i64 - start_days).rem_euclid(7),
+                );
+            let offset = (current_start - start).num_days();
+            if offset >= 0 && offset % 7 == 0 {
+                let index = offset / 7;
+                if index >= 0 && index < weeks as i64 {
+                    started_by_week[index as usize].push(task);
+                }
+            }
+        }
+    }
     let mut json_weeks = Vec::new();
     let mut printed_any = false;
     for index in 0..weeks {
         let start = current_start - Duration::days(index as i64 * 7);
         let end = start + Duration::days(6);
-        let mut completed: Vec<&Task> = db
-            .tasks
-            .values()
-            .filter(|task| {
-                !task.is_trashed()
-                    && task.completed
-                    && task.completed_at.is_some_and(|stamp| {
-                        let date = local_date(stamp);
-                        date >= start && date <= end
-                    })
-            })
-            .collect();
+        let mut completed = std::mem::take(&mut completed_by_week[index]);
         completed.sort_by_key(|task| task.completed_at);
-        let mut started: Vec<&Task> = db
-            .tasks
-            .values()
-            .filter(|task| {
-                !task.is_trashed()
-                    && task.started_at.is_some_and(|stamp| {
-                        let date = local_date(stamp);
-                        date >= start && date <= end
-                    })
-                    && !task.completed
-            })
-            .collect();
+        let mut started = std::mem::take(&mut started_by_week[index]);
         started.sort_by_key(|task| task.started_at);
         let has_rows = !completed.is_empty() || !started.is_empty();
         printed_any |= has_rows;
@@ -5042,9 +5262,15 @@ fn cmd_remove(cli: &Cli, args: RemoveArgs, paint: &Paint) -> Result<()> {
 fn cmd_trash(cli: &Cli, args: TrashArgs, paint: &Paint) -> Result<()> {
     let mut store = open_store(cli)?;
     let mut acted = false;
+    let mut restored: Vec<String> = Vec::new();
+    let mut deleted: Vec<String> = Vec::new();
+    let mut messages: Vec<String> = Vec::new();
+    let mut emptied = false;
     if !args.restore.is_empty() {
         let ids = resolve_tasks(store.db(), &args.restore)?;
         let outcome = store.execute(CoreCommand::RestoreTasks { ids })?;
+        messages.extend(outcome.message.clone());
+        restored.extend(outcome.affected.iter().cloned());
         if !cli.json {
             inform!(
                 "{}",
@@ -5056,6 +5282,8 @@ fn cmd_trash(cli: &Cli, args: TrashArgs, paint: &Paint) -> Result<()> {
     if !args.delete.is_empty() {
         let ids = resolve_tasks(store.db(), &args.delete)?;
         let outcome = store.execute(CoreCommand::PurgeTasks { ids })?;
+        messages.extend(outcome.message.clone());
+        deleted.extend(outcome.affected.iter().cloned());
         if !cli.json {
             inform!(
                 "{}",
@@ -5066,6 +5294,9 @@ fn cmd_trash(cli: &Cli, args: TrashArgs, paint: &Paint) -> Result<()> {
     }
     if args.empty {
         let outcome = store.execute(CoreCommand::PurgeExpiredTrash { before: now() })?;
+        messages.extend(outcome.message.clone());
+        deleted.extend(outcome.affected.iter().cloned());
+        emptied = true;
         if !cli.json {
             inform!(
                 "{}",
@@ -5080,7 +5311,16 @@ fn cmd_trash(cli: &Cli, args: TrashArgs, paint: &Paint) -> Result<()> {
     }
     if acted {
         if cli.json {
-            inform!("{}", serde_json::to_string_pretty(&json!({"ok": true}))?);
+            inform!(
+                "{}",
+                serde_json::to_string_pretty(&json!({
+                    "ok": true,
+                    "restored": restored,
+                    "deleted": deleted,
+                    "emptied": emptied,
+                    "messages": messages,
+                }))?
+            );
         }
         return Ok(());
     }
@@ -5130,6 +5370,7 @@ fn cmd_archive(cli: &Cli, args: ArchiveArgs, paint: &Paint) -> Result<()> {
         );
         if plan.is_empty() {
             messages.push("Nothing to compact right now".to_string());
+            acted = true;
         } else {
             let outcome = store.execute(CoreCommand::CompactArchive {
                 projects: plan.projects,
@@ -5330,12 +5571,16 @@ fn cmd_mv(cli: &Cli, args: MvArgs, paint: &Paint) -> Result<()> {
     if cli.json {
         inform!(
             "{}",
-            serde_json::to_string_pretty(&json!({"moved": args.ids.len()}))?
+            serde_json::to_string_pretty(&json!({
+                "moved": outcome.affected.len(),
+                "ids": outcome.affected,
+                "message": outcome.message,
+            }))?
         );
     } else if let Some(message) = outcome.message {
         inform!("{}", paint.green(&message));
     } else {
-        inform!("{} {} tasks", paint.green("Moved"), args.ids.len());
+        inform!("{} {} tasks", paint.green("Moved"), outcome.affected.len());
     }
     Ok(())
 }
@@ -5735,7 +5980,12 @@ fn powershell_profile() -> Result<PathBuf> {
     Ok(directory.join("Microsoft.PowerShell_profile.ps1"))
 }
 
-fn agenda_groups(db: &Db, at: chrono::DateTime<Utc>, available: bool) -> Vec<Group> {
+fn agenda_groups(
+    db: &Db,
+    at: chrono::DateTime<Utc>,
+    available: bool,
+    hide_overdue: bool,
+) -> Vec<Group> {
     let rows = |condition: Condition, sort: SortBy| {
         let mut conditions = vec![condition];
         if available {
@@ -5763,9 +6013,13 @@ fn agenda_groups(db: &Db, at: chrono::DateTime<Utc>, available: bool) -> Vec<Gro
         },
         SortBy::Due,
     );
-    let shown: std::collections::HashSet<&TaskId> = overdue
+    let shown: std::collections::HashSet<&TaskId> = due_today
         .iter()
-        .chain(due_today.iter())
+        .chain(if hide_overdue {
+            [].iter()
+        } else {
+            overdue.iter()
+        })
         .map(|row| &row.id)
         .collect();
     let planned_today: Vec<_> = rows(
@@ -5810,7 +6064,7 @@ fn cmd_agenda(cli: &Cli, args: AgendaArgs, paint: &Paint) -> Result<()> {
     let db = store.db();
     let at = now();
     let context = active_context_node(store.paths(), db)?;
-    let mut groups = agenda_groups(db, at, args.available);
+    let mut groups = agenda_groups(db, at, args.available, args.hide_overdue);
     if let Some((_, node)) = &context {
         groups = filter_groups_by_node(db, groups, node, at);
     }
@@ -5853,6 +6107,10 @@ fn cmd_agenda(cli: &Cli, args: AgendaArgs, paint: &Paint) -> Result<()> {
     }
     if format == ListFormat::Tsv {
         print_tsv(db, &groups, &columns_from(args.columns.as_deref())?);
+        return Ok(());
+    }
+    if format == ListFormat::Csv {
+        print_csv(db, &groups, &columns_from(args.columns.as_deref())?);
         return Ok(());
     }
 
@@ -6058,7 +6316,12 @@ fn cmd_tag(cli: &Cli, args: TagArgs, paint: &Paint) -> Result<()> {
         TagCommand::Remove { id } => {
             let id = resolve_tag(store.db(), &id)?;
             store.execute(CoreCommand::DeleteTag { id: id.clone() })?;
-            if !cli.json {
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({"deleted": id.to_string()}))?
+                );
+            } else {
                 inform!("{} {}", paint.red("Deleted tag"), paint.cyan(id.short()));
             }
         }
@@ -6119,6 +6382,7 @@ fn cmd_tags(cli: &Cli, paint: &Paint) -> Result<()> {
         println!("{}", paint.dim("No tags."));
         return Ok(());
     }
+    let usage = db.tag_usage_counts(false);
     for row in rows {
         let tag = &db.tags[&row.tag];
         println!(
@@ -6126,7 +6390,10 @@ fn cmd_tags(cli: &Cli, paint: &Paint) -> Result<()> {
             "  ".repeat(row.depth as usize),
             db.tag_path(&row.tag),
             paint.dim(tag.status.label()),
-            paint.dim(&format!("{} task(s)", db.tag_usage_count(&row.tag, false)))
+            paint.dim(&format!(
+                "{} task(s)",
+                usage.get(&row.tag).copied().unwrap_or(0)
+            ))
         );
     }
     Ok(())
@@ -6137,9 +6404,20 @@ fn cmd_project(cli: &Cli, args: ProjectArgs, paint: &Paint) -> Result<()> {
     match args.command {
         ProjectCommand::Add(args) => {
             let reference = now();
-            let (folder_path, name) = match args.name.rsplit_once('/') {
-                Some((folder, name)) => (Some(folder.to_string()), name.trim().to_string()),
-                None => (args.folder.clone(), args.name.trim().to_string()),
+            let settings = store.db().settings.clone();
+            let (folder_path, name) = match (&args.folder, args.name.rsplit_once('/')) {
+                (Some(_), Some(_)) => {
+                    bail!("use either a Folder/Project name or --folder, not both")
+                }
+                (Some(folder), None) => (Some(folder.clone()), args.name.trim().to_string()),
+                (None, Some((folder, name))) => {
+                    let name = name.trim().to_string();
+                    if folder.trim().is_empty() || name.is_empty() {
+                        bail!("project name must not be empty");
+                    }
+                    (Some(folder.trim().to_string()), name)
+                }
+                (None, None) => (None, args.name.trim().to_string()),
             };
             let folder = match folder_path {
                 Some(path) => Some(ensure_folder(&mut store, &path)?),
@@ -6148,8 +6426,10 @@ fn cmd_project(cli: &Cli, args: ProjectArgs, paint: &Paint) -> Result<()> {
             let mut new_project = NewProject::new(name);
             new_project.folder = folder;
             new_project.notes = args.note.unwrap_or_default();
-            new_project.due = optional_stamp_value(&args.due, reference)?;
-            new_project.defer = optional_stamp_value(&args.defer, reference)?;
+            new_project.due = optional_stamp_value(&args.due, reference)?
+                .map(|stamp| with_default_time(stamp, settings.default_due_time));
+            new_project.defer = optional_stamp_value(&args.defer, reference)?
+                .map(|stamp| with_default_time(stamp, settings.default_defer_time));
             new_project.planned = optional_stamp_value(&args.planned, reference)?;
             new_project.review_interval_days = args.review_days;
             new_project.kind = args
@@ -6234,7 +6514,12 @@ fn cmd_project(cli: &Cli, args: ProjectArgs, paint: &Paint) -> Result<()> {
                 id: id.clone(),
                 status,
             })?;
-            if !cli.json {
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&render::project_value(store.db(), &id))?
+                );
+            } else {
                 inform!(
                     "{} {} → {}",
                     paint.green("Project"),
@@ -6277,7 +6562,12 @@ fn cmd_project(cli: &Cli, args: ProjectArgs, paint: &Paint) -> Result<()> {
         ProjectCommand::Delete { id } => {
             let id = resolve_project(store.db(), &id)?;
             store.execute(CoreCommand::DeleteProject { id: id.clone() })?;
-            if !cli.json {
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({"deleted": id.to_string()}))?
+                );
+            } else {
                 inform!(
                     "{} {}",
                     paint.green("Deleted project"),
@@ -6295,7 +6585,12 @@ fn cmd_project(cli: &Cli, args: ProjectArgs, paint: &Paint) -> Result<()> {
                 id: id.clone(),
                 reviewed_on,
             })?;
-            if !cli.json {
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&render::project_value(store.db(), &id))?
+                );
+            } else {
                 let project = &store.db().projects[&id];
                 inform!(
                     "{} {}  next review {}",
@@ -6338,7 +6633,12 @@ fn cmd_project(cli: &Cli, args: ProjectArgs, paint: &Paint) -> Result<()> {
                 id: id.clone(),
                 placement: ContainerPlacement { parent, position },
             })?;
-            if !cli.json {
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&render::project_value(store.db(), &id))?
+                );
+            } else {
                 inform!(
                     "{} {}  {}",
                     paint.green("Moved project"),
@@ -6367,8 +6667,12 @@ fn cmd_project(cli: &Cli, args: ProjectArgs, paint: &Paint) -> Result<()> {
                     Some(Some(ensure_folder(&mut store, folder)?))
                 };
             }
-            patch.due = optional_stamp(&args.due, reference)?;
-            patch.defer = optional_stamp(&args.defer, reference)?;
+            patch.due = optional_stamp(&args.due, reference)?.map(|value| {
+                value.map(|stamp| with_default_time(stamp, store.db().settings.default_due_time))
+            });
+            patch.defer = optional_stamp(&args.defer, reference)?.map(|value| {
+                value.map(|stamp| with_default_time(stamp, store.db().settings.default_defer_time))
+            });
             patch.planned = optional_stamp(&args.planned, reference)?;
             if let Some(days) = args.review_days {
                 patch.review_interval_days = Some(days);
@@ -6448,7 +6752,7 @@ fn cmd_project(cli: &Cli, args: ProjectArgs, paint: &Paint) -> Result<()> {
                         .unwrap_or_default()
                 };
                 for value in &args.custom_notifications {
-                    let stamp = parse_stamp(value, reference)?;
+                    let stamp = parse_custom_notification(store.db(), value, reference)?;
                     if !custom
                         .iter()
                         .any(|existing| existing.instant() == stamp.instant())
@@ -6548,7 +6852,16 @@ fn cmd_folder(cli: &Cli, args: FolderArgs, paint: &Paint) -> Result<()> {
                 id: id.clone(),
                 name,
             })?;
-            if !cli.json {
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "id": id.to_string(),
+                        "short_id": id.short(),
+                        "path": store.db().folder_path(&id),
+                    }))?
+                );
+            } else {
                 inform!(
                     "{} {}",
                     paint.green("Renamed folder"),
@@ -6592,7 +6905,12 @@ fn cmd_folder(cli: &Cli, args: FolderArgs, paint: &Paint) -> Result<()> {
         FolderCommand::Remove { id } => {
             let id = store.db().resolve_folder(&id)?;
             store.execute(CoreCommand::DeleteFolder { id: id.clone() })?;
-            if !cli.json {
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({"deleted": id.to_string()}))?
+                );
+            } else {
                 inform!("{} {}", paint.red("Deleted folder"), paint.cyan(id.short()));
             }
         }
@@ -6642,6 +6960,12 @@ fn cmd_uda(cli: &Cli, args: UdaArgs, paint: &Paint) -> Result<()> {
         UdaCommand::List => {
             store.refresh()?;
             let db = store.db();
+            let mut usage: std::collections::BTreeMap<String, usize> = Default::default();
+            for task in db.tasks.values() {
+                for name in task.udas.keys() {
+                    *usage.entry(name.clone()).or_default() += 1;
+                }
+            }
             if cli.json {
                 let values: Vec<serde_json::Value> = db
                     .settings
@@ -6652,12 +6976,7 @@ fn cmd_uda(cli: &Cli, args: UdaArgs, paint: &Paint) -> Result<()> {
                         if let Some(object) = value.as_object_mut() {
                             object.insert(
                                 "usage".into(),
-                                json!(
-                                    db.tasks
-                                        .values()
-                                        .filter(|task| task.udas.contains_key(&definition.name))
-                                        .count()
-                                ),
+                                json!(usage.get(&definition.name).copied().unwrap_or(0)),
                             );
                         }
                         value
@@ -6668,11 +6987,7 @@ fn cmd_uda(cli: &Cli, args: UdaArgs, paint: &Paint) -> Result<()> {
                 inform!("{}", paint.dim("No user-defined attributes."));
             } else {
                 for definition in db.settings.udas.values() {
-                    let usage = db
-                        .tasks
-                        .values()
-                        .filter(|task| task.udas.contains_key(&definition.name))
-                        .count();
+                    let usage = usage.get(&definition.name).copied().unwrap_or(0);
                     let mut line = format!(
                         "{}  {}  {}",
                         paint.cyan(&definition.name),
@@ -7117,8 +7432,21 @@ fn cmd_board(cli: &Cli, args: BoardArgs, paint: &Paint) -> Result<()> {
                 }
             }
         }
-        BoardCommand::Remove { board, yes: _ } => {
+        BoardCommand::Remove { board, yes } => {
             let board_id = resolve_board(store.db(), &board)?;
+            if !yes && std::io::stdin().is_terminal() {
+                use std::io::Write as _;
+                eprint!(
+                    "Delete board “{}” and its card placements? [y/N] ",
+                    store.db().board(&board_id)?.name
+                );
+                let _ = std::io::stderr().flush();
+                let mut answer = String::new();
+                std::io::stdin().read_line(&mut answer)?;
+                if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+                    bail!("aborted; pass --yes to skip the prompt");
+                }
+            }
             let outcome = store.execute(CoreCommand::DeleteBoard {
                 id: board_id.clone(),
             })?;
@@ -7479,11 +7807,9 @@ fn cmd_perspective(cli: &Cli, args: PerspectiveArgs, paint: &Paint) -> Result<()
             if cli.json {
                 inform!(
                     "{}",
-                    serde_json::to_string_pretty(&json!({
-                        "id": id.to_string(),
-                        "short_id": id.short(),
-                        "name": perspective.name,
-                    }))?
+                    serde_json::to_string_pretty(&render::perspective_value(
+                        &store.db().perspectives[&id]
+                    ))?
                 );
             } else {
                 inform!(
@@ -7547,11 +7873,7 @@ fn cmd_perspective(cli: &Cli, args: PerspectiveArgs, paint: &Paint) -> Result<()
             if cli.json {
                 inform!(
                     "{}",
-                    serde_json::to_string_pretty(&json!({
-                        "id": id.to_string(),
-                        "short_id": id.short(),
-                        "name": updated.name,
-                    }))?
+                    serde_json::to_string_pretty(&render::perspective_value(updated))?
                 );
             } else {
                 inform!(
@@ -7573,19 +7895,7 @@ fn cmd_perspective(cli: &Cli, args: PerspectiveArgs, paint: &Paint) -> Result<()
                     serde_json::to_string_pretty(&json!(
                         perspectives
                             .iter()
-                            .map(|perspective| json!({
-                                "id": perspective.id.to_string(),
-                                "short_id": perspective.id.short(),
-                                "name": perspective.name,
-                                "group_by": format!("{:?}", perspective.group_by),
-                                "sort": format!("{:?}", perspective.sort),
-                                "project_group_by": format!("{:?}", perspective.project_group_by),
-                                "project_sort": format!("{:?}", perspective.project_sort),
-                                "show_completed": perspective.show_completed,
-                                "pinned": perspective.pinned,
-                                "icon": perspective.icon,
-                                "description": perspective.description,
-                            }))
+                            .map(|perspective| render::perspective_value(perspective))
                             .collect::<Vec<_>>()
                     ))?
                 );
@@ -7605,7 +7915,12 @@ fn cmd_perspective(cli: &Cli, args: PerspectiveArgs, paint: &Paint) -> Result<()
         PerspectiveCommand::Remove { id } => {
             let id = resolve_perspective(store.db(), &id)?;
             store.execute(CoreCommand::DeletePerspective { id: id.clone() })?;
-            if !cli.json {
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({"deleted": id.to_string()}))?
+                );
+            } else {
                 inform!(
                     "{} {}",
                     paint.red("Deleted perspective"),
@@ -7630,7 +7945,12 @@ fn cmd_review(cli: &Cli, args: ReviewArgs, paint: &Paint) -> Result<()> {
                 id: id.clone(),
                 reviewed_on,
             })?;
-            if !cli.json {
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&render::project_value(store.db(), &id))?
+                );
+            } else {
                 let project = &store.db().projects[&id];
                 inform!(
                     "{} {}  next {}",
@@ -7822,6 +8142,7 @@ fn print_period_points(
     burndown_points: Option<&[query::report::BurndownPoint]>,
     ascii: bool,
     format: &str,
+    report_name: Option<&str>,
 ) -> Result<()> {
     if cli.json || format == "json" {
         let values: Vec<serde_json::Value> = points
@@ -7840,14 +8161,21 @@ fn print_period_points(
                 })
             })
             .collect();
-        inform!(
-            "{}",
-            serde_json::to_string_pretty(&json!({
-                "by": period.slug(),
-                "periods": periods,
-                "points": values,
-            }))?
-        );
+        let mut value = json!({
+            "by": period.slug(),
+            "periods": periods,
+            "points": values,
+        });
+        if let Some(name) = report_name
+            && let Some(object) = value.as_object_mut()
+        {
+            object.insert(
+                "kind".into(),
+                json!(if burndown { "burndown" } else { "history" }),
+            );
+            object.insert("name".into(), json!(name));
+        }
+        inform!("{}", serde_json::to_string_pretty(&value)?);
         return Ok(());
     }
     match format {
@@ -8021,6 +8349,7 @@ fn cmd_period_report(
         burndown_points.as_deref(),
         args.ascii,
         &format,
+        None,
     )
 }
 
@@ -8035,7 +8364,12 @@ fn sync_backend(
             }
             Ok(None)
         }
-        (Some(path), None) => Ok(Some(Box::new(flowlist_core::sync::SyncStore::open(path)?))),
+        (Some(path), None) => {
+            if args.token.is_some() || args.ca_cert.is_some() || args.fingerprint.is_some() {
+                bail!("--token, --ca-cert and --fingerprint require --url");
+            }
+            Ok(Some(Box::new(flowlist_core::sync::SyncStore::open(path)?)))
+        }
         (None, Some(url)) => Ok(Some(Box::new(
             crate::sync_https::HttpSyncClient::with_fingerprint(
                 url,
@@ -8996,31 +9330,95 @@ fn print_flow_report(
     periods: usize,
     format: &str,
 ) -> Result<()> {
-    if format == "csv" || format == "table" {
-        let mut header: Vec<String> =
-            vec!["period".to_string(), "start".to_string(), "end".to_string()];
-        header.extend(flow.columns.iter().map(|column| column.name.clone()));
-        header.push("total".to_string());
-        if format == "csv" {
-            inform!("{}", header.join(","));
-            for point in &flow.cumulative {
-                let label = period_label(by, point.start, point.end);
-                let mut row = vec![label, point.start.to_string(), point.end.to_string()];
-                row.extend(point.counts.iter().map(|count| count.to_string()));
-                row.push(point.total.to_string());
-                inform!("{}", row.join(","));
-            }
-        } else {
-            inform!("{}", header.join("  "));
-            for point in &flow.cumulative {
-                let label = period_label(by, point.start, point.end);
-                let mut row = vec![label, point.start.to_string(), point.end.to_string()];
-                row.extend(point.counts.iter().map(|count| count.to_string()));
-                row.push(point.total.to_string());
-                inform!("{}", row.join("  "));
-            }
+    match format {
+        "text" => {}
+        "json" => {
+            inform!(
+                "{}",
+                serde_json::to_string_pretty(&json!({
+                    "kind": "flow",
+                    "name": flow.name,
+                    "board": {"id": flow.board.to_string(), "name": flow.name},
+                    "columns": flow.columns.iter().map(|column| json!({
+                        "id": column.id.to_string(),
+                        "name": column.name,
+                        "kind": column.kind.slug(),
+                    })).collect::<Vec<_>>(),
+                    "aging": flow.aging.iter().map(|column| json!({
+                        "id": column.id.to_string(),
+                        "name": column.name,
+                        "wip_limit": column.wip_limit,
+                        "count": column.count,
+                        "over_wip": column.over_wip,
+                        "avg_age_hours": column.avg_age_hours,
+                        "oldest_age_hours": column.oldest_age_hours,
+                    })).collect::<Vec<_>>(),
+                    "cycle": {
+                        "count": flow.cycle.count,
+                        "avg_hours": flow.cycle.avg_hours,
+                        "median_hours": flow.cycle.median_hours,
+                        "p90_hours": flow.cycle.p90_hours,
+                    },
+                    "cumulative": flow.cumulative.iter().map(|point| json!({
+                        "start": point.start.to_string(),
+                        "end": point.end.to_string(),
+                        "counts": point.counts,
+                        "total": point.total,
+                    })).collect::<Vec<_>>(),
+                }))?
+            );
+            return Ok(());
         }
-        return Ok(());
+        "csv" | "tsv" | "table" => {
+            let mut header: Vec<String> =
+                vec!["period".to_string(), "start".to_string(), "end".to_string()];
+            header.extend(flow.columns.iter().map(|column| column.name.clone()));
+            header.push("total".to_string());
+            if format == "csv" {
+                let escape = |cells: &[String]| {
+                    cells
+                        .iter()
+                        .map(|cell| csv_cell(cell))
+                        .collect::<Vec<_>>()
+                        .join(",")
+                };
+                inform!("{}", escape(&header));
+                for point in &flow.cumulative {
+                    let label = period_label(by, point.start, point.end);
+                    let mut row = vec![label, point.start.to_string(), point.end.to_string()];
+                    row.extend(point.counts.iter().map(|count| count.to_string()));
+                    row.push(point.total.to_string());
+                    inform!("{}", escape(&row));
+                }
+            } else if format == "tsv" {
+                let escape = |cells: &[String]| {
+                    cells
+                        .iter()
+                        .map(|cell| cell.replace(['\t', '\n', '\r'], " "))
+                        .collect::<Vec<_>>()
+                        .join("\t")
+                };
+                inform!("{}", escape(&header));
+                for point in &flow.cumulative {
+                    let label = period_label(by, point.start, point.end);
+                    let mut row = vec![label, point.start.to_string(), point.end.to_string()];
+                    row.extend(point.counts.iter().map(|count| count.to_string()));
+                    row.push(point.total.to_string());
+                    inform!("{}", escape(&row));
+                }
+            } else {
+                inform!("{}", header.join("  "));
+                for point in &flow.cumulative {
+                    let label = period_label(by, point.start, point.end);
+                    let mut row = vec![label, point.start.to_string(), point.end.to_string()];
+                    row.extend(point.counts.iter().map(|count| count.to_string()));
+                    row.push(point.total.to_string());
+                    inform!("{}", row.join("  "));
+                }
+            }
+            return Ok(());
+        }
+        other => bail!("unknown format: {other} (text, table, tsv, csv or json)"),
     }
     inform!(
         "{}  {}  {}",
@@ -9121,6 +9519,7 @@ fn print_summary_rows(
     days: u32,
     rows: &[query::report::SummaryRow],
     format: &str,
+    report_name: Option<&str>,
 ) -> Result<()> {
     if cli.json || format == "json" {
         let values: Vec<serde_json::Value> = rows
@@ -9136,14 +9535,18 @@ fn print_summary_rows(
                 })
             })
             .collect();
-        inform!(
-            "{}",
-            serde_json::to_string_pretty(&json!({
-                "by": by.slug(),
-                "days": days,
-                "rows": values,
-            }))?
-        );
+        let mut value = json!({
+            "by": by.slug(),
+            "days": days,
+            "rows": values,
+        });
+        if let Some(name) = report_name
+            && let Some(object) = value.as_object_mut()
+        {
+            object.insert("kind".into(), json!("summary"));
+            object.insert("name".into(), json!(name));
+        }
+        inform!("{}", serde_json::to_string_pretty(&value)?);
         return Ok(());
     }
     match format {
@@ -9244,7 +9647,7 @@ fn cmd_summary(cli: &Cli, args: SummaryArgs, paint: &Paint) -> Result<()> {
         .unwrap_or("text")
         .trim()
         .to_ascii_lowercase();
-    print_summary_rows(cli, paint, by, days, &rows, &format)
+    print_summary_rows(cli, paint, by, days, &rows, &format, None)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -9614,12 +10017,29 @@ fn cmd_report(cli: &Cli, args: ReportArgs, paint: &Paint) -> Result<()> {
                     };
                     let rows = query::report::summary(db, at, *by, &filter, None);
                     let days = db.settings.show_completed_days.max(1);
-                    return print_summary_rows(cli, paint, *by, days, &rows, &format);
+                    return print_summary_rows(
+                        cli,
+                        paint,
+                        *by,
+                        days,
+                        &rows,
+                        &format,
+                        Some(&report.name),
+                    );
                 }
                 ReportKind::History { by, periods } => {
                     let points = query::report::history(db, store.ledger(), at, *by, *periods);
                     return print_period_points(
-                        cli, paint, *by, *periods, false, &points, None, args.ascii, &format,
+                        cli,
+                        paint,
+                        *by,
+                        *periods,
+                        false,
+                        &points,
+                        None,
+                        args.ascii,
+                        &format,
+                        Some(&report.name),
                     );
                 }
                 ReportKind::Burndown { by, periods } => {
@@ -9636,6 +10056,7 @@ fn cmd_report(cli: &Cli, args: ReportArgs, paint: &Paint) -> Result<()> {
                         burndown_points.as_deref(),
                         args.ascii,
                         &format,
+                        Some(&report.name),
                     );
                 }
                 ReportKind::Flow { board, by, periods } => {
@@ -10277,32 +10698,17 @@ fn cmd_import(cli: &Cli, args: ImportArgs, paint: &Paint) -> Result<()> {
 fn cmd_doctor(cli: &Cli, args: DoctorArgs, paint: &Paint) -> Result<()> {
     let mut store = open_store_locked(cli)?;
     store.refresh()?;
-    let db = store.db().clone();
-    let counts = stats::compute(&db, now());
     let mut fixes = Vec::new();
     if args.fix {
-        let mut repaired = db.clone();
-        fixes = repaired.repair();
-        if !fixes.is_empty() {
-            repaired.validate()?;
-            let mut data = store.data().clone();
-            data.db = repaired;
-            data.revision = data.revision.saturating_add(1);
-            data.updated_at = now();
-            persist::save_data(store.paths(), &data)?;
-            let mut history = persist::HistoryFile::new(&data.db, data.revision);
-            history.entries.clear();
-            history.entries.push(persist::HistoryEntry {
-                label: "Repaired library".to_string(),
-                at: now(),
-                revision: data.revision,
-                state: data.db.clone(),
-                vault: data.vault.clone(),
-                archive: (!store.archive().is_empty()).then(|| store.archive().clone()),
-            });
-            persist::save_history(store.paths(), &history)?;
+        let mut probe = store.db().clone();
+        let pending = probe.repair();
+        if !pending.is_empty() {
+            let outcome = store.execute(CoreCommand::RepairLibrary)?;
+            fixes = outcome.affected;
         }
     }
+    let db = store.db().clone();
+    let counts = stats::compute(&db, now());
     let paths = store.paths();
     if cli.json {
         inform!(
@@ -10379,6 +10785,14 @@ fn cmd_where(cli: &Cli, paint: &Paint) -> Result<()> {
                 "root": paths.root.display().to_string(),
                 "data": paths.data().display().to_string(),
                 "exists": paths.data().exists(),
+                "backup": paths.data_backup().display().to_string(),
+                "backup_exists": paths.data_backup().exists(),
+                "history": paths.history().display().to_string(),
+                "history_exists": paths.history().exists(),
+                "session": paths.session().display().to_string(),
+                "session_exists": paths.session().exists(),
+                "lock": paths.lock().display().to_string(),
+                "lock_exists": paths.lock().exists(),
             }))?
         );
         return Ok(());

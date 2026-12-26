@@ -85,6 +85,20 @@ pub fn rows_for(db: &Db, ids: &[TaskId], at: DateTime<Utc>) -> Vec<TaskRow> {
     ids.iter().map(|id| row_for(db, id, at)).collect()
 }
 
+/// Re-sort and re-group an existing set of rows, e.g. after applying extra
+/// filters to a built-in perspective.
+pub fn regroup_sorted(
+    db: &Db,
+    groups: Vec<Group>,
+    sort: SortBy,
+    group_by: GroupBy,
+    at: DateTime<Utc>,
+) -> Vec<Group> {
+    let mut rows: Vec<TaskRow> = groups.into_iter().flat_map(|group| group.rows).collect();
+    sort::sort_rows(db, &mut rows, sort);
+    group_rows(db, rows, group_by, at)
+}
+
 /// Filter, sort and group the whole library.
 pub fn run(
     db: &Db,

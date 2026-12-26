@@ -1415,6 +1415,44 @@ impl Db {
             .unwrap_or(true)
     }
 
+    /// Usage counts for every tag in one pass over the open tasks. With
+    /// `include_children` a task counts once for a tag and all of its ancestors.
+    pub fn tag_usage_counts(
+        &self,
+        include_children: bool,
+    ) -> std::collections::BTreeMap<TagId, usize> {
+        let mut counts: std::collections::BTreeMap<TagId, usize> =
+            self.tags.keys().map(|id| (id.clone(), 0)).collect();
+        for task in self.tasks.values() {
+            if task.completed || task.is_trashed() || self.task_project_is_archived(&task.id) {
+                continue;
+            }
+            let mut seen = std::collections::BTreeSet::new();
+            for tag in crate::query::perspective::effective_tags(self, task) {
+                if include_children {
+                    let mut cursor = Some(tag);
+                    let mut guard = 0;
+                    while let Some(id) = cursor {
+                        guard += 1;
+                        if guard > 64 {
+                            break;
+                        }
+                        seen.insert(id.clone());
+                        cursor = self.tags.get(&id).and_then(|tag| tag.parent.clone());
+                    }
+                } else {
+                    seen.insert(tag);
+                }
+            }
+            for id in seen {
+                if let Some(count) = counts.get_mut(&id) {
+                    *count += 1;
+                }
+            }
+        }
+        counts
+    }
+
     pub fn tag_usage_count(&self, tag: &TagId, include_children: bool) -> usize {
         let mut ids = BTreeSet::from([tag.clone()]);
         if include_children {

@@ -15,9 +15,10 @@ KEEP=1 scripts/perf-check.sh       # keep the generated library
 
 `scripts/perf-check.sh` writes a TaskPaper seed with projects, folders, tags,
 due dates relative to today, flags and estimates, imports it, then times
-`list`, grouped `list`, `forecast`, `flagged`, `today`, `changed`, search and
-`stats`. Each measurement is a wall-clock subprocess run, so it includes
-process start-up — the cost a CLI user actually pays.
+`list`, grouped `list`, `forecast`, `flagged`, `today`, `changed`, search,
+`stats`, `summary`, `next`, a table with the urgency column and `tags`. Each
+measurement is a wall-clock subprocess run, so it includes process start-up —
+the cost a CLI user actually pays.
 
 The GUI renders the same `query::view` groups in-process, so these figures are
 a useful upper bound for its domain work.
@@ -30,11 +31,11 @@ suite.
 
 ### CLI, milliseconds per command
 
-| Library | Import | `list` | grouped `list` | Forecast | Flagged | Today | Changed | Search | Stats |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1,000 tasks | 195 | 62 | 36 | 28 | 23 | 24 | 35 | 38 | 22 |
-| 10,000 tasks | 307 | 314 | 310 | 248 | 164 | 174 | 316 | 182 | 155 |
-| 30,000 tasks | 718 | 983 | 931 | 643 | 485 | 509 | 1064 | 743 | 566 |
+| Library | Import | `list` | grouped `list` | Forecast | Flagged | Today | Changed | Search | Stats | Summary | Next | Urgency table | Tags |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 tasks | 113 | 35 | 33 | 26 | 22 | 22 | 33 | 33 | 21 | 21 | 37 | 23 | 20 |
+| 10,000 tasks | 223 | 302 | 284 | 205 | 159 | 166 | 283 | 288 | 154 | 153 | 369 | 180 | 141 |
+| 30,000 tasks | 462 | 896 | 901 | 596 | 463 | 482 | 842 | 866 | 528 | 451 | 1201 | 538 | 411 |
 
 The 10,000-task library has 500 projects in 20 folders and 8 tags.
 
@@ -44,9 +45,14 @@ grows more slowly because the seed spends proportionally more time on container
 creation at small sizes. The CLI JSON renderer builds one reverse dependency
 index per result set instead of rescanning every task for each row, sort
 comparators use cached keys, project grouping builds one bucket map, and the
-group context uses a single container pass. The desktop app caches the current
-view query and sidebar counts against the store revision, and tag sidebar order
-computes all effective usage counts in one pass.
+group context uses a single container pass. Urgency scoring in summary reports,
+urgency sorting, urgency table columns and board card rendering now shares one
+reverse-dependency map instead of scanning every task per row; board JSON no
+longer runs the board query twice; tag lists compute all usage counts in one
+pass; `timesheet` buckets weeks once and UDA usage counts tasks once. The
+desktop app caches the current view query and sidebar counts against the store
+revision, and tag sidebar order computes all effective usage counts in one
+pass.
 
 ### Desktop app
 

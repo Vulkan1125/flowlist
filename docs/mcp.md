@@ -63,24 +63,41 @@ tasks. `create_project` and `update_project` accept the same `attachments` and
 `capture`, `add_task` and `update_task` accept `alerts`, a compact string such
 as `due:-15m, defer, planned:+1h`. They also accept `removed_notifications`
 (default types to remove) and `custom_notifications` (absolute date/time
-strings). `update_project` accepts the same three fields. Project fields such as
-`project` and `project_path` accept a project name, a `Folder/Project` path, or
-a full or unique short project id.
+strings). `update_project` accepts the same three fields; date-only custom
+notifications use `default_custom_notification_time` (09:00 when unset), and
+date-only `due`/`defer` values use the library's default times. Project fields
+such as `project` and `project_path` accept a project name, a `Folder/Project`
+path, or a full or unique short project id; `null` or `"inbox"` moves a task to
+the inbox. Passing both `project` and `parent` in one `update_task` is rejected;
+send `null`/`"none"` to clear either, and `custom_notifications: null` clears the
+list. Invalid `step_mode` values fail before any other field changes.
+
+`capture` and `add_task` parse quick-entry syntax in `title` (`#tag`,
+`::Folder/Project`, `due:`, `defer:`, `planned:`, `est:`, `repeat:`, `!`,
+`@1`/`@2`/`@3`, `fsr`, and `// notes`) before explicit fields override it.
 
 `capture`, `add_task`, `update_task`, `create_project`, `update_project` and
 `create_folder` accept `fullscreen_reminder` to opt into full-screen reminders.
 `update_task` additionally accepts `step_mode` (`parallel`, `sequential` or
-`one_off`); one-off converts child tasks into checklist steps.
+`one_off`); one-off converts child tasks into checklist steps. `create_project`
+accepts a `Folder/Project` name when `folder` is omitted (passing both is
+rejected) and `archived` to create directly in Archive. `update_project` applies
+both `kind` and `sequential` when both are supplied.
 
-`list_tasks` accepts `view` (`inbox`, `today`, `projects`, `forecast`, `flagged`,
-`tags`, `completed`, `archive`, `changed`, `attachments`, `nearby`, `review`,
-`trash` or `custom` with `perspective`), plus `project`, `folder`, `tags`
-(an array; all must match), `search`, `available`, `flagged`, `inbox`,
-`completed`, `priority`, `due`, `planned`, `sort`, `group`, `show_completed`
-and `limit`. Pass `filter` with a JSON `FilterNode` tree to use the full
-saved-view filter language instead of the shorthand fields.
-`view=review` returns the review queue as projects. A built-in view without
-`limit` returns every matching task, grouped the way the GUI shows it.
+`list_tasks` accepts `view` (`all`, `inbox`, `today`, `projects`, `forecast`,
+`flagged`, `tags`, `completed`, `archive`, `changed`, `attachments`, `nearby`,
+`fullscreen`, `review`, `trash` or `custom`), plus `perspective`, `project`,
+`folder`, `tags` (an array; all must match), `search`, `available`, `flagged`,
+`inbox`, `completed`, `priority`, `due`, `planned`, `active`, `ready`, `sort`
+(including `uda.<name>`), `group`, `show_completed` and `limit`. Unknown view
+names return an error instead of falling back to all tasks. Passing `perspective`
+implies `view=custom` when `view` is omitted. Built-in views combine with the
+shorthand filters, sorting and grouping; built-in `inbox` still means
+unscheduled roots. Pass `filter` with a JSON `FilterNode` tree to use the full
+saved-view filter language instead of the shorthand fields. `view=review`
+returns the review queue as projects and honours `project`, `folder`, `search`
+and `limit`. A built-in view without `limit` returns every matching task,
+grouped the way the GUI shows it.
 
 ### Trash
 
@@ -117,6 +134,9 @@ message naming that date, such as **Add a time to the due date first**.
 just like the GUI buttons and `flowlist trash`.
 
 ### Multi-replica sync
+
+Pass either `store` or `url`. `token`, `ca_cert` and `fingerprint` are only
+valid with `url`; combining them with `store` is rejected.
 
 | Tool | Purpose |
 | --- | --- |
@@ -157,12 +177,12 @@ unchecked.
 | `delete_project` | delete a project and move its tasks to Trash |
 | `list_tags` | tags with usage counts |
 | `create_tag` | create a nested tag path |
-| `update_tag` | rename, reparent, change status or set/clear a location |
+| `update_tag` | rename, reparent (`parent: null` moves to the root), change status or set/clear a location |
 | `delete_tag` | delete a tag and remove it from tasks |
 | `list_folders` | folders with project counts |
 | `create_folder` | create a nested folder path |
 | `rename_folder` | rename a folder |
-| `move_folder` | move or reorder a folder under another folder or the root |
+| `move_folder` | move or reorder a folder under another folder or the root (`parent: null` moves to the root) |
 | `delete_folder` | delete a folder, its nested folders and their projects |
 
 ### Perspectives and settings
@@ -178,7 +198,7 @@ unchecked.
 | `ledger_info` | raw event/rollup counts, compaction boundary, raw range and carried task/board state |
 | `compact_ledger` | fold events older than `before` or the last `days` (default 90) into daily rollups; `dry_run` previews without writing |
 | `get_settings` | read library-wide settings |
-| `update_settings` | change review, Nearby map provider/radius, trash, Forecast, notification, archive and column-alignment defaults |
+| `update_settings` | change review, default times, home tag/location, Nearby map provider/radius, urgency weights, trash, Forecast, notification, archive and column-alignment defaults; unknown keys error |
 
 ### Kanban boards
 
@@ -192,7 +212,7 @@ unchecked.
 | `add_board_column` / `update_board_column` | add (with `done`, WIP limit/policy, color, position) or edit columns |
 | `move_board_column` / `remove_board_column` | reorder columns; removing a non-empty column requires `move_to` |
 | `move_card` | move a task to a column/position; Done completes and moving out reopens; `force` overrides Block WIP |
-| `add_tasks_to_board` | add existing tasks to a column; non-matching tasks become explicit manual cards (`ids` or `tasks`) |
+| `add_tasks_to_board` / `add_cards_to_board` | add existing tasks to a column; non-matching tasks become explicit manual cards (`ids` or `tasks`) |
 | `remove_card` | clear a task's explicit placement on a board |
 | `set_card_color` | set or clear a card's per-board colour (`red`…`gray`, `#RRGGBB`, or `none`) |
 

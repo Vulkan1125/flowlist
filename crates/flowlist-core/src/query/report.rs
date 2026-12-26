@@ -48,6 +48,9 @@ pub fn summary(
     let today = local_date(at);
     let days = completed_days.unwrap_or(db.settings.show_completed_days.max(1)) as i64;
     let cutoff = at - Duration::days(days);
+    let blockers: BTreeSet<TaskId> = crate::query::availability::blocking_map(db)
+        .into_keys()
+        .collect();
     let mut groups: BTreeMap<String, Accumulator> = BTreeMap::new();
 
     for task in db.tasks.values() {
@@ -79,7 +82,7 @@ pub fn summary(
         let urgency = if task.completed {
             0.0
         } else {
-            urgency::score(db, task, at)
+            urgency::score_with_blocking(db, task, at, blockers.contains(&task.id))
         };
         for key in keys {
             let row = groups.entry(key).or_default();

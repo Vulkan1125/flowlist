@@ -323,6 +323,11 @@ pub fn project_values(db: &Db, ids: &[ProjectId]) -> Value {
 }
 
 pub fn tag_value(db: &Db, id: &TagId) -> Value {
+    let usage = db.tag_usage_count(id, true);
+    tag_value_with_usage(db, id, usage)
+}
+
+fn tag_value_with_usage(db: &Db, id: &TagId, usage: usize) -> Value {
     let Some(tag) = db.tags.get(id) else {
         return Value::Null;
     };
@@ -335,12 +340,35 @@ pub fn tag_value(db: &Db, id: &TagId) -> Value {
         "status_key": tag_status_key(tag.status),
         "parent": tag.parent.as_ref().map(ToString::to_string),
         "location": tag.location.map(|geo| json!({"lat": geo.lat, "lon": geo.lon})),
-        "usage": db.tag_usage_count(id, true),
+        "usage": usage,
+    })
+}
+
+pub fn perspective_value(perspective: &flowlist_core::model::Perspective) -> Value {
+    json!({
+        "id": perspective.id.to_string(),
+        "short_id": perspective.id.short(),
+        "name": perspective.name,
+        "filter": perspective.filter,
+        "group_by": perspective.group_by.slug(),
+        "sort": perspective.sort.slug(),
+        "project_group_by": perspective.project_group_by.slug(),
+        "project_sort": perspective.project_sort.slug(),
+        "show_completed": perspective.show_completed,
+        "position": perspective.position,
+        "pinned": perspective.pinned,
+        "icon": perspective.icon,
+        "description": perspective.description,
     })
 }
 
 pub fn tag_values(db: &Db, ids: &[TagId]) -> Value {
-    Value::Array(ids.iter().map(|id| tag_value(db, id)).collect())
+    let usage = db.tag_usage_counts(true);
+    Value::Array(
+        ids.iter()
+            .map(|id| tag_value_with_usage(db, id, usage.get(id).copied().unwrap_or(0)))
+            .collect(),
+    )
 }
 
 pub fn stats_value(stats: &Stats) -> Value {
@@ -394,8 +422,9 @@ pub fn settings_value(db: &Db) -> Value {
         "default_defer_time": time(settings.default_defer_time),
         "current_location": settings.current_location,
         "current_location_name": settings.current_location_name,
-        "home_tag": settings.home_tag,
+        "home_tag": settings.home_tag.as_ref().map(|id| db.tag_path(id)),
         "nearby_radius_km": settings.nearby_radius_km,
+        "nearby_map_provider": settings.nearby_map_provider.slug(),
         "trash_retention_days": settings.trash_retention_days,
         "forecast_due_counts": settings.forecast_due_counts,
         "forecast_tag": settings.forecast_tag.as_ref().map(|id| db.tag_path(id)),
@@ -413,13 +442,7 @@ pub fn settings_value(db: &Db) -> Value {
     })
 }
 
-pub fn board_summary_value(db: &Db, board: &Board, at: chrono::DateTime<chrono::Utc>) -> Value {
-    let view = board_view(db, board, at);
-    let cards = view
-        .columns
-        .iter()
-        .map(|column| column.count)
-        .sum::<usize>();
+fn board_summary_fields(board: &Board, cards: usize) -> Value {
     json!({
         "id": board.id.to_string(),
         "short_id": board.id.short(),
@@ -438,6 +461,16 @@ pub fn board_summary_value(db: &Db, board: &Board, at: chrono::DateTime<chrono::
     })
 }
 
+pub fn board_summary_value(db: &Db, board: &Board, at: chrono::DateTime<chrono::Utc>) -> Value {
+    let view = board_view(db, board, at);
+    let cards = view
+        .columns
+        .iter()
+        .map(|column| column.count)
+        .sum::<usize>();
+    board_summary_fields(board, cards)
+}
+
 pub fn board_values(db: &Db, ids: &[BoardId]) -> Value {
     let at = now();
     Value::Array(
@@ -453,7 +486,13 @@ pub fn board_value(db: &Db, id: &BoardId, at: chrono::DateTime<chrono::Utc>) -> 
         return Value::Null;
     };
     let view = board_view(db, board, at);
-    let mut value = board_summary_value(db, board, at);
+    let cards_total = view
+        .columns
+        .iter()
+        .map(|column| column.count)
+        .sum::<usize>();
+    let blocking = availability::blocking_map(db);
+    let mut value = board_summary_fields(board, cards_total);
     if let Some(object) = value.as_object_mut() {
         object.insert(
             "columns".into(),
@@ -479,7 +518,7 @@ pub fn board_value(db: &Db, id: &BoardId, at: chrono::DateTime<chrono::Utc>) -> 
                                     "previous_column": placement
                                         .and_then(|placement| placement.previous.as_ref())
                                         .map(|previous| previous.column.to_string()),
-                                    "task": task_value(db, &task.id),
+                                    "task": task_value_with_blocking(db, &task.id, Some(&blocking)),
                                 }))
                             })
                             .collect();

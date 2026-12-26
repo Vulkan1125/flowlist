@@ -1188,3 +1188,9 @@ All six follow-up candidates from this list are now implemented and verified:
   with the single local library and the shared Rust command layer.
 - Android parity for the Mac's fluid/columns row layout: the phone keeps its
   row-metadata switch and does not mirror the per-view Layout menu yet.
+
+## CLI and MCP QA pass (December 2026)
+
+- [x] **Core parity bugs** — MCP quick capture parses quick-entry text; `update_task` resolves and clears project/parent correctly, rejects conflicting destinations and validates `step_mode` atomically; `create_project` supports `Folder/Project` paths and `archived`; `update_project` applies kind and sequential together; tag/folder null clearing and tag location validation; `list_tasks` validates views, filters built-in views, supports uda sorts, active/ready and review search/limit; settings validate keys and round-trip home tag, location name, urgency and map provider; sync HTTPS credentials are rejected with file stores.
+- [x] **CLI JSON, filters and times** — built-in `list` views honour extra filters and review options; `agenda` CSV and `--hide-overdue` planned dedupe; `next`/`ready` include-completed; archive no-op and structured trash results; every mutation emits JSON; `where --json` path completeness; perspective/report/mv shapes; paste/project conflicts; undoable `doctor --fix`; default due/defer/custom notification times; all date-only custom notifications use the custom-notification default.
+- [x] **Regression coverage and performance** — added `cli_qa` and MCP stdio integration tests covering protocol lifecycle, modern hints, resources, errors, tools and >1000-match search; unit parity test for every advertised tool and aliases; shared blocking maps for urgency reports/sorts/tables/boards, single-pass tag usage, timesheet week bucketing and UDA usage counts.

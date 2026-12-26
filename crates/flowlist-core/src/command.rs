@@ -241,6 +241,9 @@ pub struct NewProject {
     pub removed_notifications: BTreeSet<DefaultNotification>,
     #[serde(default)]
     pub custom_notifications: Vec<Stamp>,
+    /// Create the project directly in Archive.
+    #[serde(default)]
+    pub archived: bool,
     pub position: ContainerPosition,
 }
 
@@ -323,6 +326,7 @@ impl NewProject {
             alerts: Vec::new(),
             removed_notifications: BTreeSet::new(),
             custom_notifications: Vec::new(),
+            archived: false,
             position: ContainerPosition::End,
         }
     }
@@ -803,6 +807,8 @@ pub enum Command {
         purge: bool,
     },
     UpdateSettings(SettingsPatch),
+    /// Validate and repair the open library in place, as one undoable step.
+    RepairLibrary,
     Import {
         db: Db,
         mode: ImportMode,
@@ -1388,6 +1394,7 @@ impl Command {
             }
             Command::DeleteUda { name, .. } => format!("Delete UDA “{name}”"),
             Command::UpdateSettings(_) => "Change settings".to_string(),
+            Command::RepairLibrary => "Repair library".to_string(),
             Command::Import { mode, .. } => match mode {
                 ImportMode::Replace => "Import library".to_string(),
                 ImportMode::Merge => "Import and merge".to_string(),
@@ -1958,7 +1965,11 @@ impl Command {
             }
             Command::PurgeTasks { ids } => {
                 let removed = purge_tasks(db, &ids);
-                outcome.message = Some(format!("Permanently deleted {}", task_count(removed)));
+                outcome.message =
+                    Some(format!("Permanently deleted {}", task_count(removed.len())));
+                outcome
+                    .affected
+                    .extend(removed.iter().map(ToString::to_string));
                 db.touch();
             }
             Command::PurgeExpiredTrash { before } => {
@@ -1969,11 +1980,14 @@ impl Command {
                     .map(|task| task.id.clone())
                     .collect();
                 let removed = purge_tasks(db, &ids);
-                outcome.message = Some(if removed == 0 {
+                outcome.message = Some(if removed.is_empty() {
                     "No expired tasks to empty".to_string()
                 } else {
-                    format!("Emptied {} from Trash", task_count(removed))
+                    format!("Emptied {} from Trash", task_count(removed.len()))
                 });
+                outcome
+                    .affected
+                    .extend(removed.iter().map(ToString::to_string));
                 db.touch();
             }
             Command::ConvertOneOffToSubtasks { id } => {
@@ -2360,6 +2374,7 @@ impl Command {
                 project.icon = new_project.icon;
                 project.attachments = clean_attachments(new_project.attachments);
                 project.fullscreen_reminder = new_project.fullscreen_reminder;
+                project.archived = Some(new_project.archived);
                 project.alerts = new_project.alerts;
                 project.removed_notifications = new_project.removed_notifications;
                 project.custom_notifications = new_project.custom_notifications;
@@ -2468,13 +2483,16 @@ impl Command {
                     if let Some(kind) = patch.kind {
                         project.kind = kind;
                         project.sequential = kind == ProjectKind::Sequential;
-                    } else if let Some(sequential) = patch.sequential {
+                    }
+                    if let Some(sequential) = patch.sequential {
                         project.sequential = sequential;
-                        project.kind = if sequential {
-                            ProjectKind::Sequential
-                        } else {
-                            ProjectKind::Parallel
-                        };
+                        if patch.kind.is_none() {
+                            project.kind = if sequential {
+                                ProjectKind::Sequential
+                            } else {
+                                ProjectKind::Parallel
+                            };
+                        }
                     }
                     project.modified_at = at;
                 }
@@ -3759,6 +3777,17 @@ impl Command {
                         task_count(ids.len())
                     )
                 });
+            }
+            Command::RepairLibrary => {
+                let fixes = db.repair();
+                if fixes.is_empty() {
+                    outcome.message = Some("Nothing to repair".to_string());
+                } else {
+                    db.validate()?;
+                    db.touch();
+                    outcome.message = Some(format!("Repaired library: {}", fixes.join(", ")));
+                    outcome.affected = fixes;
+                }
             }
             Command::Import { db: imported, mode } => {
                 if imported.tasks.is_empty()
@@ -5320,7 +5349,7 @@ fn convert_one_off_to_subtasks(db: &mut Db, id: &TaskId, at: DateTime<Utc>) -> R
 }
 
 /// Remove tasks and their subtrees from every map and order list.
-fn purge_tasks(db: &mut Db, ids: &[TaskId]) -> usize {
+fn purge_tasks(db: &mut Db, ids: &[TaskId]) -> Vec<TaskId> {
     let mut removed: BTreeSet<TaskId> = BTreeSet::new();
     for id in ids {
         if db.tasks.contains_key(id) {
@@ -5333,9 +5362,9 @@ fn purge_tasks(db: &mut Db, ids: &[TaskId]) -> usize {
         db.detach_task(id);
         db.tasks.remove(id);
     }
-    let removed_ids: Vec<TaskId> = removed.iter().cloned().collect();
+    let removed_ids: Vec<TaskId> = removed.into_iter().collect();
     remove_task_placements(db, &removed_ids);
-    removed.len()
+    removed_ids
 }
 
 fn item_count(count: usize, singular: &str, plural: &str) -> String {

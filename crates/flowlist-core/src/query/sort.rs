@@ -106,13 +106,24 @@ pub fn sort_rows(db: &Db, rows: &mut [TaskRow], sort: SortBy) {
         }),
         SortBy::Urgency => {
             let at = crate::time::now();
+            let blockers: std::collections::BTreeSet<crate::ids::TaskId> =
+                crate::query::availability::blocking_map(db)
+                    .into_keys()
+                    .collect();
             let scores: std::collections::BTreeMap<crate::ids::TaskId, f64> = rows
                 .iter()
                 .map(|row| {
                     let score = db
                         .tasks
                         .get(&row.id)
-                        .map(|task| crate::urgency::score(db, task, at))
+                        .map(|task| {
+                            crate::urgency::score_with_blocking(
+                                db,
+                                task,
+                                at,
+                                blockers.contains(&task.id),
+                            )
+                        })
                         .unwrap_or(f64::NEG_INFINITY);
                     (row.id.clone(), score)
                 })

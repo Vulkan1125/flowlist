@@ -21,12 +21,14 @@ use flowlist_core::model::{
     BoardCardField, BoardColumn, BoardColumnKind, BoardSwimlane, BuiltinPerspective, CardPosition,
     ColumnPosition, Condition, DefaultNotification, FilterNode, Geo, GroupBy, IconSpec,
     Perspective, Priority, ProjectKind, ProjectStatus, SortBy, TagStatus, TaskAlert, TaskStatus,
-    WipPolicy,
+    UdaType, WipPolicy,
 };
-use flowlist_core::parse::{parse_duration, parse_repeat, parse_stamp};
+use flowlist_core::parse::{
+    parse_duration, parse_quick, parse_repeat, parse_stamp, with_default_time,
+};
 use flowlist_core::paths::DataPaths;
 use flowlist_core::persist;
-use flowlist_core::query::{self, Group};
+use flowlist_core::query::{self, Group, availability};
 use flowlist_core::store::Store;
 use flowlist_core::time::{Stamp, local_date, now};
 use flowlist_core::{export, search as search_engine, stats, taskpaper};
@@ -287,17 +289,23 @@ impl Server {
     fn tool_add_task(&mut self, args: &Value) -> Result<Value> {
         let title = require_string(args, "title")?;
         let reference = now();
-        let mut new_task = NewTask::new(title);
+        let settings = self.store.db().settings.clone();
+        let entry = parse_quick(&title, reference)?;
+        let mut new_task = entry.into_new_task();
         if let Some(notes) = string_arg(args, "notes")? {
             new_task.notes = notes;
         }
-        if let Some(project) = string_arg(args, "project")? {
+        if let Some(project) = string_arg(args, "project")?.or(string_arg(args, "project_path")?) {
             new_task.project_path = Some(project);
+        }
+        for tag in string_array(args, "tags")? {
+            if !new_task.tag_paths.contains(&tag) {
+                new_task.tag_paths.push(tag);
+            }
         }
         if let Some(parent) = string_arg(args, "parent")? {
             new_task.parent = Some(self.store.db().resolve_task(&parent)?);
         }
-        new_task.tag_paths = string_array(args, "tags")?;
         if let Some(due) = string_arg(args, "due")? {
             new_task.due = Some(parse_stamp(&due, reference)?);
         }
@@ -314,7 +322,11 @@ impl Server {
             new_task.flagged = true;
         }
         if let Some(priority) = string_arg(args, "priority")? {
-            new_task.priority = Some(parse_priority(&priority)?);
+            new_task.priority = if priority.eq_ignore_ascii_case("none") {
+                None
+            } else {
+                Some(parse_priority(&priority)?)
+            };
         }
         if let Some(alerts) = string_arg(args, "alerts")? {
             new_task.alerts = if alerts.eq_ignore_ascii_case("none") {
@@ -338,9 +350,14 @@ impl Server {
                 let text = value
                     .as_str()
                     .ok_or_else(|| anyhow!("custom_notifications values must be strings"))?;
-                new_task
+                let stamp = parse_custom_notification(self.store.db(), text, reference)?;
+                if !new_task
                     .custom_notifications
-                    .push(parse_stamp(text, reference)?);
+                    .iter()
+                    .any(|existing| existing.instant() == stamp.instant())
+                {
+                    new_task.custom_notifications.push(stamp);
+                }
             }
             new_task
                 .custom_notifications
@@ -372,6 +389,12 @@ impl Server {
                 new_task.udas.insert(key.clone(), text.to_string());
             }
         }
+        new_task.due = new_task
+            .due
+            .map(|stamp| with_default_time(stamp, settings.default_due_time));
+        new_task.defer = new_task
+            .defer
+            .map(|stamp| with_default_time(stamp, settings.default_defer_time));
         let outcome = self.store.execute(CoreCommand::CreateTask(new_task))?;
         let created = outcome
             .created
@@ -434,13 +457,19 @@ impl Server {
             }
             patch.removed_notifications = Some(removed);
         }
-        if let Some(values) = args.get("custom_notifications").and_then(Value::as_array) {
+        if let Some(value) = args.get("custom_notifications") {
             let mut custom = Vec::new();
-            for value in values {
-                let text = value
-                    .as_str()
-                    .ok_or_else(|| anyhow!("custom_notifications values must be strings"))?;
-                custom.push(parse_stamp(text, reference)?);
+            match value {
+                Value::Null => {}
+                Value::Array(values) => {
+                    for value in values {
+                        let text = value.as_str().ok_or_else(|| {
+                            anyhow!("custom_notifications values must be strings")
+                        })?;
+                        custom.push(parse_custom_notification(self.store.db(), text, reference)?);
+                    }
+                }
+                _ => bail!("custom_notifications must be an array or null"),
             }
             custom.sort_by_key(|stamp| stamp.instant());
             patch.custom_notifications = Some(custom);
@@ -448,11 +477,14 @@ impl Server {
         if let Some(repeat) = repeat_patch(args, reference)? {
             patch.repeat = Some(repeat);
         }
-        if let Some(project) = project_patch(args)? {
+        if let Some(project) = project_patch(self.store.db(), args)? {
             patch.project = Some(project);
         }
-        if let Some(parent) = parent_patch(args)? {
+        if let Some(parent) = parent_patch(self.store.db(), args)? {
             patch.parent = Some(parent);
+        }
+        if matches!(patch.project, Some(Some(_))) && matches!(patch.parent, Some(Some(_))) {
+            bail!("choose either project or parent, not both");
         }
         if let Some(sequential) = bool_arg(args, "sequential")? {
             patch.sequential = Some(sequential);
@@ -511,17 +543,20 @@ impl Server {
                 patch.remove_udas.push(name.to_string());
             }
         }
-        self.store.execute(CoreCommand::UpdateTask {
-            id: id.clone(),
-            patch,
-        })?;
-        if let Some(mode) = string_arg(args, "step_mode")? {
-            let (sequential, one_off) = match mode.to_lowercase().as_str() {
+        let step_mode = match string_arg(args, "step_mode")? {
+            Some(mode) => Some(match mode.to_lowercase().as_str() {
                 "parallel" => (false, false),
                 "sequential" => (true, false),
                 "one_off" | "one-off" | "checklist" => (false, true),
                 other => bail!("unknown step_mode: {other}"),
-            };
+            }),
+            None => None,
+        };
+        self.store.execute(CoreCommand::UpdateTask {
+            id: id.clone(),
+            patch,
+        })?;
+        if let Some((sequential, one_off)) = step_mode {
             self.store.execute(CoreCommand::SetTaskStepMode {
                 id: id.clone(),
                 sequential,
@@ -732,6 +767,17 @@ impl Server {
 
     fn tool_move_task(&mut self, args: &Value) -> Result<Value> {
         let id = self.store.db().resolve_task(&require_string(args, "id")?)?;
+        let inbox = bool_arg(args, "inbox")?.unwrap_or(false);
+        let parent = string_arg(args, "parent")?;
+        let project = string_arg(args, "project")?;
+        let targets =
+            usize::from(inbox) + usize::from(parent.is_some()) + usize::from(project.is_some());
+        if targets != 1 {
+            bail!("choose exactly one destination: project, parent or inbox");
+        }
+        if string_arg(args, "before")?.is_some() && string_arg(args, "after")?.is_some() {
+            bail!("choose at most one of before or after");
+        }
         let position = if let Some(before) = string_arg(args, "before")? {
             Position::Before(self.store.db().resolve_task(&before)?)
         } else if let Some(after) = string_arg(args, "after")? {
@@ -739,23 +785,17 @@ impl Server {
         } else {
             Position::End
         };
-        let placement = if bool_arg(args, "inbox")?.unwrap_or(false) {
+        let placement = if inbox {
             TaskPlacement::Inbox(position)
-        } else if let Some(parent) = string_arg(args, "parent")? {
+        } else if let Some(parent) = parent {
             TaskPlacement::Parent {
                 parent: self.store.db().resolve_task(&parent)?,
                 position,
             }
-        } else if let Some(project) = string_arg(args, "project")? {
-            let project = self
-                .store
-                .db()
-                .find_project_by_path(&project)
-                .or_else(|| self.store.db().find_project_by_name(&project))
-                .ok_or_else(|| anyhow!("project not found: {project}"))?;
-            TaskPlacement::Project { project, position }
         } else {
-            bail!("move_task needs --project, --parent or inbox");
+            let project =
+                resolve_project_spec(self.store.db(), project.as_deref().unwrap_or_default())?;
+            TaskPlacement::Project { project, position }
         };
         self.store.execute(CoreCommand::MoveTasks {
             ids: vec![id.clone()],
@@ -965,13 +1005,141 @@ impl Server {
         self.store.refresh()?;
         let at = now();
         let db = self.store.db();
-        let view = string_arg(args, "view")?.unwrap_or_else(|| "all".to_string());
+        let raw_view = string_arg(args, "view")?;
+        let perspective_spec = string_arg(args, "perspective")?;
+        let view = match (raw_view.as_deref(), perspective_spec.as_deref()) {
+            (None, Some(_)) => "custom".to_string(),
+            (Some(view), Some(_)) => {
+                let lower = view.to_lowercase();
+                if lower == "all" || lower == "custom" || lower == "perspective" {
+                    "custom".to_string()
+                } else {
+                    bail!("perspective is only valid with view=custom");
+                }
+            }
+            (Some(view), None) => view.to_lowercase(),
+            (None, None) => "all".to_string(),
+        };
         let limit = args
             .get("limit")
             .and_then(Value::as_u64)
             .map(|value| value as usize);
 
-        let mut groups: Vec<Group> = match view.to_lowercase().as_str() {
+        if view == "review" {
+            let mut ids = query::review_projects(db, at);
+            if let Some(project) = string_arg(args, "project")? {
+                let wanted = resolve_project_spec(db, &project)?;
+                ids.retain(|id| id == &wanted);
+            }
+            if let Some(folder) = string_arg(args, "folder")? {
+                let folder = db
+                    .find_folder_path(&folder)
+                    .ok_or_else(|| anyhow!("folder not found: {folder}"))?;
+                ids.retain(|id| db.project_is_in_folder(id, &folder, true));
+            }
+            if let Some(query_text) = string_arg(args, "search")? {
+                let needle = query_text.to_lowercase();
+                ids.retain(|id| {
+                    db.project_path(id).to_lowercase().contains(&needle)
+                        || db
+                            .projects
+                            .get(id)
+                            .is_some_and(|project| project.name.to_lowercase().contains(&needle))
+                });
+            }
+            if let Some(limit) = limit {
+                ids.truncate(limit);
+            }
+            return Ok(json!({
+                "projects": ids.iter().map(|id| render::project_value(db, id)).collect::<Vec<_>>(),
+            }));
+        }
+
+        let mut extra_conditions: Vec<Condition> = Vec::new();
+        if bool_arg(args, "flagged")?.unwrap_or(false) {
+            extra_conditions.push(Condition::Flagged { value: true });
+        }
+        if bool_arg(args, "completed")?.unwrap_or(false) {
+            extra_conditions.push(Condition::Status {
+                value: TaskStatus::Completed,
+            });
+        }
+        if bool_arg(args, "inbox")?.unwrap_or(false) {
+            extra_conditions.push(Condition::InInbox);
+        }
+        if bool_arg(args, "available")?.unwrap_or(false) {
+            extra_conditions.push(Condition::Status {
+                value: TaskStatus::Available,
+            });
+        }
+        if let Some(project) = string_arg(args, "project")? {
+            let id = resolve_project_spec(db, &project)?;
+            extra_conditions.push(Condition::Project { id });
+        }
+        if let Some(folder) = string_arg(args, "folder")? {
+            let id = db
+                .find_folder_path(&folder)
+                .ok_or_else(|| anyhow!("folder not found: {folder}"))?;
+            extra_conditions.push(Condition::Folder {
+                id,
+                include_children: true,
+            });
+        }
+        for tag in string_array(args, "tags")? {
+            extra_conditions.push(Condition::Tag {
+                id: resolve_tag(db, &tag)?,
+                include_children: true,
+            });
+        }
+        if let Some(due) = string_arg(args, "due")? {
+            extra_conditions.push(Condition::Due {
+                window: due_window(&due, at)?,
+            });
+        }
+        if let Some(planned) = string_arg(args, "planned")? {
+            extra_conditions.push(Condition::Planned {
+                window: due_window(&planned, at)?,
+            });
+        }
+        if let Some(priority) = string_arg(args, "priority")? {
+            extra_conditions.push(Condition::Priority {
+                value: parse_priority(&priority)?,
+            });
+        }
+        let explicit_filter = match args.get("filter") {
+            None => None,
+            Some(Value::Null) => Some(FilterNode::all_conditions(Vec::new())),
+            Some(Value::String(value)) => {
+                Some(serde_json::from_str(value).context("filter must be a JSON filter tree")?)
+            }
+            Some(value) => Some(
+                serde_json::from_value(value.clone())
+                    .context("filter must be a JSON filter tree")?,
+            ),
+        };
+        let extra_filter = match (explicit_filter, extra_conditions.is_empty()) {
+            (Some(node), _) => Some(node),
+            (None, true) => None,
+            (None, false) => Some(FilterNode::all_conditions(extra_conditions)),
+        };
+        let sort_spec = string_arg(args, "sort")?;
+        let uda_sort = sort_spec.as_deref().and_then(|value| {
+            let lower = value.to_lowercase();
+            lower
+                .strip_prefix("uda.")
+                .or_else(|| lower.strip_prefix("uda:"))
+                .map(str::to_string)
+        });
+        let sort = match &sort_spec {
+            Some(value) if uda_sort.is_some() => SortBy::Manual,
+            Some(value) => parse_sort(value)?,
+            None => SortBy::Manual,
+        };
+        let group_by = string_arg(args, "group")?
+            .map(|value| parse_group(&value))
+            .transpose()?;
+
+        let mut groups: Vec<Group> = match view.as_str() {
             "inbox" => query::view(db, BuiltinPerspective::Inbox, at),
             "today" => query::view(db, BuiltinPerspective::Today, at),
             "projects" => query::view(db, BuiltinPerspective::Projects, at),
@@ -985,104 +1153,85 @@ impl Server {
             "attachments" => query::view(db, BuiltinPerspective::Attachments, at),
             "fullscreen" => query::view(db, BuiltinPerspective::Fullscreen, at),
             "trash" => query::view(db, BuiltinPerspective::Trash, at),
-            "review" => Vec::new(),
-            "custom" | "perspective" => {
-                let spec = string_arg(args, "perspective")?
+            "all" => {
+                let filter = extra_filter
+                    .clone()
+                    .unwrap_or_else(|| FilterNode::all_conditions(Vec::new()));
+                query::run(
+                    db,
+                    &filter,
+                    sort,
+                    group_by.unwrap_or(GroupBy::Project),
+                    bool_arg(args, "show_completed")?.unwrap_or(false),
+                    at,
+                )
+            }
+            "custom" => {
+                let spec = perspective_spec
+                    .as_deref()
                     .ok_or_else(|| anyhow!("view=custom requires perspective"))?;
                 let perspective = find_perspective(db, &spec)?;
                 let perspective: Perspective = db.perspectives[&perspective].clone();
                 query::custom(db, &perspective, at)
             }
-            _ => {
-                let mut conditions: Vec<Condition> = Vec::new();
-                let mut show_completed = bool_arg(args, "show_completed")?.unwrap_or(false);
-                if bool_arg(args, "flagged")?.unwrap_or(false) {
-                    conditions.push(Condition::Flagged { value: true });
-                }
-                if bool_arg(args, "completed")?.unwrap_or(false) {
-                    conditions.push(Condition::Status {
-                        value: TaskStatus::Completed,
-                    });
-                    show_completed = true;
-                }
-                if bool_arg(args, "inbox")?.unwrap_or(false) {
-                    conditions.push(Condition::InInbox);
-                }
-                if bool_arg(args, "available")?.unwrap_or(false) {
-                    conditions.push(Condition::Status {
-                        value: TaskStatus::Available,
-                    });
-                }
-                if let Some(project) = string_arg(args, "project")? {
-                    let id = db
-                        .find_project_by_path(&project)
-                        .or_else(|| db.find_project_by_name(&project))
-                        .ok_or_else(|| anyhow!("project not found: {project}"))?;
-                    conditions.push(Condition::Project { id });
-                }
-                if let Some(folder) = string_arg(args, "folder")? {
-                    let id = db
-                        .find_folder_path(&folder)
-                        .ok_or_else(|| anyhow!("folder not found: {folder}"))?;
-                    conditions.push(Condition::Folder {
-                        id,
-                        include_children: true,
-                    });
-                }
-                for tag in string_array(args, "tags")? {
-                    conditions.push(Condition::Tag {
-                        id: resolve_tag(db, &tag)?,
-                        include_children: true,
-                    });
-                }
-                if let Some(due) = string_arg(args, "due")? {
-                    conditions.push(Condition::Due {
-                        window: due_window(&due, at)?,
-                    });
-                }
-                if let Some(planned) = string_arg(args, "planned")? {
-                    conditions.push(Condition::Planned {
-                        window: due_window(&planned, at)?,
-                    });
-                }
-                if let Some(priority) = string_arg(args, "priority")? {
-                    conditions.push(Condition::Priority {
-                        value: parse_priority(&priority)?,
-                    });
-                }
-                let filter = if let Some(raw) = args.get("filter") {
-                    match raw {
-                        Value::Null => FilterNode::all_conditions(conditions),
-                        Value::String(value) => serde_json::from_str(value)
-                            .context("filter must be a JSON filter tree")?,
-                        value => serde_json::from_value(value.clone())
-                            .context("filter must be a JSON filter tree")?,
-                    }
-                } else {
-                    FilterNode::all_conditions(conditions)
-                };
-                let sort = string_arg(args, "sort")?
-                    .map(|value| parse_sort(&value))
-                    .transpose()?
-                    .unwrap_or(SortBy::Manual);
-                let group_by = string_arg(args, "group")?
-                    .map(|value| parse_group(&value))
-                    .transpose()?
-                    .unwrap_or(GroupBy::Project);
-                query::run(db, &filter, sort, group_by, show_completed, at)
-            }
+            other => bail!("unknown view: {other}"),
         };
 
-        if view.eq_ignore_ascii_case("review") {
-            let projects = query::review_projects(db, at);
-            return Ok(json!({
-                "projects": projects.iter().map(|id| render::project_value(db, id)).collect::<Vec<_>>(),
-            }));
+        if view != "all" && view != "custom" {
+            if let Some(node) = &extra_filter {
+                groups = groups
+                    .into_iter()
+                    .map(|mut group| {
+                        group.rows.retain(|row| {
+                            db.tasks
+                                .get(&row.id)
+                                .is_some_and(|task| query::perspective::matches(db, task, node, at))
+                        });
+                        group
+                    })
+                    .filter(|group| !group.rows.is_empty())
+                    .collect();
+            }
+            if let Some(group_by) = group_by {
+                groups = query::regroup_sorted(db, groups, sort, group_by, at);
+            } else if sort_spec.is_some() {
+                for group in &mut groups {
+                    query::sort::sort_rows(db, &mut group.rows, sort);
+                }
+            }
         }
-
+        if bool_arg(args, "active")?.unwrap_or(false) || bool_arg(args, "ready")?.unwrap_or(false) {
+            let active = bool_arg(args, "active")?.unwrap_or(false);
+            let ready = bool_arg(args, "ready")?.unwrap_or(false);
+            groups = groups
+                .into_iter()
+                .map(|mut group| {
+                    group.rows.retain(|row| {
+                        let Some(task) = db.tasks.get(&row.id) else {
+                            return false;
+                        };
+                        if ready {
+                            !task.completed
+                                && availability::availability(db, &row.id, at).is_available()
+                        } else {
+                            active && !task.completed && task.started_at.is_some()
+                        }
+                    });
+                    group
+                })
+                .filter(|group| !group.rows.is_empty())
+                .collect();
+        }
+        if let Some(name) = &uda_sort {
+            for group in &mut groups {
+                group
+                    .rows
+                    .sort_by(|left, right| compare_uda(db, &left.id, &right.id, name, at));
+            }
+        }
         if let Some(query_text) = string_arg(args, "search")? {
             let wanted: std::collections::HashSet<TaskId> =
-                search_engine::task_ids(db, &query_text, 1000)
+                search_engine::task_ids(db, &query_text, db.tasks.len().max(1))
                     .into_iter()
                     .collect();
             groups = groups
@@ -1146,17 +1295,35 @@ impl Server {
     }
 
     fn tool_create_project(&mut self, args: &Value) -> Result<Value> {
-        let name = require_string(args, "name")?;
+        let raw_name = require_string(args, "name")?;
         let reference = now();
-        let folder = match string_arg(args, "folder")? {
+        let settings = self.store.db().settings.clone();
+        let explicit_folder = string_arg(args, "folder")?;
+        let (folder_path, name) = match (&explicit_folder, raw_name.rsplit_once('/')) {
+            (Some(_), Some(_)) => {
+                bail!("use either a Folder/Project name or folder, not both")
+            }
+            (Some(folder), None) => (Some(folder.clone()), raw_name.trim().to_string()),
+            (None, Some((folder, name))) => {
+                let name = name.trim().to_string();
+                if folder.trim().is_empty() || name.is_empty() {
+                    bail!("project name must not be empty");
+                }
+                (Some(folder.trim().to_string()), name)
+            }
+            (None, None) => (None, raw_name.trim().to_string()),
+        };
+        let folder = match folder_path {
             Some(path) => Some(self.ensure_folder(&path)?),
             None => None,
         };
         let mut project = NewProject::new(name);
         project.folder = folder;
         project.notes = string_arg(args, "notes")?.unwrap_or_default();
-        project.due = optional_stamp(args, "due", reference)?;
-        project.defer = optional_stamp(args, "defer", reference)?;
+        project.due = optional_stamp(args, "due", reference)?
+            .map(|stamp| with_default_time(stamp, settings.default_due_time));
+        project.defer = optional_stamp(args, "defer", reference)?
+            .map(|stamp| with_default_time(stamp, settings.default_defer_time));
         project.planned = optional_stamp(args, "planned", reference)?;
         project.review_interval_days = optional_u32(args, "review_interval_days")?;
         project.kind = string_arg(args, "kind")?
@@ -1173,6 +1340,42 @@ impl Server {
         }
         project.fullscreen_reminder = bool_arg(args, "fullscreen_reminder")?.unwrap_or(false);
         project.attachments = string_array(args, "attachments")?;
+        project.archived = bool_arg(args, "archived")?.unwrap_or(false);
+        if let Some(alerts) = string_arg(args, "alerts")? {
+            project.alerts = if alerts.eq_ignore_ascii_case("none") {
+                Vec::new()
+            } else {
+                TaskAlert::parse_list(&alerts).map_err(|error| anyhow!(error))?
+            };
+        }
+        if let Some(values) = args.get("removed_notifications").and_then(Value::as_array) {
+            for value in values {
+                let slug = value
+                    .as_str()
+                    .ok_or_else(|| anyhow!("removed_notifications values must be strings"))?;
+                let kind = DefaultNotification::from_slug(slug)
+                    .ok_or_else(|| anyhow!("Unknown notification type: {slug}"))?;
+                project.removed_notifications.insert(kind);
+            }
+        }
+        if let Some(values) = args.get("custom_notifications").and_then(Value::as_array) {
+            for value in values {
+                let text = value
+                    .as_str()
+                    .ok_or_else(|| anyhow!("custom_notifications values must be strings"))?;
+                let stamp = parse_custom_notification(self.store.db(), text, reference)?;
+                if !project
+                    .custom_notifications
+                    .iter()
+                    .any(|existing| existing.instant() == stamp.instant())
+                {
+                    project.custom_notifications.push(stamp);
+                }
+            }
+            project
+                .custom_notifications
+                .sort_by_key(|stamp| stamp.instant());
+        }
         let outcome = self.store.execute(CoreCommand::CreateProject(project))?;
         let created = outcome.created.first().cloned().unwrap_or_default();
         let id = self.store.db().resolve_project(&created)?;
@@ -1198,8 +1401,12 @@ impl Server {
                 None => patch.folder = Some(None),
             }
         }
-        patch.due = stamp_patch(args, "due", reference)?;
-        patch.defer = stamp_patch(args, "defer", reference)?;
+        patch.due = stamp_patch(args, "due", reference)?.map(|value| {
+            value.map(|stamp| with_default_time(stamp, self.store.db().settings.default_due_time))
+        });
+        patch.defer = stamp_patch(args, "defer", reference)?.map(|value| {
+            value.map(|stamp| with_default_time(stamp, self.store.db().settings.default_defer_time))
+        });
         patch.planned = stamp_patch(args, "planned", reference)?;
         if let Some(days) = optional_u32(args, "review_interval_days")? {
             patch.review_interval_days = Some(days);
@@ -1209,7 +1416,8 @@ impl Server {
         }
         if let Some(kind) = string_arg(args, "kind")? {
             patch.kind = Some(parse_project_kind(&kind)?);
-        } else if let Some(sequential) = bool_arg(args, "sequential")? {
+        }
+        if let Some(sequential) = bool_arg(args, "sequential")? {
             patch.sequential = Some(sequential);
         }
         if let Some(complete) = bool_arg(args, "complete_with_last_action")? {
@@ -1248,13 +1456,19 @@ impl Server {
             }
             patch.removed_notifications = Some(removed);
         }
-        if let Some(values) = args.get("custom_notifications").and_then(Value::as_array) {
+        if let Some(value) = args.get("custom_notifications") {
             let mut custom = Vec::new();
-            for value in values {
-                let text = value
-                    .as_str()
-                    .ok_or_else(|| anyhow!("custom_notifications values must be strings"))?;
-                custom.push(parse_stamp(text, reference)?);
+            match value {
+                Value::Null => {}
+                Value::Array(values) => {
+                    for value in values {
+                        let text = value.as_str().ok_or_else(|| {
+                            anyhow!("custom_notifications values must be strings")
+                        })?;
+                        custom.push(parse_custom_notification(self.store.db(), text, reference)?);
+                    }
+                }
+                _ => bail!("custom_notifications must be an array or null"),
             }
             custom.sort_by_key(|stamp| stamp.instant());
             patch.custom_notifications = Some(custom);
@@ -1344,28 +1558,33 @@ impl Server {
         let ids: Vec<TagId> = db.flatten_tags().into_iter().map(|row| row.tag).collect();
         let _ = args;
         Ok(json!({
-            "tags": ids.iter().map(|id| render::tag_value(db, id)).collect::<Vec<_>>(),
+            "tags": render::tag_values(db, &ids),
         }))
     }
 
     fn tool_create_tag(&mut self, args: &Value) -> Result<Value> {
         let path = require_string(args, "path")?;
-        let id = self.ensure_tag_chain(&path)?;
-        let mut patch = TagPatch::default();
-        if let Some(status) = string_arg(args, "status")? {
-            patch.status = Some(parse_tag_status(&status)?);
-        }
-        if let (Some(lat), Some(lon)) = (
+        let status = match string_arg(args, "status")? {
+            Some(status) => Some(parse_tag_status(&status)?),
+            None => None,
+        };
+        let location = match (
             args.get("lat").and_then(Value::as_f64),
             args.get("lon").and_then(Value::as_f64),
         ) {
-            patch.location = Some(Some(Geo { lat, lon }));
+            (Some(lat), Some(lon)) => Some(Some(Geo { lat, lon })),
+            (None, None) => None,
+            _ => bail!("lat and lon must be given together"),
+        };
+        let id = self.ensure_tag_chain(&path)?;
+        let mut patch = TagPatch::default();
+        if let Some(status) = status {
+            patch.status = Some(status);
         }
-        if patch.name.is_some()
-            || patch.parent.is_some()
-            || patch.status.is_some()
-            || patch.location.is_some()
-        {
+        if let Some(location) = location {
+            patch.location = Some(location);
+        }
+        if patch.status.is_some() || patch.location.is_some() {
             self.store.execute(CoreCommand::UpdateTag {
                 id: id.clone(),
                 patch,
@@ -1380,12 +1599,16 @@ impl Server {
         if let Some(name) = string_arg(args, "name")? {
             patch.name = Some(name);
         }
-        if let Some(parent) = string_arg(args, "parent")? {
-            patch.parent = if parent.eq_ignore_ascii_case("none") {
-                Some(None)
-            } else {
-                Some(Some(resolve_tag(self.store.db(), &parent)?))
-            };
+        match args.get("parent") {
+            None => {}
+            Some(Value::Null) => patch.parent = Some(None),
+            Some(Value::String(parent)) if parent.eq_ignore_ascii_case("none") => {
+                patch.parent = Some(None);
+            }
+            Some(Value::String(parent)) => {
+                patch.parent = Some(Some(resolve_tag(self.store.db(), parent)?));
+            }
+            _ => bail!("parent must be a tag path or null"),
         }
         if let Some(status) = string_arg(args, "status")? {
             patch.status = Some(parse_tag_status(&status)?);
@@ -1464,15 +1687,17 @@ impl Server {
 
     fn tool_move_folder(&mut self, args: &Value) -> Result<Value> {
         let id = resolve_folder(self.store.db(), &require_string(args, "id")?)?;
-        let parent = match string_arg(args, "parent")? {
-            Some(path) if path.eq_ignore_ascii_case("none") => None,
-            Some(path) => Some(resolve_folder(self.store.db(), &path)?),
+        let parent = match args.get("parent") {
             None => self
                 .store
                 .db()
                 .folders
                 .get(&id)
                 .and_then(|folder| folder.parent.clone()),
+            Some(Value::Null) => None,
+            Some(Value::String(path)) if path.eq_ignore_ascii_case("none") => None,
+            Some(Value::String(path)) => Some(resolve_folder(self.store.db(), path)?),
+            _ => bail!("parent must be a folder path or null"),
         };
         let position = if let Some(before) = string_arg(args, "before")? {
             ContainerPosition::Before(ContainerId::Folder(resolve_folder(
@@ -2237,6 +2462,12 @@ impl Server {
                 Ok(None)
             }
             (Some(path), None) => {
+                if args.get("token").is_some()
+                    || args.get("ca_cert").is_some()
+                    || args.get("fingerprint").is_some()
+                {
+                    bail!("token, ca_cert and fingerprint require url");
+                }
                 let store = SyncStore::open(path)?;
                 Ok(Some(Box::new(store) as Box<dyn SyncTransport>))
             }
@@ -2554,6 +2785,8 @@ fn tool_definitions() -> Vec<Value> {
                     "flagged": b("Flag the task"),
                     "priority": s("low | medium | high, or null to clear"),
                     "alerts": s("Alerts such as due:-15m, defer, planned:+1h"),
+                    "removed_notifications": arr("Default notification types to remove: defer, planned, latest_start, due"),
+                    "custom_notifications": arr("Absolute custom notification dates"),
                     "repeat": s("Repeat rule, e.g. every 2 weeks after completion"),
                     "sequential": b("Work through subtasks in order"),
                     "fullscreen_reminder": b("Opt this task into full-screen reminders"),
@@ -2569,9 +2802,10 @@ fn tool_definitions() -> Vec<Value> {
             "Alias of capture.",
             schema(
                 json!({
-                    "title": s("Task title"),
+                    "title": s("Task title (quick-entry syntax allowed)"),
                     "notes": s("Notes"),
                     "project": s("Project path"),
+                    "project_path": s("Alias of project"),
                     "tags": arr("Tag paths"),
                     "parent": s("Parent task id"),
                     "due": s("Due date"),
@@ -2586,6 +2820,7 @@ fn tool_definitions() -> Vec<Value> {
                     "repeat": s("Repeat rule"),
                     "sequential": b("Sequential children"),
                     "fullscreen_reminder": b("Opt this task into full-screen reminders"),
+                    "attachments": arr("Local file paths or http(s) links to reference"),
                     "depends": arr("Task ids this task depends on"),
                     "udas": obj("User-defined attribute values, e.g. {\"size\": \"L\"}"),
                 }),
@@ -2647,7 +2882,8 @@ fn tool_definitions() -> Vec<Value> {
                     "removed_notifications": arr("Default notification types to remove: defer, planned, latest_start, due"),
                     "custom_notifications": arr("Absolute custom notification dates, or null/[] to clear"),
                     "repeat": s("Repeat rule, or null to clear"),
-                    "project": s("Project path, or null to move to the inbox"),
+                    "project": s("Project name, Folder/Project path or id, or null to move to the inbox"),
+                    "project_path": s("Alias of project"),
                     "parent": s("Parent task id, or null to clear"),
                     "sequential": b("Sequential children"),
                     "step_mode": s("parallel | sequential | one_off"),
@@ -2710,6 +2946,14 @@ fn tool_definitions() -> Vec<Value> {
             "List and search compacted archived projects and completed tasks. Use compact_archive to move old resolved items in, restore_archive to bring them back, and delete_archive to remove them permanently.",
             schema(
                 json!({"query": s("Optional text to filter titles, notes, project paths and tags")}),
+                &[],
+            ),
+        ),
+        tool(
+            "search_archive",
+            "Search compacted archived projects and completed tasks. Alias of list_archive with a query.",
+            schema(
+                json!({"query": s("Text to filter titles, notes, project paths and tags")}),
                 &[],
             ),
         ),
@@ -2833,11 +3077,11 @@ fn tool_definitions() -> Vec<Value> {
         ),
         tool(
             "list_tasks",
-            "List tasks using a built-in view (inbox, today, projects, forecast, flagged, tags, completed, changed, attachments, nearby, review) or a filter.",
+            "List tasks using a built-in view (inbox, today, projects, forecast, flagged, tags, completed, archive, changed, attachments, nearby, fullscreen, review, trash) or a filter.",
             schema(
                 json!({
-                    "view": s("all | inbox | today | projects | forecast | flagged | tags | completed | changed | attachments | nearby | review | trash | custom"),
-                    "perspective": s("Custom perspective name or id (with view=custom)"),
+                    "view": s("all | inbox | today | projects | forecast | flagged | tags | completed | archive | changed | attachments | nearby | fullscreen | review | trash | custom"),
+                    "perspective": s("Custom perspective name or id (with view=custom, or omit view)"),
                     "project": s("Project path filter"),
                     "folder": s("Folder path filter (includes child folders)"),
                     "tags": arr("Tag paths; all must match"),
@@ -2850,9 +3094,11 @@ fn tool_definitions() -> Vec<Value> {
                     "due": s("Due window: today, overdue, tomorrow, next7, next30, none, or a date"),
                     "planned": s("Planned window: today, overdue, tomorrow, next7, next30, none, or a date"),
                     "filter": s("A JSON FilterNode tree, used instead of the shorthand filters"),
-                    "sort": s("manual | due | defer | planned | name | priority | flagged | estimate | created | completed | due_flagged | tag | added | changed | dropped | review | urgency"),
+                    "sort": s("manual | due | defer | planned | name | priority | flagged | estimate | created | completed | due_flagged | tag | added | changed | dropped | review | urgency | uda.<name>"),
                     "group": s("none | project | folder | tag | tags_combined | due | defer | planned | completed | dropped | added | changed | review | flagged | estimate"),
                     "show_completed": b("Include completed tasks"),
+                    "active": b("Only started tasks"),
+                    "ready": b("Only available open tasks"),
                     "limit": n("Maximum number of rows"),
                 }),
                 &[],
@@ -2896,6 +3142,9 @@ fn tool_definitions() -> Vec<Value> {
                     "fullscreen_reminder": b("Opt the project into full-screen reminders"),
                     "icon": s("project | folder | star | briefcase | home | heart | book | code | rocket | coffee, or one emoji"),
                     "attachments": arr("Local file paths or http(s) links to reference"),
+                    "alerts": s("Extra relative alerts such as due:-15m, defer; none clears them"),
+                    "removed_notifications": arr("Default notification types to remove: defer, planned, latest_start, due"),
+                    "custom_notifications": arr("Absolute custom notification dates"),
                 }),
                 &["name"],
             ),
@@ -3366,6 +3615,22 @@ fn tool_definitions() -> Vec<Value> {
             ),
         ),
         tool(
+            "add_cards_to_board",
+            "Alias of add_tasks_to_board.",
+            schema(
+                json!({
+                    "board": s("Board id, short id or name"),
+                    "column": s("Destination column id or name"),
+                    "ids": arr("Task ids or prefixes (alias: tasks)"),
+                    "top": b("Place at the top of the column"),
+                    "before": s("Place before this task id"),
+                    "after": s("Place after this task id"),
+                    "force": b("Exceed a Block WIP limit deliberately"),
+                }),
+                &["board", "column", "ids"],
+            ),
+        ),
+        tool(
             "remove_card",
             "Remove a task's explicit placement from a board.",
             schema(
@@ -3406,6 +3671,8 @@ fn tool_definitions() -> Vec<Value> {
                     "default_due_time": s("HH:MM or null"),
                     "default_defer_time": s("HH:MM or null"),
                     "current_location": s("lat,lon or an object with lat and lon, or null"),
+                    "current_location_name": s("Display name for the current location, or null"),
+                    "home_tag": s("Tag path whose location is home, or null"),
                     "nearby_radius_km": json!({"type": "number", "description": "Nearby radius in kilometres"}),
                     "nearby_map_provider": json!({"type": "string", "enum": ["apple", "maptiler", "mapbox"], "description": "Nearby base map service; API keys stay in the device credential store"}),
                     "trash_retention_days": n("0 keeps Trash forever"),
@@ -3420,6 +3687,11 @@ fn tool_definitions() -> Vec<Value> {
                     "auto_archive_closed_projects": b("Move done/dropped projects to Archive"),
                     "column_header_align": s("Columns header alignment: left, center or right"),
                     "column_value_align": s("Columns value alignment: left, center or right"),
+                    "urgency": json!({
+                        "type": "object",
+                        "additionalProperties": {"type": "number"},
+                        "description": "Urgency weight overrides, e.g. {\"due\": 1.5, \"flagged\": 0.5}",
+                    }),
                 }),
                 &[],
             ),
@@ -3613,24 +3885,55 @@ fn estimate_patch(args: &Value) -> Result<Option<Option<u32>>> {
     }
 }
 
-fn project_patch(args: &Value) -> Result<Option<Option<ProjectId>>> {
-    match args.get("project") {
+fn resolve_project_spec(db: &Db, spec: &str) -> Result<ProjectId> {
+    db.find_project_by_path(spec)
+        .or_else(|| db.find_project_by_name(spec))
+        .or_else(|| db.resolve_project(spec).ok())
+        .ok_or_else(|| anyhow!("project not found: {spec}"))
+}
+
+fn project_patch(db: &Db, args: &Value) -> Result<Option<Option<ProjectId>>> {
+    let raw = match args.get("project") {
+        Some(value) => Some(value),
+        None => args.get("project_path"),
+    };
+    match raw {
         None => Ok(None),
         Some(Value::Null) => Ok(Some(None)),
-        Some(Value::String(value)) if value.eq_ignore_ascii_case("inbox") => Ok(Some(None)),
-        Some(Value::String(_)) => Ok(Some(None)),
+        Some(Value::String(value))
+            if value.eq_ignore_ascii_case("inbox") || value.eq_ignore_ascii_case("none") =>
+        {
+            Ok(Some(None))
+        }
+        Some(Value::String(value)) => Ok(Some(Some(resolve_project_spec(db, value)?))),
         _ => bail!("project must be a path or null"),
     }
 }
 
-fn parent_patch(args: &Value) -> Result<Option<Option<TaskId>>> {
+fn parent_patch(db: &Db, args: &Value) -> Result<Option<Option<TaskId>>> {
     match args.get("parent") {
         None => Ok(None),
         Some(Value::Null) => Ok(Some(None)),
         Some(Value::String(value)) if value.eq_ignore_ascii_case("none") => Ok(Some(None)),
-        Some(Value::String(_)) => Ok(Some(None)),
+        Some(Value::String(value)) => Ok(Some(Some(db.resolve_task(value)?))),
         _ => bail!("parent must be a task id or null"),
     }
+}
+
+fn parse_custom_notification(
+    db: &Db,
+    text: &str,
+    reference: chrono::DateTime<chrono::Utc>,
+) -> Result<Stamp> {
+    let stamp = parse_stamp(text, reference)?;
+    if stamp.has_time {
+        return Ok(stamp);
+    }
+    let time = db
+        .settings
+        .default_custom_notification_time
+        .unwrap_or_else(|| chrono::NaiveTime::from_hms_opt(9, 0, 0).unwrap());
+    Ok(stamp.with_time(time))
 }
 
 fn folder_patch(args: &Value) -> Result<Option<Option<String>>> {
@@ -3655,21 +3958,7 @@ fn optional_stamp(
 }
 
 fn perspective_value(perspective: &Perspective) -> Value {
-    json!({
-        "id": perspective.id.to_string(),
-        "short_id": perspective.id.short(),
-        "name": perspective.name,
-        "filter": perspective.filter,
-        "group_by": perspective.group_by.slug(),
-        "sort": perspective.sort.slug(),
-        "project_group_by": perspective.project_group_by.slug(),
-        "project_sort": perspective.project_sort.slug(),
-        "show_completed": perspective.show_completed,
-        "position": perspective.position,
-        "pinned": perspective.pinned,
-        "icon": perspective.icon,
-        "description": perspective.description,
-    })
+    render::perspective_value(perspective)
 }
 
 fn apply_perspective_args(perspective: &mut Perspective, args: &Value) -> Result<()> {
@@ -3711,7 +4000,8 @@ fn apply_perspective_args(perspective: &mut Perspective, args: &Value) -> Result
         perspective.description = description;
     }
     match args.get("icon") {
-        None | Some(Value::Null) => {}
+        None => {}
+        Some(Value::Null) => perspective.icon = None,
         Some(Value::String(value)) if value.eq_ignore_ascii_case("none") => {
             perspective.icon = None;
         }
@@ -3722,6 +4012,40 @@ fn apply_perspective_args(perspective: &mut Perspective, args: &Value) -> Result
 }
 
 fn settings_patch(args: &Value, db: &Db) -> Result<SettingsPatch> {
+    const ALLOWED: &[&str] = &[
+        "default_review_days",
+        "show_completed_days",
+        "changed_days",
+        "week_starts_on",
+        "due_soon_days",
+        "trash_retention_days",
+        "column_header_align",
+        "column_value_align",
+        "default_due_time",
+        "default_defer_time",
+        "default_custom_notification_time",
+        "current_location",
+        "current_location_name",
+        "home_tag",
+        "nearby_radius_km",
+        "nearby_map_provider",
+        "forecast_tag",
+        "forecast_due_counts",
+        "forecast_flagged",
+        "default_defer_notification",
+        "default_planned_notification",
+        "default_latest_start_notification",
+        "default_due_notification",
+        "auto_archive_closed_projects",
+        "urgency",
+    ];
+    if let Some(object) = args.as_object() {
+        for key in object.keys() {
+            if !ALLOWED.contains(&key.as_str()) {
+                bail!("unknown setting: {key}");
+            }
+        }
+    }
     let mut patch = SettingsPatch::default();
     patch.default_review_days = optional_u32(args, "default_review_days")?;
     patch.show_completed_days = optional_u32(args, "show_completed_days")?;
@@ -3808,6 +4132,33 @@ fn settings_patch(args: &Value, db: &Db) -> Result<SettingsPatch> {
             _ => None,
         });
     }
+    if args.get("home_tag").is_some() {
+        patch.home_tag = Some(match string_arg(args, "home_tag")? {
+            Some(value) if !value.eq_ignore_ascii_case("none") => Some(resolve_tag(db, &value)?),
+            _ => None,
+        });
+    }
+    if args.get("current_location_name").is_some() {
+        patch.current_location_name = Some(match string_arg(args, "current_location_name")? {
+            Some(value) if !value.eq_ignore_ascii_case("none") => Some(value),
+            _ => None,
+        });
+    }
+    if let Some(value) = args.get("urgency") {
+        let mut weights = db.settings.urgency.clone();
+        let object = value
+            .as_object()
+            .ok_or_else(|| anyhow!("urgency must be an object of numeric weights"))?;
+        for (key, weight) in object {
+            let number = weight
+                .as_f64()
+                .ok_or_else(|| anyhow!("urgency.{key} must be a number"))?;
+            if !weights.set_key(key, number) {
+                bail!("unknown setting: urgency.{key}");
+            }
+        }
+        patch.urgency = Some(weights);
+    }
     patch.forecast_due_counts = bool_arg(args, "forecast_due_counts")?;
     patch.forecast_flagged = bool_arg(args, "forecast_flagged")?;
     patch.default_defer_notification = bool_arg(args, "default_defer_notification")?;
@@ -3857,6 +4208,45 @@ fn resolve_tag(db: &Db, spec: &str) -> Result<TagId> {
         return Ok(id);
     }
     db.resolve_tag(spec).map_err(|error| anyhow!("{error}"))
+}
+
+fn compare_uda(
+    db: &Db,
+    left: &TaskId,
+    right: &TaskId,
+    name: &str,
+    at: chrono::DateTime<chrono::Utc>,
+) -> std::cmp::Ordering {
+    let left = db.tasks.get(left).and_then(|task| task.udas.get(name));
+    let right = db.tasks.get(right).and_then(|task| task.udas.get(name));
+    let kind = db
+        .settings
+        .udas
+        .get(name)
+        .map(|definition| definition.kind)
+        .unwrap_or(UdaType::String);
+    match (left, right) {
+        (None, None) => std::cmp::Ordering::Equal,
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (Some(left), Some(right)) => match kind {
+            UdaType::Numeric | UdaType::Duration => {
+                let left: f64 = left.trim().parse().unwrap_or(f64::MAX);
+                let right: f64 = right.trim().parse().unwrap_or(f64::MAX);
+                left.total_cmp(&right)
+            }
+            UdaType::Date => {
+                let left = flowlist_core::parse::parse_stamp(left, at)
+                    .map(|stamp| stamp.instant())
+                    .unwrap_or(at);
+                let right = flowlist_core::parse::parse_stamp(right, at)
+                    .map(|stamp| stamp.instant())
+                    .unwrap_or(at);
+                left.cmp(&right)
+            }
+            _ => left.to_lowercase().cmp(&right.to_lowercase()),
+        },
+    }
 }
 
 fn parse_sort(value: &str) -> Result<SortBy> {
@@ -4756,5 +5146,41 @@ mod tests {
             .tool_remove_card(&json!({"board": board_id, "task": task_id}))
             .unwrap();
         assert_eq!(removed["board"]["columns"][0]["count"], 0);
+    }
+    #[test]
+    fn every_advertised_tool_dispatches_and_aliases_are_listed() {
+        let (_dir, mut server) = server();
+        let definitions = tool_definitions();
+        let names: std::collections::BTreeSet<String> = definitions
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap().to_string())
+            .collect();
+        assert!(names.contains("search_archive"));
+        assert!(names.contains("add_cards_to_board"));
+        for name in &names {
+            match server.dispatch(name, &json!({})) {
+                Ok(_) => {}
+                Err(error) => {
+                    let text = format!("{error:#}");
+                    assert!(!text.contains("unknown tool"), "{name}: {text}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn list_tasks_search_returns_more_than_one_thousand_matches() {
+        let (_dir, mut server) = server();
+        let tasks: Vec<NewTask> = (0..1005)
+            .map(|index| NewTask::new(format!("Searchable needle {index}")))
+            .collect();
+        server
+            .store
+            .execute(CoreCommand::CreateTasks(tasks))
+            .unwrap();
+        let listed = server
+            .tool_list_tasks(&json!({"view": "all", "search": "needle", "group": "none"}))
+            .unwrap();
+        assert_eq!(listed["count"], 1005);
     }
 }

@@ -166,7 +166,9 @@ group, `--available` keeps only tasks available now, and `--limit` caps rows
 across the groups in that order.
 
 It composes the same filters as `list`, so `--format table`, `--format tsv`,
-`--format json`, `--tidy` and `--columns` behave exactly as they do there.
+`--format csv`, `--format json`, `--tidy` and `--columns` behave exactly as
+they do there. With `--hide-overdue`, a task that is overdue but also planned
+today still appears under **Planned today** instead of disappearing.
 
 ### `calendar`
 
@@ -240,6 +242,12 @@ Choose a view or filter:
 | `--columns <LIST>` | Table/tsv columns: `id`, `task`, `project`, `tags`, `due`, `defer`, `planned`, `est`, `priority`, `flag`, `urgency`, `uda:<name>`, or the presets `default`, `minimal`, `all`; `--columns help` lists them. |
 | `--ids-only` | One short task id per line, nothing else. |
 | `--count` | The number of matching tasks, and nothing else. |
+
+Built-in view flags combine with the other filters and with `--sort`/`--group`
+(for example `list --inbox --flagged` or `list --today --project Work`).
+`--review` honours `--project`, `--folder`, `--search`, `--limit`, `--count` and
+`--ids-only`, and its JSON output is the matching projects array. `next` and
+`ready` accept `--include-completed` to include completed tasks in the report.
 
 The table is a boxed grid, one row per task, with group headings merged across
 the width. It uses `COLUMNS`, or the terminal's own width, and 100 when neither
@@ -464,7 +472,8 @@ flowlist sync serve --store DIR [--port 7788] [--bind 127.0.0.1]
 ```
 
 Opt a library into multi-replica sync with `sync init`; this creates a replica
-id and baseline snapshot in `<library>/sync/`. Use a shared `--store`
+id and baseline snapshot in `<library>/sync/`. `--token`, `--ca-cert` and `--fingerprint` are HTTPS options and are rejected
+together with `--store`. Use a shared `--store`
 directory or an HTTPS server as the mailbox: `push` sends local changes, `pull`
 applies remote changes and `run` pulls then pushes. The store assigns one
 global order and merged edits converge with last-writer-wins per
@@ -707,7 +716,8 @@ flowlist trash --empty            # empty the whole bin
 
 `trash_retention_days` in the library settings controls automatic emptying; `0`
 keeps trashed tasks forever. Both restoring and purging are undoable until the
-library is compacted.
+library is compacted. With `--json`, restore/delete/empty return `ok`, the
+`restored`/`deleted` id arrays, `emptied` and `messages`.
 
 ### Archive
 
@@ -803,7 +813,8 @@ flowlist folder archive <ID> [--undo]  # every project inside the folder
 flowlist folder remove <ID>      # nested folders and projects go too; tasks move to Trash
 ```
 
-`project move` reorders a project among its siblings or files it into another
+`project add` accepts either a `Folder/Project` name or `--folder`, not both,
+and creates missing folders. `project move` reorders a project among its siblings or files it into another
 folder. With no `--folder`, it stays where it is; `none` moves it to the library
 root; `--before`, `--after` and `--start` choose the position, and the last wins
 in a fresh folder.
@@ -1086,7 +1097,10 @@ flowlist doctor [--fix]
   MIME attachment is copied into `attachments/` and attached. `.eml` is
   detected by extension under `--format auto`; `-` reads the message from
   stdin (`flowlist import - --format eml < message.eml`).
-- `doctor` reports dangling ids and order arrays; `--fix` repairs them.
+- `doctor` reports dangling ids and order arrays; `--fix` repairs them as one
+  undoable step and reports the refreshed revision, validation and history
+  counts. With nothing to repair it writes nothing. `where --json` includes the
+  data, backup, history, session and lock paths with existence flags.
 
 JSON output from `export --format json` is a complete, portable library and can
 be re-imported into any Flowlist installation.
