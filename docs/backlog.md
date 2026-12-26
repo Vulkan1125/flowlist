@@ -245,10 +245,11 @@ integrations are tracked separately and are not part of this phase.
       that names that date, never promoted to a guessed time. Both editors still
       cover the day/week/month/year model and the due/defer and
       assigned/completion choices.
-- [ ] **Nearby map** — map view alongside the distance-sorted list; wide
-      windows put the tasks on the left and the map on the right. MapKit
-      snapshot, one pin per located tag with task counts, selection sync and
-      an offline schematic fallback (`NFGS8RQE`, 5h).
+- [x] **Nearby map** — landed for Mac (`nearby_map.rs`: MapKit snapshot,
+      pins per located tag with nearby-task counts, selection sync, pan/zoom,
+      light/dark appearance and schematic rings + keyed provider fallback) and
+      Android (MapLibre street map plus offline Compose Radar map, selection
+      sync, search and saved provider choice).
 - [x] **Review calendar** — a compact month grid beside the queue marks each
       project's next review; clicking a day filters the list and dragging a
       project onto a day reschedules its review.
@@ -1076,8 +1077,21 @@ Follow-up from the Android ↔ Mac gap audit. Priorities for the next pass:
       `burndown`), `flowlist report add|edit|list|remove|run`, sidebar REPORTS
       section with built-in and saved views, switching chips/tooltips,
       `list_reports`/`run_report`, export/import and Android pass-through.
-- [ ] Contexts/aliases/custom report config and a multi-replica sync backend
-      (TaskChampion-style sync server/storage); deliberately outside this pass.
+- [x] **CLI contexts, aliases and custom report config.** `flowlist context
+      add|edit|remove|list|show|use|clear` stores named filter expressions in
+      `<library>/cli.json`, and an active context intersects `list`, `next`,
+      `ready`, `agenda`, `summary`, saved summary/list reports and
+      `--filter`-driven bulk commands (explicit `--filter` combines with it).
+      `flowlist alias add|remove|list` stores quoted command-template aliases
+      expanded before clap with global options preserved and caller arguments
+      appended;
+      aliases can wrap saved reports for custom command shortcuts. Saved
+      `ReportDef` definitions already provide custom report config
+      (`summary`/`list`/`history`/`burndown`/`flow`, filter, grouping, sort,
+      columns, periods, board). Both commands support `--json`.
+- [ ] **Multi-replica sync backend** — TaskChampion-style sync server/storage
+      so several independently edited libraries can merge changes through a
+      shared store; separate from the current phone↔Mac snapshot/ops sync.
 
 ## Task-manager gap research (first pass, November 2026)
 

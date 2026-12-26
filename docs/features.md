@@ -190,6 +190,12 @@ working domain and GUI. This page tracks what is implemented and verified.
       charts: grouped Created/Completed bars plus open sparkline, and stacked
       Pending/Started/Done burndown with peak, net fix rate and estimated
       completion; started/stopped ledger events
+- [x] Local CLI contexts and command aliases (`flowlist context add|edit|remove|list|show|use|clear`,
+      `flowlist alias add|remove|list`) stored in `<library>/cli.json`: an
+      active context filters task lists (`list`/`next`/`ready`), agenda,
+      summary, saved summary/list reports and `--filter` bulk edits, while
+      aliases expand command prefixes before clap (and can point at saved
+      reports); `--json` covers both
 - [x] Named saved reports (`flowlist report add|edit|list|remove|run`) stored
       with the library, GUI **REPORTS** sidebar section (off by default, enabled
       with **Settings → Sidebar → Enable reports**) with built-in and saved

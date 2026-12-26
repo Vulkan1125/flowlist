@@ -197,6 +197,10 @@ per-command file (add the printed script to $PROFILE).")]
     Report(ReportArgs),
     /// Inspect the event ledger or compact old events into daily rollups.
     Ledger(LedgerArgs),
+    /// Manage local CLI command aliases.
+    Alias(AliasArgs),
+    /// Define named filter contexts and choose the active context.
+    Context(ContextArgs),
     /// Read or change library-wide settings.
     Settings(SettingsArgs),
     /// Export the library as JSON or TaskPaper.
@@ -504,6 +508,82 @@ pub struct LedgerCompactArgs {
     /// Report what would be compacted without writing.
     #[arg(long)]
     pub dry_run: bool,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct AliasArgs {
+    #[command(subcommand)]
+    pub command: Option<AliasCommand>,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum AliasCommand {
+    /// List command aliases.
+    #[command(alias = "ls")]
+    List,
+    /// Add or replace a command alias.
+    Add(AliasAddArgs),
+    /// Remove a command alias.
+    #[command(alias = "rm")]
+    Remove(AliasRemoveArgs),
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct AliasAddArgs {
+    #[arg(value_name = "NAME")]
+    pub name: String,
+    /// Quoted command template, for example: 'list --filter "+work"'
+    #[arg(value_name = "COMMAND")]
+    pub command: String,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct AliasRemoveArgs {
+    #[arg(value_name = "NAME")]
+    pub name: String,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct ContextArgs {
+    #[command(subcommand)]
+    pub command: Option<ContextCommand>,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum ContextCommand {
+    /// List contexts and mark the active one.
+    #[command(alias = "ls")]
+    List,
+    /// Show the active context and its filter.
+    Show,
+    /// Define a named filter context.
+    Add(ContextWriteArgs),
+    /// Change a context's filter expression.
+    Edit(ContextWriteArgs),
+    /// Remove a context.
+    #[command(alias = "rm")]
+    Remove(ContextNameArgs),
+    /// Make a context active for filtered task queries.
+    #[command(alias = "on")]
+    Use(ContextNameArgs),
+    /// Clear the active context.
+    #[command(alias = "off")]
+    Clear,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct ContextWriteArgs {
+    #[arg(value_name = "NAME")]
+    pub name: String,
+    /// Filter expression, quoted when it contains spaces.
+    #[arg(value_name = "FILTER")]
+    pub expression: String,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct ContextNameArgs {
+    #[arg(value_name = "NAME")]
+    pub name: String,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -1910,7 +1990,8 @@ fn exit_code(error: &anyhow::Error) -> i32 {
 }
 
 fn try_run() -> Result<()> {
-    let mut cli = Cli::parse();
+    let args = crate::cli_config::expand_args(std::env::args_os().collect());
+    let mut cli = Cli::parse_from(args);
     if let Some(encoded) = cli.toast_payload.take()
         && let Some((root, task)) = crate::toast_payload::decode(&encoded)
     {
@@ -1988,6 +2069,8 @@ fn try_run() -> Result<()> {
         CliCommand::Burndown(args) => cmd_period_report(&cli, args, true, &paint),
         CliCommand::Report(args) => cmd_report(&cli, args, &paint),
         CliCommand::Ledger(args) => cmd_ledger(&cli, args, &paint),
+        CliCommand::Alias(args) => cmd_alias(&cli, args, &paint),
+        CliCommand::Context(args) => cmd_context(&cli, args, &paint),
         CliCommand::Settings(args) => cmd_settings(&cli, args, &paint),
         CliCommand::Export(args) => cmd_export(&cli, args),
         CliCommand::Import(args) => cmd_import(&cli, args, &paint),
@@ -2636,6 +2719,7 @@ fn cmd_list(cli: &Cli, args: ListArgs, paint: &Paint) -> Result<()> {
     store.refresh()?;
     let at = now();
     let db = store.db();
+    let context = active_context_node(store.paths(), db)?;
     let sort_spec = args.sort.trim().to_ascii_lowercase();
     let uda_sort = sort_spec
         .strip_prefix("uda.")
@@ -2764,20 +2848,12 @@ fn cmd_list(cli: &Cli, args: ListArgs, paint: &Paint) -> Result<()> {
     };
 
     let mut groups = groups;
+    if let Some((_, node)) = &context {
+        groups = filter_groups_by_node(db, groups, node, at);
+    }
     if let Some(expression) = &args.filter {
         let node = parse_filter_expr(db, expression)?;
-        groups = groups
-            .into_iter()
-            .map(|mut group| {
-                group.rows.retain(|row| {
-                    db.tasks
-                        .get(&row.id)
-                        .is_some_and(|task| query::perspective::matches(db, task, &node, at))
-                });
-                group
-            })
-            .filter(|group| !group.rows.is_empty())
-            .collect();
+        groups = filter_groups_by_node(db, groups, &node, at);
     }
     if args.active || args.ready || args.next_shortlist {
         groups = groups
@@ -4172,12 +4248,16 @@ fn format_task_line(
 fn cmd_done(cli: &Cli, args: DoneArgs, paint: &Paint) -> Result<()> {
     let mut store = open_store(cli)?;
     let include_completed = args.undo || args.include_completed;
-    let ids = resolve_targets(
-        store.db(),
-        &args.ids,
-        args.filter.as_deref(),
-        include_completed,
-    )?;
+    let ids = {
+        let context = active_context_node(store.paths(), store.db())?;
+        resolve_targets(
+            store.db(),
+            &args.ids,
+            args.filter.as_deref(),
+            include_completed,
+            context.as_ref().map(|(_, node)| node),
+        )?
+    };
     let completed = !args.undo;
     let outcome = store.execute(CoreCommand::CompleteTasks { ids, completed })?;
     if cli.json {
@@ -4241,12 +4321,16 @@ fn cmd_convert(cli: &Cli, args: ConvertArgs, paint: &Paint) -> Result<()> {
 fn cmd_edit(cli: &Cli, args: EditArgs, paint: &Paint) -> Result<()> {
     let mut store = open_store(cli)?;
     let reference = now();
-    let ids = resolve_targets(
-        store.db(),
-        &args.ids,
-        args.filter.as_deref(),
-        args.include_completed,
-    )?;
+    let ids = {
+        let context = active_context_node(store.paths(), store.db())?;
+        resolve_targets(
+            store.db(),
+            &args.ids,
+            args.filter.as_deref(),
+            args.include_completed,
+            context.as_ref().map(|(_, node)| node),
+        )?
+    };
     if args.project.is_some() && args.parent.is_some() {
         bail!("choose either --project or --parent, not both");
     }
@@ -4471,12 +4555,13 @@ fn parse_text_targets(
     db: &Db,
     filter: Option<&str>,
     parts: &[String],
+    context: Option<&FilterNode>,
 ) -> Result<(Vec<TaskId>, String)> {
     if let Some(expression) = filter {
         if parts.is_empty() {
             bail!("no text given");
         }
-        let ids = resolve_targets(db, &[], Some(expression), false)?;
+        let ids = resolve_targets(db, &[], Some(expression), false, context)?;
         Ok((ids, parts.join(" ")))
     } else {
         if parts.len() < 2 {
@@ -4489,7 +4574,13 @@ fn parse_text_targets(
 
 fn cmd_annotate(cli: &Cli, args: AnnotateArgs, paint: &Paint) -> Result<()> {
     let mut store = open_store(cli)?;
-    let (ids, text) = parse_text_targets(store.db(), args.filter.as_deref(), &args.parts)?;
+    let context = active_context_node(store.paths(), store.db())?;
+    let (ids, text) = parse_text_targets(
+        store.db(),
+        args.filter.as_deref(),
+        &args.parts,
+        context.as_ref().map(|(_, node)| node),
+    )?;
     let outcome = store.execute(CoreCommand::AnnotateTasks { ids, text })?;
     if cli.json {
         inform!(
@@ -4509,7 +4600,14 @@ fn cmd_annotate(cli: &Cli, args: AnnotateArgs, paint: &Paint) -> Result<()> {
 fn cmd_denotate(cli: &Cli, args: DenotateArgs, paint: &Paint) -> Result<()> {
     let mut store = open_store(cli)?;
     let (ids, text) = if let Some(expression) = args.filter.as_deref() {
-        let ids = resolve_targets(store.db(), &[], Some(expression), false)?;
+        let context = active_context_node(store.paths(), store.db())?;
+        let ids = resolve_targets(
+            store.db(),
+            &[],
+            Some(expression),
+            false,
+            context.as_ref().map(|(_, node)| node),
+        )?;
         if args.parts.is_empty() && !args.all {
             bail!("name an annotation to remove or use --all");
         }
@@ -4546,7 +4644,16 @@ fn cmd_denotate(cli: &Cli, args: DenotateArgs, paint: &Paint) -> Result<()> {
 
 fn cmd_start_stop(cli: &Cli, args: BulkArgs, started: bool, paint: &Paint) -> Result<()> {
     let mut store = open_store(cli)?;
-    let ids = resolve_targets(store.db(), &args.ids, args.filter.as_deref(), false)?;
+    let ids = {
+        let context = active_context_node(store.paths(), store.db())?;
+        resolve_targets(
+            store.db(),
+            &args.ids,
+            args.filter.as_deref(),
+            false,
+            context.as_ref().map(|(_, node)| node),
+        )?
+    };
     let outcome = store.execute(CoreCommand::SetTaskStarted { ids, started })?;
     if cli.json {
         inform!(
@@ -4592,7 +4699,13 @@ fn cmd_duplicate(cli: &Cli, args: DuplicateArgs, paint: &Paint) -> Result<()> {
 
 fn cmd_affix(cli: &Cli, args: TitleAffixArgs, prepend: bool, paint: &Paint) -> Result<()> {
     let mut store = open_store(cli)?;
-    let (ids, text) = parse_text_targets(store.db(), args.filter.as_deref(), &args.parts)?;
+    let context = active_context_node(store.paths(), store.db())?;
+    let (ids, text) = parse_text_targets(
+        store.db(),
+        args.filter.as_deref(),
+        &args.parts,
+        context.as_ref().map(|(_, node)| node),
+    )?;
     let outcome = store.execute(CoreCommand::AppendToTitle { ids, text, prepend })?;
     if cli.json {
         inform!(
@@ -4761,7 +4874,16 @@ fn cmd_timesheet(cli: &Cli, args: TimesheetArgs, paint: &Paint) -> Result<()> {
 
 fn cmd_remove(cli: &Cli, args: RemoveArgs, paint: &Paint) -> Result<()> {
     let mut store = open_store(cli)?;
-    let ids = resolve_targets(store.db(), &args.ids, args.filter.as_deref(), false)?;
+    let ids = {
+        let context = active_context_node(store.paths(), store.db())?;
+        resolve_targets(
+            store.db(),
+            &args.ids,
+            args.filter.as_deref(),
+            false,
+            context.as_ref().map(|(_, node)| node),
+        )?
+    };
     let count = ids.len();
     let outcome = if args.series {
         store.execute(CoreCommand::DeleteTaskSeries { ids })?
@@ -5553,7 +5675,11 @@ fn cmd_agenda(cli: &Cli, args: AgendaArgs, paint: &Paint) -> Result<()> {
     store.refresh()?;
     let db = store.db();
     let at = now();
+    let context = active_context_node(store.paths(), db)?;
     let mut groups = agenda_groups(db, at, args.available);
+    if let Some((_, node)) = &context {
+        groups = filter_groups_by_node(db, groups, node, at);
+    }
     if args.hide_overdue {
         groups.retain(|group| group.key != "agenda:overdue");
     }
@@ -7764,6 +7890,312 @@ fn cmd_period_report(
     )
 }
 
+fn cmd_alias(cli: &Cli, args: AliasArgs, paint: &Paint) -> Result<()> {
+    let mut store = open_store(cli)?;
+    let paths = store.paths().clone();
+    let mut config = crate::cli_config::load(&paths);
+    match args.command.unwrap_or(AliasCommand::List) {
+        AliasCommand::List => {
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({"aliases": config.aliases}))?
+                );
+            } else if config.aliases.is_empty() {
+                inform!(
+                    "{}",
+                    paint.dim("No aliases. Add one with `flowlist alias add <name> <command...>`.")
+                );
+            } else {
+                for (name, command) in &config.aliases {
+                    inform!(
+                        "{} {} {}",
+                        paint.cyan(name),
+                        paint.dim("→"),
+                        command.join(" ")
+                    );
+                }
+            }
+        }
+        AliasCommand::Add(args) => {
+            let name = crate::cli_config::validate_name(&args.name, "alias")?;
+            if crate::cli_config::builtin_command(&name) {
+                bail!("“{name}” is already a built-in command");
+            }
+            let command = crate::cli_config::split_command(&args.command)?;
+            config.aliases.insert(name.clone(), command.clone());
+            crate::cli_config::save(&paths, &config)?;
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({"name": name, "command": command}))?
+                );
+            } else {
+                inform!(
+                    "{} {} {} {}",
+                    paint.green("Alias"),
+                    paint.cyan(&name),
+                    paint.dim("→"),
+                    command.join(" ")
+                );
+            }
+        }
+        AliasCommand::Remove(args) => {
+            let name = crate::cli_config::validate_name(&args.name, "alias")?;
+            if config.aliases.remove(&name).is_none() {
+                bail!("alias not found: {name}");
+            }
+            crate::cli_config::save(&paths, &config)?;
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({"removed": name}))?
+                );
+            } else {
+                inform!("{} {}", paint.green("Removed alias"), paint.cyan(&name));
+            }
+        }
+    }
+    let _ = &mut store;
+    Ok(())
+}
+
+fn context_list_value(config: &crate::cli_config::CliConfig) -> serde_json::Value {
+    let contexts: Vec<serde_json::Value> = config
+        .contexts
+        .iter()
+        .map(|(name, expression)| {
+            json!({
+                "name": name,
+                "filter": expression,
+                "active": config
+                    .active_context
+                    .as_deref()
+                    .is_some_and(|active| active.eq_ignore_ascii_case(name)),
+            })
+        })
+        .collect();
+    json!({
+        "active_context": config.active_context,
+        "contexts": contexts,
+    })
+}
+
+fn cmd_context(cli: &Cli, args: ContextArgs, paint: &Paint) -> Result<()> {
+    let mut store = open_store(cli)?;
+    let paths = store.paths().clone();
+    let mut config = crate::cli_config::load(&paths);
+    match args.command.unwrap_or(ContextCommand::List) {
+        ContextCommand::List => {
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&context_list_value(&config))?
+                );
+            } else if config.contexts.is_empty() {
+                inform!(
+                    "{}",
+                    paint
+                        .dim("No contexts. Add one with `flowlist context add <name> '<filter>'`.")
+                );
+            } else {
+                for (name, expression) in &config.contexts {
+                    let active = config
+                        .active_context
+                        .as_deref()
+                        .is_some_and(|current| current.eq_ignore_ascii_case(name));
+                    inform!(
+                        "{} {} {}",
+                        if active {
+                            paint.green("*")
+                        } else {
+                            paint.dim(" ")
+                        },
+                        paint.cyan(name),
+                        paint.dim(expression)
+                    );
+                }
+            }
+        }
+        ContextCommand::Show => {
+            let active = config.active_entry();
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "active_context": active.as_ref().map(|(name, _)| name),
+                        "filter": active.as_ref().map(|(_, expression)| expression),
+                    }))?
+                );
+            } else if let Some((name, expression)) = active {
+                inform!(
+                    "{} {} {}",
+                    paint.green("Context"),
+                    paint.cyan(&name),
+                    paint.dim(&expression)
+                );
+            } else {
+                inform!("{}", paint.dim("No active context."));
+            }
+        }
+        ContextCommand::Add(args) => {
+            let name = crate::cli_config::validate_name(&args.name, "context")?;
+            if let Some(existing) = config.context_key(&name) {
+                bail!("context already exists: {existing} (use `context edit`)");
+            }
+            let expression = args.expression.trim().to_string();
+            parse_filter_expr(store.db(), &expression)
+                .with_context(|| format!("invalid context filter for “{name}”"))?;
+            config.contexts.insert(name.clone(), expression.clone());
+            crate::cli_config::save(&paths, &config)?;
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({"name": name, "filter": expression}))?
+                );
+            } else {
+                inform!(
+                    "{} {} {}",
+                    paint.green("Saved context"),
+                    paint.cyan(&name),
+                    paint.dim(&expression)
+                );
+            }
+        }
+        ContextCommand::Edit(args) => {
+            let name = crate::cli_config::validate_name(&args.name, "context")?;
+            let Some(key) = config.context_key(&name) else {
+                bail!("context not found: {name}");
+            };
+            let expression = args.expression.trim().to_string();
+            parse_filter_expr(store.db(), &expression)
+                .with_context(|| format!("invalid context filter for “{key}”"))?;
+            config.contexts.insert(key.clone(), expression.clone());
+            crate::cli_config::save(&paths, &config)?;
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({"name": key, "filter": expression}))?
+                );
+            } else {
+                inform!(
+                    "{} {} {}",
+                    paint.green("Updated context"),
+                    paint.cyan(&key),
+                    paint.dim(&expression)
+                );
+            }
+        }
+        ContextCommand::Remove(args) => {
+            let name = crate::cli_config::validate_name(&args.name, "context")?;
+            let Some(key) = config.context_key(&name) else {
+                bail!("context not found: {name}");
+            };
+            config.contexts.remove(&key);
+            if config
+                .active_context
+                .as_deref()
+                .is_some_and(|active| active.eq_ignore_ascii_case(&key))
+            {
+                config.active_context = None;
+            }
+            crate::cli_config::save(&paths, &config)?;
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({"removed": key}))?
+                );
+            } else {
+                inform!("{} {}", paint.green("Removed context"), paint.cyan(&key));
+            }
+        }
+        ContextCommand::Use(args) => {
+            let name = crate::cli_config::validate_name(&args.name, "context")?;
+            let Some(key) = config.context_key(&name) else {
+                let available = config.contexts.keys().cloned().collect::<Vec<_>>();
+                if available.is_empty() {
+                    bail!("context not found: {name}");
+                }
+                bail!(
+                    "context not found: {name} (available: {})",
+                    available.join(", ")
+                );
+            };
+            config.active_context = Some(key.clone());
+            crate::cli_config::save(&paths, &config)?;
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "active_context": key,
+                        "filter": config.contexts.get(&key),
+                    }))?
+                );
+            } else {
+                inform!(
+                    "{} {} {}",
+                    paint.green("Active context"),
+                    paint.cyan(&key),
+                    paint.dim(config.contexts.get(&key).map(String::as_str).unwrap_or(""))
+                );
+            }
+        }
+        ContextCommand::Clear => {
+            let had = config.active_context.take();
+            crate::cli_config::save(&paths, &config)?;
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "active_context": null,
+                        "cleared": had,
+                    }))?
+                );
+            } else if had.is_some() {
+                inform!("{}", paint.green("Cleared active context."));
+            } else {
+                inform!("{}", paint.dim("No active context."));
+            }
+        }
+    }
+    let _ = &mut store;
+    Ok(())
+}
+
+/// Resolve the active context filter from `cli.json`, if one is set.
+fn active_context_node(paths: &DataPaths, db: &Db) -> Result<Option<(String, FilterNode)>> {
+    let config = crate::cli_config::load(paths);
+    let Some(active) = config.active_context.as_deref() else {
+        return Ok(None);
+    };
+    let Some((name, expression)) = config.active_entry() else {
+        bail!("active context “{active}” is missing; run `flowlist context clear`");
+    };
+    let node = parse_filter_expr(db, &expression)
+        .with_context(|| format!("active context “{name}” has an invalid filter"))?;
+    Ok(Some((name, node)))
+}
+
+fn filter_groups_by_node(
+    db: &Db,
+    groups: Vec<Group>,
+    node: &FilterNode,
+    at: chrono::DateTime<Utc>,
+) -> Vec<Group> {
+    groups
+        .into_iter()
+        .map(|mut group| {
+            group.rows.retain(|row| {
+                db.tasks
+                    .get(&row.id)
+                    .is_some_and(|task| query::perspective::matches(db, task, node, at))
+            });
+            group
+        })
+        .filter(|group| !group.rows.is_empty())
+        .collect()
+}
+
 fn ledger_summary_json(summary: &flowlist_core::ledger::LedgerSummary) -> serde_json::Value {
     json!({
         "schema_version": summary.schema_version,
@@ -8180,10 +8612,13 @@ fn cmd_summary(cli: &Cli, args: SummaryArgs, paint: &Paint) -> Result<()> {
     let at = now();
     let by = query::report::SummaryBy::from_slug(&args.by)
         .ok_or_else(|| anyhow!("--by must be project, folder or tag"))?;
-    let filter = match &args.filter {
+    let mut filter = match &args.filter {
         Some(expression) => parse_filter_expr(db, expression)?,
         None => FilterNode::All(Vec::new()),
     };
+    if let Some((_, node)) = active_context_node(store.paths(), db)? {
+        filter = FilterNode::All(vec![filter, node]);
+    }
     let rows = query::report::summary(db, at, by, &filter, args.days);
     let days = args.days.unwrap_or(db.settings.show_completed_days.max(1));
     let format = args
@@ -8545,6 +8980,7 @@ fn cmd_report(cli: &Cli, args: ReportArgs, paint: &Paint) -> Result<()> {
             let report = store.db().reports[&id].clone();
             let db = store.db();
             let at = now();
+            let context = active_context_node(store.paths(), db)?;
             let format = args
                 .format
                 .as_deref()
@@ -8553,7 +8989,13 @@ fn cmd_report(cli: &Cli, args: ReportArgs, paint: &Paint) -> Result<()> {
                 .to_ascii_lowercase();
             match &report.kind {
                 ReportKind::Summary { by } => {
-                    let rows = query::report::summary(db, at, *by, &report.filter, None);
+                    let filter = match &context {
+                        Some((_, node)) => {
+                            FilterNode::All(vec![report.filter.clone(), node.clone()])
+                        }
+                        None => report.filter.clone(),
+                    };
+                    let rows = query::report::summary(db, at, *by, &filter, None);
                     let days = db.settings.show_completed_days.max(1);
                     return print_summary_rows(cli, paint, *by, days, &rows, &format);
                 }
@@ -8618,8 +9060,13 @@ fn cmd_report(cli: &Cli, args: ReportArgs, paint: &Paint) -> Result<()> {
                     show_completed,
                     columns,
                 } => {
-                    let groups =
-                        query::run(db, &report.filter, *sort, *group_by, *show_completed, at);
+                    let filter = match &context {
+                        Some((_, node)) => {
+                            FilterNode::All(vec![report.filter.clone(), node.clone()])
+                        }
+                        None => report.filter.clone(),
+                    };
+                    let groups = query::run(db, &filter, *sort, *group_by, *show_completed, at);
                     let groups = limit_groups(groups, args.limit);
                     let column_spec = if columns.is_empty() {
                         None
@@ -9387,12 +9834,16 @@ fn resolve_targets(
     ids: &[String],
     filter: Option<&str>,
     include_completed: bool,
+    context: Option<&FilterNode>,
 ) -> Result<Vec<TaskId>> {
     if !ids.is_empty() && filter.is_some() {
         bail!("choose task ids or --filter, not both");
     }
     if let Some(expression) = filter {
-        let node = parse_filter_expr(db, expression)?;
+        let mut node = parse_filter_expr(db, expression)?;
+        if let Some(context) = context {
+            node = FilterNode::All(vec![node, context.clone()]);
+        }
         let at = now();
         let mut targets = Vec::new();
         for id in query::manual_order(db) {

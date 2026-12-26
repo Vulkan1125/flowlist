@@ -8,6 +8,7 @@
 
 mod app_icon;
 mod cli;
+mod cli_config;
 mod cli_install;
 mod uninstall;
 

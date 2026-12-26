@@ -411,6 +411,38 @@ carried replay state, so `history`, `burndown` and `flow` stay exact across the
 boundary; newer events continue from the carried state. Future cutoffs are
 rejected.
 
+### `context`
+
+```sh
+flowlist context [list] [--json]
+flowlist context show
+flowlist context add <NAME> <FILTER>
+flowlist context edit <NAME> <FILTER>
+flowlist context remove <NAME>
+flowlist context use <NAME>
+flowlist context clear
+```
+
+Contexts are named filter expressions stored in the library's local
+`cli.json`. Activate one with `context use` and `list`, `next`, `ready`,
+`agenda`, `summary`, saved summary/list reports and `--filter` bulk commands
+intersect with it; an explicit `--filter` combines rather than replaces.
+`context clear` (or `context off`) clears the active context, and names are
+case-insensitive.
+
+### `alias`
+
+```sh
+flowlist alias [list] [--json]
+flowlist alias add <NAME> <COMMAND> [--json]
+flowlist alias remove <NAME> [--json]
+```
+
+Aliases are command-prefix templates stored in `cli.json`, expanded before
+the command parser sees the arguments. Global flags stay in place and extra
+arguments are appended. Built-in command names cannot be shadowed. Use them
+for shortcuts such as `flowlist alias add sprint 'report run "Sprint flow"'`.
+
 ### `next`, `ready` and `timesheet`
 
 ```sh

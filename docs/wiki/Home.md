@@ -234,7 +234,8 @@ the full rule tree, project rules, date ranges and comments.
 ### Automation
 
 - Complete CLI covering tasks, projects, folders, tags, perspectives, review,
-  checklists, trash, history, import/export and server control.
+  checklists, trash, history, contexts, aliases, import/export and server
+  control.
 - MCP server over stdio with task, project, tag, folder, review, checklist,
   trash, history, export and library tools.
 - Android app that pairs with the Mac over the local network.

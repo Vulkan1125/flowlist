@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### CLI
+
+- **Contexts, aliases and custom report shortcuts.** `flowlist context
+  add|edit|remove|list|show|use|clear` stores named filter expressions in the
+  library's local `cli.json`; the active context filters `list` (and `next`/
+  `ready`), `agenda`, `summary`, saved summary/list reports and filter-driven
+  bulk commands, combining with an explicit `--filter`. `flowlist alias
+  add|remove|list` stores quoted command-template aliases (expanded before
+  clap, with global options preserved and caller arguments appended), so an alias can
+  wrap `report run`, filters or any other command. `context` and `alias` list
+  output supports `--json`.
+
 ### Core
 
 - **Ledger rollup compaction.** `flowlist ledger compact` folds raw lifecycle and board events older than a cutoff (default: keep the last 90 days including today) into daily rollups, keeping recent raw events plus compact replay and board-flow state so `history`, `burndown` and `flow` reports stay exact across the boundary. `flowlist ledger show` and MCP `ledger_info` report raw event/rollup counts and the compaction boundary; MCP `compact_ledger` mirrors the CLI with `days`, `before` and `dry_run`. Compacting extends existing rollups safely and reopening never re-bootstraps over compacted history.

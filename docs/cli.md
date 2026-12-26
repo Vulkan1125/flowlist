@@ -352,6 +352,50 @@ board-flow state carries across the boundary so `history`, `burndown` and
 `flow` stay exact, and newer events keep replaying from the carried state.
 Future cutoffs are rejected.
 
+### `context`
+
+```sh
+flowlist context [list] [--json]
+flowlist context show [--json]
+flowlist context add <NAME> <FILTER>
+flowlist context edit <NAME> <FILTER>
+flowlist context remove <NAME>
+flowlist context use <NAME>
+flowlist context clear
+```
+
+Contexts are named filter expressions stored in the library's local
+`cli.json` (per-device, not exported). The filter uses the same expression
+language as `--filter`. `context use <NAME>` makes one active: `list` (and
+`next`/`ready`), `agenda`, `summary`, saved summary/list reports and
+`--filter`-driven bulk commands intersect their rows with the active context.
+An explicit `--filter` combines with the context instead of replacing it.
+`context edit` changes the expression, `context show` prints the active name
+and expression, and `context clear` (alias `off`) removes it. Names resolve
+case-insensitively.
+
+```sh
+flowlist context add errands '+errands and status:pending'
+flowlist context use errands
+flowlist list                      # only errands tasks
+flowlist context clear
+```
+
+### `alias`
+
+```sh
+flowlist alias [list] [--json]
+flowlist alias add <NAME> <COMMAND> [--json]
+flowlist alias remove <NAME> [--json]
+```
+
+Aliases are command-prefix templates stored in `cli.json`. They expand before
+clap parses the command line, preserving global flags before the command and
+appending any extra arguments after the template; a template's first token may
+itself be an alias (cycles are ignored). Alias names cannot shadow a built-in
+command. Aliases are ideal for saved-report shortcuts, for example
+`flowlist alias add sprint 'report run "Sprint flow"'`.
+
 ### `next`, `ready` and `timesheet`
 
 ```sh
