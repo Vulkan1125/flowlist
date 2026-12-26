@@ -750,8 +750,9 @@ pub enum Command {
         #[serde(default)]
         force: bool,
     },
-    /// Add existing tasks to a board column; tasks outside the board's filter
-    /// are stored as explicit manual cards so they stay on the board.
+    /// Add existing tasks to a board column; explicitly added cards are stored
+    /// as manual members so they stay on the board until removed, even when
+    /// they later stop matching the board filter.
     AddTasksToBoard {
         board: BoardId,
         column: ColumnId,
@@ -4533,7 +4534,7 @@ fn move_card_inner(
         .apply(db, at)?;
     }
     place_card(db, board_id, task_id, column_id, &position, at)?;
-    if explicit_manual && !matches {
+    if explicit_manual {
         let board_mut = db.board_mut(board_id)?;
         if let Some(placement) = board_mut.placements.get_mut(task_id) {
             placement.manual = true;

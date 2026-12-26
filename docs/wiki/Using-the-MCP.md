@@ -151,7 +151,7 @@ Checklist steps are not tasks and never appear as tasks in a list.
 | `create_board` / `update_board` / `delete_board` | Manage boards, filters, columns, swimlanes, card fields and archive state. |
 | `add_board_column` / `update_board_column` / `move_board_column` / `remove_board_column` | Manage columns, WIP limits/policies, colours and Done columns. |
 | `move_card` / `remove_card` / `set_card_color` | Move cards between columns or reorder, remove placements, and set card colours. |
-| `add_tasks_to_board` / `add_cards_to_board` | Add existing tasks as manual cards; tasks outside the filter stay on the board. |
+| `add_tasks_to_board` / `add_cards_to_board` | Add existing tasks as pinned manual cards that stay on the board until removed. |
 
 ### Reports
 

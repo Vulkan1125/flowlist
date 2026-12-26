@@ -3600,7 +3600,7 @@ fn tool_definitions() -> Vec<Value> {
         ),
         tool(
             "add_tasks_to_board",
-            "Add existing tasks from anywhere in the library to a board column. Non-matching tasks become explicit manual cards that stay on the board until removed.",
+            "Add existing tasks from anywhere in the library to a board column. Added cards are explicit manual cards that stay on the board until removed, even if they later leave the board filter.",
             schema(
                 json!({
                     "board": s("Board id, short id or name"),

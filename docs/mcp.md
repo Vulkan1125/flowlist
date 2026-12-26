@@ -212,7 +212,7 @@ unchecked.
 | `add_board_column` / `update_board_column` | add (with `done`, WIP limit/policy, color, position) or edit columns |
 | `move_board_column` / `remove_board_column` | reorder columns; removing a non-empty column requires `move_to` |
 | `move_card` | move a task to a column/position; Done completes and moving out reopens; `force` overrides Block WIP |
-| `add_tasks_to_board` / `add_cards_to_board` | add existing tasks to a column; non-matching tasks become explicit manual cards (`ids` or `tasks`) |
+| `add_tasks_to_board` / `add_cards_to_board` | add existing tasks to a column as explicit manual cards that stay until removed (`ids` or `tasks`) |
 | `remove_card` | clear a task's explicit placement on a board |
 | `set_card_color` | set or clear a card's per-board colour (`red`…`gray`, `#RRGGBB`, or `none`) |
 

@@ -241,7 +241,8 @@ between columns or reordered within a column, auto-scrolling near screen edges;
 the lifted card follows your finger with drop indicators. The card menu moves
 the card, opens Card colour, or removes it from the board. **Add card** in a
 column opens quick capture straight into that column, and **Add existing** adds
-tasks from anywhere in the library as manual cards. In Focus mode boards
+tasks from anywhere in the library as pinned manual cards that stay until
+removed, even if they later stop matching the board filter. In Focus mode boards
 outside the focus are hidden/dimmed and a focused board shows only relevant
 cards. You can also add a task to boards from the task editor's **Boards**
 section.

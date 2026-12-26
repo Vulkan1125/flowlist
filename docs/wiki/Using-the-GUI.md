@@ -394,7 +394,8 @@ with drop indicators and the target column highlights. From the keyboard,
 `Space` completes/reopens, `Y`/`⇧Y` cycle or clear card colour, `B` edits the
 board, `C` adds a column, `⇧C` edits the selected card's column and
 `⇧⌫` removes it. **Add existing** adds tasks from Inbox, projects or other
-boards as manual cards that stay until removed.
+boards as pinned manual cards that stay until removed, even if their project
+or dates change or the board filter is edited later.
 
 In **Focus** mode a board with no cards in the focus is hidden in Hide mode
 (dimmed with an explanatory toast in Grey-out mode), and a focused board shows

@@ -906,8 +906,8 @@ column; moving them places them. Built-in filters work the same as elsewhere
 (`project:`, `+tag`, `status:pending`, dates, urgency, UDAs). `--force` is the
 only way past a Block WIP limit. `--json` returns the board, columns, WIP
 counts, card colours and full cards. `add-tasks` adds existing tasks from
-anywhere in the library as explicit manual cards (tasks outside the filter
-stay on the board until removed). `card-color` sets a red, orange, amber,
+anywhere in the library as pinned manual cards that stay on the board until
+removed, even if they later leave the board filter. `card-color` sets a red, orange, amber,
 green, teal, blue, indigo, purple, pink, gray or `#RRGGBB` card tint; column
 edits take `--column-color`. Board moves and column edits are undoable like
 every other command. Each column change writes a `board_moved` entry to the

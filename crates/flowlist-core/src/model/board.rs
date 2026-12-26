@@ -206,8 +206,9 @@ pub struct CardPlacement {
     /// Optional card colour: one of [`CARD_COLORS`] or `#RRGGBB`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
-    /// Explicitly added to the board without matching its filter. Filter-
-    /// matched cards stay governed by the filter until removed.
+    /// Explicitly added or created on the board. Manual cards stay on the
+    /// board until removed, even when they no longer match its filter;
+    /// filter-matched cards without this flag remain filter-governed.
     #[serde(default, skip_serializing_if = "is_false")]
     pub manual: bool,
 }

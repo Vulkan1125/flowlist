@@ -846,14 +846,15 @@ Flags:
   by name is case-insensitive and accepts a full or short column id. A board
   keeps at least one column and at most one Done column.
 - `board add-task` captures quick-entry task text and places it on the column
-  in one undoable command. If the new task does not match the board filter it
-  is stored as an explicit manual card so it stays on the board until removed.
+  in one undoable command. The new card is stored as an explicit manual card so
+  it stays on the board until removed, even if it later leaves the filter.
 - `board add-tasks` adds existing tasks from Inbox, projects or another board
-  directly to a column without changing their project/tags/dates. Tasks that
-  do not match the filter become explicit manual cards; filter-matching tasks
-  keep filter-governed membership. `board remove-task` clears an explicit
-  placement (a matching task falls back to the first column, while a manual
-  non-matching card disappears).
+  directly to a column without changing their project/tags/dates. Added tasks
+  become explicit manual cards and stay until removed, even when they later
+  stop matching the filter; cards that only appear through the filter (without
+  an explicit add) remain filter-governed. `board remove-task` clears an
+  explicit placement (a matching task falls back to the first column, while a
+  manual non-matching card disappears).
 - `board card-color` sets a card's colour on one board without changing the
   task. It accepts `red`, `orange`, `amber`, `green`, `teal`, `blue`, `indigo`,
   `purple`, `pink`, `gray`, a `#RRGGBB` value, or `none` to clear it. Colouring

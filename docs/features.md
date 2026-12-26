@@ -847,8 +847,10 @@ working domain and GUI. This page tracks what is implemented and verified.
       ranks, top/bottom/before/after placement and one undoable command per move.
       Existing tasks from Inbox, projects or another board can be added directly
       to a column (`board add-tasks`, MCP `add_tasks_to_board`, Mac **Add
-      existing** picker); tasks outside the filter become explicit manual cards
-      with `manual` on the placement, while filter-matched cards remain governed
+      existing** picker). Explicitly added tasks and cards created directly on
+      the board become manual cards with `manual` on the placement and stay
+      until removed, even if they later stop matching the board filter;
+      automatically matched cards without an explicit placement remain governed
       by the filter.
 - [x] Column WIP limits with **Block** (default; rejects over-limit moves with
       an explicit `--force` override) and **Warn** policies, counts and

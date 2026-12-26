@@ -932,7 +932,8 @@ fn explicit_board_membership_survives_filters_and_done() {
             .clone(),
     );
 
-    // An explicit add brings an outside task in even though it misses the filter.
+    // An explicit add pins both tasks, including one that currently matches:
+    // it stays on the board after leaving the filter until removed.
     store
         .execute(Command::AddTasksToBoard {
             board: board_id.clone(),
@@ -944,7 +945,27 @@ fn explicit_board_membership_survives_filters_and_done() {
         .unwrap();
     let board = store.db().board(&board_id).unwrap().clone();
     assert!(board.placements[&outside].manual);
-    assert!(!board.placements[&matching].manual);
+    assert!(board.placements[&matching].manual);
+    store
+        .execute(Command::UpdateTask {
+            id: matching.clone(),
+            patch: TaskPatch {
+                project: Some(Some(beta.clone())),
+                ..TaskPatch::default()
+            },
+        })
+        .unwrap();
+    let view = board_view_for(store.db(), &board_id, Utc::now()).unwrap();
+    assert_eq!(view.columns[1].count, 2);
+    store
+        .execute(Command::UpdateTask {
+            id: matching.clone(),
+            patch: TaskPatch {
+                project: Some(Some(alpha.clone())),
+                ..TaskPatch::default()
+            },
+        })
+        .unwrap();
     let view = board_view_for(store.db(), &board_id, Utc::now()).unwrap();
     assert_eq!(view.columns[0].count, 0);
     assert_eq!(view.columns[1].count, 2);
