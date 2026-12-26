@@ -798,15 +798,17 @@ fun MainScreen(
                 } else {
                     "Delete ${ids.size} tasks forever?"
                 },
-                body = "This cannot be undone.",
+                body = "This removes them from Trash. You can still undo from the toast.",
                 confirmLabel = "Delete forever",
             ) {
                 closeSelection()
                 scope.launch {
                     repository.purgeMany(ids)
                     toasts.show(
-                        message = "Deleted ${taskCount(ids.size)}",
-                        duration = SnackbarDuration.Short,
+                        message = "Deleted ${taskCount(ids.size)} forever",
+                        actionLabel = "Undo",
+                        duration = SnackbarDuration.Long,
+                        onAction = { scope.launch { repository.undo() } },
                     )
                 }
             }
@@ -1482,9 +1484,31 @@ fun MainScreen(
                         onTask = { task -> detail = task },
                         onToggle = { task -> complete(task, !task.completed) },
                         onRestore = { id ->
-                            db.tasks[id]?.let { dto -> scope.launch { repository.restore(dto) } }
+                            db.tasks[id]?.let { dto ->
+                                scope.launch {
+                                    repository.restore(dto)
+                                    toasts.show(
+                                        message = "Restored “${dto.title}”",
+                                        actionLabel = "Undo",
+                                        duration = SnackbarDuration.Long,
+                                        onAction = { scope.launch { repository.undo() } },
+                                    )
+                                }
+                            }
                         },
-                        onPurge = { id -> scope.launch { repository.purge(id) } },
+                        onPurge = { id ->
+                            db.tasks[id]?.let { dto ->
+                                scope.launch {
+                                    repository.purge(id)
+                                    toasts.show(
+                                        message = "Deleted “${dto.title}” forever",
+                                        actionLabel = "Undo",
+                                        duration = SnackbarDuration.Long,
+                                        onAction = { scope.launch { repository.undo() } },
+                                    )
+                                }
+                            }
+                        },
                         onReview = { projectItem ->
                             scope.launch { repository.reviewProject(projectItem) }
                         },

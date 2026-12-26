@@ -652,6 +652,7 @@ working domain and GUI. This page tracks what is implemented and verified.
       certificate PEM/path, optional SHA-256 fingerprint, local replica status
       and Enable / Sync now / Compact log / Compact store actions; the local
       Rust core exposes sync requests using the shared log and HTTPS client.
+- [x] Android swipe and Trash undo polish: task, Trash and Archive swipe rows use elastic rubber-band drag with a haptic tick when the threshold breaks (respecting Settings → Haptics), springy snap-back and clean slide-out; Trash Restore, Delete forever and bulk Delete forever show **Undo** toasts that reverse the change.
 - [x] Android Trash revamp: rounded card rows with a delete-glyph tile or selection circle, project + **Deleted today/yesterday/date** metadata, a labelled **Trash actions** menu (Restore / Delete forever), a swipe hint, and opaque swipe backgrounds with label icons; swipes-off mode keeps Restore/Delete buttons inside the cards. The overline is shortened to **Recently deleted** and the empty state uses a centred waste-bin editorial illustration instead of bare text.
 - [x] Android launch update prompt: opening the app checks GitHub for the latest release in the background; when a newer version exists, an **Update available** dialog shows the new and current versions with **Update** (opens the APK/release download) and **Cancel** (dismisses for that launch). Offline/check failures stay quiet and never block startup.
 - [x] Android parity QA: active views, project pages, search, Today, Forecast, saved views, tag counts, availability and reminder previews share the core's archived-project, inherited-date/tag and effective-project rules; matching orphan subtasks stay visible in saved views while counts match; archive/project totals include inherited subtasks; manual/child ordering and task dependencies match the library; Trash/series delete, purge and restore cascade over subtasks optimistically; notifications schedule every selected full-screen time and preserve snoozes across syncs/restarts with consistent positive notification ids.
@@ -686,7 +687,9 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] Android task rows hug single-line content instead of reserving an empty
       metadata line, and content is vertically centred in its card. Normal
       task titles use medium weight; tasks with subtasks use semibold and show
-      their completed/total count in the metadata line (no progress bar).
+      their completed/total count in a small pill beside the chevron at the
+      right (no progress bar, and it stays beside the chevron when metadata is
+      hidden).
       Expanding opens subtasks in a grouped indented panel with dividers and
       compact rows. The inspector subtask editor uses a grouped card,
       drag-handle icons and an outlined Add subtask button.

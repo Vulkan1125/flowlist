@@ -211,7 +211,8 @@ clock mark and a repeating task a repeat arrow, matching the Mac; the repeat
 rule reads in full, such as **every 2 weeks (defer another)**. The line stays
 on one row and ellipsizes when it runs out of space.
 
-Subtasks start collapsed. Tap the chevron at the right of a parent row to open
+A parent row shows its completed/total subtask count in a small pill right
+beside the chevron at the far right. Subtasks start collapsed. Tap the chevron at the right of a parent row to open
 or close its children. Long-press a task to drag it: the middle of another row
 nests it, the top edge places it before that sibling and the bottom edge places
 it after, so root tasks and subtasks reorder in manual order. While dragging, a
@@ -305,7 +306,8 @@ shows it in Archive without changing its status. Each Archive row shows the
 project icon, how many of its tasks are done, and its status with the Mac's
 check, cross or pause. Swipe right to reopen a Done or Dropped project (or to
 clear an explicit archive) and swipe left to delete it after the same
-confirmation as Browse; both swipes give the haptic tick. Settings → Library →
+confirmation as Browse; swipes resist elastically at first and give a haptic
+tick when the threshold breaks. Settings → Library →
 **Archive closed projects** does the same automatically for Done and Dropped
 projects.
 
@@ -438,11 +440,14 @@ In **Trash**, each deleted task sits in a rounded card with a delete glyph, its
 project and **Deleted today/yesterday/date** line, and a **Trash actions** menu
 (Restore or Delete forever). The hint line names the swipe directions: swipe
 right to restore and left to delete permanently; deleting still asks first.
-Settings → Tasks → **Trash swipes** can swap those sides or turn swipes off,
-which brings Restore and Delete buttons back inside each card. Moving a parent
-to Trash, restoring it or purging it applies to its whole subtask tree, and
-deleting a repeating series does the same. The empty Trash shows a waste-bin
-illustration and the **Trash is empty** message.
+Swipes feel elastic at the start and tick with a haptic when the threshold
+breaks, then spring back or slide away cleanly. Restoring or deleting forever
+shows an **Undo** toast that puts the task back where it was (Select all →
+Delete forever also offers Undo). Settings → Tasks → **Trash swipes** can swap
+those sides or turn swipes off, which brings Restore and Delete buttons back
+inside each card. Moving a parent to Trash, restoring it or purging it applies
+to its whole subtask tree, and deleting a repeating series does the same. The
+empty Trash shows a waste-bin illustration and the **Trash is empty** message.
 
 The hamburger lists only the perspectives that are **not** on the bottom bar,
 under a **Perspectives** heading, with the connection status pinned at the
@@ -462,7 +467,8 @@ bottom bar and tablet rail. On a child page the child's name becomes the main he
 bar steps away, leaving the back arrow and the page content. The header no
 longer carries a gear. **Settings → Tasks → Open on** chooses Inbox, Today,
 Forecast or Library for a normal launch, and **Rows → Row metadata** can hide
-the project, date, tag and count line under every task title.
+the project, date and tag line under every task title; the subtask count stays
+beside the chevron.
 
 Library defaults — review interval, changed window, completed visibility and
 trash retention — write through `update_settings`, so the Mac sees the same

@@ -439,6 +439,14 @@ Until then, Flowlist compensates with:
   directions are named in a visible hint line. When swipes are off the same
   Restore and Delete text buttons sit inside each card. The empty state names
   **Trash is empty** beside its illustration.
+- Android rows with subtasks show their completed/total count as a small pill
+  beside the labelled expand/collapse chevron at the right, outside the
+  metadata line. Swipe rows (tasks, Trash, Archive) resist elastically and give
+  one haptic tick when the action threshold breaks, and still expose labelled
+  icon controls (complete, Delete, Restore, Delete forever) for TalkBack.
+  Trash Restore and Delete forever show an **Undo** text action in the
+  snackbar that TalkBack can focus; the delete confirmation now says the action
+  can be undone from the toast.
 - Android's launch **Update available** dialog is a standard labelled alert
   dialog: TalkBack reads the title, version message and the **Update** /
   **Cancel** text buttons, Back or the scrim dismisses it like Cancel, and

@@ -46,6 +46,7 @@ import dev.flowlist.android.data.createProjectCommand
 import dev.flowlist.android.data.isNewerVersion
 import dev.flowlist.android.notify.itemReminders
 import dev.flowlist.android.ui.PerspectiveDraft
+import dev.flowlist.android.ui.elasticSwipeOffset
 import dev.flowlist.android.ui.toFilter
 import dev.flowlist.android.ui.countPerspectiveTasks
 import dev.flowlist.android.ui.groupLabel
@@ -856,6 +857,20 @@ class AndroidQaTest {
         assertFalse(isNewerVersion("v0.18.0", "0.18.0"))
         assertFalse(isNewerVersion("0.17.9", "0.18.0"))
         assertFalse(isNewerVersion("v0.18.0", "0.18.0-sideload"))
+    }
+
+    @Test
+    fun swipe_starts_elastic_then_breaks_past_the_threshold() {
+        val breakPx = 72f
+        val early = elasticSwipeOffset(24f, breakPx)
+        assertTrue(early > 0f)
+        assertTrue(early < 24f)
+        val atBreak = elasticSwipeOffset(breakPx, breakPx)
+        assertTrue(atBreak < breakPx)
+        val past = elasticSwipeOffset(breakPx + 40f, breakPx)
+        assertEquals(atBreak + 40f * 0.95f, past, 0.01f)
+        assertTrue(elasticSwipeOffset(-30f, breakPx) < 0f)
+        assertEquals(0f, elasticSwipeOffset(0f, breakPx), 0.0001f)
     }
 
 }

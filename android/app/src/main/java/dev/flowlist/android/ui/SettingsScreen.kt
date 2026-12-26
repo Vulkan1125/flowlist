@@ -1145,7 +1145,7 @@ private fun TaskSettings(preferences: AppPreferences, onChange: (AppPreferences)
             }
             ToggleRow(
                 title = "Progress",
-                detail = "Subtasks, checklist and estimate",
+                detail = "Checklist and estimate",
                 checked = preferences.showRowProgress,
             ) {
                 onChange(preferences.copy(showRowProgress = it))

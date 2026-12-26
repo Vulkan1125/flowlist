@@ -58,24 +58,19 @@ import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -86,8 +81,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -254,7 +247,6 @@ private fun trashMeta(task: TaskView): String = buildList {
     add(trashDeletedLabel(task.modifiedAt))
 }.joinToString(" · ")
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TrashRow(
     task: TaskView,
@@ -266,59 +258,8 @@ private fun TrashRow(
 ) {
     val colors = flow
     val selection = LocalTaskSelection.current
-    val haptics = LocalHapticFeedback.current
-    val hapticsEnabled = LocalHapticsEnabled.current
-    fun tick() {
-        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-    }
-    // Material may confirm the same swipe twice while it settles; run the
-    // action once and replay the first answer for the duplicate.
-    var lastActionAt by remember { mutableStateOf(0L) }
-    var lastResult by remember { mutableStateOf(false) }
     val restoreRight = swipe != "restore_left"
     val swipeEnabled = selection == null && swipe != "off"
-    val currentRestoreRight by rememberUpdatedState(restoreRight)
-    val currentSwipeEnabled by rememberUpdatedState(swipeEnabled)
-    val currentRestore by rememberUpdatedState(onRestore)
-    val currentDelete by rememberUpdatedState(onDelete)
-    val state = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            if (!currentSwipeEnabled || value == SwipeToDismissBoxValue.Settled) {
-                false
-            } else {
-                val now = System.currentTimeMillis()
-                if (now - lastActionAt < 600) {
-                    lastResult
-                } else {
-                    lastActionAt = now
-                    val result = when (value) {
-                        SwipeToDismissBoxValue.StartToEnd -> {
-                            tick()
-                            if (currentRestoreRight) {
-                                currentRestore()
-                                true
-                            } else {
-                                currentDelete()
-                                false
-                            }
-                        }
-                        else -> {
-                            tick()
-                            if (currentRestoreRight) {
-                                currentDelete()
-                                false
-                            } else {
-                                currentRestore()
-                                true
-                            }
-                        }
-                    }
-                    lastResult = result
-                    result
-                }
-            }
-        },
-    )
     if (!swipeEnabled) {
         TrashContent(
             task = task,
@@ -332,42 +273,53 @@ private fun TrashRow(
         )
         return
     }
-    SwipeToDismissBox(
-        state = state,
+    ElasticSwipeBox(
+        startToEndEnabled = true,
+        endToStartEnabled = true,
+        onSwipe = { direction ->
+            val start = direction == ElasticSwipeDirection.StartToEnd
+            val restores = if (start) restoreRight else !restoreRight
+            if (restores) {
+                onRestore()
+                true
+            } else {
+                onDelete()
+                false
+            }
+        },
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 3.dp)
             .clip(FlowSmallCardShape),
-        enableDismissFromStartToEnd = true,
-        enableDismissFromEndToStart = true,
-        backgroundContent = {
-            val direction = state.dismissDirection
-            if (direction != SwipeToDismissBoxValue.Settled) {
-                val start = direction == SwipeToDismissBoxValue.StartToEnd
-                val restores = if (start) restoreRight else !restoreRight
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(if (restores) colors.success else colors.danger)
-                        .padding(horizontal = 22.dp),
-                    contentAlignment = if (start) Alignment.CenterStart else Alignment.CenterEnd,
+        background = { direction, armed, progress ->
+            val start = direction == ElasticSwipeDirection.StartToEnd
+            val restores = if (start) restoreRight else !restoreRight
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        (if (restores) colors.success else colors.danger).copy(
+                            alpha = 0.86f + 0.14f * progress,
+                        ),
+                    )
+                    .padding(horizontal = 22.dp),
+                contentAlignment = if (start) Alignment.CenterStart else Alignment.CenterEnd,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (restores) Icons.Rounded.Undo else Icons.Outlined.Delete,
-                            contentDescription = if (restores) "Restore" else "Delete",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Text(
-                            text = if (restores) "Restore" else "Delete",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White,
-                        )
-                    }
+                    Icon(
+                        imageVector = if (restores) Icons.Rounded.Undo else Icons.Outlined.Delete,
+                        contentDescription = if (restores) "Restore" else "Delete",
+                        tint = Color.White,
+                        modifier = Modifier.size(if (armed) 23.dp else 20.dp),
+                    )
+                    Text(
+                        text = if (restores) "Restore" else "Delete",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White,
+                    )
                 }
             }
         },
@@ -536,7 +488,6 @@ private fun TrashContent(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ArchiveProjectRow(
     project: ProjectDto,
@@ -548,88 +499,60 @@ private fun ArchiveProjectRow(
     onDelete: () -> Unit,
 ) {
     val colors = flow
-    val haptics = LocalHapticFeedback.current
-    val hapticsEnabled = LocalHapticsEnabled.current
-    val currentRestoreLabel by rememberUpdatedState(restoreLabel)
-    val currentRestore by rememberUpdatedState(onRestore)
-    val currentDelete by rememberUpdatedState(onDelete)
-    fun tick() {
-        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-    }
-    // Material may confirm the same swipe twice while it settles; run the
-    // action once and replay the first answer for the duplicate.
-    var lastActionAt by remember { mutableStateOf(0L) }
-    var lastResult by remember { mutableStateOf(false) }
-    val state = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            if (value == SwipeToDismissBoxValue.Settled) {
-                false
-            } else {
-                val now = System.currentTimeMillis()
-                if (now - lastActionAt < 600) {
-                    lastResult
-                } else {
-                    lastActionAt = now
-                    val result = when (value) {
-                        SwipeToDismissBoxValue.StartToEnd -> {
-                            if (currentRestoreLabel == null) {
-                                false
-                            } else {
-                                tick()
-                                currentRestore()
-                                // Snap back and let the list drop the row when
-                                // the new status arrives; dismissing here lets
-                                // the next row catch the tail of the gesture.
-                                false
-                            }
-                        }
-                        else -> {
-                            tick()
-                            currentDelete()
-                            false
-                        }
+    ElasticSwipeBox(
+        startToEndEnabled = restoreLabel != null,
+        endToStartEnabled = true,
+        onSwipe = { direction ->
+            when (direction) {
+                ElasticSwipeDirection.StartToEnd -> {
+                    if (restoreLabel == null) {
+                        false
+                    } else {
+                        onRestore()
+                        // Snap back and let the list drop the row when the new
+                        // status arrives.
+                        false
                     }
-                    lastResult = result
-                    result
                 }
+                ElasticSwipeDirection.EndToStart -> {
+                    onDelete()
+                    false
+                }
+                ElasticSwipeDirection.Settled -> false
             }
         },
-    )
-    SwipeToDismissBox(
-        state = state,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 3.dp)
             .clip(FlowSmallCardShape),
-        enableDismissFromStartToEnd = restoreLabel != null,
-        enableDismissFromEndToStart = true,
-        backgroundContent = {
-            val direction = state.dismissDirection
-            if (direction != SwipeToDismissBoxValue.Settled) {
-                val start = direction == SwipeToDismissBoxValue.StartToEnd
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(if (start) colors.success else colors.danger)
-                        .padding(horizontal = 20.dp),
-                    contentAlignment = if (start) Alignment.CenterStart else Alignment.CenterEnd,
+        background = { direction, armed, progress ->
+            val start = direction == ElasticSwipeDirection.StartToEnd
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        (if (start) colors.success else colors.danger).copy(
+                            alpha = 0.86f + 0.14f * progress,
+                        ),
+                    )
+                    .padding(horizontal = 20.dp),
+                contentAlignment = if (start) Alignment.CenterStart else Alignment.CenterEnd,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (start) Icons.Rounded.Undo else Icons.Outlined.Delete,
-                            contentDescription = if (start) currentRestoreLabel else "Delete",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Text(
-                            text = if (start) currentRestoreLabel.orEmpty() else "Delete",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White,
-                        )
-                    }
+                    Icon(
+                        imageVector = if (start) Icons.Rounded.Undo else Icons.Outlined.Delete,
+                        contentDescription = if (start) restoreLabel else "Delete",
+                        tint = Color.White,
+                        modifier = Modifier.size(if (armed) 23.dp else 20.dp),
+                    )
+                    Text(
+                        text = if (start) restoreLabel.orEmpty() else "Delete",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White,
+                    )
                 }
             }
         },
@@ -1238,7 +1161,7 @@ fun MoreDestination(
         AlertDialog(
             onDismissRequest = { purgeTarget = null },
             title = { Text("Delete forever?") },
-            text = { Text("“${purgeTarget!!.title}” cannot be recovered.") },
+            text = { Text("“${purgeTarget!!.title}” will be removed from Trash. You can undo from the toast.") },
             confirmButton = {
                 TextButton(onClick = { onPurge(purgeTarget!!.id); purgeTarget = null }) {
                     Text("Delete", color = colors.danger)

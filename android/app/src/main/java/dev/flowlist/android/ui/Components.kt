@@ -30,8 +30,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.Add
@@ -304,12 +302,28 @@ fun TaskRow(
                     Spacer(modifier = Modifier.width(8.dp))
                     PendingChip()
                 }
-                // The chevron and the flag share one 20dp-tall row so their
-                // centres land on the task title's first line together.
+                // The subtask count, chevron and flag share one 20dp-tall row
+                // so their centres land on the task title's first line
+                // together.
                 Row(
                     modifier = Modifier.height(20.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (hasChildren && childCount > 0) {
+                        Text(
+                            text = "$childDone/$childCount",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.sp,
+                            ),
+                            color = colors.faint,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(colors.field)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                        if (onToggleExpanded != null) Spacer(modifier = Modifier.width(2.dp))
+                    }
                     if (hasChildren && onToggleExpanded != null) {
                         Box(
                             modifier = Modifier
@@ -358,9 +372,6 @@ fun TaskRow(
             }
             val details = buildList {
                 if (!meta.show) return@buildList
-                if (meta.progress && childCount > 0) {
-                    add(DetailPart.Label("$childDone/$childCount", colors.faint))
-                }
                 if (meta.project && !nested) task.projectName?.let { add(DetailPart.Label(it, colors.faint)) }
                 if (task.blockedByTag != null && !task.completed) {
                     add(DetailPart.Label("Blocked by #${task.blockedByTag}", colors.warning))
@@ -452,7 +463,6 @@ fun TaskRow(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SwipeTaskRow(
     task: TaskView,
@@ -474,48 +484,7 @@ fun SwipeTaskRow(
 ) {
     val colors = flow
     val selection = LocalTaskSelection.current
-    val haptics = LocalHapticFeedback.current
-    val hapticsEnabled = LocalHapticsEnabled.current
     val blockedFromSwipe = !task.completed && (task.blockedByTask != null || task.blockedByProject != null)
-    fun tick() {
-        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-    }
-    // Material may confirm the same swipe twice while it settles; run the
-    // action once and replay the first answer for the duplicate.
-    var lastActionAt by remember { mutableStateOf(0L) }
-    var lastResult by remember { mutableStateOf(false) }
-    val state = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            if (value == SwipeToDismissBoxValue.Settled) {
-                false
-            } else {
-                val now = System.currentTimeMillis()
-                if (now - lastActionAt < 600) {
-                    lastResult
-                } else {
-                    lastActionAt = now
-                    val result = when (value) {
-                        SwipeToDismissBoxValue.StartToEnd -> {
-                            if (blockedFromSwipe) {
-                                false
-                            } else {
-                                tick()
-                                onToggle()
-                                true
-                            }
-                        }
-                        else -> {
-                            tick()
-                            onTrash()
-                            true
-                        }
-                    }
-                    lastResult = result
-                    result
-                }
-            }
-        },
-    )
     val cardShape = RoundedCornerShape(18.dp)
     Box(
         modifier = Modifier
@@ -527,17 +496,37 @@ fun SwipeTaskRow(
             .background(colors.card)
             .border(1.dp, colors.hairline.copy(alpha = 0.55f), cardShape),
     ) {
-        SwipeToDismissBox(
-            state = state,
+        ElasticSwipeBox(
+            startToEndEnabled = selection == null && !blockedFromSwipe,
+            endToStartEnabled = selection == null,
+            onSwipe = { direction ->
+                when (direction) {
+                    ElasticSwipeDirection.StartToEnd -> {
+                        if (blockedFromSwipe) {
+                            false
+                        } else {
+                            onToggle()
+                            true
+                        }
+                    }
+                    ElasticSwipeDirection.EndToStart -> {
+                        onTrash()
+                        true
+                    }
+                    ElasticSwipeDirection.Settled -> false
+                }
+            },
             modifier = Modifier.fillMaxWidth(),
-            enableDismissFromStartToEnd = selection == null && !blockedFromSwipe,
-            enableDismissFromEndToStart = selection == null,
-            backgroundContent = {
-                val start = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+            background = { direction, armed, progress ->
+                val start = direction == ElasticSwipeDirection.StartToEnd
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(if (start) colors.success else colors.danger)
+                        .background(
+                            (if (start) colors.success else colors.danger).copy(
+                                alpha = 0.86f + 0.14f * progress,
+                            ),
+                        )
                         .padding(horizontal = 24.dp),
                     contentAlignment = if (start) Alignment.CenterStart else Alignment.CenterEnd,
                 ) {
@@ -545,7 +534,7 @@ fun SwipeTaskRow(
                         imageVector = if (start) Icons.Rounded.Check else Icons.Rounded.Delete,
                         contentDescription = if (start) "Complete" else "Move to Trash",
                         tint = Color.White,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(if (armed) 25.dp else 22.dp),
                     )
                 }
             },
