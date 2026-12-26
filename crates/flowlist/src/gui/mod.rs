@@ -16,6 +16,7 @@ mod favicon;
 mod hotkey;
 mod i18n;
 mod icons;
+mod inline_edit;
 mod inspector;
 mod media;
 mod menu;
@@ -833,11 +834,152 @@ struct QuickOpenState {
     cursor: usize,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum QuickCommand {
+    NewTask,
+    NewProject,
+    NewFolder,
+    NewTag,
+    NewBoard,
+    NewPerspective,
+    OpenSettings(modals::SettingsSection),
+    ToggleSidebar,
+    ToggleInspector,
+    ToggleAppearance,
+    NextTheme,
+    PreviousTheme,
+    ToggleToolbarLabels,
+    ExpandSubtasks,
+    CollapseSubtasks,
+    ToggleFullScreen,
+    ToggleQuickCapture,
+    ImportLibrary,
+    ExportTaskPaper,
+    ShowLibraryInFinder,
+    GoBack,
+    GoForward,
+    Find,
+    ToggleSearchScope,
+    DuplicateTask,
+    EditTitle,
+    EditNote,
+    FlagTask,
+    ConvertTask,
+    DeleteTask,
+}
+
+impl QuickCommand {
+    fn key(self) -> String {
+        match self {
+            QuickCommand::OpenSettings(section) => format!("settings:{}", section.slug()),
+            QuickCommand::NewTask => "new-task".to_string(),
+            QuickCommand::NewProject => "new-project".to_string(),
+            QuickCommand::NewFolder => "new-folder".to_string(),
+            QuickCommand::NewTag => "new-tag".to_string(),
+            QuickCommand::NewBoard => "new-board".to_string(),
+            QuickCommand::NewPerspective => "new-perspective".to_string(),
+            QuickCommand::ToggleSidebar => "toggle-sidebar".to_string(),
+            QuickCommand::ToggleInspector => "toggle-inspector".to_string(),
+            QuickCommand::ToggleAppearance => "toggle-appearance".to_string(),
+            QuickCommand::NextTheme => "next-theme".to_string(),
+            QuickCommand::PreviousTheme => "previous-theme".to_string(),
+            QuickCommand::ToggleToolbarLabels => "toggle-toolbar-labels".to_string(),
+            QuickCommand::ExpandSubtasks => "expand-subtasks".to_string(),
+            QuickCommand::CollapseSubtasks => "collapse-subtasks".to_string(),
+            QuickCommand::ToggleFullScreen => "toggle-full-screen".to_string(),
+            QuickCommand::ToggleQuickCapture => "quick-capture".to_string(),
+            QuickCommand::ImportLibrary => "import-library".to_string(),
+            QuickCommand::ExportTaskPaper => "export-taskpaper".to_string(),
+            QuickCommand::ShowLibraryInFinder => "show-library".to_string(),
+            QuickCommand::GoBack => "go-back".to_string(),
+            QuickCommand::GoForward => "go-forward".to_string(),
+            QuickCommand::Find => "find".to_string(),
+            QuickCommand::ToggleSearchScope => "toggle-search-scope".to_string(),
+            QuickCommand::DuplicateTask => "duplicate-task".to_string(),
+            QuickCommand::EditTitle => "edit-title".to_string(),
+            QuickCommand::EditNote => "edit-note".to_string(),
+            QuickCommand::FlagTask => "flag-task".to_string(),
+            QuickCommand::ConvertTask => "convert-task".to_string(),
+            QuickCommand::DeleteTask => "delete-task".to_string(),
+        }
+    }
+
+    fn meta(self) -> (String, &'static str, Icon) {
+        match self {
+            QuickCommand::NewTask => ("New Task".into(), "Command", Icon::Plus),
+            QuickCommand::NewProject => ("New Project".into(), "Command", Icon::Project),
+            QuickCommand::NewFolder => ("New Folder".into(), "Command", Icon::Folder),
+            QuickCommand::NewTag => ("New Tag".into(), "Command", Icon::Tag),
+            QuickCommand::NewBoard => ("New Board".into(), "Command", Icon::Board),
+            QuickCommand::NewPerspective => (
+                "New Saved Perspective…".into(),
+                "Command",
+                Icon::Perspective,
+            ),
+            QuickCommand::OpenSettings(section) => (
+                format!("Settings · {}", section.label()),
+                "Open settings",
+                Icon::Settings,
+            ),
+            QuickCommand::ToggleSidebar => {
+                ("Show/Hide Sidebar".into(), "Command", Icon::PanelRight)
+            }
+            QuickCommand::ToggleInspector => {
+                ("Show/Hide Inspector".into(), "Command", Icon::PanelRight)
+            }
+            QuickCommand::ToggleAppearance => {
+                ("Toggle Light/Dark Appearance".into(), "Command", Icon::Sun)
+            }
+            QuickCommand::NextTheme => ("Next Theme Family".into(), "Command", Icon::Palette),
+            QuickCommand::PreviousTheme => {
+                ("Previous Theme Family".into(), "Command", Icon::Palette)
+            }
+            QuickCommand::ToggleToolbarLabels => {
+                ("Toggle Toolbar Labels".into(), "Command", Icon::Eye)
+            }
+            QuickCommand::ExpandSubtasks => {
+                ("Expand Subtasks".into(), "Command", Icon::ChevronDown)
+            }
+            QuickCommand::CollapseSubtasks => {
+                ("Collapse Subtasks".into(), "Command", Icon::ChevronRight)
+            }
+            QuickCommand::ToggleFullScreen => {
+                ("Enter/Exit Full Screen".into(), "Command", Icon::Square)
+            }
+            QuickCommand::ToggleQuickCapture => ("Quick Capture".into(), "Command", Icon::Plus),
+            QuickCommand::ImportLibrary => ("Import Library…".into(), "Command", Icon::FileText),
+            QuickCommand::ExportTaskPaper => {
+                ("Copy as TaskPaper".into(), "Command", Icon::FileText)
+            }
+            QuickCommand::ShowLibraryInFinder => {
+                ("Show Library in Finder".into(), "Command", Icon::FolderOpen)
+            }
+            QuickCommand::GoBack => ("Go Back".into(), "Command", Icon::ArrowLeft),
+            QuickCommand::GoForward => ("Go Forward".into(), "Command", Icon::ArrowRight),
+            QuickCommand::Find => ("Find in Tasks".into(), "Command", Icon::Search),
+            QuickCommand::ToggleSearchScope => {
+                ("Toggle Search Scope".into(), "Command", Icon::Search)
+            }
+            QuickCommand::DuplicateTask => ("Duplicate Task".into(), "Task command", Icon::Plus),
+            QuickCommand::EditTitle => ("Edit Task Title".into(), "Task command", Icon::Pencil),
+            QuickCommand::EditNote => ("Edit Task Note".into(), "Task command", Icon::Pencil),
+            QuickCommand::FlagTask => ("Set/Clear Task Flag".into(), "Task command", Icon::Flagged),
+            QuickCommand::ConvertTask => (
+                "Convert Task to Project".into(),
+                "Task command",
+                Icon::Project,
+            ),
+            QuickCommand::DeleteTask => ("Delete Task".into(), "Task command", Icon::Trash),
+        }
+    }
+}
+
 #[derive(Clone)]
 enum QuickOpenAction {
     Open(sidebar::SidebarTarget),
     Focus(FocusTarget),
     ClearFocus,
+    Command(QuickCommand),
 }
 
 impl QuickOpenAction {
@@ -846,6 +988,7 @@ impl QuickOpenAction {
             QuickOpenAction::Open(target) => target.key(),
             QuickOpenAction::Focus(target) => format!("focus:{}", target.key()),
             QuickOpenAction::ClearFocus => "focus:clear".to_string(),
+            QuickOpenAction::Command(command) => format!("command:{}", command.key()),
         }
     }
 }
@@ -931,6 +1074,7 @@ pub struct FlowlistApp {
     review_calendar_open: bool,
     /// Width of the Review calendar side panel.
     review_calendar_width: f32,
+    review_width_dirty: bool,
     /// The Past tile is selected.
     forecast_past: bool,
     /// The Future tile is selected.
@@ -1313,6 +1457,8 @@ pub struct FlowlistApp {
     settings_align_menu: Option<bool>,
     /// Focus sidebar visibility dropdown in Settings → Workflow.
     settings_focus_sidebar_menu_open: bool,
+    /// Forecast tag picker in Settings → Workflow.
+    settings_forecast_tag_menu_open: bool,
     /// Nearby map provider menu, painted as a root dropdown.
     settings_provider_menu_open: bool,
     /// Last time this device checked for a dismissal from the other device.
@@ -1481,6 +1627,10 @@ pub struct FlowlistApp {
     /// Where an inline date cell opened the calendar. Cleared whenever the
     /// calendar is opened from somewhere else.
     inline_date_anchor: Rc<Cell<Option<Bounds<gpui::Pixels>>>>,
+    /// In-cell Columns editor (project, tags, estimate) and its anchor.
+    inline_cell_edit: Option<inline_edit::InlineCellEdit>,
+    inline_cell_anchor: Rc<Cell<Option<Bounds<gpui::Pixels>>>>,
+    inline_edit_scroll: ScrollHandle,
     scroll: ScrollHandle,
     /// Where the pointer grabbed the task list's scrollbar thumb.
     content_scroll_grab: Rc<Cell<Option<f32>>>,
@@ -1795,6 +1945,11 @@ impl FlowlistApp {
         let forecast_latest_start = session.forecast_latest_start.unwrap_or(false);
         let forecast_calendar_expanded = session.forecast_calendar_expanded.unwrap_or(true);
         let forecast_calendar_height = session.forecast_calendar_height;
+        let review_calendar_open = session.review_calendar_open.unwrap_or(true);
+        let review_calendar_width = session
+            .review_calendar_width
+            .unwrap_or(300.0)
+            .clamp(260.0, 420.0);
         let initial_dock_palette = app_icon::resolve_palette(
             app_icon_color,
             theme.kind().slug(),
@@ -1841,8 +1996,9 @@ impl FlowlistApp {
             review_month: chrono::NaiveDate::from_ymd_opt(today.year(), today.month(), 1)
                 .unwrap_or(today),
             review_date: None,
-            review_calendar_open: true,
-            review_calendar_width: 300.0,
+            review_calendar_open,
+            review_calendar_width,
+            review_width_dirty: false,
             forecast_past: false,
             forecast_future: false,
             forecast_calendar_open,
@@ -2016,6 +2172,7 @@ impl FlowlistApp {
             settings_cleanup_tasks_anchor: Rc::new(Cell::new(None)),
             settings_align_menu: None,
             settings_focus_sidebar_menu_open: false,
+            settings_forecast_tag_menu_open: false,
             settings_provider_menu_open: false,
             reminder_polled_at: None,
             last_reminder_backdrop: None,
@@ -2132,6 +2289,9 @@ impl FlowlistApp {
             highlighted_column: None,
             column_boxes: Rc::new(RefCell::new(BTreeMap::new())),
             inline_date_anchor: Rc::new(Cell::new(None)),
+            inline_cell_edit: None,
+            inline_cell_anchor: Rc::new(Cell::new(None)),
+            inline_edit_scroll: ScrollHandle::new(),
             scroll: ScrollHandle::new(),
             content_scroll_grab: Rc::new(Cell::new(None)),
             content_scroll_shown_at: None,
@@ -2735,6 +2895,8 @@ impl FlowlistApp {
             forecast_latest_start: Some(self.forecast_latest_start),
             forecast_calendar_expanded: Some(self.forecast_calendar_expanded),
             forecast_calendar_height: self.forecast_calendar_height,
+            review_calendar_open: Some(self.review_calendar_open),
+            review_calendar_width: Some(self.review_calendar_width),
             focus: None,
             focus_targets: self.focus_targets.iter().map(FocusTarget::key).collect(),
             last_focus_targets: self
@@ -3819,6 +3981,71 @@ impl FlowlistApp {
         }
         let db = self.store.db();
         let mut entries = Vec::new();
+        let push_command = |entries: &mut Vec<QuickOpenEntry>, command: QuickCommand| {
+            let (label, detail, icon) = command.meta();
+            entries.push(QuickOpenEntry {
+                label,
+                detail: detail.to_string(),
+                icon,
+                action: QuickOpenAction::Command(command),
+                rank: 4,
+            });
+        };
+        for command in [
+            QuickCommand::NewTask,
+            QuickCommand::NewProject,
+            QuickCommand::NewFolder,
+            QuickCommand::NewTag,
+            QuickCommand::NewBoard,
+            QuickCommand::NewPerspective,
+            QuickCommand::ToggleSidebar,
+            QuickCommand::ToggleInspector,
+            QuickCommand::ToggleAppearance,
+            QuickCommand::NextTheme,
+            QuickCommand::PreviousTheme,
+            QuickCommand::ToggleToolbarLabels,
+            QuickCommand::ExpandSubtasks,
+            QuickCommand::CollapseSubtasks,
+            QuickCommand::ToggleFullScreen,
+            QuickCommand::ToggleQuickCapture,
+            QuickCommand::ImportLibrary,
+            QuickCommand::ExportTaskPaper,
+            QuickCommand::ShowLibraryInFinder,
+            QuickCommand::GoBack,
+            QuickCommand::GoForward,
+            QuickCommand::Find,
+            QuickCommand::ToggleSearchScope,
+        ] {
+            push_command(&mut entries, command);
+        }
+        for section in [
+            modals::SettingsSection::Appearance,
+            modals::SettingsSection::Sidebar,
+            modals::SettingsSection::Workflow,
+            modals::SettingsSection::Reminders,
+            modals::SettingsSection::Calendar,
+            modals::SettingsSection::Nearby,
+            modals::SettingsSection::Trash,
+            modals::SettingsSection::Privacy,
+            modals::SettingsSection::Mobile,
+            modals::SettingsSection::Sync,
+            modals::SettingsSection::Support,
+            modals::SettingsSection::About,
+        ] {
+            push_command(&mut entries, QuickCommand::OpenSettings(section));
+        }
+        if !self.selected.is_empty() {
+            for command in [
+                QuickCommand::DuplicateTask,
+                QuickCommand::EditTitle,
+                QuickCommand::EditNote,
+                QuickCommand::FlagTask,
+                QuickCommand::ConvertTask,
+                QuickCommand::DeleteTask,
+            ] {
+                push_command(&mut entries, command);
+            }
+        }
         for perspective in BuiltinPerspective::ALL {
             entries.push(QuickOpenEntry {
                 label: perspective.label().to_string(),
@@ -3987,7 +4214,7 @@ impl FlowlistApp {
         entries
     }
 
-    fn choose_quick_open(&mut self, cx: &mut Context<Self>) {
+    fn choose_quick_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let entries = self.quick_open_entries();
         let cursor = self
             .quick_open
@@ -4006,10 +4233,18 @@ impl FlowlistApp {
             QuickOpenAction::Open(target) => self.sidebar_activate(target, cx),
             QuickOpenAction::Focus(target) => self.set_focus(target, cx),
             QuickOpenAction::ClearFocus => self.clear_focus(cx),
+            QuickOpenAction::Command(command) => {
+                self.run_quick_command(command, window, cx);
+            }
         }
     }
 
-    fn handle_quick_open_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+    fn handle_quick_open_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let stroke = &event.keystroke;
         let mods = stroke.modifiers;
         if self.store.is_unlocked() {
@@ -4044,7 +4279,7 @@ impl FlowlistApp {
                 return;
             }
             "enter" | "return" => {
-                self.choose_quick_open(cx);
+                self.choose_quick_open(window, cx);
                 return;
             }
             _ => {}
@@ -4179,13 +4414,16 @@ impl FlowlistApp {
                                         .child(entry.detail.clone()),
                                 ),
                         )
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                        .on_click(cx.listener(move |this, _, window, cx| {
                             this.quick_open = None;
                             this.focus = FocusArea::Content;
                             match action.clone() {
                                 QuickOpenAction::Open(target) => this.sidebar_activate(target, cx),
                                 QuickOpenAction::Focus(target) => this.set_focus(target, cx),
                                 QuickOpenAction::ClearFocus => this.clear_focus(cx),
+                                QuickOpenAction::Command(command) => {
+                                    this.run_quick_command(command, window, cx);
+                                }
                             }
                         })),
                 );
@@ -4208,18 +4446,19 @@ impl FlowlistApp {
                 MouseButton::Left,
                 cx.listener(|_, _, _, cx| cx.stop_propagation()),
             )
-            .child(
-                div()
-                    .px_1()
-                    .child(widgets::text_field(theme, &query, "Jump to…", true)),
-            )
+            .child(div().px_1().child(widgets::text_field(
+                theme,
+                &query,
+                "Jump to an item or run a command…",
+                true,
+            )))
             .child(list)
             .child(
                 div()
                     .px_1()
                     .text_xs()
                     .text_color(theme.text_faint)
-                    .child("↑↓ navigate · ↵ open · esc close"),
+                    .child("↑↓ navigate · ↵ open or run · esc close"),
             );
         div()
             .id("quick-open-layer")
@@ -5868,6 +6107,8 @@ impl FlowlistApp {
             .map(|stamp| stamp.local_date())
             .unwrap_or_else(|| local_date(now()));
         self.inline_date_anchor.set(None);
+        self.inline_cell_edit = None;
+        self.inline_cell_anchor.set(None);
         self.modal_date_anchor.set(None);
         self.modal_date_caret.set(None);
         self.date_picker = Some(field);
@@ -8168,7 +8409,11 @@ impl FlowlistApp {
         self.modal_scroll.set_offset(point(px(0.), px(0.)));
         self.view_menu_open = false;
         self.priority_menu_open = false;
+        self.inline_cell_edit = None;
+        self.inline_cell_anchor.set(None);
         self.settings_layout_menu_open = false;
+        self.inline_cell_edit = None;
+        self.inline_cell_anchor.set(None);
         self.settings_language_open = false;
         self.settings_language_anchor.set(None);
         self.settings_cleanup_days_menu = None;
@@ -8176,6 +8421,7 @@ impl FlowlistApp {
         self.settings_cleanup_tasks_anchor.set(None);
         self.settings_align_menu = None;
         self.settings_focus_sidebar_menu_open = false;
+        self.settings_forecast_tag_menu_open = false;
         self.settings_provider_menu_open = false;
         if self.nearby_key_busy.is_some() {
             self.nearby_key_busy = None;
@@ -8243,6 +8489,7 @@ impl FlowlistApp {
         self.settings_cleanup_tasks_anchor.set(None);
         self.settings_align_menu = None;
         self.settings_focus_sidebar_menu_open = false;
+        self.settings_forecast_tag_menu_open = false;
         self.settings_provider_menu_open = false;
         if self.nearby_key_busy.is_some() {
             self.nearby_key_busy = None;
@@ -10345,7 +10592,7 @@ impl FlowlistApp {
         }
 
         if self.quick_open.is_some() {
-            self.handle_quick_open_key(event, cx);
+            self.handle_quick_open_key(event, window, cx);
             return;
         }
         if command_modifier(&mods)
@@ -11050,6 +11297,11 @@ impl FlowlistApp {
                     cx.notify();
                     return;
                 }
+                if self.settings_forecast_tag_menu_open {
+                    self.settings_forecast_tag_menu_open = false;
+                    cx.notify();
+                    return;
+                }
                 if self.settings_align_menu.is_some() {
                     self.settings_align_menu = None;
                     cx.notify();
@@ -11068,6 +11320,11 @@ impl FlowlistApp {
                 self.commit_modal(cx);
                 return;
             }
+            return;
+        }
+
+        if self.inline_cell_edit.is_some() && self.modal.is_none() && self.quick_open.is_none() {
+            self.handle_inline_cell_key(event, cx);
             return;
         }
 
@@ -14012,6 +14269,14 @@ impl FlowlistApp {
             ClockUnit::Minute => "minute",
         });
         state["date_picker_boxes"] = serde_json::json!(self.date_picker_boxes.borrow().clone());
+        state["inline_edit"] = serde_json::json!(self.inline_cell_edit.as_ref().map(|edit| {
+            serde_json::json!({
+                "kind": edit.kind(),
+                "task": edit.task().to_string(),
+                "query": edit.query(),
+                "error": edit.error(),
+            })
+        }));
         state["accent"] = serde_json::json!(accent);
         state["settings_shared_layout"] = serde_json::json!(match &self.modal {
             Some(modals::Modal::Settings { shared_layout, .. }) => Some(*shared_layout),
@@ -14120,6 +14385,10 @@ impl FlowlistApp {
         state["hide_past"] = serde_json::json!(self.hide_past);
         state["hide_past_anchor"] = serde_json::json!(anchor(self.hide_past_anchor.get()));
         state["forecast_calendar_open"] = serde_json::json!(self.forecast_calendar_open);
+        state["review_calendar_open"] = serde_json::json!(self.review_calendar_open);
+        state["review_calendar_width"] = serde_json::json!(self.review_calendar_width);
+        state["review_date"] = serde_json::json!(self.review_date.map(|date| date.to_string()));
+        state["review_month"] = serde_json::json!(self.review_month.to_string());
         state["forecast_planned"] = serde_json::json!(self.forecast_planned);
         state["forecast_latest_start"] = serde_json::json!(self.forecast_latest_start);
         state["forecast_count"] =
@@ -14155,10 +14424,12 @@ impl FlowlistApp {
         state["sidebar_count_values"] =
             serde_json::json!(self.sidebar_count_values.borrow().clone());
         state["quick_open"] = serde_json::json!(self.quick_open.as_ref().map(|state| {
+            let entries = self.quick_open_entries();
             serde_json::json!({
                 "query": state.query.text(),
                 "cursor": state.cursor,
-                "results": self.quick_open_entries().len(),
+                "results": entries.len(),
+                "labels": entries.iter().take(8).map(|entry| entry.label.clone()).collect::<Vec<_>>(),
             })
         }));
         state["show_sidebar"] = serde_json::json!(self.show_sidebar);
@@ -15626,6 +15897,9 @@ impl Render for FlowlistApp {
         if let Some(layer) = self.render_settings_focus_sidebar_menu_layer(cx) {
             root = root.child(layer);
         }
+        if let Some(layer) = self.render_settings_forecast_tag_menu_layer(cx) {
+            root = root.child(layer);
+        }
         if let Some(layer) = self.render_settings_language_menu_layer(cx) {
             root = root.child(layer);
         }
@@ -15636,6 +15910,9 @@ impl Render for FlowlistApp {
             root = root.child(layer);
         }
         if let Some(layer) = self.render_view_menu_layer(cx) {
+            root = root.child(layer);
+        }
+        if let Some(layer) = self.render_inline_cell_editor(cx) {
             root = root.child(layer);
         }
         let modal_anchor = self.modal_date_anchor.get();

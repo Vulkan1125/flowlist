@@ -1144,6 +1144,32 @@ impl FlowlistApp {
         cx.notify();
     }
 
+    pub(super) fn set_review_calendar_open(&mut self, open: bool) {
+        if self.review_calendar_open != open {
+            self.review_calendar_open = open;
+            self.save_session();
+        }
+    }
+
+    pub(super) fn set_review_calendar_width(&mut self, width: f32, cx: &mut Context<Self>) {
+        self.review_calendar_width = width.clamp(260.0, 420.0);
+        if !self.review_width_dirty {
+            self.review_width_dirty = true;
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(300))
+                    .await;
+                this.update(cx, |this, _cx| {
+                    this.review_width_dirty = false;
+                    this.save_session();
+                })
+                .ok();
+            })
+            .detach();
+        }
+        cx.notify();
+    }
+
     /// The Forecast month grid. It reads like macOS Calendar: a quiet,
     /// continuous grid with separators, one accent circle for today and
     /// tinted event pills. One month, always full width, folded away by the
@@ -2039,7 +2065,7 @@ impl FlowlistApp {
                 .db()
                 .projects
                 .values()
-                .filter(|project| project.status.is_open())
+                .filter(|project| project.status.is_open() && !project.is_archived())
                 .filter(|project| self.focus_allows_project(&project.id))
                 .filter(|project| {
                     self.review_date
@@ -2058,7 +2084,10 @@ impl FlowlistApp {
             let mut due = 0;
             let mut total = 0;
             for project in db.projects.values() {
-                if !project.status.is_open() || !self.focus_allows_project(&project.id) {
+                if !project.status.is_open()
+                    || project.is_archived()
+                    || !self.focus_allows_project(&project.id)
+                {
                     continue;
                 }
                 total += 1;
@@ -5926,28 +5955,117 @@ impl FlowlistApp {
                         this.bg(theme.accent_soft).text_color(theme.text)
                     });
                 cell = match *column {
-                    "project" => cell.child(
-                        div()
+                    "project" => {
+                        let sink = cell_sink.clone();
+                        let key = cell_key.clone();
+                        let anchor_key = anchor_key_base.clone();
+                        let anchor_boxes = self.column_boxes.clone();
+                        let cell_id = id.clone();
+                        let mut content = div()
+                            .on_children_prepainted(move |bounds, _, _| {
+                                if let Some(bounds) = bounds.first() {
+                                    sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
+                                }
+                            })
+                            .id(super::sid(format!("cell:{id}:project")))
+                            .flex()
+                            .items_center()
+                            .when(
+                                value_align == flowlist_core::model::ColumnAlign::Left,
+                                |this| this.justify_start(),
+                            )
+                            .when(
+                                value_align == flowlist_core::model::ColumnAlign::Center,
+                                |this| this.justify_center(),
+                            )
+                            .when(
+                                value_align == flowlist_core::model::ColumnAlign::Right,
+                                |this| this.justify_end(),
+                            )
                             .w_full()
-                            .min_w_0()
-                            .truncate()
-                            .text_ellipsis()
-                            .child(project.clone().unwrap_or_default()),
-                    ),
+                            .h_full()
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.hover))
+                            .flow_tip(self, cx, theme, "Click to change project")
+                            .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+                                cx.stop_propagation();
+                                let gpui::ClickEvent::Mouse(mouse) = event else {
+                                    return;
+                                };
+                                let position = anchor_boxes
+                                    .borrow()
+                                    .get(&anchor_key)
+                                    .map(|[x, y, width, height]| {
+                                        gpui::point(px(x + width / 2.0), px(y + height))
+                                    })
+                                    .unwrap_or(mouse.up.position);
+                                this.open_inline_project(cell_id.clone(), position, cx);
+                            }));
+                        if let Some(project) = project.as_ref() {
+                            content = content.child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_ellipsis()
+                                    .child(project.clone()),
+                            );
+                        }
+                        cell.child(content)
+                    }
                     "tags" => {
                         let text = tags
                             .iter()
                             .map(|tag| format!("#{tag}"))
                             .collect::<Vec<_>>()
                             .join(" ");
-                        cell.child(
-                            div()
-                                .w_full()
-                                .min_w_0()
-                                .truncate()
-                                .text_ellipsis()
-                                .child(text),
-                        )
+                        let sink = cell_sink.clone();
+                        let key = cell_key.clone();
+                        let anchor_key = anchor_key_base.clone();
+                        let anchor_boxes = self.column_boxes.clone();
+                        let cell_id = id.clone();
+                        let mut content = div()
+                            .on_children_prepainted(move |bounds, _, _| {
+                                if let Some(bounds) = bounds.first() {
+                                    sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
+                                }
+                            })
+                            .id(super::sid(format!("cell:{id}:tags")))
+                            .flex()
+                            .items_center()
+                            .when(
+                                value_align == flowlist_core::model::ColumnAlign::Left,
+                                |this| this.justify_start(),
+                            )
+                            .when(
+                                value_align == flowlist_core::model::ColumnAlign::Center,
+                                |this| this.justify_center(),
+                            )
+                            .when(
+                                value_align == flowlist_core::model::ColumnAlign::Right,
+                                |this| this.justify_end(),
+                            )
+                            .w_full()
+                            .h_full()
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.hover))
+                            .flow_tip(self, cx, theme, "Click to edit tags")
+                            .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+                                cx.stop_propagation();
+                                let gpui::ClickEvent::Mouse(mouse) = event else {
+                                    return;
+                                };
+                                let position = anchor_boxes
+                                    .borrow()
+                                    .get(&anchor_key)
+                                    .map(|[x, y, width, height]| {
+                                        gpui::point(px(x + width / 2.0), px(y + height))
+                                    })
+                                    .unwrap_or(mouse.up.position);
+                                this.open_inline_tags(cell_id.clone(), position, cx);
+                            }));
+                        content =
+                            content.child(div().min_w_0().truncate().text_ellipsis().child(text));
+                        cell.child(content)
                     }
                     "due" => {
                         let sink = cell_sink.clone();
@@ -6091,10 +6209,57 @@ impl FlowlistApp {
                         }
                         cell.child(content)
                     }
-                    "estimate" => match estimate {
-                        Some(minutes) => cell.child(format_duration(minutes)),
-                        None => cell,
-                    },
+                    "estimate" => {
+                        let sink = cell_sink.clone();
+                        let key = cell_key.clone();
+                        let anchor_key = anchor_key_base.clone();
+                        let anchor_boxes = self.column_boxes.clone();
+                        let cell_id = id.clone();
+                        let mut content = div()
+                            .on_children_prepainted(move |bounds, _, _| {
+                                if let Some(bounds) = bounds.first() {
+                                    sink.borrow_mut().insert(key.clone(), bounds_box(bounds));
+                                }
+                            })
+                            .id(super::sid(format!("cell:{id}:estimate")))
+                            .flex()
+                            .items_center()
+                            .when(
+                                value_align == flowlist_core::model::ColumnAlign::Left,
+                                |this| this.justify_start(),
+                            )
+                            .when(
+                                value_align == flowlist_core::model::ColumnAlign::Center,
+                                |this| this.justify_center(),
+                            )
+                            .when(
+                                value_align == flowlist_core::model::ColumnAlign::Right,
+                                |this| this.justify_end(),
+                            )
+                            .w_full()
+                            .h_full()
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.hover))
+                            .flow_tip(self, cx, theme, "Click to edit estimate")
+                            .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+                                cx.stop_propagation();
+                                let gpui::ClickEvent::Mouse(mouse) = event else {
+                                    return;
+                                };
+                                let position = anchor_boxes
+                                    .borrow()
+                                    .get(&anchor_key)
+                                    .map(|[x, y, width, height]| {
+                                        gpui::point(px(x + width / 2.0), px(y + height))
+                                    })
+                                    .unwrap_or(mouse.up.position);
+                                this.open_inline_estimate(cell_id.clone(), position, cx);
+                            }));
+                        if let Some(minutes) = estimate {
+                            content = content.child(format_duration(minutes));
+                        }
+                        cell.child(content)
+                    }
                     "checklist" => {
                         let cell_id = id.clone();
                         cell.child(
@@ -6557,7 +6722,10 @@ impl FlowlistApp {
         let db = self.store.db();
         let mut days: BTreeMap<NaiveDate, Vec<ProjectId>> = BTreeMap::new();
         for project in db.projects.values() {
-            if !project.status.is_open() || !self.focus_allows_project(&project.id) {
+            if !project.status.is_open()
+                || project.is_archived()
+                || !self.focus_allows_project(&project.id)
+            {
                 continue;
             }
             days.entry(project.next_review)
@@ -6620,11 +6788,12 @@ impl FlowlistApp {
                     )
                     .child(
                         div()
+                            .on_children_prepainted(self.theme_probe("review-hide".to_string()))
                             .id("review-hide")
                             .flow_tip(self, cx, theme, "Hide the review calendar")
                             .child(widgets::icon_button(theme, Icon::ChevronRight, false))
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.review_calendar_open = false;
+                                this.set_review_calendar_open(false);
                                 cx.notify();
                             })),
                     ),
@@ -6700,6 +6869,7 @@ impl FlowlistApp {
                 let select_month =
                     NaiveDate::from_ymd_opt(date.year(), date.month(), 1).unwrap_or(date);
                 let mut cell = div()
+                    .on_children_prepainted(self.theme_probe(format!("review-date:{date}")))
                     .id(super::sid(format!("review-date:{date}")))
                     .flex()
                     .flex_col()
@@ -6761,6 +6931,9 @@ impl FlowlistApp {
                         let open_month = select_month;
                         chips = chips.child(
                             div()
+                                .on_children_prepainted(
+                                    self.theme_probe(format!("review-chip:{project_id}")),
+                                )
                                 .id(super::sid(format!("review-chip:{project_id}")))
                                 .flex()
                                 .items_center()
@@ -6815,12 +6988,12 @@ impl FlowlistApp {
                 |this, event: &DragMoveEvent<DragReviewResize>, _, cx| {
                     let right = f32::from(event.bounds.origin.x + event.bounds.size.width);
                     let width = right - f32::from(event.event.position.x);
-                    this.review_calendar_width = width.clamp(260.0, 420.0);
-                    cx.notify();
+                    this.set_review_calendar_width(width, cx);
                 },
             ))
             .child(
                 div()
+                    .on_children_prepainted(self.theme_probe("review-resize".to_string()))
                     .id("review-resize")
                     .absolute()
                     .left_0()
@@ -6830,7 +7003,8 @@ impl FlowlistApp {
                     .cursor(CursorStyle::ResizeLeftRight)
                     .flow_tip(self, cx, theme, "Drag to resize the review calendar")
                     .hover(|style| style.bg(theme.hover))
-                    .on_drag(DragReviewResize, review_resize_ghost),
+                    .on_drag(DragReviewResize, review_resize_ghost)
+                    .child(div().w_full().h_full()),
             )
             .child(
                 div()
@@ -6858,7 +7032,10 @@ impl FlowlistApp {
         let mut total = 0;
         let mut next: Option<NaiveDate> = None;
         for project in db.projects.values() {
-            if !project.status.is_open() || !self.focus_allows_project(&project.id) {
+            if !project.status.is_open()
+                || project.is_archived()
+                || !self.focus_allows_project(&project.id)
+            {
                 continue;
             }
             total += 1;
@@ -6898,10 +7075,11 @@ impl FlowlistApp {
             .when(wide, |this| {
                 this.child(
                     div()
+                        .on_children_prepainted(self.theme_probe("review-show".to_string()))
                         .id("review-show")
                         .child(widgets::button(theme, "Show calendar", false))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.review_calendar_open = true;
+                            this.set_review_calendar_open(true);
                             cx.notify();
                         })),
                 )
@@ -6932,7 +7110,7 @@ impl FlowlistApp {
         let mut projects: Vec<ProjectId> = db
             .projects
             .values()
-            .filter(|project| project.status.is_open())
+            .filter(|project| project.status.is_open() && !project.is_archived())
             .map(|project| project.id.clone())
             .filter(|project| self.focus_allows_project(project))
             .filter(|id| selected.is_none_or(|date| db.projects[id].next_review == date))

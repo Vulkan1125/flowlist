@@ -361,9 +361,11 @@ working domain and GUI. This page tracks what is implemented and verified.
       repeat glyph for a recurrence, so the metadata matches the rest of the
       chrome.
 - [x] Content list with grouped rows, progress indicators and inline status
-- [x] Quick Open (`⌘O`): one navigation palette for perspectives, folders,
-      projects, tags and priorities, with live filtering, keyboard selection
-      and a scrolling result list that stays inside the panel
+- [x] Quick Open (`⌘O`): one command palette for perspectives, saved
+      reports, boards, folders, projects, headings, tags and priorities, plus
+      menu commands and every Settings section; selected tasks expose task
+      commands. Live filtering, `↑`/`↓`, `Return`/`Esc` and a scrolling result
+      list keep it keyboard-first without replacing task search.
 - [x] Header titles under the icon buttons, with a Workflow
       setting to hide them. Search keeps only its placeholder.
 - [x] Focus-aware sidebar counts for task perspectives, Inbox, folders,
@@ -413,13 +415,18 @@ working domain and GUI. This page tracks what is implemented and verified.
       Settings section with permission handling, per-calendar show/hide
       switches, agenda interleaving, month-grid chips and week-strip counts.
 - [x] Forecast due-only mode, hiding defer-only and planned-only entries.
-- [x] Settings reopens at the size it was last dragged to.
+- [x] Settings reopens at the size it was last dragged to, and the Review
+      calendar remembers its open state and dragged width.
+- [x] Columns mode supports inline cell editing for Project (searchable
+      picker + Inbox), Tags (searchable toggler/create) and Estimate fields,
+      alongside the existing inline Due/Defer/Planned/Flag cells.
 - [x] One Notifications section with an Add Notification menu and a per-row
       full-screen reminder checkbox; the separate Alerts text field is retired.
 - [x] Tag chips in their own section, with a `+` add control.
 - [x] Empty inspector sections start folded and populated ones start open.
-- [x] Forecast tag and flagged undated actions: a designated tag and an
-      optional Flagged section above the usual Forecast buckets
+- [x] Forecast tag and flagged undated actions: a designated tag (chosen
+      with the Settings tag picker or typed path) and an optional Flagged
+      section above the usual Forecast buckets
 - [x] Complete/reopen, flag/unflag, delete, undo/redo and post-delete focus
 - [x] Trash restore / delete forever, with retention set in Settings, plus a
       **Select all** button and `⌘A` for one-step restore or purge
@@ -480,7 +487,10 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] Attachments in the task and project inspectors: add file paths and
       website links, open either, remove, plus a paperclip (or link) count
       badge on rows and the shared Attachments perspective
-- [x] Convert a task and its subtasks into a project in one undo step
+- [x] Convert a task and its subtasks into a project in one undo step, from
+      the inspector **To project** button, Organize → Convert to Project
+      (`⇧⌘M`), CLI `convert`, MCP and Android; notes, folder, tags, due/defer/
+      planned dates, flag, reminder settings and attachments carry across
 - [x] Project icon picker collapsed behind the current icon button in the
       inspector and New Project sheet, with the chosen icon in the sidebar
       and dashboard
@@ -633,6 +643,10 @@ working domain and GUI. This page tracks what is implemented and verified.
       board drag preview have no shadow, and the Agenda timeline uses a thinner
       1.5 dp tinted line. Bottom-bar/drawer navigation closes an open board
       before switching views.
+- [x] Android saved-view project grouping: Perspective editors expose Group
+      projects by (none, project, folder, due/defer/planned date, next review,
+      added, changed) and Sort projects by; matching projects render in those
+      buckets with nested actions, full folder paths and Mac/CLI ordering.
 - [x] Android multi-replica sync: Settings → Connection has a Multi-replica
       sync card with target (store folder or `https://` URL), bearer token, CA
       certificate PEM/path, optional SHA-256 fingerprint, local replica status

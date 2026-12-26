@@ -2053,8 +2053,15 @@ impl Command {
                 project.tags = task.tags.clone();
                 project.due = task.due;
                 project.defer = task.defer;
+                project.planned = task.planned;
+                project.flagged = task.flagged;
+                project.fullscreen_reminder = task.fullscreen_reminder;
+                project.alerts = task.alerts.clone();
+                project.removed_notifications = task.removed_notifications.clone();
+                project.custom_notifications = task.custom_notifications.clone();
                 project.icon = IconSpec::default();
                 project.attachments = clean_attachments(task.attachments.clone());
+                project.created_at = task.created_at;
                 if task.sequential {
                     project.kind = ProjectKind::Sequential;
                     project.sequential = true;

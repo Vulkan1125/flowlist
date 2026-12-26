@@ -8,8 +8,9 @@ use flowlist_core::command::{
 use flowlist_core::db::{ContainerPosition, Position};
 use flowlist_core::ids::{FolderId, HeadingId, ProjectId, TagId, TaskId};
 use flowlist_core::model::{
-    BuiltinPerspective, Condition, FilterNode, GroupBy, IconSpec, Perspective, Priority,
-    ProjectKind, ProjectStatus, RepeatMode, RepeatPattern, RepeatRule, SortBy, TagStatus, Task,
+    AlertEvent, BuiltinPerspective, Condition, DefaultNotification, FilterNode, GroupBy, IconSpec,
+    Perspective, Priority, ProjectKind, ProjectStatus, RepeatMode, RepeatPattern, RepeatRule,
+    SortBy, TagStatus, Task, TaskAlert,
 };
 use flowlist_core::paths::DataPaths;
 use flowlist_core::store::Store;
@@ -2477,6 +2478,20 @@ fn convert_task_to_project_is_one_undo_step() {
 
     let mut new_parent = NewTask::new("Launch the site");
     new_parent.attachments = vec!["/tmp/brief.pdf".to_string()];
+    let planned_day = chrono::NaiveDate::from_ymd_opt(2027, 2, 3).unwrap();
+    let planned_stamp = Some(Stamp::date_only(planned_day));
+    let custom_notifications = vec![Stamp::on(
+        planned_day,
+        chrono::NaiveTime::from_hms_opt(9, 30, 0).unwrap(),
+    )];
+    new_parent.planned = planned_stamp;
+    new_parent.flagged = true;
+    new_parent.fullscreen_reminder = true;
+    new_parent.alerts = vec![TaskAlert::new(AlertEvent::Due, -15)];
+    new_parent
+        .removed_notifications
+        .insert(DefaultNotification::Planned);
+    new_parent.custom_notifications = custom_notifications.clone();
     let parent = store
         .execute(Command::CreateTask(new_parent))
         .unwrap()
@@ -2513,10 +2528,18 @@ fn convert_task_to_project_is_one_undo_step() {
     );
     // Two subtasks plus the checklist item, which became a task.
     assert_eq!(store.db().projects[&project_id].task_order.len(), 3);
-    assert_eq!(
-        store.db().projects[&project_id].attachments,
-        vec!["/tmp/brief.pdf".to_string()]
+    let project = &store.db().projects[&project_id];
+    assert_eq!(project.attachments, vec!["/tmp/brief.pdf".to_string()]);
+    assert_eq!(project.planned, planned_stamp);
+    assert!(project.flagged);
+    assert!(project.fullscreen_reminder);
+    assert_eq!(project.alerts, vec![TaskAlert::new(AlertEvent::Due, -15)]);
+    assert!(
+        project
+            .removed_notifications
+            .contains(&DefaultNotification::Planned)
     );
+    assert_eq!(project.custom_notifications, custom_notifications);
     for child in &children {
         assert_eq!(store.db().tasks[child].project, Some(project_id.clone()));
         assert_eq!(store.db().tasks[child].parent, None);

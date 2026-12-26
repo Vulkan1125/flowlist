@@ -433,6 +433,16 @@ library:
   `FLOWLIST_TEST_CALENDAR` fixture and checks agenda event rows, month-grid
   chips, event-only Today/Tomorrow groups and hiding a whole calendar from the
   Calendar settings section.
+- `scripts/gui/convert-probe.sh` converts a selected Inbox task with `⇧⌘M`,
+  checks planned date, notes, flag and subtask carry across, and Undo restores
+  the task.
+- `scripts/gui/quick-open-probe.sh` checks Quick Open commands, Settings
+  section navigation, entity navigation and capture focus.
+- `scripts/gui/review-probe.sh` checks Review calendar dates/chips, archived
+  exclusion, day filtering, project-chip opening and hide/show plus width
+  persistence across relaunch.
+- `scripts/gui/column-edit-probe.sh` edits Project, Tags and Estimate cells in
+  place in Columns mode and verifies each shared-store mutation.
 - `scripts/gui/settings-probe.sh` checks the sectioned sheet, the `⌘1`–`⌘0`
   section shortcuts, Plain's keyboard accent presets, the default layout
   dropdown in Appearance, the shared layout switch (including live propagation

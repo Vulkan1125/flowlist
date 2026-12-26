@@ -19,6 +19,7 @@ swiftc -O "$root/scripts/gui/window.swift" -o "$helpers/window"
 state=$tmp/state.json
 "$bin" --data-dir "$lib" add 'Write the handover notes' >/dev/null
 "$bin" --data-dir "$lib" add 'Read the strategy doc' >/dev/null
+"$bin" --data-dir "$lib" tag add 'Focus' >/dev/null
 
 launch() {
   # Keep exactly one test instance alive: a relaunch must stop the previous
@@ -543,6 +544,26 @@ import json, sys
 session = json.load(open(sys.argv[1]))
 assert session.get("close_capture_after_paste") is True, session.get("close_capture_after_paste")
 print("  saved close_capture_after_paste=true")
+PY
+
+echo "13. The Forecast tag picker chooses an existing tag"
+open_settings
+"$helpers/flowctl" key 20 cmd
+wait_value settings_section workflow
+wait_map theme_boxes "settings-forecast-tag-pick"
+point=$(scroll_to_box theme_boxes "settings-forecast-tag-pick") || { echo "FAIL: forecast tag picker offscreen" >&2; exit 1; }
+set -- $point
+"$helpers/flowctl" mouse $((WX + $1)) $((WY + $2))
+wait_map theme_boxes "settings-forecast-tag-option-0"
+click_map theme_boxes "settings-forecast-tag-option-0"
+"$helpers/flowctl" key 36
+wait_value modal ""
+python3 - "$lib/data.json" <<'PY'
+import json, sys
+db = json.load(open(sys.argv[1]))["db"]
+tag = next(iter(db["tags"].values()))
+assert db["settings"]["forecast_tag"] == tag["id"], db["settings"].get("forecast_tag")
+print("  saved forecast_tag =", tag["name"])
 PY
 
 echo "ALL SETTINGS CHECKS PASSED"

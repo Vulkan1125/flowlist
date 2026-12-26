@@ -279,6 +279,11 @@ the project banner and in the inspector is a button: it opens a **Review
 interval** sheet for the project on screen, so the cadence can change without
 recreating anything. The sheet takes 1–365 days and accepts an undo.
 
+The Review side calendar marks each project's next review; clicking a day
+filters the queue, dragging a project onto a day reschedules it, and its open
+state and dragged width survive a relaunch. Archived projects stay out of the
+calendar and queue.
+
 The Archive lists archived projects grouped by folder. A row opens
 the project, Reopen brings it back without leaving the Archive, and Delete asks
 in the usual confirmation sheet. Undo restores the project and its folder

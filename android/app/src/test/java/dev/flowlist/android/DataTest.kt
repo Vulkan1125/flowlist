@@ -26,6 +26,8 @@ import dev.flowlist.android.ui.drawerCount
 import dev.flowlist.android.ui.filterViewTasks
 import dev.flowlist.android.ui.groupSections
 import dev.flowlist.android.ui.matchingProjects
+import dev.flowlist.android.ui.projectGroupBlocks
+import dev.flowlist.android.ui.sortProjects
 import dev.flowlist.android.ui.perspectiveHasMatches
 import dev.flowlist.android.ui.RichBlock
 import dev.flowlist.android.ui.RuleNode
@@ -210,11 +212,94 @@ class DataTest {
             pinned = true,
             icon = "🏃",
             description = "Today's focus",
+            projectGroupBy = "folder",
+            projectSort = "due",
         )
         val draft = draftFrom(dto)
         assertTrue(draft.pinned)
         assertEquals("🏃", draft.icon)
         assertEquals("Today's focus", draft.description)
+        assertEquals("folder", draft.projectGroupBy)
+        assertEquals("due", draft.projectSort)
+    }
+
+    @Test
+    fun project_grouping_matches_folder_and_date_buckets() {
+        val db = Db(
+            folders = mapOf(
+                "work" to FolderDto("work", "Work"),
+                "client" to FolderDto("client", "Client", parent = "work"),
+            ),
+            root = listOf(
+                buildJsonObject {
+                    put("kind", "folder")
+                    put("id", "work")
+                    put(
+                        "child_order",
+                        buildJsonArray {
+                            add(
+                                buildJsonObject {
+                                    put("kind", "folder")
+                                    put("id", "client")
+                                    put("child_order", buildJsonArray { })
+                                },
+                            )
+                        },
+                    )
+                },
+            ),
+        )
+        val alpha = ProjectDto(
+            id = "alpha",
+            name = "Alpha",
+            folder = "work",
+            due = StampDto.floating(java.time.LocalDate.of(2027, 1, 2), java.time.LocalTime.MIDNIGHT, false),
+        )
+        val beta = ProjectDto(
+            id = "beta",
+            name = "Beta",
+            folder = "client",
+            due = StampDto.floating(java.time.LocalDate.of(2027, 1, 3), java.time.LocalTime.MIDNIGHT, false),
+        )
+        val gamma = ProjectDto(id = "gamma", name = "Gamma")
+        val folderBlocks = projectGroupBlocks(db, listOf(alpha, beta, gamma), "folder")
+        assertEquals(listOf("Work", "Work / Client", "No Folder"), folderBlocks.map { it.title })
+        assertEquals(listOf("alpha"), folderBlocks[0].projects.map { it.id })
+        assertEquals(listOf("beta"), folderBlocks[1].projects.map { it.id })
+        assertEquals(listOf("gamma"), folderBlocks[2].projects.map { it.id })
+        val dueBlocks = projectGroupBlocks(
+            db,
+            listOf(alpha, beta, gamma),
+            "due_date",
+            java.time.LocalDate.of(2027, 1, 1),
+        )
+        assertEquals(listOf("Tomorrow", "Sunday", "No Due Date"), dueBlocks.map { it.title })
+        assertEquals(listOf("alpha", "beta", "gamma"), dueBlocks.flatMap { block -> block.projects.map { it.id } })
+    }
+
+    @Test
+    fun project_sorting_handles_missing_dates_and_newest_added() {
+        val db = Db()
+        val older = ProjectDto(
+            id = "older",
+            name = "Older",
+            createdAt = "2027-01-01T10:00:00Z",
+            modifiedAt = "2027-01-01T10:00:00Z",
+            due = StampDto.floating(java.time.LocalDate.of(2027, 2, 1), java.time.LocalTime.MIDNIGHT, false),
+            nextReview = "2027-01-05",
+        )
+        val newer = ProjectDto(
+            id = "newer",
+            name = "Newer",
+            createdAt = "2027-01-03T10:00:00Z",
+            modifiedAt = "2027-01-03T10:00:00Z",
+            nextReview = "2027-01-04",
+        )
+        val projects = listOf(older, newer)
+        assertEquals(listOf("newer", "older"), sortProjects(db, projects, "added_date").map { it.id })
+        assertEquals(listOf("older", "newer"), sortProjects(db, projects, "created").map { it.id })
+        assertEquals(listOf("older", "newer"), sortProjects(db, projects, "due").map { it.id })
+        assertEquals(listOf("newer", "older"), sortProjects(db, projects, "next_review").map { it.id })
     }
 
     @Test
@@ -252,8 +337,8 @@ class DataTest {
             filter = PerspectiveDraft(name = "Pinned").toFilter(),
             groupBy = "none",
             sort = "manual",
-            projectGroupBy = "none",
-            projectSort = "manual",
+            projectGroupBy = "planned_date",
+            projectSort = "next_review",
             showCompleted = false,
             pinned = true,
             position = 3,
@@ -263,6 +348,8 @@ class DataTest {
         assertTrue(command.contains("\"description\":\"Today's focus\""))
         assertTrue(command.contains("\"pinned\":true"))
         assertTrue(command.contains("\"icon\":\"star\""))
+        assertTrue(command.contains("\"project_group_by\":\"planned_date\""))
+        assertTrue(command.contains("\"project_sort\":\"next_review\""))
     }
 
     @Test

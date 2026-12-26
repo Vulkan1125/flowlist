@@ -762,6 +762,12 @@ pub struct Session {
     /// means the calendar sizes itself to the month's week count.
     #[serde(default)]
     pub forecast_calendar_height: Option<f32>,
+    /// Whether Review's side calendar is open. Absent means open.
+    #[serde(default)]
+    pub review_calendar_open: Option<bool>,
+    /// Width the user dragged the Review calendar to, in pixels.
+    #[serde(default)]
+    pub review_calendar_width: Option<f32>,
     /// Projects and folders scoped by Focus, stored as `project:` / `folder:`
     /// keys. `focus` is the older single-target field and is still read.
     #[serde(default)]

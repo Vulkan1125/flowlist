@@ -5844,6 +5844,138 @@ impl FlowlistApp {
         )
     }
 
+    /// The Forecast tag picker: choose any existing tag path or clear the
+    /// setting without typing. A root layer like the other Settings menus.
+    pub(super) fn render_settings_forecast_tag_menu_layer(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !self.settings_forecast_tag_menu_open {
+            return None;
+        }
+        if !matches!(
+            &self.modal,
+            Some(Modal::Settings {
+                section: SettingsSection::Workflow,
+                ..
+            })
+        ) {
+            return None;
+        }
+        let anchor = {
+            let boxes = self.theme_boxes.borrow();
+            let [x, y, width, height] = *boxes.get("settings-forecast-tag-pick")?;
+            Bounds {
+                origin: point(px(x), px(y)),
+                size: size(px(width), px(height)),
+            }
+        };
+        let db = self.store.db();
+        let mut tags: Vec<String> = db.tags.keys().map(|id| db.tag_path(id)).collect();
+        tags.sort_by_key(|path| path.to_lowercase());
+        tags.dedup();
+        let current = match &self.modal {
+            Some(Modal::Settings { forecast_tag, .. }) => forecast_tag.text().trim().to_string(),
+            _ => String::new(),
+        };
+        let theme = self.theme;
+        let rows = tags.len() + 1;
+        let height = (rows as f32 * 30.0 + 16.0).min(320.0);
+        let (x, y) = super::menu_position(
+            anchor,
+            self.window_size.unwrap_or((1254.0, 1404.0)),
+            240.0,
+            height,
+        );
+        let mut menu = div()
+            .id("settings-forecast-tag-menu")
+            .w(px(240.))
+            .max_h(px(320.))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .p_1()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.bg)
+            .shadow_lg();
+        let mut entry = |index: Option<usize>, label: String, value: String, active: bool| {
+            let probe_key = match index {
+                Some(index) => format!("settings-forecast-tag-option-{index}"),
+                None => "settings-forecast-tag-option-none".to_string(),
+            };
+            let row_id = probe_key.clone();
+            div()
+                .on_children_prepainted(self.theme_probe(probe_key))
+                .child(
+                    div()
+                        .id(super::sid(&format!("{row_id}-row")))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .px_2()
+                        .py_1()
+                        .rounded_sm()
+                        .text_sm()
+                        .text_color(if active { theme.accent } else { theme.text })
+                        .cursor_pointer()
+                        .hover(|style| style.bg(theme.hover))
+                        .child(label)
+                        .when(active, |this| {
+                            this.child(icons::icon(Icon::Check, 11.0, theme.accent))
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(Modal::Settings { forecast_tag, .. }) = &mut this.modal {
+                                forecast_tag.set(value.clone());
+                            }
+                            this.settings_forecast_tag_menu_open = false;
+                            cx.notify();
+                        })),
+                )
+        };
+        menu = menu.child(entry(
+            None,
+            "No forecast tag".to_string(),
+            String::new(),
+            current.is_empty(),
+        ));
+        for (index, path) in tags.iter().enumerate() {
+            menu = menu.child(entry(
+                Some(index),
+                path.clone(),
+                path.clone(),
+                current == *path,
+            ));
+        }
+        Some(
+            div()
+                .id("settings-forecast-tag-scrim")
+                .absolute()
+                .left_0()
+                .top_0()
+                .size_full()
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.settings_forecast_tag_menu_open = false;
+                        cx.notify();
+                    }),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(x))
+                        .top(px(y))
+                        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(menu),
+                )
+                .into_any_element(),
+        )
+    }
+
     /// The alignment dropdown is a root layer, like the layout menu, so it
     /// floats over the card instead of pushing the rest of Settings down.
     pub(super) fn render_settings_align_menu_layer(
@@ -12985,6 +13117,14 @@ impl FlowlistApp {
                 ..
             })
         );
+        let forecast_tag_button = div()
+            .on_children_prepainted(self.theme_probe("settings-forecast-tag-pick".to_string()))
+            .id("settings-forecast-tag-pick")
+            .child(widgets::button(theme, "Choose tag", false))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.settings_forecast_tag_menu_open = !this.settings_forecast_tag_menu_open;
+                cx.notify();
+            }));
         let forecast_card = self.settings_card(
             "Forecast",
             Some("Forecast tag and flagged undated actions; badges can count due work only."),
@@ -12992,7 +13132,19 @@ impl FlowlistApp {
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(self.render_modal_field(5, cx))
+                .child(
+                    div()
+                        .flex()
+                        .items_end()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(self.render_modal_field(5, cx)),
+                        )
+                        .child(forecast_tag_button),
+                )
                 .child(self.render_modal_field(7, cx))
                 .child(
                     div()
@@ -15962,6 +16114,7 @@ fn help_body(theme: super::theme::Theme) -> impl IntoElement {
                 ("⇧T", "toggle light / dark in vim mode"),
                 ("⌘,", "settings"),
                 ("⌘C", "copy selected tasks"),
+                ("⇧⌘M", "convert the selected task to a project"),
                 ("⌘R", "rename current project/folder/tag/perspective"),
                 ("⌥⌘N", "new folder"),
                 ("⌃⌘N", "new tag"),

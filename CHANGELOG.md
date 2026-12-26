@@ -23,10 +23,16 @@
 
 ### Android
 
+- **Project grouping for saved views.** Saved-perspective editors now expose **Group projects by** (none, project, folder, due/defer/planned date, next review, added, changed) and **Sort projects by** (manual, name, due, defer, planned, next review, created/added/changed/dropped). Matching projects render in the chosen folder/date buckets with matching actions nested under each project, using full folder paths and Mac/CLI date buckets and null-last sorting.
 - **Multi-replica sync in Connection settings.** The Android core exposes `sync_init`, `sync_status`, `sync_push`, `sync_pull`, `sync_run`, `sync_compact`, and `sync_compact_store` requests using the shared sync log, a file store or HTTPS sync server with CA/fingerprint validation. Settings → Connection has a **Multi-replica sync** card with target/token/CA/fingerprint fields, local replica status, Enable, Sync now, Compact log and Compact store actions, keeping target settings device-local.
 
 ### GUI
 
+- **Convert to project from the keyboard and menu.** The Organize menu gains **Convert to Project** (`⇧⌘M`), opening the new project immediately; the command carries the task's planned date, flag, full-screen setting, alerts, custom/removed notifications, attachments and notes, and stays one undo step. `flowlist convert` and MCP `convert_task_to_project` share the same command.
+- **Quick Open command palette.** `⌘O` still finds perspectives, saved reports, boards, folders, projects, headings, tags and priorities, and now also runs commands (new task/project/folder/tag/board/perspective, Quick Capture, import, copy as TaskPaper, show library, navigation, find, sidebar/inspector/theme/toolbar/subtask/full-screen toggles) and opens any Settings section. Task commands appear when tasks are selected; `↑`/`↓`, `Return` and `Esc` work as before.
+- **Forecast tag picker.** Settings → Workflow → Forecast now has a **Choose tag** menu that picks an existing tag path or clears the setting, while keeping the text field editable.
+- **Review calendar persistence.** The Review side calendar's open/closed state and dragged width now persist in the session; archived projects are excluded from the calendar, queue and Review header counts.
+- **In-cell Columns editing.** Clicking Project, Tags or Estimate cells in Columns mode opens an anchored editor: a searchable project picker (including Inbox), a searchable tag toggler that can create a tag, and an estimate field accepting durations such as `1h 30m`; edits go through the shared command layer and paste/copy/select-all work in them.
 - **Settings → Sync.** A new Mac Settings section shows the local replica status, enables sync, stores the target (shared folder or `https://` URL), bearer token, CA certificate and optional fingerprint in local `sync/client.json`, offers **Save target**, **Sync now**, **Compact log** and **Compact store**, and lists the details of any conflicts skipped by the last sync.
 
 ## 0.18.0 — 2026-12-25

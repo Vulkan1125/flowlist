@@ -81,6 +81,7 @@ pub(super) mod actions {
             OutdentAction,
             MoveUpAction,
             MoveDownAction,
+            ConvertToProject,
             MinimizeWindow,
             ZoomWindow,
             ToggleQuickCapture,
@@ -129,6 +130,7 @@ fn bind_keys(cx: &mut App) {
         gpui::KeyBinding::new("cmd-shift-a", DeselectAllAction, None),
         gpui::KeyBinding::new("cmd-backspace", DeleteTaskAction, None),
         gpui::KeyBinding::new("cmd-shift-e", ExportTaskPaper, None),
+        gpui::KeyBinding::new("cmd-shift-m", ConvertToProject, None),
         gpui::KeyBinding::new("cmd-d", FlagAction, None),
         gpui::KeyBinding::new("cmd-f", FindAction, None),
         gpui::KeyBinding::new("cmd-shift-f", ToggleSearchScope, None),
@@ -224,6 +226,7 @@ fn item(name: &'static str) -> MenuItem {
         "Outdent" => MenuItem::action(name, actions::OutdentAction),
         "Move Up" => MenuItem::action(name, actions::MoveUpAction),
         "Move Down" => MenuItem::action(name, actions::MoveDownAction),
+        "Convert to Project" => MenuItem::action(name, actions::ConvertToProject),
         "Minimize" => MenuItem::action(name, actions::MinimizeWindow),
         "Zoom" => MenuItem::action(name, actions::ZoomWindow),
         "Quick Capture" => MenuItem::action(name, actions::ToggleQuickCapture),
@@ -395,6 +398,8 @@ fn build_menus() -> Vec<Menu> {
                 sep(),
                 item("Move Up"),
                 item("Move Down"),
+                sep(),
+                item("Convert to Project"),
             ],
         },
         Menu {
@@ -565,6 +570,8 @@ pub(super) fn attach_actions(root: Div, cx: &mut Context<FlowlistApp>) -> Div {
         .menu_move(true, cx));
     let root = on!(root, actions::MoveDownAction, |this, _window, cx| this
         .menu_move(false, cx));
+    let root = on!(root, actions::ConvertToProject, |this, _window, cx| this
+        .menu_convert_to_project(cx));
     let root = on!(root, actions::MinimizeWindow, |this, window, _cx| window
         .minimize_window());
     let root = on!(root, actions::ZoomWindow, |this, window, _cx| window
@@ -601,6 +608,48 @@ pub(super) fn attach_actions(root: Div, cx: &mut Context<FlowlistApp>) -> Div {
 impl FlowlistApp {
     fn menu_free(&self) -> bool {
         self.modal.is_none() && self.quick_open.is_none()
+    }
+
+    /// Execute a Quick Open command through the same handlers as the native
+    /// menu bar. The palette is already closed when this runs.
+    pub(super) fn run_quick_command(
+        &mut self,
+        command: super::QuickCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match command {
+            super::QuickCommand::NewTask => self.menu_new_task(window, cx),
+            super::QuickCommand::NewProject => self.menu_new_project(cx),
+            super::QuickCommand::NewFolder => self.menu_new_folder(cx),
+            super::QuickCommand::NewTag => self.menu_new_tag(cx),
+            super::QuickCommand::NewBoard => self.menu_new_board(cx),
+            super::QuickCommand::NewPerspective => self.menu_new_perspective(cx),
+            super::QuickCommand::OpenSettings(section) => self.open_settings_section(section, cx),
+            super::QuickCommand::ToggleSidebar => self.menu_toggle_sidebar(cx),
+            super::QuickCommand::ToggleInspector => self.menu_toggle_inspector(cx),
+            super::QuickCommand::ToggleAppearance => self.menu_toggle_appearance(cx),
+            super::QuickCommand::NextTheme => self.menu_step_theme_family(true, cx),
+            super::QuickCommand::PreviousTheme => self.menu_step_theme_family(false, cx),
+            super::QuickCommand::ToggleToolbarLabels => self.menu_toggle_toolbar_labels(cx),
+            super::QuickCommand::ExpandSubtasks => self.menu_subtasks(true, cx),
+            super::QuickCommand::CollapseSubtasks => self.menu_subtasks(false, cx),
+            super::QuickCommand::ToggleFullScreen => window.toggle_fullscreen(),
+            super::QuickCommand::ToggleQuickCapture => self.toggle_quick_capture(window, cx),
+            super::QuickCommand::ImportLibrary => self.menu_import(cx),
+            super::QuickCommand::ExportTaskPaper => self.menu_export_taskpaper(cx),
+            super::QuickCommand::ShowLibraryInFinder => self.menu_show_library(cx),
+            super::QuickCommand::GoBack => self.menu_history(-1, cx),
+            super::QuickCommand::GoForward => self.menu_history(1, cx),
+            super::QuickCommand::Find => self.menu_find(cx),
+            super::QuickCommand::ToggleSearchScope => self.menu_toggle_search_scope(cx),
+            super::QuickCommand::DuplicateTask => self.menu_duplicate(cx),
+            super::QuickCommand::EditTitle => self.menu_edit(EditField::Title, cx),
+            super::QuickCommand::EditNote => self.menu_edit(EditField::Notes, cx),
+            super::QuickCommand::FlagTask => self.menu_flag(cx),
+            super::QuickCommand::ConvertTask => self.menu_convert_to_project(cx),
+            super::QuickCommand::DeleteTask => self.menu_delete(cx),
+        }
     }
 
     fn open_settings_section(&mut self, section: modals::SettingsSection, cx: &mut Context<Self>) {
@@ -752,6 +801,12 @@ impl FlowlistApp {
             cx.notify();
             return;
         }
+        if let Some(buffer) = self.inline_cell_buffer_mut() {
+            let text = buffer.selected_text();
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            cx.notify();
+            return;
+        }
         if let Some(state) = &self.quick_open {
             let text = state.query.selected_text();
             cx.write_to_clipboard(ClipboardItem::new_string(text));
@@ -769,6 +824,13 @@ impl FlowlistApp {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
             buffer.delete_selection();
             cx.notify();
+            return;
+        }
+        if let Some(buffer) = self.inline_cell_buffer_mut() {
+            let text = buffer.selected_text();
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            buffer.delete_selection();
+            self.inline_cell_text_changed(cx);
             return;
         }
         if let Some(state) = &mut self.quick_open {
@@ -793,6 +855,13 @@ impl FlowlistApp {
             cx.notify();
             return;
         }
+        if let Some(buffer) = self.inline_cell_buffer_mut() {
+            if let Some(text) = clipboard {
+                buffer.insert_str(&text);
+            }
+            self.inline_cell_text_changed(cx);
+            return;
+        }
         if let Some(state) = &mut self.quick_open {
             if let Some(text) = clipboard {
                 state.query.insert_str(&text);
@@ -809,6 +878,11 @@ impl FlowlistApp {
 
     fn menu_select_all(&mut self, cx: &mut Context<Self>) {
         if let Some(buffer) = self.active_buffer_mut() {
+            buffer.select_all();
+            cx.notify();
+            return;
+        }
+        if let Some(buffer) = self.inline_cell_buffer_mut() {
             buffer.select_all();
             cx.notify();
             return;
@@ -841,6 +915,12 @@ impl FlowlistApp {
 
     fn menu_deselect_all(&mut self, cx: &mut Context<Self>) {
         if let Some(buffer) = self.active_buffer_mut() {
+            let cursor = buffer.cursor();
+            buffer.set_cursor(cursor, false);
+            cx.notify();
+            return;
+        }
+        if let Some(buffer) = self.inline_cell_buffer_mut() {
             let cursor = buffer.cursor();
             buffer.set_cursor(cursor, false);
             cx.notify();
@@ -1080,6 +1160,12 @@ impl FlowlistApp {
         }
         if self.menu_free() {
             self.open_view(View::Builtin(perspective), cx);
+        }
+    }
+
+    fn menu_convert_to_project(&mut self, cx: &mut Context<Self>) {
+        if self.menu_free() {
+            self.convert_selected_to_project(cx);
         }
     }
 

@@ -242,6 +242,14 @@ outside the focus are hidden/dimmed and a focused board shows only relevant
 cards. You can also add a task to boards from the task editor's **Boards**
 section.
 
+## Saved-view project grouping
+
+Saved perspective editors offer **Group projects by** (folder, project, due/
+defer/planned date, next review, added or changed) and **Sort projects by**
+(manual, name, date/review/created/added/changed/dropped). Matching projects
+render under folder/date headings with their matching actions nested beneath
+each project, following the shared Mac/CLI grouping rules.
+
 ## Multi-replica sync
 
 **Settings → Connection → Multi-replica sync** on the phone enables the shared

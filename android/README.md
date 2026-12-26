@@ -79,6 +79,19 @@ The core builder also reads `ANDROID_NDK_HOME`, `ANDROID_HOME` or
    library unchanged. Existing paired companion installs convert to local
    mirrors with the same Mac on their first online launch.
 
+## Saved-view project grouping
+
+Perspective editors include **Group projects by** and **Sort projects by**.
+Matching projects can be grouped by project, folder, due/defer/planned date,
+next review, added or changed date, and matching actions nest under each
+project row.
+
+## Multi-replica sync
+
+Settings → Connection also has a **Multi-replica sync** card for the shared
+HTTPS sync store or a folder target, with bearer token, CA PEM/path, optional
+fingerprint and Enable / Sync now / Compact log / Compact store actions.
+
 ## Layout
 
 - `crates/flowlist-android/` — Rust JNI bridge over `flowlist-core`

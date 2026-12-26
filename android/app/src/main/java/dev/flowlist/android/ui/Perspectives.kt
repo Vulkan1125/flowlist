@@ -69,6 +69,7 @@ import dev.flowlist.android.data.FolderDto
 import dev.flowlist.android.data.PerspectiveDto
 import dev.flowlist.android.data.ProjectDto
 import dev.flowlist.android.data.Snapshot
+import dev.flowlist.android.data.StampDto
 import dev.flowlist.android.data.TagDto
 import dev.flowlist.android.data.TaskView
 import dev.flowlist.android.data.reminderStamp
@@ -111,6 +112,8 @@ data class PerspectiveDraft(
     val estimateMax: Int? = null,
     val group: String = "project",
     val sort: String = "due",
+    val projectGroupBy: String = "none",
+    val projectSort: String = "manual",
     val showCompleted: Boolean = false,
     val pinned: Boolean = false,
     val icon: String? = null,
@@ -189,6 +192,8 @@ fun draftFrom(perspective: PerspectiveDto?): PerspectiveDraft {
         estimateMax = estimateMax,
         group = perspective.groupBy,
         sort = perspective.sort,
+        projectGroupBy = perspective.projectGroupBy,
+        projectSort = perspective.projectSort,
         showCompleted = perspective.showCompleted,
         pinned = perspective.pinned,
         icon = perspective.icon,
@@ -325,6 +330,8 @@ fun PerspectiveEditorSheet(
     }
     var group by remember(target.perspective?.id) { mutableStateOf(initial.group) }
     var sort by remember(target.perspective?.id) { mutableStateOf(initial.sort) }
+    var projectGroup by remember(target.perspective?.id) { mutableStateOf(initial.projectGroupBy) }
+    var projectSort by remember(target.perspective?.id) { mutableStateOf(initial.projectSort) }
     var showCompleted by remember(target.perspective?.id) { mutableStateOf(initial.showCompleted) }
     var pinned by remember(target.perspective?.id) { mutableStateOf(initial.pinned) }
     var icon by remember(target.perspective?.id) { mutableStateOf(initial.icon) }
@@ -363,6 +370,8 @@ fun PerspectiveEditorSheet(
         estimateMax = estimateMax.toIntOrNull(),
         group = group,
         sort = sort,
+        projectGroupBy = projectGroup,
+        projectSort = projectSort,
         showCompleted = showCompleted,
         pinned = pinned,
         icon = icon,
@@ -885,6 +894,18 @@ fun PerspectiveEditorSheet(
                 ),
             ) { sort = it ?: "manual" }
 
+            PerspectiveDropdown(
+                label = "Group projects by",
+                value = perspectiveProjectGroupOptions.firstOrNull { it.first == projectGroup }?.second ?: "None",
+                options = perspectiveProjectGroupOptions,
+            ) { projectGroup = it ?: "none" }
+
+            PerspectiveDropdown(
+                label = "Sort projects by",
+                value = perspectiveProjectSortOptions.firstOrNull { it.first == projectSort }?.second ?: "Manual",
+                options = perspectiveProjectSortOptions,
+            ) { projectSort = it ?: "manual" }
+
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -929,6 +950,8 @@ fun PerspectiveEditorSheet(
                                 estimateMax = estimateMax.toIntOrNull(),
                                 group = group,
                                 sort = sort,
+                                projectGroupBy = projectGroup,
+                                projectSort = projectSort,
                                 showCompleted = showCompleted,
                                 pinned = pinned,
                                 icon = icon,
@@ -1225,12 +1248,8 @@ fun SavedPerspectiveView(
         when (perspective.projectGroupBy) {
             "none" -> emptyList()
             "project" -> projects.map { null to listOf(it) }
-            "folder" -> projects
-                .groupBy { db?.folderPath(it.folder).orEmpty().ifEmpty { "No Folder" } }
-                .entries
-                .sortedBy { it.key.lowercase() }
-                .map { it.key to it.value }
-            else -> listOf("Projects" to projects)
+            else -> projectGroupBlocks(db, projects, perspective.projectGroupBy)
+                .map { it.title to it.projects }
         }
     }
 
@@ -1358,28 +1377,170 @@ fun Db.projectsInLibraryOrder(): List<ProjectDto> {
     return result
 }
 
-private fun sortProjects(db: Db, projects: List<ProjectDto>, sort: String): List<ProjectDto> {
+fun sortProjects(db: Db, projects: List<ProjectDto>, sort: String): List<ProjectDto> {
     if (sort == "manual") {
         val order = db.projectsInLibraryOrder().withIndex().associate { it.value.id to it.index }
         return projects.sortedBy { order[it.id] ?: Int.MAX_VALUE }
     }
-    return when (sort) {
-        "name" -> projects.sortedBy { it.name.lowercase() }
-        "due" -> projects.sortedWith(
-            compareBy<ProjectDto> { it.due?.local()?.toLocalDate() ?: LocalDate.MAX }
-                .thenBy { it.name.lowercase() },
-        )
-        "defer" -> projects.sortedWith(
-            compareBy<ProjectDto> { it.defer?.local()?.toLocalDate() ?: LocalDate.MAX }
-                .thenBy { it.name.lowercase() },
-        )
-        "flagged" -> projects.sortedWith(
-            compareByDescending<ProjectDto> { it.flagged }.thenBy { it.name.lowercase() },
-        )
-        else -> projects.sortedBy { it.name.lowercase() }
+    fun instant(value: String?): Instant? =
+        value?.let { runCatching { Instant.parse(it) }.getOrNull() }
+    fun stamp(value: StampDto?): Instant? =
+        value?.let { runCatching { Instant.parse(it.at) }.getOrNull() }
+    fun reviewDate(project: ProjectDto): LocalDate? =
+        project.nextReview?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    fun <T : Comparable<T>> ascending(selector: (ProjectDto) -> T?): Comparator<ProjectDto> =
+        Comparator { left, right ->
+            val l = selector(left)
+            val r = selector(right)
+            when {
+                l == null && r == null -> 0
+                l == null -> 1
+                r == null -> -1
+                else -> l.compareTo(r)
+            }
+        }
+    fun <T : Comparable<T>> descending(selector: (ProjectDto) -> T?): Comparator<ProjectDto> =
+        Comparator { left, right ->
+            val l = selector(left)
+            val r = selector(right)
+            when {
+                l == null && r == null -> 0
+                l == null -> 1
+                r == null -> -1
+                else -> r.compareTo(l)
+            }
+        }
+    val comparator: Comparator<ProjectDto> = when (sort) {
+        "name" -> compareBy { it.name.lowercase() }
+        "due" -> ascending { stamp(it.due) }.thenBy { it.name.lowercase() }
+        "defer" -> ascending { stamp(it.defer) }.thenBy { it.name.lowercase() }
+        "planned" -> ascending { stamp(it.planned) }.thenBy { it.name.lowercase() }
+        "next_review" -> ascending { reviewDate(it) }.thenBy { it.name.lowercase() }
+        "created" -> ascending { instant(it.createdAt) }.thenBy { it.name.lowercase() }
+        "added_date" -> descending { instant(it.createdAt) }.thenBy { it.name.lowercase() }
+        "changed_date" -> descending { instant(it.modifiedAt) }.thenBy { it.name.lowercase() }
+        "dropped_date" -> descending { instant(it.droppedAt) }.thenBy { it.name.lowercase() }
+        "flagged" -> compareByDescending<ProjectDto> { it.flagged }
+            .thenBy { it.name.lowercase() }
+        else -> ascending { it.name.lowercase() }
+    }
+    return projects.sortedWith(comparator)
+}
+
+data class ProjectGroupBlock(
+    val title: String,
+    val order: Long,
+    val projects: List<ProjectDto>,
+)
+
+private fun humanGroupDate(date: LocalDate, today: LocalDate): String {
+    val relative = java.time.temporal.ChronoUnit.DAYS.between(today, date).toInt()
+    val monthDay = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+    val weekday = DateTimeFormatter.ofPattern("EEEE", Locale.getDefault())
+    return when {
+        relative == -1 -> "Yesterday"
+        relative == 0 -> "Today"
+        relative == 1 -> "Tomorrow"
+        relative in 2..6 -> date.format(weekday)
+        relative < -1 -> "${date.format(monthDay)} (${-relative}d ago)"
+        relative in 7..13 -> "${date.format(weekday)} ${date.format(monthDay)}"
+        date.year == today.year -> date.format(monthDay)
+        else -> "${date.format(monthDay)}, ${date.year}"
     }
 }
 
+private fun Db.folderOrderMap(): Map<String, Long> {
+    val order = LinkedHashMap<String, Long>()
+    var next = 0L
+    fun visit(element: JsonElement) {
+        val node = element as? JsonObject ?: return
+        val id = node["id"] as? JsonPrimitive ?: return
+        val key = id.content
+        when (node.text("kind")) {
+            "folder" -> {
+                if (!order.containsKey(key)) order[key] = next++
+                (node["child_order"] as? JsonArray)?.forEach(::visit)
+            }
+            "project" -> Unit
+        }
+    }
+    root.forEach(::visit)
+    return order
+}
+/** Bucket matched projects the way the Mac and CLI project grouping does. */
+fun projectGroupBlocks(
+    db: Db?,
+    projects: List<ProjectDto>,
+    groupBy: String,
+    today: LocalDate = LocalDate.now(),
+): List<ProjectGroupBlock> {
+    if (groupBy == "none" || groupBy == "project") return emptyList()
+    val folderOrder = db?.folderOrderMap().orEmpty()
+    val buckets = LinkedHashMap<String, Triple<String, Long, MutableList<ProjectDto>>>()
+    projects.forEach { project ->
+        val (key, title, order) = projectGroupKey(db, project, groupBy, today, folderOrder)
+        val entry = buckets.getOrPut(key) { Triple(title, order, mutableListOf()) }
+        entry.third.add(project)
+    }
+    return buckets.values
+        .map { ProjectGroupBlock(it.first, it.second, it.third.toList()) }
+        .sortedWith(compareBy<ProjectGroupBlock> { it.order }.thenBy { it.title.lowercase() })
+}
+
+private fun projectGroupKey(
+    db: Db?,
+    project: ProjectDto,
+    groupBy: String,
+    today: LocalDate,
+    folderOrder: Map<String, Long>,
+): Triple<String, String, Long> {
+    fun dateGroup(
+        value: LocalDate?,
+        prefix: String,
+        missing: String,
+        reverse: Boolean = false,
+    ): Triple<String, String, Long> {
+        if (value == null) {
+            return Triple("$prefix:none", missing, Long.MAX_VALUE / 2)
+        }
+        val relative = java.time.temporal.ChronoUnit.DAYS.between(today, value)
+        val order = if (reverse) -relative else relative
+        return Triple(
+            "$prefix:$value",
+            humanGroupDate(value, today),
+            order,
+        )
+    }
+    fun stampDate(value: StampDto?): LocalDate? =
+        value?.local()?.toLocalDate()
+    fun instantDate(value: String?): LocalDate? =
+        value?.let {
+            runCatching { Instant.parse(it).atZone(ZoneId.systemDefault()).toLocalDate() }.getOrNull()
+        }
+    return when (groupBy) {
+        "folder" -> {
+            val path = db?.folderPath(project.folder).orEmpty()
+            if (path.isEmpty()) {
+                Triple("no-folder", "No Folder", Long.MAX_VALUE / 2)
+            } else {
+                val order = project.folder?.let { folderOrder[it] }
+                    ?: (Long.MAX_VALUE / 2 - 1)
+                Triple("folder:${project.folder}", path, order)
+            }
+        }
+        "due_date" -> dateGroup(stampDate(project.due), "due", "No Due Date")
+        "defer_date" -> dateGroup(stampDate(project.defer), "defer", "No Defer Date")
+        "planned_date" -> dateGroup(stampDate(project.planned), "planned", "No Planned Date")
+        "next_review" -> dateGroup(
+            project.nextReview?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+            "review",
+            "No Review Date",
+        )
+        "added_date" -> dateGroup(instantDate(project.createdAt), "added", "No Added Date", reverse = true)
+        "changed_date" -> dateGroup(instantDate(project.modifiedAt), "changed", "No Changed Date", reverse = true)
+        else -> Triple("all", "Projects", 0)
+    }
+}
 private fun matchesProjectFilter(db: Db, project: ProjectDto, filter: JsonElement?): Boolean {
     if (filter == null) return true
     return matchesProjectNode(db, project, filter)
@@ -2052,6 +2213,31 @@ fun sortOptionLabel(sort: String): String = when (sort) {
 val sortOptions: List<String> = listOf(
     "manual", "due", "defer", "latest_start", "name", "priority", "flagged",
     "estimate", "created", "completed_at",
+)
+
+val perspectiveProjectGroupOptions: List<Pair<String, String>> = listOf(
+    "none" to "None",
+    "project" to "Project",
+    "folder" to "Folder",
+    "due_date" to "Due date",
+    "defer_date" to "Defer date",
+    "planned_date" to "Planned date",
+    "next_review" to "Next review",
+    "added_date" to "Added",
+    "changed_date" to "Changed",
+)
+
+val perspectiveProjectSortOptions: List<Pair<String, String>> = listOf(
+    "manual" to "Manual",
+    "name" to "Name",
+    "due" to "Due",
+    "defer" to "Defer",
+    "planned" to "Planned",
+    "next_review" to "Next review",
+    "created" to "Created",
+    "added_date" to "Added",
+    "changed_date" to "Changed",
+    "dropped_date" to "Dropped",
 )
 
 /// Groupings offered by a project page. Projects are already one container, so

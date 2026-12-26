@@ -127,9 +127,11 @@ intentionally outside Phase 5.
 Gap audit against the reference task manager (November 2026). Platform/ecosystem
 integrations are tracked separately and are not part of this phase.
 
-- [x] **Quick Open** — `⌘O` opens one navigation palette for perspectives,
-      folders, projects, tags and priorities. `↑`/`↓` move, `Return` opens,
-      `Esc` closes, and typing filters without opening a second search UI.
+- [x] **Quick Open** — `⌘O` opens one palette for perspectives, folders,
+      projects, tags, priorities, saved reports/boards, every Settings section
+      and menu commands, plus task commands when tasks are selected. `↑`/`↓`
+      move, `Return` opens or runs, `Esc` closes, and typing filters without
+      opening a second search UI.
 - [x] **Planned dates** — a third date field beside Due and Defer that never
       changes availability. Inspector calendar field, `planned:` / `plan:`
       quick capture, Forecast Planned Today and planned calendar days, Today
@@ -251,8 +253,9 @@ integrations are tracked separately and are not part of this phase.
       Android (MapLibre street map plus offline Compose Radar map, selection
       sync, search and saved provider choice).
 - [x] **Review calendar** — a compact month grid beside the queue marks each
-      project's next review; clicking a day filters the list and dragging a
-      project onto a day reschedules its review.
+      project's next review; clicking a day filters the list, dragging a
+      project onto a day reschedules its review, archived projects stay out,
+      and its open state and dragged width persist in the session.
 - [x] **Archive and resolved-item cleanup** — delete warnings, the 30-day
       Clean up actions and the separate compacted archive database are in
       place. Old archived projects and completed tasks move into `archive.json`
@@ -363,10 +366,11 @@ while CI owns build and test.
       date; timed events show their local time range.
 - [x] **Project rows in saved views** — saved views evaluate project rules
       with the Mac semantics and render matching projects as tappable rows
-      above the tasks. Project grouping by folder or project nests matching
-      actions under each project, remaining tasks keep their normal groups,
-      hide-empty views count matching projects, and the drawer scrolls on short
-      screens.
+      above the tasks. Project grouping by project, folder, due/defer/planned
+      date, next review, added or changed nests matching actions under each
+      project, the editor exposes project group/sort controls, remaining tasks
+      keep their normal groups, hide-empty views count matching projects, and
+      the drawer scrolls on short screens.
 - [x] **Saved-view Simple and Comprehensive tabs** — the editor now has
       Simple and Comprehensive tabs. Simple keeps the checkbox and pop-up
       form; Comprehensive edits a nested All / Any / None rule tree with
@@ -406,9 +410,10 @@ while CI owns build and test.
 - [x] **Folder cells** — tapping anywhere on a folder row folds or opens it,
       not only its chevron.
 - [x] **Convert task to project** — the task editor's **Convert to project**
-      turns the task and its subtasks into a project in one undoable step,
-      keeping the folder, notes, tags, dates, attachments and checklist as
-      project tasks. The new project opens immediately.
+      and the Mac Organize menu/shortcut (`⇧⌘M`) turn the task and its
+      subtasks into a project in one undoable step, keeping the folder, notes,
+      tags, due/defer/planned dates, flag, reminder settings, attachments and
+      checklist as project tasks. The new project opens immediately.
 - [x] **Batch edit fields** — select mode's pencil opens **Batch edit** for
       project, add/remove tags, due/defer/planned, priority, flag and estimate.
       Only filled fields apply, tag paths keep their parents, and the whole
@@ -1135,31 +1140,28 @@ product comparison, not a claim of feature parity.
 
 ### Later / evaluate
 
-- **Forecast Tag** — a designated tag marks items for Forecast even without a
-  due or defer date. This is a clean fit for our tag model; add
-  a Settings field that names the tag and include it in the Forecast query.
-- **Phone project grouping** — the Mac and CLI group matching projects by
-  folder or date with nested actions. The phone preserves the new fields but
-  its editor and list still show a flat Projects block.
-- **Quick Open** — one palette that finds perspectives, folders, projects,
-  tags and plug-ins from anywhere. Flowlist search covers tasks and entities;
-  a command palette would be the next step, not a second search UI.
-- **Review sidebar calendar** — the Review perspective pairs a calendar of
-  upcoming review dates with the project list. Add a mini calendar to our
-  review dashboard.
-- **Latest Start in Forecast and sorting** — the notification already fires at
-  due minus estimate. The same derived date is not yet a Forecast filter or a
-  sort key.
-- **Column resize, headers and inline editing** — the Mac's per-view row
-  layout has shipped, but the Columns mode still needs draggable column edges,
-  reorderable headers and in-cell editing. Keep it behind the design pass so
-  it does not fragment the one visual language.
-- **Tag status affecting availability** — an On Hold or Dropped tag can make an
-  action unavailable in the reference app. We model tag status but do not yet
-  let it gate availability.
-- **Convert inbox item to project** — a one-command promotion with the item's
-  notes and dates carried across, matching the reference app's Convert to
-  Project.
+All six follow-up candidates from this list are now implemented and verified:
+
+- [x] **Forecast Tag** — designated tag and flagged undated actions pull
+      tasks into Forecast; the Mac Settings picker selects an existing tag and
+      the CLI/MCP/Android paths share the core rule.
+- [x] **Phone project grouping** — Android saved views group matched projects
+      by folder, date, review, added or changed buckets with nested actions and
+      expose project group/sort controls in the perspective editor.
+- [x] **Quick Open command palette** — entities, settings sections and menu
+      commands are reachable from `⌘O`, with task commands for selected rows.
+- [x] **Review sidebar calendar** — beside the queue, with day filtering,
+      drag-to-reschedule, archived exclusion, and persisted open/width state.
+- [x] **Latest Start in Forecast and sorting** — already supported through the
+      derived latest-start date, filters and sort key.
+- [x] **Column resize, headers and inline editing** — edges, reorderable
+      headers and inline Due/Defer/Planned/Flag cells already existed; Project,
+      Tags and Estimate now edit in place from Columns mode too.
+- [x] **Tag status affecting availability** — covered by the shared tag
+      availability/blocking rules across Mac, CLI, MCP and Android.
+- [x] **Convert inbox item to project** — one-command promotion from Mac
+      inspector, Organize menu/shortcut, CLI, MCP and Android with dates,
+      reminders, flag and notes carried across.
 
 ### Explicitly skipped for now
 

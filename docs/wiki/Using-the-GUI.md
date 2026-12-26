@@ -16,8 +16,9 @@ There are three ways to add a task:
   doing; press it again to put the panel away. The main window stays where it
   is.
 - **`⌘O`** opens Quick Open, one palette for perspectives, folders, projects,
-  tags and priorities. Type to filter; `↑`/`↓` move, `Return` opens and `Esc`
-  closes.
+  tags, priorities, saved reports/boards, Settings sections and menu commands
+  (plus task commands when tasks are selected). Type to filter; `↑`/`↓` move,
+  `Return` opens or runs and `Esc` closes.
 - **Add task** in the title bar opens the same panel over the Flowlist window.
 - **`n`** puts the caret in the capture bar at the top of the list, when the
   view has one.
@@ -257,7 +258,9 @@ leaving the list.
 - **Empty sections start folded.** For example, a task with no notes does not
   spend space on Notes & Attachments, and a task with no notifications folds
   that section until one is added.
-- **To project** converts the task and its subtasks into a project. **Delete**
+- **To project** (also Organize → Convert to Project, `⇧⌘M`) converts the task
+  and its subtasks into a project, carrying dates, notes, flags, reminders and
+  attachments. **Delete**
   and **Complete** finish the task.
 
 ## Batch editing

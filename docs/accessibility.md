@@ -38,7 +38,7 @@ standard command has a keyboard route:
 | Edit | Undo (`⌘Z`), Redo (`⇧⌘Z`), Cut/Copy/Paste (`⌘X`/`⌘C`/`⌘V`), Delete (`⌘⌫`), Select All (`⌘A`), Deselect All (`⇧⌘A`), Copy as TaskPaper (`⇧⌘E`), Duplicate, Edit Title, Edit Note, Set/Clear Flag (`⌘D`), Status submenu, Find… (`⌘F`), Toggle Search Scope (`⇧⌘F`) |
 | View | Go Back/Forward (`⌘[`/`⌘]`), Show/Hide Sidebar (`⌥⌘S`), Show/Hide Inspector (`⌥⌘I`), Appearance submenu (`⌘T`, `⇧⌘T`, `⌥⌘T`, Show Toolbar Labels), Expand/Collapse Subtasks |
 | Perspectives | Quick Open…, New Saved Perspective… (`⇧⌘P`), every built-in perspective with its existing shortcut (`⌘1` Inbox, `⌘2` Projects, `⌘3` Forecast, `⌘4` Flagged, `⌘5` Review, `⌘6` Tags, `⌘7` Completed, `⌘8` Nearby, `⌘9` Trash, `⌘0` Changed), plus Today, Attachments, Archive and Full-screen |
-| Organize | New Subtask, New Sibling Above/Below, Indent, Outdent, Move Up/Down |
+| Organize | New Subtask, New Sibling Above/Below, Indent, Outdent, Move Up/Down, Convert to Project (`⇧⌘M`) |
 | Window | Minimize (`⌘M`), Zoom, Quick Capture (`⌃⌥Space`), Main Window, Bring All to Front; the system window list and window-management items appear below them |
 | Help | Keyboard & Mouse Help (`⌘?`), GitHub Repository, Wiki & Documentation, Release Notes, Report an Issue, Sponsor Flowlist |
 
@@ -50,9 +50,14 @@ routes.
 
 ### Quick capture panel
 
-`⌘O` opens Quick Open, a keyboard-first navigation palette for perspectives,
-folders, projects, tags and priorities. It is also the fastest route for a
-keyboard user to reach an entity without walking the sidebar.
+`⌘O` opens Quick Open, a keyboard-first palette for perspectives, folders,
+projects, tags, priorities, every Settings section and the menu commands (new
+item, capture, import, navigation, appearance and task commands when tasks are
+selected). `↑`/`↓` move, `Return` opens or runs, and `Esc` closes. It is also the
+fastest route for a keyboard user to reach an entity or command without walking
+menus or the sidebar. Columns cells have keyboard equivalents through the
+inspector; clicking Project, Tags or Estimate opens the anchored in-cell editor
+with a searchable list or duration field.
 
 `⌃⌥Space` opens the floating capture panel from any app; the same chord closes
 it again without filing. The title field has keyboard focus as soon as the
