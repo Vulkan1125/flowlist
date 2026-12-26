@@ -259,7 +259,7 @@ let two machines write to it at the same time.
 
 ### Android
 
-Download `Flowlist-Android-0.18.0.apk` from the latest release and open it on
+Download `Flowlist-Android-0.19.0.apk` from the latest release and open it on
 the phone. The signed APK installs and updates in place; the Android app keeps
 its own on-phone library and can optionally pair with Flowlist on a Mac over
 the local network. See [Using the phone](Using-the-Phone) for pairing and the
