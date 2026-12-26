@@ -39,6 +39,10 @@ pub mod agent {
         None
     }
 
+    pub(crate) fn program_from_plist(_text: &str) -> Option<PathBuf> {
+        None
+    }
+
     pub fn install(_paths: &DataPaths, _port: u16) -> Result<PathBuf> {
         bail!(
             "The login-time mobile server is macOS-only for now. Run `flowlist serve` to start it manually."
