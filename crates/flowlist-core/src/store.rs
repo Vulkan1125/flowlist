@@ -22,7 +22,7 @@ use crate::paths::DataPaths;
 use crate::persist::lock::StoreGuard;
 use crate::persist::{self, DataFile, HistoryEntry, HistoryFile, SCHEMA_VERSION};
 use crate::time::now;
-use crate::vault::{Vault, VaultKey, VaultPayload};
+use crate::vault::{Vault, VaultKey};
 
 pub const HISTORY_LIMIT: usize = 40 * 2; // 40 undo steps plus redo states
 const LOCK_TIMEOUT: Duration = Duration::from_secs(5);
@@ -1089,10 +1089,9 @@ impl Store {
         crate::vault::check_passphrase(new_passphrase)?;
         let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
         let (disk, warning) = self.load_latest_locked()?;
-        let vault = disk
-            .vault
-            .as_ref()
-            .ok_or_else(|| Error::invalid("No locked folders or projects are set up"))?;
+        if disk.vault.is_none() {
+            return Err(Error::invalid("No locked folders or projects are set up"));
+        }
         let mut runtime = Self::reveal_with_key(&disk, &key)?;
         let mut history = persist::load_history(
             &self.paths,
@@ -1304,8 +1303,10 @@ impl Store {
         let outcome = backend.push(&ops)?;
         state
             .pushed
-            .insert(store_key, state.next_seq.saturating_sub(1));
+            .insert(store_key.clone(), state.next_seq.saturating_sub(1));
+        let cursor = *state.cursors.get(&store_key).unwrap_or(&0);
         crate::sync::save_state(&self.paths, &state)?;
+        backend.ack(&state.replica, cursor)?;
         Ok(outcome)
     }
 
@@ -1444,6 +1445,8 @@ impl Store {
             outcome.cursor = entry.order;
             crate::sync::save_state(&self.paths, &state)?;
         }
+        crate::sync::save_state(&self.paths, &state)?;
+        backend.ack(&state.replica, outcome.cursor)?;
         outcome.latest_order = backend.status()?.latest_order.max(outcome.cursor);
         Ok(outcome)
     }
@@ -1467,6 +1470,46 @@ impl Store {
         self.flush_writes()?;
         replay_pending_transaction(&self.paths)?;
         crate::sync::compact_local(&self.paths)
+    }
+
+    /// Compact a sync store to one baseline snapshot. The caller must already
+    /// have pulled/pushed this library to the store's latest order.
+    pub fn sync_compact_store_backend(
+        &mut self,
+        backend: &dyn crate::sync::SyncTransport,
+    ) -> Result<crate::sync::SyncStoreCompactOutcome> {
+        let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+        self.flush_writes()?;
+        replay_pending_transaction(&self.paths)?;
+        let state = crate::sync::load_state(&self.paths)?
+            .ok_or_else(|| Error::invalid("sync is not enabled; run `flowlist sync init` first"))?;
+        let meta = backend.meta()?;
+        let store_key = meta.store_id.to_string();
+        let status = backend.status()?;
+        let cursor = *state.cursors.get(&store_key).unwrap_or(&0);
+        if cursor < status.latest_order {
+            return Err(Error::invalid(
+                "pull to the latest store order before compacting the store",
+            ));
+        }
+        let (disk, _) = self.load_latest_locked()?;
+        let runtime = self.reveal_runtime(&disk).unwrap_or(disk);
+        let archive = match persist::load_archive(&self.paths) {
+            Ok((archive, _)) => archive,
+            Err(_) => self.archive.clone(),
+        };
+        let (snapshot_db, snapshot_archive) = crate::sync::snapshot_parts(&runtime.db, &archive.db);
+        let snapshot = crate::sync::SyncOp {
+            replica: state.replica.clone(),
+            seq: 0,
+            lamport: state.lamport.max(1),
+            at: now(),
+            kind: crate::sync::SyncOpKind::Snapshot {
+                db: Box::new(snapshot_db),
+                archive: snapshot_archive.map(Box::new),
+            },
+        };
+        backend.compact_store(snapshot)
     }
 
     pub fn revision(&self) -> u64 {

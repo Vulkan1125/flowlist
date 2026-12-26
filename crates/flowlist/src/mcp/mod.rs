@@ -250,6 +250,7 @@ impl Server {
             "sync_push" => self.tool_sync_push(args),
             "sync_pull" => self.tool_sync_pull(args),
             "sync_compact" => self.tool_sync_compact(args),
+            "sync_compact_store" => self.tool_sync_compact_store(args),
             "list_perspectives" => self.tool_list_perspectives(args),
             "create_perspective" => self.tool_create_perspective(args),
             "update_perspective" => self.tool_update_perspective(args),
@@ -2227,8 +2228,11 @@ impl Server {
         match (store, url) {
             (Some(_), Some(_)) => bail!("pass either store or url, not both"),
             (None, None) => {
-                if args.get("token").is_some() || args.get("ca_cert").is_some() {
-                    bail!("token and ca_cert require url");
+                if args.get("token").is_some()
+                    || args.get("ca_cert").is_some()
+                    || args.get("fingerprint").is_some()
+                {
+                    bail!("token, ca_cert and fingerprint require url");
                 }
                 Ok(None)
             }
@@ -2239,10 +2243,12 @@ impl Server {
             (None, Some(url)) => {
                 let token = string_arg(args, "token")?;
                 let ca_cert = string_arg(args, "ca_cert")?;
-                let client = crate::sync_https::HttpSyncClient::new(
+                let fingerprint = string_arg(args, "fingerprint")?;
+                let client = crate::sync_https::HttpSyncClient::with_fingerprint(
                     &url,
                     token.as_deref(),
                     ca_cert.as_deref().map(std::path::Path::new),
+                    fingerprint.as_deref(),
                 )?;
                 Ok(Some(Box::new(client) as Box<dyn SyncTransport>))
             }
@@ -2265,7 +2271,6 @@ impl Server {
     }
 
     fn tool_sync_push(&mut self, args: &Value) -> Result<Value> {
-        use flowlist_core::sync::SyncTransport;
         self.store.refresh()?;
         let transport = Self::sync_transport(args)?.ok_or_else(|| anyhow!("pass store or url"))?;
         let outcome = self.store.sync_push_backend(&*transport)?;
@@ -2273,7 +2278,6 @@ impl Server {
     }
 
     fn tool_sync_pull(&mut self, args: &Value) -> Result<Value> {
-        use flowlist_core::sync::SyncTransport;
         let transport = Self::sync_transport(args)?.ok_or_else(|| anyhow!("pass store or url"))?;
         let outcome = self.store.sync_pull_backend(&*transport)?;
         Ok(serde_json::to_value(outcome)?)
@@ -2282,6 +2286,16 @@ impl Server {
     fn tool_sync_compact(&mut self, _args: &Value) -> Result<Value> {
         self.store.refresh()?;
         let outcome = self.store.sync_compact()?;
+        Ok(serde_json::to_value(outcome)?)
+    }
+
+    fn tool_sync_compact_store(&mut self, args: &Value) -> Result<Value> {
+        self.store.refresh()?;
+        let transport = Self::sync_transport(args)?.ok_or_else(|| anyhow!("pass store or url"))?;
+        self.store.sync_pull_backend(&*transport)?;
+        self.store.sync_push_backend(&*transport)?;
+        self.store.sync_pull_backend(&*transport)?;
+        let outcome = self.store.sync_compact_store_backend(&*transport)?;
         Ok(serde_json::to_value(outcome)?)
     }
 
@@ -3089,6 +3103,7 @@ fn tool_definitions() -> Vec<Value> {
                     "url": s("HTTPS sync server base URL (https://...)"),
                     "token": s("Bearer token for an HTTPS sync server"),
                     "ca_cert": s("PEM CA certificate path for an HTTPS sync server"),
+                    "fingerprint": s("Expected CA certificate SHA-256 fingerprint"),
                 }),
                 &[],
             ),
@@ -3102,6 +3117,7 @@ fn tool_definitions() -> Vec<Value> {
                     "url": s("HTTPS sync server base URL (https://...)"),
                     "token": s("Bearer token for an HTTPS sync server"),
                     "ca_cert": s("PEM CA certificate path for an HTTPS sync server"),
+                    "fingerprint": s("Expected CA certificate SHA-256 fingerprint"),
                 }),
                 &[],
             ),
@@ -3115,6 +3131,7 @@ fn tool_definitions() -> Vec<Value> {
                     "url": s("HTTPS sync server base URL (https://...)"),
                     "token": s("Bearer token for an HTTPS sync server"),
                     "ca_cert": s("PEM CA certificate path for an HTTPS sync server"),
+                    "fingerprint": s("Expected CA certificate SHA-256 fingerprint"),
                 }),
                 &[],
             ),
@@ -3123,6 +3140,20 @@ fn tool_definitions() -> Vec<Value> {
             "sync_compact",
             "Prune local sync operations already delivered to every known sync store.",
             schema(json!({}), &[]),
+        ),
+        tool(
+            "sync_compact_store",
+            "Replace a sync store's old operations with one baseline snapshot once every known replica has caught up.",
+            schema(
+                json!({
+                    "store": s("Shared sync store directory"),
+                    "url": s("HTTPS sync server base URL (https://...)"),
+                    "token": s("Bearer token for an HTTPS sync server"),
+                    "ca_cert": s("PEM CA certificate path for an HTTPS sync server"),
+                    "fingerprint": s("Expected CA certificate SHA-256 fingerprint"),
+                }),
+                &[],
+            ),
         ),
         tool(
             "list_perspectives",

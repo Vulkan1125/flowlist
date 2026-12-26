@@ -173,6 +173,7 @@ Checklist steps are not tasks and never appear as tasks in a list.
 | `sync_status` | Local replica status plus optional file-store or HTTPS server status (`store`, `url`, `token`, `ca_cert`). |
 | `sync_push` / `sync_pull` | Send local operations to / apply remote operations from a file store directory or HTTPS URL (bearer token, CA cert). |
 | `sync_compact` | Prune local sync operations already delivered to every known store. |
+| `sync_compact_store` | Replace a store's old operations with one baseline snapshot once every known replica has caught up. |
 
 ### Trash
 

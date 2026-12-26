@@ -19,10 +19,10 @@ use flowlist_core::ids::{
     BoardId, ChecklistId, ColumnId, ContainerId, FolderId, PerspectiveId, ProjectId, TagId, TaskId,
 };
 use flowlist_core::model::{
-    BoardCardField, BoardColumn, BoardColumnKind, BoardSwimlane, BuiltinPerspective, CardPosition,
-    ColumnPosition, Condition, DefaultNotification, DueWindow, FilterNode, GroupBy, IconSpec,
-    Perspective, Priority, ProjectKind, ProjectStatus, RepeatRule, SortBy, TagStatus, Task,
-    TaskAlert, TaskStatus, UdaDef, UdaType, WipPolicy,
+    BoardCardField, BoardColumn, BoardSwimlane, BuiltinPerspective, CardPosition, ColumnPosition,
+    Condition, DefaultNotification, DueWindow, FilterNode, GroupBy, IconSpec, Perspective,
+    Priority, ProjectKind, ProjectStatus, RepeatRule, SortBy, TagStatus, Task, TaskAlert,
+    TaskStatus, UdaDef, UdaType, WipPolicy,
 };
 use flowlist_core::parse::{
     parse_duration, parse_quick, parse_repeat, parse_stamp, with_default_time,
@@ -610,6 +610,10 @@ pub enum SyncCommand {
     Run(SyncRemoteArgs),
     /// Prune local operations already delivered to every known store.
     Compact,
+    /// Replace a store's history with one baseline snapshot once replicas catch up.
+    CompactStore(SyncRemoteArgs),
+    /// Rotate the bearer token file of an HTTPS sync store.
+    RotateToken(SyncTokenArgs),
     /// Run an authenticated HTTPS sync server over a store directory.
     Serve(SyncServeArgs),
 }
@@ -628,6 +632,16 @@ pub struct SyncRemoteArgs {
     /// PEM CA certificate to trust for an HTTPS sync server.
     #[arg(long, value_name = "PEM")]
     pub ca_cert: Option<PathBuf>,
+    /// Expected CA certificate SHA-256 fingerprint (also requires --ca-cert).
+    #[arg(long, value_name = "HEX")]
+    pub fingerprint: Option<String>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct SyncTokenArgs {
+    /// Sync store directory whose token should be rotated.
+    #[arg(long, value_name = "DIR")]
+    pub store: PathBuf,
 }
 
 #[derive(Args, Debug, Clone, Default)]
@@ -7966,17 +7980,20 @@ fn sync_backend(
     match (&args.store, &args.url) {
         (Some(_), Some(_)) => bail!("choose either --store or --url, not both"),
         (None, None) => {
-            if args.token.is_some() || args.ca_cert.is_some() {
-                bail!("--token and --ca-cert require --url");
+            if args.token.is_some() || args.ca_cert.is_some() || args.fingerprint.is_some() {
+                bail!("--token, --ca-cert and --fingerprint require --url");
             }
             Ok(None)
         }
         (Some(path), None) => Ok(Some(Box::new(flowlist_core::sync::SyncStore::open(path)?))),
-        (None, Some(url)) => Ok(Some(Box::new(crate::sync_https::HttpSyncClient::new(
-            url,
-            args.token.as_deref(),
-            args.ca_cert.as_deref(),
-        )?))),
+        (None, Some(url)) => Ok(Some(Box::new(
+            crate::sync_https::HttpSyncClient::with_fingerprint(
+                url,
+                args.token.as_deref(),
+                args.ca_cert.as_deref(),
+                args.fingerprint.as_deref(),
+            )?,
+        ))),
     }
 }
 
@@ -7998,12 +8015,28 @@ fn cmd_sync(cli: &Cli, args: SyncArgs, paint: &Paint) -> Result<()> {
         )
         .map_err(Into::into);
     }
+    if let Some(SyncCommand::RotateToken(token_args)) = args.command.clone() {
+        let token = crate::sync_https::rotate_token(&token_args.store)?;
+        if cli.json {
+            inform!(
+                "{}",
+                serde_json::to_string_pretty(&json!({
+                    "store": token_args.store,
+                    "token": token,
+                }))?
+            );
+        } else {
+            inform!("{}", paint.green("Rotated sync bearer token"));
+            inform!("  {}", token);
+        }
+        return Ok(());
+    }
     let mut store = open_store(cli)?;
     match args
         .command
         .unwrap_or(SyncCommand::Status(SyncStatusArgs::default()))
     {
-        SyncCommand::Serve(_) => unreachable!(),
+        SyncCommand::Serve(_) | SyncCommand::RotateToken(_) => unreachable!(),
         SyncCommand::Init => {
             store.refresh()?;
             let outcome = store.sync_init()?;
@@ -8058,6 +8091,32 @@ fn cmd_sync(cli: &Cli, args: SyncArgs, paint: &Paint) -> Result<()> {
                     paint.dim(&format!(
                         "(kept {}, pruned through {})",
                         outcome.kept, outcome.pruned_through
+                    ))
+                );
+            }
+        }
+        SyncCommand::CompactStore(args) => {
+            store.refresh()?;
+            let backend = require_sync_backend(&args)?;
+            store.sync_pull_backend(&*backend)?;
+            store.sync_push_backend(&*backend)?;
+            store.sync_pull_backend(&*backend)?;
+            let outcome = store.sync_compact_store_backend(&*backend)?;
+            if cli.json {
+                inform!("{}", serde_json::to_string_pretty(&outcome)?);
+            } else {
+                inform!(
+                    "{} {} {} {}",
+                    paint.green("Compacted sync store:"),
+                    outcome.compacted_ops,
+                    if outcome.compacted_ops == 1 {
+                        "operation"
+                    } else {
+                        "operations"
+                    },
+                    paint.dim(&format!(
+                        "→ snapshot at order {} ({} replicas acknowledged)",
+                        outcome.snapshot_order, outcome.replicas
                     ))
                 );
             }

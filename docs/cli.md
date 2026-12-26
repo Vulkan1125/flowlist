@@ -400,11 +400,13 @@ command. Aliases are ideal for saved-report shortcuts, for example
 
 ```sh
 flowlist sync init [--json]
-flowlist sync status [--store DIR | --url URL [--token TOKEN] [--ca-cert PEM]] [--json]
-flowlist sync push (--store DIR | --url URL [--token TOKEN] [--ca-cert PEM]) [--json]
-flowlist sync pull (--store DIR | --url URL [--token TOKEN] [--ca-cert PEM]) [--json]
-flowlist sync run  (--store DIR | --url URL [--token TOKEN] [--ca-cert PEM]) [--json]
+flowlist sync status [--store DIR | --url URL [--token TOKEN] [--ca-cert PEM] [--fingerprint HEX]] [--json]
+flowlist sync push (--store DIR | --url URL [--token TOKEN] [--ca-cert PEM] [--fingerprint HEX]) [--json]
+flowlist sync pull (--store DIR | --url URL [--token TOKEN] [--ca-cert PEM] [--fingerprint HEX]) [--json]
+flowlist sync run  (--store DIR | --url URL [--token TOKEN] [--ca-cert PEM] [--fingerprint HEX]) [--json]
 flowlist sync compact [--json]
+flowlist sync compact-store (--store DIR | --url URL [--token TOKEN] [--ca-cert PEM] [--fingerprint HEX]) [--json]
+flowlist sync rotate-token --store DIR [--json]
 flowlist sync serve --store DIR [--port 7788] [--bind 127.0.0.1] [--cert PEM --key PEM]
 ```
 
@@ -424,6 +426,13 @@ and never enter the sync log. `sync compact` prunes local operations already
 delivered to every known sync store (adding a brand-new store after pruning is
 refused). `sync status` shows the local replica, operation count, pushed/pruned
 markers, Lamport clock, store cursors and optional store status.
+
+Each push/pull acknowledges the replica's cursor to the store. Once every known
+replica has caught up, `sync compact-store` replaces the store's old operations
+with one baseline snapshot (existing replicas see no new op; new replicas
+bootstrap from it). `sync rotate-token --store DIR` rotates the bearer token
+immediately for a running server; `--fingerprint HEX` checks the CA
+certificate's SHA-256 before connecting (requires `--ca-cert`).
 
 **HTTPS transport.** `sync serve` runs an authenticated HTTPS server over a
 store directory. On first run it creates a private CA and server leaf

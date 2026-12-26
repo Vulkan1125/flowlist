@@ -135,3 +135,47 @@ fn sync_cli_enables_pushes_pulls_and_reports_status() {
         "{bad:?}"
     );
 }
+
+#[test]
+fn sync_cli_compacts_store_and_rotates_token() {
+    let (_dir_a, a) = library();
+    let (_dir_b, b) = library();
+    let (_dir_c, c) = library();
+    let (_dir_store, store) = library();
+    let store_str = store.to_str().unwrap();
+
+    let first = json(&a, &["add", "Compact one", "--json"])["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    json(&a, &["sync", "init"]);
+    json(&a, &["sync", "push", "--store", store_str]);
+    json(&a, &["sync", "pull", "--store", store_str]);
+
+    json(&b, &["sync", "init"]);
+    json(&b, &["sync", "pull", "--store", store_str]);
+
+    let compacted = json(&a, &["sync", "compact-store", "--store", store_str]);
+    assert_eq!(compacted["snapshot_order"], 1);
+    assert_eq!(compacted["replicas"], 2);
+
+    json(&c, &["sync", "init"]);
+    let pull = json(&c, &["sync", "pull", "--store", store_str]);
+    assert_eq!(pull["applied"], 1);
+    assert_eq!(task_ids(&c, &["list"]), vec![first]);
+
+    let second = json(&a, &["add", "Compact two", "--json"])["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    json(&a, &["sync", "push", "--store", store_str]);
+    let pull = json(&c, &["sync", "pull", "--store", store_str]);
+    assert_eq!(pull["applied"], 1);
+    assert!(task_ids(&c, &["list"]).contains(&second));
+
+    let rotated = json(&a, &["sync", "rotate-token", "--store", store_str]);
+    let token = rotated["token"].as_str().unwrap();
+    assert!(token.len() > 16);
+    let on_disk = std::fs::read_to_string(store.join("http-token")).unwrap();
+    assert_eq!(on_disk.trim(), token);
+}

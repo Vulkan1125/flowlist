@@ -202,6 +202,9 @@ pub struct SyncStoreMeta {
     #[serde(default = "schema_version")]
     pub schema_version: u32,
     pub store_id: SyncStoreId,
+    /// Last global order each known replica has acknowledged processing.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub replicas: BTreeMap<ReplicaId, u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -217,6 +220,8 @@ pub struct SyncStoreStatus {
     pub store_id: SyncStoreId,
     pub ops: usize,
     pub latest_order: u64,
+    #[serde(default)]
+    pub replicas: BTreeMap<ReplicaId, u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -270,6 +275,28 @@ pub struct SyncCompactOutcome {
     pub removed: usize,
     pub kept: usize,
     pub pruned_through: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncStoreCompactOutcome {
+    pub compacted_ops: usize,
+    pub snapshot_order: u64,
+    pub latest_order: u64,
+    pub replicas: usize,
+}
+
+/// Client-side sync connection settings saved locally by the GUI. Kept in
+/// `sync/client.json`, never in the shared library or exports.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncClientConfig {
+    #[serde(default)]
+    pub target: String,
+    #[serde(default)]
+    pub token: String,
+    #[serde(default)]
+    pub ca_cert: String,
+    #[serde(default)]
+    pub fingerprint: String,
 }
 
 // ---------------------------------------------------------------------------
@@ -466,6 +493,15 @@ fn split_locked(db: &Db) -> (Db, LockedSnapshot) {
     )
 }
 
+/// Build the clear snapshot payload used for baseline/compacted store
+/// snapshots: locked items stay local and archive is included only when no
+/// locked containers are present.
+pub fn snapshot_parts(db: &Db, archive: &ArchiveDb) -> (Db, Option<ArchiveDb>) {
+    let (clear_db, _) = split_locked(db);
+    let archive_snapshot = (db.locked.is_empty() && !archive.is_empty()).then(|| archive.clone());
+    (clear_db, archive_snapshot)
+}
+
 fn populate_versions(versions: &mut BTreeMap<String, SyncVersion>, db: &Db, version: &SyncVersion) {
     versions.clear();
     for id in db.tasks.keys() {
@@ -516,9 +552,8 @@ pub fn init_state(paths: &DataPaths, db: &Db, archive: &ArchiveDb) -> Result<Syn
     }
     std::fs::create_dir_all(paths.sync_dir())?;
     let replica = ReplicaId::new();
-    let (clear_db, _locked) = split_locked(db);
-    let archive_syncable =
-        (db.locked.is_empty() && !archive.is_empty()).then(|| Box::new(archive.clone()));
+    let (clear_db, archive_snapshot) = snapshot_parts(db, archive);
+    let archive_syncable = archive_snapshot.map(Box::new);
     let has_baseline = library_has_data(&clear_db) || archive_syncable.is_some();
     let mut state = SyncState {
         schema_version: SYNC_SCHEMA_VERSION,
@@ -880,6 +915,7 @@ impl SyncStore {
         let meta = SyncStoreMeta {
             schema_version: SYNC_SCHEMA_VERSION,
             store_id: SyncStoreId::new(),
+            replicas: BTreeMap::new(),
         };
         write_json(&path, &meta)?;
         Ok(meta)
@@ -970,6 +1006,69 @@ impl SyncStore {
         })
     }
 
+    /// Record the last global order a replica has processed. Cursors only
+    /// move forward.
+    pub fn ack(&self, replica: &ReplicaId, cursor: u64) -> Result<()> {
+        let _guard = StoreGuard::acquire(&self.lock_path(), SYNC_LOCK_TIMEOUT)?;
+        let mut meta = self.ensure_meta_locked()?;
+        let entry = meta.replicas.entry(replica.clone()).or_insert(0);
+        if cursor > *entry {
+            *entry = cursor;
+        }
+        write_json(&self.meta_path(), &meta)?;
+        Ok(())
+    }
+
+    /// Replace all operations up to the latest store order with one baseline
+    /// snapshot, once every known replica has acknowledged that order. The
+    /// snapshot keeps the same latest order so caught-up replicas see no new
+    /// operation and new replicas can bootstrap from it.
+    pub fn compact_with_snapshot(&self, snapshot: SyncOp) -> Result<SyncStoreCompactOutcome> {
+        if !matches!(snapshot.kind, SyncOpKind::Snapshot { .. }) {
+            return Err(Error::invalid(
+                "store compaction needs a baseline snapshot operation",
+            ));
+        }
+        let _guard = StoreGuard::acquire(&self.lock_path(), SYNC_LOCK_TIMEOUT)?;
+        let meta = self.ensure_meta_locked()?;
+        let ops = self.read_ops_unlocked()?;
+        if ops.is_empty() {
+            return Err(Error::invalid("sync store has no operations to compact"));
+        }
+        let latest_order = ops.iter().map(|entry| entry.order).max().unwrap_or(0);
+        if meta.replicas.is_empty() {
+            return Err(Error::invalid(
+                "no replicas have acknowledged this store yet",
+            ));
+        }
+        let oldest = meta.replicas.values().copied().min().unwrap_or(0);
+        let provider = meta.replicas.get(&snapshot.replica).copied().unwrap_or(0);
+        if oldest < latest_order || provider < latest_order {
+            return Err(Error::invalid(format!(
+                "all replicas must catch up to order {latest_order} before compacting (oldest cursor {oldest})"
+            )));
+        }
+        let max_lamport = ops.iter().map(|entry| entry.op.lamport).max().unwrap_or(0);
+        let mut snapshot = snapshot;
+        snapshot.seq = 0;
+        snapshot.lamport = snapshot.lamport.max(max_lamport);
+        let stored = StoredSyncOp {
+            order: latest_order,
+            op: snapshot,
+        };
+        let mut content = serde_json::to_string(&stored)?;
+        content.push('\n');
+        let tmp = self.ops_path().with_extension("jsonl.tmp");
+        std::fs::write(&tmp, content)?;
+        std::fs::rename(&tmp, self.ops_path())?;
+        Ok(SyncStoreCompactOutcome {
+            compacted_ops: ops.len(),
+            snapshot_order: latest_order,
+            latest_order,
+            replicas: meta.replicas.len(),
+        })
+    }
+
     pub fn status(&self) -> Result<SyncStoreStatus> {
         let _guard = StoreGuard::acquire(&self.lock_path(), SYNC_LOCK_TIMEOUT)?;
         let meta = self.ensure_meta_locked()?;
@@ -978,6 +1077,7 @@ impl SyncStore {
             store_id: meta.store_id,
             ops: ops.len(),
             latest_order: ops.iter().map(|entry| entry.order).max().unwrap_or(0),
+            replicas: meta.replicas,
         })
     }
 }
@@ -987,6 +1087,16 @@ pub trait SyncTransport {
     fn push(&self, ops: &[SyncOp]) -> Result<SyncPushOutcome>;
     fn ops_after(&self, after: u64) -> Result<Vec<StoredSyncOp>>;
     fn status(&self) -> Result<SyncStoreStatus>;
+    /// Acknowledge the last store order this replica has processed.
+    fn ack(&self, _replica: &ReplicaId, _cursor: u64) -> Result<()> {
+        Ok(())
+    }
+    /// Replace old store operations with a baseline snapshot.
+    fn compact_store(&self, _snapshot: SyncOp) -> Result<SyncStoreCompactOutcome> {
+        Err(Error::invalid(
+            "this sync transport does not support store compaction",
+        ))
+    }
 }
 
 impl SyncTransport for SyncStore {
@@ -1004,6 +1114,14 @@ impl SyncTransport for SyncStore {
 
     fn status(&self) -> Result<SyncStoreStatus> {
         SyncStore::status(self)
+    }
+
+    fn ack(&self, replica: &ReplicaId, cursor: u64) -> Result<()> {
+        SyncStore::ack(self, replica, cursor)
+    }
+
+    fn compact_store(&self, snapshot: SyncOp) -> Result<SyncStoreCompactOutcome> {
+        SyncStore::compact_with_snapshot(self, snapshot)
     }
 }
 
@@ -1078,6 +1196,31 @@ pub fn compact_local(paths: &DataPaths) -> Result<SyncCompactOutcome> {
         kept: kept.len(),
         pruned_through: state.pruned_through,
     })
+}
+
+pub fn client_config_path(paths: &DataPaths) -> PathBuf {
+    paths.sync_dir().join("client.json")
+}
+
+pub fn load_client_config(paths: &DataPaths) -> SyncClientConfig {
+    std::fs::read(client_config_path(paths))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_client_config(paths: &DataPaths, config: &SyncClientConfig) -> Result<()> {
+    std::fs::create_dir_all(paths.sync_dir())?;
+    write_json(&client_config_path(paths), config)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(
+            client_config_path(paths),
+            std::fs::Permissions::from_mode(0o600),
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]

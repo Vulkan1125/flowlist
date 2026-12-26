@@ -447,11 +447,13 @@ for shortcuts such as `flowlist alias add sprint 'report run "Sprint flow"'`.
 
 ```sh
 flowlist sync init
-flowlist sync status [--store DIR | --url URL [--token TOKEN] [--ca-cert PEM]]
-flowlist sync push (--store DIR | --url URL [--token TOKEN] [--ca-cert PEM])
-flowlist sync pull (--store DIR | --url URL [--token TOKEN] [--ca-cert PEM])
-flowlist sync run  (--store DIR | --url URL [--token TOKEN] [--ca-cert PEM])
+flowlist sync status [--store DIR | --url URL [--token TOKEN] [--ca-cert PEM] [--fingerprint HEX]]
+flowlist sync push (--store DIR | --url URL [--token TOKEN] [--ca-cert PEM] [--fingerprint HEX])
+flowlist sync pull (--store DIR | --url URL [--token TOKEN] [--ca-cert PEM] [--fingerprint HEX])
+flowlist sync run  (--store DIR | --url URL [--token TOKEN] [--ca-cert PEM] [--fingerprint HEX])
 flowlist sync compact
+flowlist sync compact-store (--store DIR | --url URL [--token TOKEN] [--ca-cert PEM] [--fingerprint HEX])
+flowlist sync rotate-token --store DIR
 flowlist sync serve --store DIR [--port 7788] [--bind 127.0.0.1] [--cert PEM --key PEM]
 ```
 
@@ -465,7 +467,11 @@ safe. A fresh empty replica seeds from the baseline snapshot; a baseline will
 not overwrite a library that already has clear data (it reports a conflict).
 Vaulted libraries sync only their clear library, keeping locked items
 device-local, and `sync compact` prunes local operations already delivered to
-every known store.
+every known store. Replicas acknowledge their cursors to the store, so once all
+known replicas catch up `sync compact-store` replaces old store operations with
+one baseline snapshot. `sync rotate-token --store DIR` rotates a running
+server's bearer token, and `--fingerprint HEX` pins the CA certificate's
+SHA-256 (with `--ca-cert`).
 
 `sync serve` runs an authenticated HTTPS server over a store. It prints the
 URL, CA certificate path, fingerprint and bearer token; clients pass

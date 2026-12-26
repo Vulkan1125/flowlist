@@ -126,7 +126,11 @@ perspectives.
   order repair. Archive changes ride as whole archive snapshots and vaulted
   libraries sync their clear view while preserving local locked payloads; the
   optional HTTPS server wraps a store with bearer-token auth and auto-generated
-  private CA + leaf certificates (or custom cert/key) under `tls/`;
+  private CA + leaf certificates (or custom cert/key) under `tls/`. Replicas
+  acknowledge processed cursors in the store metadata so store compaction can
+  replace all old ops with one baseline snapshot once every known replica has
+  caught up; `sync/client.json` holds GUI/device-local target, token, CA and
+  fingerprint settings (0600);
 - `ledger.json` as the append-only task lifecycle ledger (`created`, `completed`,
   `reopened`, `trashed`, `restored`, `deleted`) used by `history`, `burndown`
   and `flow`; it is written in the same transaction as `data.json`, and

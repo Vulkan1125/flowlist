@@ -336,6 +336,11 @@ the section on screen.
   device-local API key stored in the system credential store, and the radius
   for tags with a location.
 - **Trash** — how long deleted tasks stay restorable (`0` keeps them forever).
+- **Sync** — local replica status and controls: Enable sync, a **Sync target**
+  card with store folder or `https://` URL, bearer token, CA certificate PEM and
+  optional SHA-256 fingerprint, plus Save target, Sync now, Compact log and
+  Compact store. Target/token/CA settings live in device-local
+  `sync/client.json` with owner-only permissions, never in the library.
 - **Privacy** — locked items: show locked titles (off by default), notify for
   locked tasks (off by default), auto-lock interval (5/15/30/60 minutes or
   never, default 15), biometric quick unlock with the platform credential

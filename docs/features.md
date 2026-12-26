@@ -184,10 +184,13 @@ working domain and GUI. This page tracks what is implemented and verified.
       operations, file-backed sync store with global ordering, Lamport
       last-writer-wins merge plus deterministic order repair, clear-library
       sync for vaulted libraries (locked items stay device-local), local
-      operation-log compaction, `flowlist sync
-      init|status|push|pull|run|compact|serve` and MCP `sync_*` tools,
-      authenticated HTTPS transport with auto-generated CA/leaf certs or custom
-      cert/key and CA validation, idempotent replay and convergence tests
+      operation-log compaction, server-side store compaction after all replicas
+      acknowledge their cursors, token rotation and CA fingerprint pinning,
+      `flowlist sync init|status|push|pull|run|compact|compact-store|rotate-token|serve`
+      and MCP `sync_*` tools, authenticated HTTPS transport with auto-generated
+      CA/leaf certs or custom cert/key and CA validation, idempotent replay and
+      convergence tests; Mac **Settings → Sync** exposes status, target/token/CA
+      fields and enable/sync/compact actions
 - [x] Append-only task lifecycle ledger (`ledger.json`) written in the same
       transaction as `data.json`, including undo/redo corrective events and
       bootstrap for pre-ledger libraries; old raw events can be compacted into
@@ -754,6 +757,10 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] Project status management (active/on hold/done/dropped)
 - [x] Import modal (JSON or TaskPaper, merge or replace)
 - [x] TaskPaper clipboard export (`⇧⌘E`)
+- [x] Settings → Sync: local replica status, enable sync, target (store folder or
+      `https://` URL), bearer token, CA certificate and optional fingerprint saved
+      locally with owner-only permissions, plus Save target, Sync now, Compact log
+      and Compact store actions
 - [x] Settings is a sectioned sheet: Appearance, Sidebar, Workflow, Nearby,
       Trash, Mobile, Support and About sit in a fixed rail beside one scrolling pane, with `⌘1`–`⌘7`
       as the keyboard route. The Sidebar section chooses which rail sections

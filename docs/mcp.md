@@ -124,6 +124,7 @@ just like the GUI buttons and `flowlist trash`.
 | `sync_status` | local replica status, optional `store` directory or `url`/`token`/`ca_cert` status |
 | `sync_push` / `sync_pull` | exchange operations with a file `store` or HTTPS `url` (bearer `token`, `ca_cert`) |
 | `sync_compact` | prune local operations already delivered to every known store |
+| `sync_compact_store` | replace a store's old operations with a baseline snapshot once all replicas catch up (`store` or `url`/`token`/`ca_cert`/`fingerprint`) |
 
 Sync covers clear library data, settings and the compacted archive; vaulted
 libraries keep locked items device-local. HTTPS requires CA validation (system

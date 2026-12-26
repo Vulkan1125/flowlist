@@ -27,7 +27,8 @@ use sha2::{Digest, Sha256};
 use flowlist_core::error::Error as CoreError;
 use flowlist_core::ids::ReplicaId;
 use flowlist_core::sync::{
-    StoredSyncOp, SyncOp, SyncPushOutcome, SyncStore, SyncStoreMeta, SyncStoreStatus, SyncTransport,
+    StoredSyncOp, SyncOp, SyncPushOutcome, SyncStore, SyncStoreCompactOutcome, SyncStoreMeta,
+    SyncStoreStatus, SyncTransport,
 };
 
 const MAX_BODY: usize = 64 * 1024 * 1024;
@@ -65,6 +66,22 @@ fn fingerprint(path: &Path) -> AnyResult<String> {
         .map(|byte| format!("{byte:02X}"))
         .collect::<Vec<_>>()
         .join(":"))
+}
+
+fn normalise_fingerprint(value: &str) -> String {
+    let hex: String = value
+        .chars()
+        .filter(|ch| ch.is_ascii_hexdigit())
+        .map(|ch| ch.to_ascii_uppercase())
+        .collect();
+    let mut out = String::with_capacity(hex.len() + hex.len() / 2);
+    for (index, ch) in hex.chars().enumerate() {
+        if index > 0 && index % 2 == 0 {
+            out.push(':');
+        }
+        out.push(ch);
+    }
+    out
 }
 
 fn write_private(path: &Path, contents: &str) -> AnyResult<()> {
@@ -140,16 +157,40 @@ fn ensure_auto_tls(store: &Path) -> AnyResult<(PathBuf, PathBuf, PathBuf)> {
     Ok((ca_path, cert_path, key_path))
 }
 
-fn ensure_token(store: &Path) -> AnyResult<String> {
-    let path = store.join("http-token");
-    if let Ok(text) = std::fs::read_to_string(&path) {
-        let trimmed = text.trim();
-        if !trimmed.is_empty() {
-            return Ok(trimmed.to_string());
-        }
+fn token_path(store: &Path) -> PathBuf {
+    store.join("http-token")
+}
+
+fn new_token() -> String {
+    format!("{}{}", ReplicaId::new().as_str(), ReplicaId::new().as_str())
+}
+
+fn read_token(store: &Path) -> AnyResult<String> {
+    let path = token_path(store);
+    let text =
+        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        bail!("{} is empty", path.display());
     }
-    let token = format!("{}{}", ReplicaId::new().as_str(), ReplicaId::new().as_str());
-    write_private(&path, &token)?;
+    Ok(trimmed.to_string())
+}
+
+fn ensure_token(store: &Path) -> AnyResult<String> {
+    if let Ok(token) = read_token(store) {
+        return Ok(token);
+    }
+    let token = new_token();
+    write_private(&token_path(store), &token)?;
+    Ok(token)
+}
+
+/// Replace the store's bearer token; a running server picks it up on the next
+/// request because it reads the token file each time.
+pub fn rotate_token(store: &Path) -> AnyResult<String> {
+    std::fs::create_dir_all(store)?;
+    let token = new_token();
+    write_private(&token_path(store), &token)?;
     Ok(token)
 }
 
@@ -192,9 +233,32 @@ pub struct HttpSyncClient {
 
 impl HttpSyncClient {
     pub fn new(url: &str, token: Option<&str>, ca_cert: Option<&Path>) -> AnyResult<Self> {
+        Self::with_fingerprint(url, token, ca_cert, None)
+    }
+
+    pub fn with_fingerprint(
+        url: &str,
+        token: Option<&str>,
+        ca_cert: Option<&Path>,
+        expected_fingerprint: Option<&str>,
+    ) -> AnyResult<Self> {
         let base_url = url.trim().trim_end_matches('/').to_string();
         if !base_url.starts_with("https://") {
             bail!("sync server URL must start with https://");
+        }
+        if let Some(expected) = expected_fingerprint {
+            let Some(ca_cert) = ca_cert else {
+                bail!("--fingerprint requires --ca-cert so the certificate chain can be verified");
+            };
+            let expected = normalise_fingerprint(expected);
+            let actual = normalise_fingerprint(&fingerprint(ca_cert)?);
+            if expected.is_empty() || expected != actual {
+                bail!(
+                    "CA certificate fingerprint mismatch: expected {}, got {}",
+                    expected_fingerprint.unwrap_or("").trim(),
+                    actual
+                );
+            }
         }
         let token = token
             .map(str::trim)
@@ -305,6 +369,7 @@ impl SyncTransport for HttpSyncClient {
         Ok(SyncStoreMeta {
             schema_version: flowlist_core::sync::SYNC_SCHEMA_VERSION,
             store_id: status.store_id,
+            replicas: status.replicas,
         })
     }
 
@@ -320,6 +385,50 @@ impl SyncTransport for HttpSyncClient {
     fn status(&self) -> flowlist_core::Result<SyncStoreStatus> {
         self.get_json("/api/v1/sync/status")
     }
+
+    fn ack(&self, replica: &ReplicaId, cursor: u64) -> flowlist_core::Result<()> {
+        #[derive(Serialize)]
+        struct Body<'a> {
+            replica: &'a ReplicaId,
+            cursor: u64,
+        }
+        let _: serde_json::Value = self.post_json("/api/v1/sync/ack", &Body { replica, cursor })?;
+        Ok(())
+    }
+
+    fn compact_store(&self, snapshot: SyncOp) -> flowlist_core::Result<SyncStoreCompactOutcome> {
+        #[derive(Serialize)]
+        struct Body {
+            snapshot: SyncOp,
+        }
+        self.post_json("/api/v1/sync/compact", &Body { snapshot })
+    }
+}
+
+/// Build a sync backend from a GUI/CLI target string: an `https://` URL or a
+/// filesystem store directory. Plain `http://` is rejected.
+pub fn backend_for_target(
+    target: &str,
+    token: &str,
+    ca_cert: &str,
+    fingerprint_value: Option<&str>,
+) -> AnyResult<Box<dyn SyncTransport>> {
+    let target = target.trim();
+    if target.is_empty() {
+        bail!("enter a sync store directory or https:// URL");
+    }
+    if target.starts_with("http://") {
+        bail!("sync server URL must start with https://");
+    }
+    if target.starts_with("https://") {
+        let token = (!token.trim().is_empty()).then_some(token.trim());
+        let ca_cert = (!ca_cert.trim().is_empty()).then(|| Path::new(ca_cert.trim()));
+        let client = HttpSyncClient::with_fingerprint(target, token, ca_cert, fingerprint_value)?;
+        Ok(Box::new(client))
+    } else {
+        let store = SyncStore::open(target)?;
+        Ok(Box::new(store))
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -327,7 +436,6 @@ impl SyncTransport for HttpSyncClient {
 
 struct ServerOptions {
     store: PathBuf,
-    token: String,
 }
 
 pub struct SyncServer {
@@ -349,10 +457,6 @@ impl SyncServer {
             ip => ip.to_string(),
         };
         format!("https://{host}:{}", self.addr.port())
-    }
-
-    pub fn addr(&self) -> SocketAddr {
-        self.addr
     }
 
     pub fn store(&self) -> &Path {
@@ -411,7 +515,6 @@ pub fn start_server(
     let addr = listener.local_addr()?;
     let options = Arc::new(ServerOptions {
         store: store_dir.to_path_buf(),
-        token: token.clone(),
     });
     let stop = Arc::new(AtomicBool::new(false));
     let thread_stop = stop.clone();
@@ -591,6 +694,17 @@ struct ErrorBody<'a> {
     error: &'a str,
 }
 
+#[derive(Deserialize)]
+struct AckRequest {
+    replica: ReplicaId,
+    cursor: u64,
+}
+
+#[derive(Deserialize)]
+struct CompactRequest {
+    snapshot: SyncOp,
+}
+
 fn handle_connection(
     stream: &mut rustls::StreamOwned<rustls::ServerConnection, TcpStream>,
     options: &ServerOptions,
@@ -606,7 +720,8 @@ fn handle_connection(
         stream.flush()?;
         return Ok(());
     }
-    if !authorized(&request, &options.token) {
+    let token = read_token(&options.store)?;
+    if !authorized(&request, &token) {
         return write_response(
             stream,
             401,
@@ -663,6 +778,40 @@ fn handle_connection(
                 }
             };
             let outcome = store.push(&body.ops)?;
+            write_response(stream, 200, "OK", &outcome)
+        }
+        ("POST", "/api/v1/sync/ack") => {
+            let body: AckRequest = match serde_json::from_slice(&request.body) {
+                Ok(body) => body,
+                Err(error) => {
+                    return write_response(
+                        stream,
+                        400,
+                        "Bad Request",
+                        &ErrorBody {
+                            error: &format!("invalid JSON: {error}"),
+                        },
+                    );
+                }
+            };
+            store.ack(&body.replica, body.cursor)?;
+            write_response(stream, 200, "OK", &serde_json::json!({"ok": true}))
+        }
+        ("POST", "/api/v1/sync/compact") => {
+            let body: CompactRequest = match serde_json::from_slice(&request.body) {
+                Ok(body) => body,
+                Err(error) => {
+                    return write_response(
+                        stream,
+                        400,
+                        "Bad Request",
+                        &ErrorBody {
+                            error: &format!("invalid JSON: {error}"),
+                        },
+                    );
+                }
+            };
+            let outcome = store.compact_with_snapshot(body.snapshot)?;
             write_response(stream, 200, "OK", &outcome)
         }
         _ => write_response(
@@ -754,6 +903,32 @@ mod tests {
             HttpSyncClient::new(&url, Some("wrong-token"), Some(server.ca_cert())).unwrap();
         assert!(bad_token.status().is_err());
         assert!(HttpSyncClient::new(&url, None, Some(server.ca_cert())).is_err());
+        let pinned = HttpSyncClient::with_fingerprint(
+            &url,
+            Some(server.token()),
+            Some(server.ca_cert()),
+            Some(server.fingerprint()),
+        )
+        .unwrap();
+        assert!(pinned.status().is_ok());
+        assert!(
+            HttpSyncClient::with_fingerprint(
+                &url,
+                Some(server.token()),
+                Some(server.ca_cert()),
+                Some("00:11"),
+            )
+            .is_err()
+        );
+        assert!(
+            HttpSyncClient::with_fingerprint(
+                &url,
+                Some(server.token()),
+                None,
+                Some(server.fingerprint()),
+            )
+            .is_err()
+        );
 
         let paths_a = DataPaths::new(dir.path().join("a"));
         let paths_b = DataPaths::new(dir.path().join("b"));
@@ -789,5 +964,16 @@ mod tests {
         let status = a.sync_status(None).unwrap();
         assert!(status.enabled);
         assert_eq!(status.pushed.len(), 1);
+
+        // Rotating the token takes effect immediately; the old token stops
+        // working for a running server.
+        let old_token = server.token().to_string();
+        let new_token = rotate_token(&store_dir).unwrap();
+        assert_ne!(old_token, new_token);
+        let fresh = HttpSyncClient::new(&url, Some(&new_token), Some(server.ca_cert())).unwrap();
+        assert!(fresh.status().is_ok());
+        assert!(client.status().is_err());
+        let renewed = HttpSyncClient::new(&url, Some(&new_token), Some(server.ca_cert())).unwrap();
+        assert!(renewed.status().is_ok());
     }
 }

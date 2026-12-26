@@ -415,6 +415,11 @@ pub enum Modal {
         accent_note: Option<String>,
         section: SettingsSection,
         sidebar_group: Option<SidebarGroup>,
+        /// Local sync target: an HTTPS URL or a file-backed store directory.
+        sync_target: TextBuffer,
+        sync_token: TextBuffer,
+        sync_ca_cert: TextBuffer,
+        sync_fingerprint: TextBuffer,
     },
     Location {
         lat: TextBuffer,
@@ -536,12 +541,13 @@ pub enum SettingsSection {
     Trash,
     Privacy,
     Mobile,
+    Sync,
     Support,
     About,
 }
 
 impl SettingsSection {
-    pub const ALL: [SettingsSection; 11] = [
+    pub const ALL: [SettingsSection; 12] = [
         SettingsSection::Appearance,
         SettingsSection::Sidebar,
         SettingsSection::Workflow,
@@ -551,6 +557,7 @@ impl SettingsSection {
         SettingsSection::Trash,
         SettingsSection::Privacy,
         SettingsSection::Mobile,
+        SettingsSection::Sync,
         SettingsSection::Support,
         SettingsSection::About,
     ];
@@ -566,6 +573,7 @@ impl SettingsSection {
             SettingsSection::Trash => "trash",
             SettingsSection::Privacy => "privacy",
             SettingsSection::Mobile => "mobile",
+            SettingsSection::Sync => "sync",
             SettingsSection::Support => "support",
             SettingsSection::About => "about",
         }
@@ -593,6 +601,7 @@ impl SettingsSection {
             SettingsSection::Trash => "Trash",
             SettingsSection::Privacy => "Privacy",
             SettingsSection::Mobile => "Mobile",
+            SettingsSection::Sync => "Sync",
             SettingsSection::Support => "Support",
             SettingsSection::About => "About",
         }
@@ -609,6 +618,7 @@ impl SettingsSection {
             SettingsSection::Trash => "Retention and automatic cleanup.",
             SettingsSection::Privacy => "Locked items, auto-lock and recovery.",
             SettingsSection::Mobile => "Android pairing.",
+            SettingsSection::Sync => "Multi-replica sync stores and HTTPS.",
             SettingsSection::Support => "Sponsor Flowlist on GitHub.",
             SettingsSection::About => "Version and library.",
         }
@@ -622,9 +632,9 @@ impl SettingsSection {
             SettingsSection::Reminders => &[6],
             SettingsSection::Nearby => &[3],
             SettingsSection::Trash => &[4],
+            SettingsSection::Sync => &[9, 10, 11, 12],
             SettingsSection::Appearance
             | SettingsSection::Sidebar
-            | SettingsSection::Reminders
             | SettingsSection::Calendar
             | SettingsSection::Privacy
             | SettingsSection::Mobile
@@ -644,6 +654,7 @@ impl SettingsSection {
             SettingsSection::Trash => Icon::Trash,
             SettingsSection::Privacy => Icon::Lock,
             SettingsSection::Mobile => Icon::Smartphone,
+            SettingsSection::Sync => Icon::Repeat,
             SettingsSection::Support => Icon::Heart,
             SettingsSection::About => Icon::Info,
         }
@@ -1022,6 +1033,7 @@ impl Modal {
     pub fn settings(app: &FlowlistApp) -> Self {
         let db = app.store.db();
         let settings = &db.settings;
+        let sync_config = flowlist_core::sync::load_client_config(app.store.paths());
         let mut sidebar = settings.sidebar.clone();
         materialize_sidebar_counts(&mut sidebar, db);
         Modal::Settings {
@@ -1107,6 +1119,10 @@ impl Modal {
             accent_note: None,
             section: SettingsSection::Appearance,
             sidebar_group: None,
+            sync_target: TextBuffer::new(sync_config.target.clone()),
+            sync_token: TextBuffer::new(sync_config.token.clone()),
+            sync_ca_cert: TextBuffer::new(sync_config.ca_cert.clone()),
+            sync_fingerprint: TextBuffer::new(sync_config.fingerprint.clone()),
         }
     }
 
@@ -1700,6 +1716,10 @@ impl Modal {
                 forecast_tag,
                 custom_notification_time,
                 section,
+                sync_target,
+                sync_token,
+                sync_ca_cert,
+                sync_fingerprint,
                 ..
             } => match index {
                 0 if section.fields().contains(&0) => Some(review_days),
@@ -1713,6 +1733,10 @@ impl Modal {
                 8 if *section == SettingsSection::Nearby && map_provider.requires_key() => {
                     Some(api_key)
                 }
+                9 if section.fields().contains(&9) => Some(sync_target),
+                10 if section.fields().contains(&10) => Some(sync_token),
+                11 if section.fields().contains(&11) => Some(sync_ca_cert),
+                12 if section.fields().contains(&12) => Some(sync_fingerprint),
                 _ => None,
             },
             Modal::LockSetup {
@@ -2015,6 +2039,10 @@ impl Modal {
                 6 => "Custom notification time (HH:MM)",
                 7 => "Due soon (days)",
                 8 => "API key",
+                9 => "Sync target (store folder or https:// URL)",
+                10 => "Bearer token",
+                11 => "CA certificate PEM",
+                12 => "CA SHA-256 fingerprint (optional)",
                 _ => "",
             },
             Modal::Location { .. } => match index {
@@ -9566,6 +9594,7 @@ impl FlowlistApp {
             SettingsSection::Trash => self.render_trash_settings(cx),
             SettingsSection::Privacy => self.render_privacy_settings(cx),
             SettingsSection::Mobile => self.render_mobile_settings(cx),
+            SettingsSection::Sync => self.render_sync_settings(cx),
             SettingsSection::Support => self.render_support_settings(cx),
             SettingsSection::About => self.render_about_settings(cx),
         };
@@ -14602,6 +14631,290 @@ impl FlowlistApp {
             .child(locked_card)
             .child(vault_card)
             .when(has_vault, |this| this.child(reset_card))
+            .into_any_element()
+    }
+
+    fn sync_config_from_modal(&self) -> flowlist_core::sync::SyncClientConfig {
+        match &self.modal {
+            Some(Modal::Settings {
+                sync_target,
+                sync_token,
+                sync_ca_cert,
+                sync_fingerprint,
+                ..
+            }) => flowlist_core::sync::SyncClientConfig {
+                target: sync_target.text().trim().to_string(),
+                token: sync_token.text().trim().to_string(),
+                ca_cert: sync_ca_cert.text().trim().to_string(),
+                fingerprint: sync_fingerprint.text().trim().to_string(),
+            },
+            _ => flowlist_core::sync::SyncClientConfig::default(),
+        }
+    }
+
+    fn save_sync_config_from_modal(&self) -> Result<flowlist_core::sync::SyncClientConfig, String> {
+        let config = self.sync_config_from_modal();
+        flowlist_core::sync::save_client_config(self.store.paths(), &config)
+            .map_err(|error| error.to_string())?;
+        Ok(config)
+    }
+
+    fn render_sync_settings(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let local = self.store.sync_status(None).ok();
+        let enabled = local.as_ref().is_some_and(|status| status.enabled);
+        let status_text = match &local {
+            Some(status) if status.enabled => format!(
+                "Replica {} · {} local {} · lamport {}{}",
+                status
+                    .replica
+                    .as_ref()
+                    .map(|replica| replica.short())
+                    .unwrap_or("—"),
+                status.local_ops,
+                if status.local_ops == 1 {
+                    "operation"
+                } else {
+                    "operations"
+                },
+                status.lamport,
+                if status.pruned_through > 0 {
+                    format!(" · pruned through {}", status.pruned_through)
+                } else {
+                    String::new()
+                }
+            ),
+            Some(_) => "Not enabled on this library.".to_string(),
+            None => "No local sync state yet.".to_string(),
+        };
+        let mut replica_body = div().flex().flex_col().gap_2().child(
+            div()
+                .text_xs()
+                .text_color(if enabled {
+                    theme.text_dim
+                } else {
+                    theme.text_faint
+                })
+                .child(status_text),
+        );
+        if let Some(status) = &local
+            && !status.cursors.is_empty()
+        {
+            let mut cursors = div().flex().flex_col().gap_0p5();
+            for (store_id, cursor) in &status.cursors {
+                cursors = cursors.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.text_faint)
+                        .child(format!("{store_id} — cursor {cursor}")),
+                );
+            }
+            replica_body = replica_body.child(cursors);
+        }
+        let enable = div()
+            .id("sync-enable")
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _, _, cx| {
+                match this.store.sync_init() {
+                    Ok(outcome) if outcome.already_enabled => {
+                        this.toast = Some(format!(
+                            "Sync already enabled for replica {}",
+                            outcome.replica.short()
+                        ));
+                    }
+                    Ok(outcome) => {
+                        this.toast = Some(format!(
+                            "Sync enabled for replica {} · {} local {}",
+                            outcome.replica.short(),
+                            outcome.local_ops,
+                            if outcome.local_ops == 1 {
+                                "operation"
+                            } else {
+                                "operations"
+                            }
+                        ));
+                    }
+                    Err(error) => this.toast = Some(format!("Could not enable sync: {error}")),
+                }
+                cx.notify();
+            }))
+            .child(widgets::button(theme, "Enable sync", false));
+        replica_body = replica_body.child(div().flex().items_center().gap_2().child(enable));
+        let replica_card = self.settings_card(
+            "Local replica",
+            Some("Opt this library into multi-replica sync. Locked items stay device-local."),
+            replica_body,
+        );
+
+        let target = self.settings_card(
+            "Sync target",
+            Some("Use a shared folder or an HTTPS server. Plain HTTP is refused; tokens are stored locally with owner-only permissions."),
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(self.render_modal_field(9, cx))
+                .child(self.render_modal_field(10, cx))
+                .child(self.render_modal_field(11, cx))
+                .child(self.render_modal_field(12, cx))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .flex_wrap()
+                        .child(
+                            div()
+                                .id("sync-save-target")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    match this.save_sync_config_from_modal() {
+                                        Ok(_) => this.toast = Some("Sync target saved".into()),
+                                        Err(error) => {
+                                            this.toast =
+                                                Some(format!("Could not save sync target: {error}"))
+                                        }
+                                    }
+                                    cx.notify();
+                                }))
+                                .child(widgets::button(theme, "Save target", false)),
+                        )
+                        .child(
+                            div()
+                                .id("sync-now")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let config = match this.save_sync_config_from_modal() {
+                                        Ok(config) => config,
+                                        Err(error) => {
+                                            this.toast =
+                                                Some(format!("Could not save sync target: {error}"));
+                                            cx.notify();
+                                            return;
+                                        }
+                                    };
+                                    let fingerprint = (!config.fingerprint.is_empty())
+                                        .then_some(config.fingerprint.as_str());
+                                    let outcome = crate::sync_https::backend_for_target(
+                                        &config.target,
+                                        &config.token,
+                                        &config.ca_cert,
+                                        fingerprint,
+                                    )
+                                    .and_then(|backend| {
+                                        this.store.sync_run_backend(&*backend).map_err(Into::into)
+                                    });
+                                    match outcome {
+                                        Ok(outcome) => {
+                                            this.toast = Some(format!(
+                                                "Synced: pulled {} (own {}, stale {}, conflicts {}), pushed {}",
+                                                outcome.pull.applied,
+                                                outcome.pull.skipped_own,
+                                                outcome.pull.skipped_stale,
+                                                outcome.pull.conflicts.len(),
+                                                outcome.push.accepted
+                                            ));
+                                        }
+                                        Err(error) => {
+                                            this.toast = Some(format!("Sync failed: {error}"))
+                                        }
+                                    }
+                                    cx.notify();
+                                }))
+                                .child(widgets::button(theme, "Sync now", true)),
+                        )
+                        .child(
+                            div()
+                                .id("sync-compact-local")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    match this.store.sync_compact() {
+                                        Ok(outcome) if outcome.removed == 0 => {
+                                            this.toast = Some("Nothing to compact locally".into())
+                                        }
+                                        Ok(outcome) => {
+                                            this.toast = Some(format!(
+                                                "Compacted {} local sync {} (pruned through {})",
+                                                outcome.removed,
+                                                if outcome.removed == 1 {
+                                                    "operation"
+                                                } else {
+                                                    "operations"
+                                                },
+                                                outcome.pruned_through
+                                            ));
+                                        }
+                                        Err(error) => {
+                                            this.toast = Some(format!(
+                                                "Could not compact local log: {error}"
+                                            ))
+                                        }
+                                    }
+                                    cx.notify();
+                                }))
+                                .child(widgets::button(theme, "Compact log", false)),
+                        )
+                        .child(
+                            div()
+                                .id("sync-compact-store")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let config = match this.save_sync_config_from_modal() {
+                                        Ok(config) => config,
+                                        Err(error) => {
+                                            this.toast =
+                                                Some(format!("Could not save sync target: {error}"));
+                                            cx.notify();
+                                            return;
+                                        }
+                                    };
+                                    let fingerprint = (!config.fingerprint.is_empty())
+                                        .then_some(config.fingerprint.as_str());
+                                    let result = (|| -> anyhow::Result<_> {
+                                        let backend = crate::sync_https::backend_for_target(
+                                            &config.target,
+                                            &config.token,
+                                            &config.ca_cert,
+                                            fingerprint,
+                                        )?;
+                                        this.store.sync_pull_backend(&*backend)?;
+                                        this.store.sync_push_backend(&*backend)?;
+                                        this.store.sync_pull_backend(&*backend)?;
+                                        this.store
+                                            .sync_compact_store_backend(&*backend)
+                                            .map_err(Into::into)
+                                    })();
+                                    match result {
+                                        Ok(outcome) => {
+                                            this.toast = Some(format!(
+                                                "Compacted sync store: {} {} → snapshot at order {}",
+                                                outcome.compacted_ops,
+                                                if outcome.compacted_ops == 1 {
+                                                    "operation"
+                                                } else {
+                                                    "operations"
+                                                },
+                                                outcome.snapshot_order
+                                            ));
+                                        }
+                                        Err(error) => {
+                                            this.toast = Some(format!(
+                                                "Could not compact sync store: {error}"
+                                            ))
+                                        }
+                                    }
+                                    cx.notify();
+                                }))
+                                .child(widgets::button(theme, "Compact store", false)),
+                        ),
+                ),
+        );
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(replica_card)
+            .child(target)
             .into_any_element()
     }
 

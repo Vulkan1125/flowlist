@@ -635,8 +635,7 @@ Press `⌘,`. The sheet opens at a fixed size and can be resized from the grip i
 its bottom-right corner. When the content no longer fits, a thin Zed-style
 scrollbar appears along the right edge; drag its thumb or click the track to
 move. Dragging the thumb keeps the grabbed point under the pointer instead of
-snapping its top to the cursor. The section rail stays put while the chosen section scrolls. It has
-eight sections on the left (`⌘1`…`⌘8` jump between them):
+snapping its top to the cursor. The section rail stays put while the chosen section scrolls. Its sections sit on the left (`⌘1`…`⌘8` jump between the main ones):
 
 - **Appearance** — theme family, light/dark, Plain's accent presets and custom
   colour picker, screen eyedropper, independent Dock icon shape (nine, Original default) and plain colour swatches (Slate default; Theme plus Ink, Terracotta, Sage, Amber, Plum, Graphite; Original + Slate = classic blue checklist, Origami F + Ink = previous dark icon), the default row
@@ -660,6 +659,11 @@ eight sections on the left (`⌘1`…`⌘8` jump between them):
 - **Nearby** — the radius used by the Nearby view.
 - **Trash** — how many days deleted tasks stay restorable.
 - **Mobile** — the phone server, pairing code, addresses and paired devices.
+- **Sync** — local replica status and controls: Enable sync, target folder or
+  `https://` URL, bearer token, CA certificate PEM and optional SHA-256
+  fingerprint, plus Save target, Sync now, Compact log and Compact store.
+  Target/token settings are device-local in `sync/client.json` (owner-only
+  permissions), not in the library.
 - **About** — version, library folder, GitHub and wiki links, and the update
   check.
 

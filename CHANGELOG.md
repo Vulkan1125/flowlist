@@ -16,8 +16,13 @@
 
 ### Core
 
+- **Sync store compaction, token rotation and certificate pinning.** Sync replicas now acknowledge their store cursors (`POST /api/v1/sync/ack` / file store meta), so `flowlist sync compact-store` (and MCP `sync_compact_store` / Settings → Sync **Compact store**) can replace old store operations with one baseline snapshot once every known replica has caught up. `flowlist sync rotate-token --store DIR` rotates the bearer token immediately for a running server, and `--fingerprint` verifies the trusted CA certificate's SHA-256 before connecting.
 - **Multi-replica sync backend and HTTPS transport.** Added an opt-in replica log (`sync/state.json` and `sync/ops.jsonl`) and a file-backed sync store with a global operation order. `flowlist sync init|status|push|pull|run|compact` exchanges entity/order/settings changes between independently edited libraries; a baseline snapshot seeds new replicas, local mutations record diff operations automatically, remote operations apply with Lamport-versioned last-writer-wins per entity/collection and deterministic order repair, and duplicate pushes/pulls are idempotent. Incremental archive changes sync as whole archive snapshots; vaulted libraries sync their clear library only so locked items stay device-local and never enter the sync log; `sync compact` prunes local operations already delivered to every known store. `flowlist sync serve` runs an authenticated HTTPS server over a store directory (auto-generated private CA + leaf certificate under `<store>/tls/`, or custom `--cert`/`--key`), and clients use `--url https://…` with `--token`/`FLOWLIST_SYNC_TOKEN` and `--ca-cert`; plain HTTP URLs are refused. Covered by archive, vault, compaction, HTTPS round-trip/auth and CLI/MCP tests.
 - **Ledger rollup compaction.** `flowlist ledger compact` folds raw lifecycle and board events older than a cutoff (default: keep the last 90 days including today) into daily rollups, keeping recent raw events plus compact replay and board-flow state so `history`, `burndown` and `flow` reports stay exact across the boundary. `flowlist ledger show` and MCP `ledger_info` report raw event/rollup counts and the compaction boundary; MCP `compact_ledger` mirrors the CLI with `days`, `before` and `dry_run`. Compacting extends existing rollups safely and reopening never re-bootstraps over compacted history.
+
+### GUI
+
+- **Settings → Sync.** A new Mac Settings section shows the local replica status, enables sync, stores the target (shared folder or `https://` URL), bearer token, CA certificate and optional fingerprint in local `sync/client.json`, and offers **Save target**, **Sync now**, **Compact log** and **Compact store**.
 
 ## 0.18.0 — 2026-12-25
 

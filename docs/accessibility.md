@@ -340,7 +340,10 @@ attached to every icon-only control:
 The help card (`?`) lists the same routes in one place, so a keyboard user does
 not need to discover a tooltip first. Settings sections are reachable with
 `⌘1`–`⌘8`, `⇥` visits only the fields in the section on screen, and Plain's
-accent presets are the digits `1`–`9` while Appearance is open.
+accent presets are the digits `1`–`9` while Appearance is open. The Settings
+rail's **Sync** section exposes labelled **Enable sync**, target/token/CA/
+fingerprint fields, and **Save target**, **Sync now**, **Compact log** and
+**Compact store** buttons; every action reports its result through a toast.
 
 ## Focus and selection visibility
 

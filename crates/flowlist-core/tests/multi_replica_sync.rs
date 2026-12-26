@@ -399,3 +399,69 @@ fn compacting_local_ops_keeps_sync_working_for_known_stores() {
     let error = a.sync_push(&fresh_store).unwrap_err().to_string();
     assert!(error.contains("compacted"), "{error}");
 }
+
+#[test]
+fn store_compaction_waits_for_replicas_and_seeds_new_replicas() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths_a = DataPaths::new(dir.path().join("a"));
+    let paths_b = DataPaths::new(dir.path().join("b"));
+    let paths_c = DataPaths::new(dir.path().join("c"));
+    let store_dir = dir.path().join("store");
+
+    let mut a = Store::open(paths_a).unwrap();
+    let base = add_task(&mut a, "Base", None);
+    a.sync_init().unwrap();
+    a.sync_push(&store_dir).unwrap();
+    a.sync_pull(&store_dir).unwrap();
+
+    let mut b = Store::open(paths_b).unwrap();
+    b.sync_init().unwrap();
+    b.sync_pull(&store_dir).unwrap();
+    let from_b = add_task(&mut b, "From B", None);
+    b.sync_push(&store_dir).unwrap();
+    b.sync_pull(&store_dir).unwrap();
+
+    let store = flowlist_core::sync::SyncStore::open(&store_dir).unwrap();
+    // A has not pulled B's operation yet, so the store must refuse compaction.
+    let error = a
+        .sync_compact_store_backend(&store)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("catch up") || error.contains("latest"),
+        "{error}"
+    );
+
+    a.sync_pull(&store_dir).unwrap();
+    let compacted = a.sync_compact_store_backend(&store).unwrap();
+    assert_eq!(compacted.compacted_ops, 2);
+    assert_eq!(compacted.snapshot_order, 2);
+    assert_eq!(compacted.latest_order, 2);
+    assert_eq!(compacted.replicas, 2);
+    assert_eq!(store.ops().unwrap().len(), 1);
+    assert!(matches!(
+        store.ops().unwrap()[0].op.kind,
+        flowlist_core::sync::SyncOpKind::Snapshot { .. }
+    ));
+
+    let mut c = Store::open(paths_c).unwrap();
+    c.sync_init().unwrap();
+    let pull = c.sync_pull(&store_dir).unwrap();
+    assert_eq!(pull.applied, 1);
+    assert!(pull.conflicts.is_empty(), "{:?}", pull.conflicts);
+    assert!(c.db().tasks.contains_key(&base));
+    assert!(c.db().tasks.contains_key(&from_b));
+    assert_same_data(&a, &b);
+    assert_same_data(&a, &c);
+
+    let later = add_task(&mut a, "Later A", None);
+    a.sync_push(&store_dir).unwrap();
+    let pull_b = b.sync_pull(&store_dir).unwrap();
+    let pull_c = c.sync_pull(&store_dir).unwrap();
+    assert_eq!(pull_b.applied, 1);
+    assert_eq!(pull_c.applied, 1);
+    assert!(b.db().tasks.contains_key(&later));
+    assert!(c.db().tasks.contains_key(&later));
+    assert_same_data(&a, &b);
+    assert_same_data(&a, &c);
+}
