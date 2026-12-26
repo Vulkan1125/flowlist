@@ -245,14 +245,6 @@ integrations are tracked separately and are not part of this phase.
       that names that date, never promoted to a guessed time. Both editors still
       cover the day/week/month/year model and the due/defer and
       assigned/completion choices.
-- [ ] **Capture integrations** — Mail Drop, Mac clippings, Mac share, and
-      OmniOutliner or plain-text outline paste with hierarchy preserved.
-      Outline paste landed (2026-12-02): `⌘⇧V` in the task list and the
-      capture panel builds a parent/child tree in one undo step. `.eml` import
-      landed the same day: drop, open-with and `flowlist import` copy the
-      subject, body and attachments into a task, and the GUI shows a
-      confirmation sheet first. A share extension still needs Developer ID
-      signing.
 - [ ] **Nearby map** — map view alongside the distance-sorted list; wide
       windows put the tasks on the left and the map on the right. MapKit
       snapshot, one pin per located tag with task counts, selection sync and
@@ -1130,9 +1122,6 @@ product comparison, not a claim of feature parity.
 - **Convert inbox item to project** — a one-command promotion with the item's
   notes and dates carried across, matching the reference app's Convert to
   Project.
-- **System capture surfaces** — Quick Entry, Mail Drop, clippings and
-  share-sheet capture. Background capture is already in the backlog; treat
-  Mail Drop as a separate import path.
 
 ### Explicitly skipped for now
 

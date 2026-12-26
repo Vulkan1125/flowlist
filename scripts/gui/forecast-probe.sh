@@ -47,12 +47,33 @@ trap cleanup EXIT
 swiftc -O "$root/scripts/gui/flowctl.swift" -o "$helpers/flowctl"
 swiftc -O "$root/scripts/gui/window.swift" -o "$helpers/window"
 
-"$bin" --data-dir "$lib" add 'Plan launch due:2026-11-18' >/dev/null
-"$bin" --data-dir "$lib" add 'Write brief due:2026-11-20' >/dev/null
-"$bin" --data-dir "$lib" add 'Call Ana due:2026-11-20' >/dev/null
-"$bin" --data-dir "$lib" add 'Book flight due:2026-11-24' >/dev/null
-"$bin" --data-dir "$lib" add 'Overdue thing due:2026-11-10' >/dev/null
-"$bin" --data-dir "$lib" add 'Later thing due:2026-12-15' >/dev/null
+# Pick dates relative to today so the probe stays valid in any month or year:
+# five chips in the current month (two due today, three on other days) and one
+# task next month.
+dates=$(python3 - <<'PY'
+from datetime import date
+today = date.today()
+other_days = [day for day in (5, 10, 15, 20, 25) if day != today.day][:3]
+year = today.year + (1 if today.month == 12 else 0)
+month = 1 if today.month == 12 else today.month + 1
+print(today.isoformat())
+for day in other_days:
+    print(date(today.year, today.month, day).isoformat())
+print(date(year, month, 15).isoformat())
+PY
+)
+today=$(printf '%s\n' "$dates" | sed -n '1p')
+plan_due=$(printf '%s\n' "$dates" | sed -n '2p')
+flight_due=$(printf '%s\n' "$dates" | sed -n '3p')
+overdue_due=$(printf '%s\n' "$dates" | sed -n '4p')
+later_due=$(printf '%s\n' "$dates" | sed -n '5p')
+
+"$bin" --data-dir "$lib" add "Plan launch due:$plan_due" >/dev/null
+"$bin" --data-dir "$lib" add "Write brief due:$today" >/dev/null
+"$bin" --data-dir "$lib" add "Call Ana due:$today" >/dev/null
+"$bin" --data-dir "$lib" add "Book flight due:$flight_due" >/dev/null
+"$bin" --data-dir "$lib" add "Overdue thing due:$overdue_due" >/dev/null
+"$bin" --data-dir "$lib" add "Later thing due:$later_due" >/dev/null
 
 python3 - "$lib/session.json" <<'PY'
 import json, sys
@@ -165,17 +186,17 @@ assert "past" in d["forecast_strip"] and "future" in d["forecast_strip"]
 assert d["forecast_strip_expand"], "no expand control"
 print("  week strip: %s, %d tiles" % (d["forecast_week"], len(d["forecast_strip"])))
 PY
-cell=$(python3 - "$state" <<'PY'
+cell=$(python3 - "$state" "$today" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
-box = d["forecast_strip"]["2026-11-25"]
+box = d["forecast_strip"][sys.argv[2]]
 print(int(box[0] + box[2] / 2), int(box[1] + box[3] / 2))
 PY
 )
 set -- $cell
 "$helpers/flowctl" mouse $((WX + $1)) $((WY + $2))
 sleep 0.9
-wait_value forecast_day 2026-11-25
+wait_value forecast_day "$today"
 
 # Clicking the same strip day again clears the filter.
 set -- $cell
@@ -193,7 +214,7 @@ PY
 set -- $cell
 "$helpers/flowctl" mouse $((WX + $1)) $((WY + $2))
 sleep 0.9
-wait_value forecast_day 2026-11-25
+wait_value forecast_day "$today"
 click_box forecast_toggle_anchor
 wait_value forecast_calendar_open False
 click_box forecast_toggle_anchor
@@ -203,12 +224,12 @@ click_box forecast_strip_expand
 wait_value forecast_calendar_expanded True
 echo "  modes: chip remembers full and week, both chevrons switch, a strip day toggles"
 
-# 3. Click 20 November: the list keeps that day's two tasks; hiding the
-#    calendar clears the filter and restores the full agenda.
-cell=$(python3 - "$state" <<'PY'
+# 3. Click today in the month grid: the list keeps today's two tasks; hiding
+#    the calendar clears the filter and restores the full agenda.
+cell=$(python3 - "$state" "$today" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
-box = d["forecast_days"]["2026-11-20"]
+box = d["forecast_days"][sys.argv[2]]
 # The day number sits in the top-left corner; the cell centre can land on an
 # event chip, which selects the task instead of toggling the day.
 print(int(box[0] + 10), int(box[1] + 10))
@@ -217,7 +238,7 @@ PY
 set -- $cell
 "$helpers/flowctl" mouse $((WX + $1)) $((WY + $2))
 sleep 0.9
-wait_value forecast_day 2026-11-20
+wait_value forecast_day "$today"
 titles=$(python3 -c 'import json,sys; print(",".join(sorted(r["title"] for r in json.load(open(sys.argv[1]))["content_rows"])))' "$state")
 expect "day filter" "$titles" "Call Ana,Write brief"
 
