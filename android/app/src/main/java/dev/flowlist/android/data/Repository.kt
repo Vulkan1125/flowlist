@@ -21,6 +21,11 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import dev.flowlist.android.notify.TaskReminders
 import java.io.File
@@ -59,6 +64,18 @@ data class AppState(
     /// Attachment paths with a durable copy on this phone.
     val savedAttachments: Set<String> = emptySet(),
     val savingAttachments: Boolean = false,
+    /// Multi-replica sync (file store or HTTPS) local status and target fields.
+    val multiSyncEnabled: Boolean = false,
+    val multiSyncReplica: String? = null,
+    val multiSyncLocalOps: Int = 0,
+    val multiSyncPrunedThrough: Long = 0,
+    val multiSyncStore: String? = null,
+    val multiSyncMessage: String? = null,
+    val multiSyncBusy: Boolean = false,
+    val syncTarget: String = "",
+    val syncToken: String = "",
+    val syncCaCert: String = "",
+    val syncFingerprint: String = "",
 )
 
 private fun JsonElement.countItems(): Int {
@@ -153,6 +170,28 @@ class Repository(context: Context) {
         session.macChoicePending = false
     }
 
+    private fun AppState.withMultiSyncStatus(status: JsonObject): AppState {
+        val enabled = status["enabled"]?.jsonPrimitive?.booleanOrNull == true
+        val replica = status["replica"]?.let {
+            if (it is JsonNull) null else it.jsonPrimitive.contentOrNull
+        }
+        val localOps = status["local_ops"]?.jsonPrimitive?.intOrNull ?: 0
+        val pruned = status["pruned_through"]?.jsonPrimitive?.longOrNull ?: 0L
+        val store = status["store"] as? JsonObject
+        val storeLine = store?.let {
+            val ops = it["ops"]?.jsonPrimitive?.intOrNull ?: 0
+            val order = it["latest_order"]?.jsonPrimitive?.longOrNull ?: 0L
+            "Store $ops ops · order $order"
+        }
+        return copy(
+            multiSyncEnabled = enabled,
+            multiSyncReplica = replica,
+            multiSyncLocalOps = localOps,
+            multiSyncPrunedThrough = pruned,
+            multiSyncStore = storeLine,
+        )
+    }
+
     private fun initialState(): AppState {
         val localReady = session.local
         val snapshot = if (localReady) {
@@ -162,7 +201,7 @@ class Repository(context: Context) {
         } else {
             files.loadSnapshot()
         }
-        return AppState(
+        val base = AppState(
             paired = session.paired,
             local = localReady,
             macPaired = session.macPaired,
@@ -176,7 +215,14 @@ class Repository(context: Context) {
             canRedo = snapshot?.history?.canRedo == true,
             undoLabel = snapshot?.history?.undoLabel,
             redoLabel = snapshot?.history?.redoLabel,
+            syncTarget = session.syncTarget,
+            syncToken = session.syncToken,
+            syncCaCert = session.syncCaCert,
+            syncFingerprint = session.syncFingerprint,
         )
+        if (!localReady) return base
+        val status = runCatching { localApi.localSyncStatusNow() }.getOrNull() ?: return base
+        return base.withMultiSyncStatus(status)
     }
 
     private val _state = MutableStateFlow(initialState())
@@ -466,6 +512,177 @@ class Repository(context: Context) {
                 },
                 error = if (offline) it.error else friendly(error),
             )
+        }
+    }
+
+    private fun saveMultiSyncConfig(target: String, token: String, caCert: String, fingerprint: String) {
+        session.syncTarget = target.trim()
+        session.syncToken = token.trim()
+        session.syncCaCert = caCert.trim()
+        session.syncFingerprint = fingerprint.trim()
+        _state.update {
+            it.copy(
+                syncTarget = session.syncTarget,
+                syncToken = session.syncToken,
+                syncCaCert = session.syncCaCert,
+                syncFingerprint = session.syncFingerprint,
+            )
+        }
+    }
+
+    private suspend fun refreshMultiSyncLocked(target: String, token: String, caCert: String, fingerprint: String): JsonObject? =
+        runCatching {
+            localApi.syncStatus(target, token, caCert, fingerprint)
+        }.onSuccess { status ->
+            _state.update { it.withMultiSyncStatus(status) }
+        }.getOrNull()
+
+    suspend fun refreshMultiSync() {
+        if (!session.local) return
+        mutex.withLock {
+            val status = runCatching { localApi.localSyncStatusNow() }.getOrNull() ?: return
+            _state.update { it.withMultiSyncStatus(status) }
+        }
+    }
+
+    suspend fun enableMultiSync() = mutex.withLock {
+        _state.update { it.copy(multiSyncBusy = true, multiSyncMessage = null) }
+        try {
+            val outcome = localApi.syncInit()
+            val already = outcome["already_enabled"]?.jsonPrimitive?.booleanOrNull == true
+            val replica = outcome["replica"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val status = localApi.localSyncStatusNow()
+            _state.update {
+                it.withMultiSyncStatus(status).copy(
+                    multiSyncBusy = false,
+                    multiSyncMessage = if (already) {
+                        "Sync already enabled on this phone"
+                    } else {
+                        "Sync enabled · replica ${replica.takeLast(8)}"
+                    },
+                )
+            }
+        } catch (error: Exception) {
+            _state.update {
+                it.copy(multiSyncBusy = false, multiSyncMessage = friendly(error))
+            }
+        }
+    }
+
+    private suspend fun applyMultiSyncSnapshot(snapshot: Snapshot?) {
+        if (snapshot == null) return
+        persist(snapshot)
+        _state.update {
+            it.copy(
+                snapshot = snapshot,
+                canUndo = snapshot.history?.canUndo == true,
+                canRedo = snapshot.history?.canRedo == true,
+                undoLabel = snapshot.history?.undoLabel,
+                redoLabel = snapshot.history?.redoLabel,
+            )
+        }
+    }
+
+    suspend fun runMultiSync(target: String, token: String, caCert: String, fingerprint: String) {
+        if (!session.local) return
+        saveMultiSyncConfig(target, token, caCert, fingerprint)
+        mutex.withLock {
+            _state.update { it.copy(multiSyncBusy = true, multiSyncMessage = null) }
+            try {
+                flushLocalLocked()
+                val (outcome, snapshot) = localApi.syncRun(
+                    session.syncTarget,
+                    session.syncToken,
+                    session.syncCaCert,
+                    session.syncFingerprint,
+                )
+                applyMultiSyncSnapshot(snapshot)
+                val pull = outcome["pull"] as? JsonObject
+                val push = outcome["push"] as? JsonObject
+                val applied = pull?.get("applied")?.jsonPrimitive?.intOrNull ?: 0
+                val conflicts = (pull?.get("conflicts") as? JsonArray)?.size ?: 0
+                val accepted = push?.get("accepted")?.jsonPrimitive?.intOrNull ?: 0
+                val status = refreshMultiSyncLocked(
+                    session.syncTarget,
+                    session.syncToken,
+                    session.syncCaCert,
+                    session.syncFingerprint,
+                )
+                _state.update {
+                    val withStatus = if (status != null) it.withMultiSyncStatus(status) else it
+                    withStatus.copy(
+                        multiSyncBusy = false,
+                        multiSyncMessage = "Synced: pulled $applied, pushed $accepted" +
+                            if (conflicts > 0) " · $conflicts conflict${if (conflicts == 1) "" else "s"}" else "",
+                    )
+                }
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(multiSyncBusy = false, multiSyncMessage = friendly(error))
+                }
+            }
+        }
+    }
+
+    suspend fun compactMultiSyncLog() {
+        if (!session.local) return
+        mutex.withLock {
+            _state.update { it.copy(multiSyncBusy = true, multiSyncMessage = null) }
+            try {
+                val outcome = localApi.syncCompact()
+                val removed = outcome["removed"]?.jsonPrimitive?.intOrNull ?: 0
+                val status = localApi.localSyncStatusNow()
+                _state.update {
+                    it.withMultiSyncStatus(status).copy(
+                        multiSyncBusy = false,
+                        multiSyncMessage = if (removed == 0) {
+                            "Nothing to compact locally"
+                        } else {
+                            "Compacted $removed local sync operation${if (removed == 1) "" else "s"}"
+                        },
+                    )
+                }
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(multiSyncBusy = false, multiSyncMessage = friendly(error))
+                }
+            }
+        }
+    }
+
+    suspend fun compactMultiSyncStore(target: String, token: String, caCert: String, fingerprint: String) {
+        if (!session.local) return
+        saveMultiSyncConfig(target, token, caCert, fingerprint)
+        mutex.withLock {
+            _state.update { it.copy(multiSyncBusy = true, multiSyncMessage = null) }
+            try {
+                val (outcome, snapshot) = localApi.syncCompactStore(
+                    session.syncTarget,
+                    session.syncToken,
+                    session.syncCaCert,
+                    session.syncFingerprint,
+                )
+                applyMultiSyncSnapshot(snapshot)
+                val ops = outcome["compacted_ops"]?.jsonPrimitive?.intOrNull ?: 0
+                val order = outcome["snapshot_order"]?.jsonPrimitive?.longOrNull ?: 0L
+                val status = refreshMultiSyncLocked(
+                    session.syncTarget,
+                    session.syncToken,
+                    session.syncCaCert,
+                    session.syncFingerprint,
+                )
+                _state.update {
+                    val withStatus = if (status != null) it.withMultiSyncStatus(status) else it
+                    withStatus.copy(
+                        multiSyncBusy = false,
+                        multiSyncMessage = "Compacted $ops store operation${if (ops == 1) "" else "s"} → snapshot at order $order",
+                    )
+                }
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(multiSyncBusy = false, multiSyncMessage = friendly(error))
+                }
+            }
         }
     }
 

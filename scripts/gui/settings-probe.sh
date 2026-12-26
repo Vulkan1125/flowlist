@@ -122,7 +122,7 @@ PY
 scroll_to_box() {
   map=$1
   key=$2
-  for _ in $(seq 1 40); do
+  for _ in $(seq 1 60); do
     point=$(python3 - "$state" "$map" "$key" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
@@ -139,15 +139,35 @@ PY
     lo=$(printf '%s' "$point" | cut -d' ' -f3)
     hi=$(printf '%s' "$point" | cut -d' ' -f4)
     if [ "$y" -ge "$lo" ] && [ "$y" -le "$hi" ]; then
-      echo "$x $y"
-      return 0
+      # Let the smooth scroll settle, then confirm the control is still inside.
+      sleep 0.45
+      point=$(python3 - "$state" "$map" "$key" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+b = d[sys.argv[2]][sys.argv[3]]
+width, height = d.get("window") or [1254, 1404]
+sheet = d.get("settings_size") or [700, 500]
+top = (height - sheet[1]) / 2
+print(int(b[0] + b[2] / 2), int(b[1] + b[3] / 2),
+      int(top + 70), int(top + sheet[1] - 50))
+PY
+)
+      y=$(printf '%s' "$point" | cut -d' ' -f2)
+      lo=$(printf '%s' "$point" | cut -d' ' -f3)
+      hi=$(printf '%s' "$point" | cut -d' ' -f4)
+      if [ "$y" -ge "$lo" ] && [ "$y" -le "$hi" ]; then
+        x=$(printf '%s' "$point" | cut -d' ' -f1)
+        echo "$x $y"
+        return 0
+      fi
+      continue
     fi
     if [ "$y" -gt "$hi" ]; then
       "$helpers/flowctl" scroll $((WX + 600)) $((WY + 600)) 1
     else
       "$helpers/flowctl" scroll $((WX + 600)) $((WY + 600)) -1
     fi
-    sleep 0.15
+    sleep 0.45
   done
   return 1
 }
@@ -199,10 +219,12 @@ teal=$(value accent)
 echo "  accent=$teal"
 
 echo "2b. Appearance holds the default layout and button titles"
+ensure_settings_box "settings-default-layout"
 wait_map theme_boxes "settings-default-layout"
 wait_map theme_boxes "toolbar-labels-toggle"
 click_map theme_boxes "settings-default-layout"
 wait_map theme_boxes "settings-layout:columns"
+ensure_settings_box "settings-layout:columns"
 click_map theme_boxes "settings-layout:columns"
 echo "  default layout choices and button titles live in Appearance"
 
@@ -221,6 +243,9 @@ wait_value settings_section "trash"
 wait_value settings_section "mobile"
 "$helpers/flowctl" key 28 cmd
 wait_value settings_section "about"
+wait_map settings_toggle_rows "settings-section-sync"
+click_map settings_toggle_rows "settings-section-sync"
+wait_value settings_section "sync"
 "$helpers/flowctl" key 18 cmd
 wait_value settings_section "appearance"
 
@@ -238,9 +263,11 @@ wait_value modal "Settings"
 wait_value settings_section "appearance"
 "$helpers/flowctl" key 20
 wait_not accent "#181818"
+ensure_settings_box "settings-default-layout"
 wait_map theme_boxes "settings-default-layout"
 click_map theme_boxes "settings-default-layout"
 wait_map theme_boxes "settings-layout:columns"
+ensure_settings_box "settings-layout:columns"
 click_map theme_boxes "settings-layout:columns"
 "$helpers/flowctl" key 36
 wait_value modal ""
@@ -452,14 +479,7 @@ PY
 echo "12. One shared layout applies to every view and can be turned off"
 open_settings
 wait_map theme_boxes "shared-layout-toggle"
-scroll_to_box theme_boxes "shared-layout-toggle" >/dev/null || { echo "FAIL: switch offscreen" >&2; exit 1; }
-sleep 0.7
-point=$(python3 - "$state" <<'PY'
-import json, sys
-b = json.load(open(sys.argv[1]))["theme_boxes"]["shared-layout-toggle"]
-print(int(b[0] + b[2] / 2), int(b[1] + b[3] / 2))
-PY
-)
+point=$(scroll_to_box theme_boxes "shared-layout-toggle") || { echo "FAIL: switch offscreen" >&2; exit 1; }
 set -- $point
 "$helpers/flowctl" mouse $((WX + $1)) $((WY + $2))
 sleep 0.5
@@ -495,14 +515,7 @@ echo "  a layout change in Today reached Inbox"
 # Turning the switch off restores Inbox's own Columns layout.
 open_settings
 wait_map theme_boxes "shared-layout-toggle"
-scroll_to_box theme_boxes "shared-layout-toggle" >/dev/null || { echo "FAIL: switch offscreen" >&2; exit 1; }
-sleep 0.7
-point=$(python3 - "$state" <<'PY'
-import json, sys
-b = json.load(open(sys.argv[1]))["theme_boxes"]["shared-layout-toggle"]
-print(int(b[0] + b[2] / 2), int(b[1] + b[3] / 2))
-PY
-)
+point=$(scroll_to_box theme_boxes "shared-layout-toggle") || { echo "FAIL: switch offscreen" >&2; exit 1; }
 set -- $point
 "$helpers/flowctl" mouse $((WX + $1)) $((WY + $2))
 sleep 0.5

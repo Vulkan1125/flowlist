@@ -20,6 +20,8 @@ use flowlist_core::time::now;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+mod sync_http;
+
 const RECENT_OPS: usize = 500;
 const OPS_FILE: &str = "android-ops.json";
 
@@ -109,6 +111,54 @@ enum Request {
     RemoveLock,
     Replace {
         db: Db,
+    },
+    SyncInit,
+    SyncStatus {
+        #[serde(default)]
+        target: String,
+        #[serde(default)]
+        token: String,
+        #[serde(default)]
+        ca_cert: String,
+        #[serde(default)]
+        fingerprint: String,
+    },
+    SyncPush {
+        target: String,
+        #[serde(default)]
+        token: String,
+        #[serde(default)]
+        ca_cert: String,
+        #[serde(default)]
+        fingerprint: String,
+    },
+    SyncPull {
+        target: String,
+        #[serde(default)]
+        token: String,
+        #[serde(default)]
+        ca_cert: String,
+        #[serde(default)]
+        fingerprint: String,
+    },
+    SyncRun {
+        target: String,
+        #[serde(default)]
+        token: String,
+        #[serde(default)]
+        ca_cert: String,
+        #[serde(default)]
+        fingerprint: String,
+    },
+    SyncCompact,
+    SyncCompactStore {
+        target: String,
+        #[serde(default)]
+        token: String,
+        #[serde(default)]
+        ca_cert: String,
+        #[serde(default)]
+        fingerprint: String,
     },
 }
 
@@ -554,6 +604,92 @@ fn handle(request: Request) -> Result<Value, String> {
             state.store.replace_synced(db).map_err(error_text)?;
             Ok(snapshot_json(&state.store))
         }),
+        Request::SyncInit => with_state(|state| {
+            let outcome = state.store.sync_init().map_err(error_text)?;
+            serde_json::to_value(outcome).map_err(error_text)
+        }),
+        Request::SyncStatus {
+            target,
+            token,
+            ca_cert,
+            fingerprint,
+        } => with_state(|state| {
+            let mut status = state.store.sync_status(None).map_err(error_text)?;
+            if !target.trim().is_empty() {
+                let backend =
+                    sync_http::backend_for_target(&target, &token, &ca_cert, &fingerprint)?;
+                status.store = Some(backend.status().map_err(error_text)?);
+            }
+            serde_json::to_value(status).map_err(error_text)
+        }),
+        Request::SyncPush {
+            target,
+            token,
+            ca_cert,
+            fingerprint,
+        } => with_state(|state| {
+            let backend = sync_http::backend_for_target(&target, &token, &ca_cert, &fingerprint)?;
+            let outcome = state
+                .store
+                .sync_push_backend(&*backend)
+                .map_err(error_text)?;
+            Ok(json!({ "outcome": outcome, "snapshot": snapshot_json(&state.store) }))
+        }),
+        Request::SyncPull {
+            target,
+            token,
+            ca_cert,
+            fingerprint,
+        } => with_state(|state| {
+            let backend = sync_http::backend_for_target(&target, &token, &ca_cert, &fingerprint)?;
+            let outcome = state
+                .store
+                .sync_pull_backend(&*backend)
+                .map_err(error_text)?;
+            Ok(json!({ "outcome": outcome, "snapshot": snapshot_json(&state.store) }))
+        }),
+        Request::SyncRun {
+            target,
+            token,
+            ca_cert,
+            fingerprint,
+        } => with_state(|state| {
+            let backend = sync_http::backend_for_target(&target, &token, &ca_cert, &fingerprint)?;
+            let outcome = state
+                .store
+                .sync_run_backend(&*backend)
+                .map_err(error_text)?;
+            Ok(json!({ "outcome": outcome, "snapshot": snapshot_json(&state.store) }))
+        }),
+        Request::SyncCompact => with_state(|state| {
+            let outcome = state.store.sync_compact().map_err(error_text)?;
+            serde_json::to_value(outcome).map_err(error_text)
+        }),
+        Request::SyncCompactStore {
+            target,
+            token,
+            ca_cert,
+            fingerprint,
+        } => with_state(|state| {
+            let backend = sync_http::backend_for_target(&target, &token, &ca_cert, &fingerprint)?;
+            state
+                .store
+                .sync_pull_backend(&*backend)
+                .map_err(error_text)?;
+            state
+                .store
+                .sync_push_backend(&*backend)
+                .map_err(error_text)?;
+            state
+                .store
+                .sync_pull_backend(&*backend)
+                .map_err(error_text)?;
+            let outcome = state
+                .store
+                .sync_compact_store_backend(&*backend)
+                .map_err(error_text)?;
+            Ok(json!({ "outcome": outcome, "snapshot": snapshot_json(&state.store) }))
+        }),
     }
 }
 
@@ -667,6 +803,66 @@ mod tests {
         let reopened = call(json!({ "op": "open", "path": root }));
         assert_eq!(reopened["db"]["tasks"][task_id()]["completed"], true);
         assert_eq!(reopened["history"]["can_undo"], true);
+    }
+
+    #[test]
+    fn multi_replica_sync_requests_round_trip_via_file_store() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root_a = dir.path().join("library-a").to_string_lossy().to_string();
+        let root_b = dir.path().join("library-b").to_string_lossy().to_string();
+        let store = dir.path().join("sync-store").to_string_lossy().to_string();
+
+        let _ = call(json!({ "op": "open", "path": root_a }));
+        let created = call(json!({
+            "op": "ops",
+            "ops": [{
+                "id": "op-1",
+                "text": "Phone sync task",
+                "task_id": task_id()
+            }],
+            "snapshot": true
+        }));
+        assert_eq!(created["results"][0]["ok"], true);
+
+        let init = call(json!({ "op": "sync_init" }));
+        assert_eq!(init["already_enabled"], false);
+        let run = call(json!({ "op": "sync_run", "target": store }));
+        assert!(run.get("error").is_none(), "{run}");
+        assert_eq!(run["outcome"]["push"]["accepted"], 1);
+        assert_eq!(run["snapshot"]["db"]["tasks"].as_object().unwrap().len(), 1);
+
+        let status = call(json!({ "op": "sync_status", "target": store }));
+        assert_eq!(status["enabled"], true);
+        assert_eq!(status["store"]["latest_order"], 1);
+
+        let compacted = call(json!({ "op": "sync_compact_store", "target": store }));
+        assert!(compacted.get("error").is_none(), "{compacted}");
+        assert_eq!(compacted["outcome"]["snapshot_order"], 1);
+
+        let _ = call(json!({ "op": "open", "path": root_b }));
+        let init_b = call(json!({ "op": "sync_init" }));
+        assert_eq!(init_b["already_enabled"], false);
+        let run_b = call(json!({ "op": "sync_run", "target": store }));
+        assert!(run_b.get("error").is_none(), "{run_b}");
+        assert_eq!(
+            run_b["snapshot"]["db"]["tasks"]
+                .get(task_id())
+                .expect("task")["title"],
+            "Phone sync task"
+        );
+    }
+
+    #[test]
+    fn sync_http_rejects_plain_http_and_requires_ca() {
+        let err = sync_http::backend_for_target("http://127.0.0.1:1", "token", "", "")
+            .err()
+            .unwrap();
+        assert!(err.contains("https://"), "{err}");
+        let err = sync_http::backend_for_target("https://127.0.0.1:1", "token", "", "")
+            .err()
+            .unwrap();
+        assert!(err.contains("CA certificate"), "{err}");
     }
 
     #[test]

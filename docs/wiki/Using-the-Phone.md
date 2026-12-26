@@ -242,6 +242,16 @@ outside the focus are hidden/dimmed and a focused board shows only relevant
 cards. You can also add a task to boards from the task editor's **Boards**
 section.
 
+## Multi-replica sync
+
+**Settings → Connection → Multi-replica sync** on the phone enables the shared
+sync log directly from the local Rust core. Enter a shared folder path or an
+`https://` Flowlist sync server URL, bearer token, CA certificate PEM (or path)
+and optional SHA-256 fingerprint, then use **Enable**, **Sync now**, **Compact
+log** or **Compact store**. The card shows the local replica, operation count
+and store status; target settings stay on the phone. Locked items remain
+device-local, and the existing optional Mac sync card still works alongside it.
+
 ## Share to Flowlist
 
 Share text, links and files to Flowlist from Android's share sheet. Plain text

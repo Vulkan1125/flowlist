@@ -433,7 +433,7 @@ library:
   `FLOWLIST_TEST_CALENDAR` fixture and checks agenda event rows, month-grid
   chips, event-only Today/Tomorrow groups and hiding a whole calendar from the
   Calendar settings section.
-- `scripts/gui/settings-probe.sh` checks the sectioned sheet, the `⌘1`–`⌘7`
+- `scripts/gui/settings-probe.sh` checks the sectioned sheet, the `⌘1`–`⌘0`
   section shortcuts, Plain's keyboard accent presets, the default layout
   dropdown in Appearance, the shared layout switch (including live propagation
   from Today to Inbox and restoring per-view layouts when switched off),

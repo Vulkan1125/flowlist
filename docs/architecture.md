@@ -130,7 +130,9 @@ perspectives.
   acknowledge processed cursors in the store metadata so store compaction can
   replace all old ops with one baseline snapshot once every known replica has
   caught up; `sync/client.json` holds GUI/device-local target, token, CA and
-  fingerprint settings (0600);
+  fingerprint settings (0600); named device tokens live in the store's
+  `http-tokens.json`, and `sync serve` can run under a macOS launchd login
+  agent;
 - `ledger.json` as the append-only task lifecycle ledger (`created`, `completed`,
   `reopened`, `trashed`, `restored`, `deleted`) used by `history`, `burndown`
   and `flow`; it is written in the same transaction as `data.json`, and

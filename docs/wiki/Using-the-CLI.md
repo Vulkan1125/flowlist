@@ -454,7 +454,13 @@ flowlist sync run  (--store DIR | --url URL [--token TOKEN] [--ca-cert PEM] [--f
 flowlist sync compact
 flowlist sync compact-store (--store DIR | --url URL [--token TOKEN] [--ca-cert PEM] [--fingerprint HEX])
 flowlist sync rotate-token --store DIR
-flowlist sync serve --store DIR [--port 7788] [--bind 127.0.0.1] [--cert PEM --key PEM]
+flowlist sync token list --store DIR
+flowlist sync token add --store DIR --name NAME
+flowlist sync token revoke --store DIR TOKEN
+flowlist sync rotate-cert --store DIR
+flowlist sync serve --store DIR [--port 7788] [--bind 127.0.0.1]
+                  [--cert PEM --key PEM] [--hostname NAME]...
+                  [--install-agent | --uninstall-agent | --status]
 ```
 
 Opt a library into multi-replica sync with `sync init`; this creates a replica
@@ -474,10 +480,14 @@ server's bearer token, and `--fingerprint HEX` pins the CA certificate's
 SHA-256 (with `--ca-cert`).
 
 `sync serve` runs an authenticated HTTPS server over a store. It prints the
-URL, CA certificate path, fingerprint and bearer token; clients pass
+URL, CA certificate path, fingerprint and primary bearer token; clients pass
 `--url https://… --token … --ca-cert <store>/tls/ca.pem` (or set
 `FLOWLIST_SYNC_TOKEN`). Plain HTTP URLs are refused; custom `--cert`/`--key`
-servers work with normal system CA roots.
+servers work with normal system CA roots. Add SANs with `--hostname NAME`,
+regenerate generated certs with `sync rotate-cert`, manage named device tokens
+with `sync token list|add|revoke` (revocation applies to a running server
+immediately), and use `sync serve --install-agent|--uninstall-agent|--status`
+for a macOS login-time server agent.
 
 ### `next`, `ready` and `timesheet`
 

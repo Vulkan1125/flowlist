@@ -186,11 +186,15 @@ working domain and GUI. This page tracks what is implemented and verified.
       sync for vaulted libraries (locked items stay device-local), local
       operation-log compaction, server-side store compaction after all replicas
       acknowledge their cursors, token rotation and CA fingerprint pinning,
-      `flowlist sync init|status|push|pull|run|compact|compact-store|rotate-token|serve`
+      `flowlist sync init|status|push|pull|run|compact|compact-store|rotate-token|token|rotate-cert|serve`
       and MCP `sync_*` tools, authenticated HTTPS transport with auto-generated
-      CA/leaf certs or custom cert/key and CA validation, idempotent replay and
-      convergence tests; Mac **Settings → Sync** exposes status, target/token/CA
-      fields and enable/sync/compact actions
+      CA/leaf certs or custom cert/key and CA validation, named device tokens
+      with immediate revocation, SAN hostnames and cert regeneration, a macOS
+      login-time sync server agent, idempotent replay and convergence tests;
+      Mac **Settings → Sync** exposes status, target/token/CA/fingerprint
+      fields, enable/sync/compact actions and last-sync conflict details;
+      Android Settings → Connection has the same multi-replica sync controls
+      backed by the local Rust core
 - [x] Append-only task lifecycle ledger (`ledger.json`) written in the same
       transaction as `data.json`, including undo/redo corrective events and
       bootstrap for pre-ledger libraries; old raw events can be compacted into
@@ -629,6 +633,11 @@ working domain and GUI. This page tracks what is implemented and verified.
       board drag preview have no shadow, and the Agenda timeline uses a thinner
       1.5 dp tinted line. Bottom-bar/drawer navigation closes an open board
       before switching views.
+- [x] Android multi-replica sync: Settings → Connection has a Multi-replica
+      sync card with target (store folder or `https://` URL), bearer token, CA
+      certificate PEM/path, optional SHA-256 fingerprint, local replica status
+      and Enable / Sync now / Compact log / Compact store actions; the local
+      Rust core exposes sync requests using the shared log and HTTPS client.
 - [x] Android email sharing: sharing an email from a mail app that exposes
       Android's share sheet (Thunderbird/K-9 Mail and apps sending EXTRA_SUBJECT
       or a Subject/Date/From/To header block) opens Quick capture with the
@@ -760,10 +769,11 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] Settings → Sync: local replica status, enable sync, target (store folder or
       `https://` URL), bearer token, CA certificate and optional fingerprint saved
       locally with owner-only permissions, plus Save target, Sync now, Compact log
-      and Compact store actions
-- [x] Settings is a sectioned sheet: Appearance, Sidebar, Workflow, Nearby,
-      Trash, Mobile, Support and About sit in a fixed rail beside one scrolling pane, with `⌘1`–`⌘7`
-      as the keyboard route. The Sidebar section chooses which rail sections
+      and Compact store actions and a last-sync conflicts list
+- [x] Settings is a sectioned sheet: Appearance, Sidebar, Workflow, Reminders,
+      Calendar, Nearby, Trash, Privacy, Mobile, Sync, Support and About sit in a
+      fixed rail beside one scrolling pane, with `⌘1`–`⌘9` and `⌘0` as the
+      keyboard route for all but Sync and Support. The Sidebar section chooses which rail sections
       appear and which ones carry count badges; the quiet default shows every
       section but only numbers the Library (and Today, which always carries its
       day count), so a one-task library does not look busy. The choice is

@@ -124,6 +124,31 @@ class SessionStore(context: Context) {
     val macPaired: Boolean
         get() = !macToken.isNullOrEmpty() && !macBaseUrl.isNullOrEmpty()
 
+    /// Local multi-replica sync target, token, CA certificate and optional pin.
+    var syncTarget: String
+        get() = prefs.getString("multi_sync_target", "") ?: ""
+        set(value) {
+            prefs.edit().putString("multi_sync_target", value).apply()
+        }
+
+    var syncToken: String
+        get() = prefs.getString("multi_sync_token", "") ?: ""
+        set(value) {
+            prefs.edit().putString("multi_sync_token", value).apply()
+        }
+
+    var syncCaCert: String
+        get() = prefs.getString("multi_sync_ca_cert", "") ?: ""
+        set(value) {
+            prefs.edit().putString("multi_sync_ca_cert", value).apply()
+        }
+
+    var syncFingerprint: String
+        get() = prefs.getString("multi_sync_fingerprint", "") ?: ""
+        set(value) {
+            prefs.edit().putString("multi_sync_fingerprint", value).apply()
+        }
+
     fun startLocal() {
         prefs.edit()
             .putBoolean("local", true)

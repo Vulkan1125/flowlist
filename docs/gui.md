@@ -303,8 +303,9 @@ so typing replaces it. The New Project sheet adds Notes and a Review every
 (days) field, so each project can have its own cadence.
 
 Settings is a sectioned sheet: a fixed rail on the left and one section on the
-right. `⌘1`–`⌘7` jump straight to a section, and `⇥` only walks the fields in
-the section on screen.
+right. `⌘1`–`⌘9` and `⌘0` jump straight to Appearance, Sidebar, Workflow,
+Reminders, Nearby, Trash, Mobile, About, Calendar and Privacy (or click Sync or
+Support in the rail), and `⇥` only walks the fields in the section on screen.
 
 - **Appearance** — theme family, light/dark, follow-system appearance. For
   Plain only: nine accent presets (`1`–`9` while the section is open), a
@@ -340,7 +341,8 @@ the section on screen.
   card with store folder or `https://` URL, bearer token, CA certificate PEM and
   optional SHA-256 fingerprint, plus Save target, Sync now, Compact log and
   Compact store. Target/token/CA settings live in device-local
-  `sync/client.json` with owner-only permissions, never in the library.
+  `sync/client.json` with owner-only permissions, never in the library. The
+  last-sync conflicts card lists any skipped remote operations in full.
 - **Privacy** — locked items: show locked titles (off by default), notify for
   locked tasks (off by default), auto-lock interval (5/15/30/60 minutes or
   never, default 15), biometric quick unlock with the platform credential

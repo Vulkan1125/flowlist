@@ -612,8 +612,12 @@ pub enum SyncCommand {
     Compact,
     /// Replace a store's history with one baseline snapshot once replicas catch up.
     CompactStore(SyncRemoteArgs),
-    /// Rotate the bearer token file of an HTTPS sync store.
-    RotateToken(SyncTokenArgs),
+    /// Rotate the primary bearer token of an HTTPS sync store.
+    RotateToken(SyncStoreDirArgs),
+    /// Manage named device tokens for an HTTPS sync store.
+    Token(SyncTokensArgs),
+    /// Remove generated TLS material so the next server start creates fresh certs.
+    RotateCert(SyncStoreDirArgs),
     /// Run an authenticated HTTPS sync server over a store directory.
     Serve(SyncServeArgs),
 }
@@ -638,10 +642,44 @@ pub struct SyncRemoteArgs {
 }
 
 #[derive(Args, Debug, Clone)]
-pub struct SyncTokenArgs {
-    /// Sync store directory whose token should be rotated.
+pub struct SyncStoreDirArgs {
+    /// Sync store directory.
     #[arg(long, value_name = "DIR")]
     pub store: PathBuf,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct SyncTokensArgs {
+    #[command(subcommand)]
+    pub command: SyncTokensCommand,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum SyncTokensCommand {
+    /// List named device tokens (values are not shown).
+    #[command(alias = "ls")]
+    List(SyncStoreDirArgs),
+    /// Create a new named device token.
+    Add(SyncTokenAddArgs),
+    /// Revoke a token by id, prefix or name.
+    Revoke(SyncTokenRevokeArgs),
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct SyncTokenAddArgs {
+    #[arg(long, value_name = "DIR")]
+    pub store: PathBuf,
+    #[arg(long, value_name = "NAME")]
+    pub name: String,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct SyncTokenRevokeArgs {
+    #[arg(long, value_name = "DIR")]
+    pub store: PathBuf,
+    /// Token id, unique id prefix or name.
+    #[arg(value_name = "TOKEN")]
+    pub target: String,
 }
 
 #[derive(Args, Debug, Clone, Default)]
@@ -667,6 +705,18 @@ pub struct SyncServeArgs {
     /// Custom PEM private key (requires --cert).
     #[arg(long, value_name = "PEM")]
     pub key: Option<PathBuf>,
+    /// Extra hostname/IP SAN for the auto-generated server certificate; repeatable.
+    #[arg(long = "hostname", value_name = "NAME")]
+    pub hostname: Vec<String>,
+    /// Install and start the login-time sync server agent (macOS).
+    #[arg(long)]
+    pub install_agent: bool,
+    /// Stop and remove the login-time sync server agent.
+    #[arg(long)]
+    pub uninstall_agent: bool,
+    /// Print whether the login-time agent is installed/loaded and its store.
+    #[arg(long)]
+    pub status: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -8005,12 +8055,88 @@ fn require_sync_backend(
 
 fn cmd_sync(cli: &Cli, args: SyncArgs, paint: &Paint) -> Result<()> {
     if let Some(SyncCommand::Serve(serve_args)) = args.command.clone() {
+        if serve_args.uninstall_agent {
+            let removed = crate::sync_agent::remove()?;
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({ "removed": removed }))?
+                );
+            } else if removed {
+                inform!("{}", paint.green("Removed the sync server agent"));
+            } else {
+                inform!("{}", paint.dim("No sync server agent is installed."));
+            }
+            return Ok(());
+        }
+        if serve_args.install_agent {
+            let plist =
+                crate::sync_agent::install(&serve_args.store, serve_args.port, &serve_args.bind)?;
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "installed": true,
+                        "plist": plist,
+                        "store": serve_args.store,
+                        "port": serve_args.port,
+                        "bind": serve_args.bind,
+                    }))?
+                );
+            } else {
+                inform!(
+                    "{} {}",
+                    paint.green("Installed sync server agent"),
+                    paint.dim(&plist.display().to_string())
+                );
+                inform!(
+                    "  https://{}:{} · store {}",
+                    serve_args.bind,
+                    serve_args.port,
+                    serve_args.store.display()
+                );
+            }
+            return Ok(());
+        }
+        if serve_args.status {
+            let installed = crate::sync_agent::installed();
+            let healthy = crate::sync_agent::healthy();
+            let loaded = crate::sync_agent::loaded();
+            if cli.json {
+                inform!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "installed": installed,
+                        "healthy": healthy,
+                        "loaded": loaded,
+                        "store": crate::sync_agent::installed_store(),
+                        "description": crate::sync_agent::describe(),
+                    }))?
+                );
+            } else if installed {
+                inform!(
+                    "Sync server agent: {}{}",
+                    if loaded && healthy {
+                        paint.green("running")
+                    } else if healthy {
+                        paint.yellow("installed · starting")
+                    } else {
+                        paint.red("needs repair")
+                    },
+                    paint.dim(&format!(" · {}", crate::sync_agent::describe()))
+                );
+            } else {
+                inform!("{}", paint.dim("Sync server agent is not installed."));
+            }
+            return Ok(());
+        }
         return crate::sync_https::run_server(
             &serve_args.store,
             &serve_args.bind,
             serve_args.port,
             serve_args.cert.as_deref(),
             serve_args.key.as_deref(),
+            &serve_args.hostname,
             &crate::sync_https::ServerOptionsPublic { quiet: cli.quiet },
         )
         .map_err(Into::into);
@@ -8026,8 +8152,101 @@ fn cmd_sync(cli: &Cli, args: SyncArgs, paint: &Paint) -> Result<()> {
                 }))?
             );
         } else {
-            inform!("{}", paint.green("Rotated sync bearer token"));
+            inform!("{}", paint.green("Rotated primary sync bearer token"));
             inform!("  {}", token);
+        }
+        return Ok(());
+    }
+    if let Some(SyncCommand::RotateCert(cert_args)) = args.command.clone() {
+        let removed = crate::sync_https::rotate_cert(&cert_args.store)?;
+        if cli.json {
+            inform!(
+                "{}",
+                serde_json::to_string_pretty(&json!({
+                    "store": cert_args.store,
+                    "removed": removed,
+                }))?
+            );
+        } else if removed {
+            inform!(
+                "{} {}",
+                paint.green("Removed generated TLS material."),
+                paint.dim("Restart `flowlist sync serve` to create a fresh certificate with current addresses and hostnames.")
+            );
+        } else {
+            inform!("{}", paint.dim("No generated TLS files were found."));
+        }
+        return Ok(());
+    }
+    if let Some(SyncCommand::Token(token_args)) = args.command.clone() {
+        match token_args.command {
+            SyncTokensCommand::List(list) => {
+                let tokens = crate::sync_https::list_tokens(&list.store)?;
+                let entries: Vec<serde_json::Value> = tokens
+                    .iter()
+                    .map(|entry| {
+                        json!({
+                            "id": entry.id,
+                            "name": entry.name,
+                            "created_at": entry.created_at,
+                        })
+                    })
+                    .collect();
+                if cli.json {
+                    inform!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({"tokens": entries}))?
+                    );
+                } else if tokens.is_empty() {
+                    inform!("{}", paint.dim("No device tokens."));
+                } else {
+                    for entry in &tokens {
+                        inform!(
+                            "{} {} {}",
+                            paint.cyan(&entry.id[..entry.id.len().min(8)]),
+                            entry.name,
+                            paint.dim(&entry.created_at)
+                        );
+                    }
+                }
+            }
+            SyncTokensCommand::Add(add) => {
+                let entry = crate::sync_https::add_token(&add.store, &add.name)?;
+                if cli.json {
+                    inform!("{}", serde_json::to_string_pretty(&entry)?);
+                } else {
+                    inform!(
+                        "{} {} {}",
+                        paint.green("Added sync token"),
+                        paint.cyan(&entry.name),
+                        paint.dim(&entry.id[..entry.id.len().min(8)])
+                    );
+                    inform!("  {}", entry.token);
+                    inform!(
+                        "{}",
+                        paint.dim("Copy the token now; list never shows token values.")
+                    );
+                }
+            }
+            SyncTokensCommand::Revoke(revoke) => {
+                let removed = crate::sync_https::revoke_token(&revoke.store, &revoke.target)?;
+                if cli.json {
+                    inform!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "revoked": removed.id,
+                            "name": removed.name,
+                        }))?
+                    );
+                } else {
+                    inform!(
+                        "{} {} {}",
+                        paint.green("Revoked sync token"),
+                        paint.cyan(&removed.name),
+                        paint.dim(&removed.id[..removed.id.len().min(8)])
+                    );
+                }
+            }
         }
         return Ok(());
     }
@@ -8036,7 +8255,10 @@ fn cmd_sync(cli: &Cli, args: SyncArgs, paint: &Paint) -> Result<()> {
         .command
         .unwrap_or(SyncCommand::Status(SyncStatusArgs::default()))
     {
-        SyncCommand::Serve(_) | SyncCommand::RotateToken(_) => unreachable!(),
+        SyncCommand::Serve(_)
+        | SyncCommand::RotateToken(_)
+        | SyncCommand::Token(_)
+        | SyncCommand::RotateCert(_) => unreachable!(),
         SyncCommand::Init => {
             store.refresh()?;
             let outcome = store.sync_init()?;

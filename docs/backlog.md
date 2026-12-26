@@ -1105,6 +1105,17 @@ Follow-up from the Android ↔ Mac gap audit. Priorities for the next pass:
       auto-generated CA/leaf certs) refuses plain HTTP. Covered by two/three
       replica convergence, archive, vault, compaction, HTTPS auth/TLS and
       CLI/MCP tests.
+- [x] **Sync server operations and client polish.** Store compaction with
+      replica cursor acks (`sync compact-store` and MCP `sync_compact_store`),
+      primary token rotation, CA fingerprint pinning, named device tokens
+      (`sync token list|add|revoke` in `http-tokens.json`, effective immediately
+      on a running server, legacy `http-token` mirrored), SAN hostnames
+      (`sync serve --hostname`), generated-cert regeneration
+      (`sync rotate-cert`), a macOS login-time sync server LaunchAgent
+      (`sync serve --install-agent|--uninstall-agent|--status`), Mac Settings →
+      Sync target/token/CA/fingerprint fields and last-sync conflict details,
+      and Android Settings → Connection multi-replica sync backed by the local
+      Rust core's HTTPS client.
 
 ## Task-manager gap research (first pass, November 2026)
 

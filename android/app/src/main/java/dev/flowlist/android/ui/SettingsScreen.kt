@@ -183,6 +183,11 @@ fun SettingsScreen(
     onDisconnectMac: () -> Unit,
     onConnect: (String, String) -> Unit,
     onConnectAny: (List<String>, String) -> Unit,
+    onMultiSyncRefresh: () -> Unit,
+    onMultiSyncInit: () -> Unit,
+    onMultiSyncRun: (String, String, String, String) -> Unit,
+    onMultiSyncCompact: () -> Unit,
+    onMultiSyncCompactStore: (String, String, String, String) -> Unit,
     onSaveAllPreference: (Boolean) -> Unit,
     onRemoveAllSaved: () -> Unit,
     onExportLibrary: suspend (String) -> String?,
@@ -200,6 +205,9 @@ fun SettingsScreen(
     val context = LocalContext.current
     val current = SettingsSection.entries.firstOrNull { it.name == section }
     BackHandler(enabled = current != null) { onSectionChange(null) }
+    LaunchedEffect(section) {
+        if (section == "Connection") onMultiSyncRefresh()
+    }
 
     Column(
         modifier = Modifier
@@ -325,6 +333,10 @@ fun SettingsScreen(
                         onDisconnectMac = onDisconnectMac,
                         onConnect = onConnect,
                         onConnectAny = onConnectAny,
+                        onMultiSyncInit = onMultiSyncInit,
+                        onMultiSyncRun = onMultiSyncRun,
+                        onMultiSyncCompact = onMultiSyncCompact,
+                        onMultiSyncCompactStore = onMultiSyncCompactStore,
                     )
                     SettingsSection.Privacy -> VaultSettings(
                         vault = state.snapshot?.vault ?: VaultInfoDto(),
@@ -2510,6 +2522,10 @@ private fun ConnectionSettings(
     onDisconnectMac: () -> Unit,
     onConnect: (String, String) -> Unit,
     onConnectAny: (List<String>, String) -> Unit,
+    onMultiSyncInit: () -> Unit,
+    onMultiSyncRun: (String, String, String, String) -> Unit,
+    onMultiSyncCompact: () -> Unit,
+    onMultiSyncCompactStore: (String, String, String, String) -> Unit,
 ) {
     val colors = flow
     var confirmDisconnect by remember { mutableStateOf(false) }
@@ -2617,6 +2633,14 @@ private fun ConnectionSettings(
                 )
             }
         }
+        Spacer(modifier = Modifier.height(14.dp))
+        MultiSyncCard(
+            state = state,
+            onInit = onMultiSyncInit,
+            onRun = onMultiSyncRun,
+            onCompact = onMultiSyncCompact,
+            onCompactStore = onMultiSyncCompactStore,
+        )
         return
     }
     // Older companion session that has not migrated yet (normally converted
@@ -2635,6 +2659,119 @@ private fun ConnectionSettings(
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(lastSync(state), style = MaterialTheme.typography.labelSmall, color = colors.faint)
+    }
+}
+
+@Composable
+private fun MultiSyncCard(
+    state: AppState,
+    onInit: () -> Unit,
+    onRun: (String, String, String, String) -> Unit,
+    onCompact: () -> Unit,
+    onCompactStore: (String, String, String, String) -> Unit,
+) {
+    val colors = flow
+    var target by remember(state.syncTarget) { mutableStateOf(state.syncTarget) }
+    var token by remember(state.syncToken) { mutableStateOf(state.syncToken) }
+    var caCert by remember(state.syncCaCert) { mutableStateOf(state.syncCaCert) }
+    var fingerprint by remember(state.syncFingerprint) { mutableStateOf(state.syncFingerprint) }
+    SettingsCard("Multi-replica sync") {
+        Text(
+            if (state.multiSyncEnabled) {
+                val replica = state.multiSyncReplica?.takeLast(8) ?: "—"
+                buildString {
+                    append("Replica $replica · ${state.multiSyncLocalOps} local operation")
+                    if (state.multiSyncLocalOps != 1) append("s")
+                    if (state.multiSyncPrunedThrough > 0) append(" · pruned through ${state.multiSyncPrunedThrough}")
+                }
+            } else {
+                "Not enabled on this library"
+            },
+            style = MaterialTheme.typography.labelMedium,
+            color = if (state.multiSyncEnabled) colors.success else colors.faint,
+        )
+        state.multiSyncStore?.let { store ->
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(store, style = MaterialTheme.typography.labelSmall, color = colors.faint)
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            "Sync this phone's clear library with a shared folder or an HTTPS Flowlist sync server. Locked items stay on this device.",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.faint,
+            lineHeight = 17.sp,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        OutlinedTextField(
+            value = target,
+            onValueChange = { target = it },
+            label = { Text("Target folder or https:// URL") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        OutlinedTextField(
+            value = token,
+            onValueChange = { token = it },
+            label = { Text("Bearer token") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        OutlinedTextField(
+            value = caCert,
+            onValueChange = { caCert = it },
+            label = { Text("CA certificate PEM (or path)") },
+            maxLines = 4,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        OutlinedTextField(
+            value = fingerprint,
+            onValueChange = { fingerprint = it },
+            label = { Text("CA SHA-256 fingerprint (optional)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = onInit, enabled = !state.multiSyncBusy) {
+                Text(if (state.multiSyncEnabled) "Enabled" else "Enable", color = colors.accent)
+            }
+            TextButton(
+                onClick = { onRun(target, token, caCert, fingerprint) },
+                enabled = !state.multiSyncBusy,
+            ) { Text(if (state.multiSyncBusy) "Syncing…" else "Sync now", color = colors.accent) }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = onCompact, enabled = !state.multiSyncBusy) {
+                Text("Compact log", color = colors.accent)
+            }
+            TextButton(
+                onClick = { onCompactStore(target, token, caCert, fingerprint) },
+                enabled = !state.multiSyncBusy,
+            ) { Text("Compact store", color = colors.accent) }
+        }
+        state.multiSyncMessage?.let { message ->
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                message,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (message.startsWith("Synced") || message.startsWith("Enabled") ||
+                    message.startsWith("Sync enabled") || message.startsWith("Compacted")
+                ) colors.success else colors.warning,
+                lineHeight = 17.sp,
+            )
+        }
     }
 }
 

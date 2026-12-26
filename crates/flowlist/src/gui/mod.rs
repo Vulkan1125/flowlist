@@ -1436,6 +1436,8 @@ pub struct FlowlistApp {
     /// Grab offset for the Notes reader's scrollbar thumb.
     notes_scroll_drag_grab: Rc<Cell<Option<f32>>>,
     toast: Option<String>,
+    /// Details of conflicts skipped by the most recent manual sync.
+    sync_conflicts: Vec<String>,
     /// Last measured content size, persisted so the next launch reopens at it.
     window_size: Option<(f32, f32)>,
     window_dirty: bool,
@@ -2107,6 +2109,7 @@ impl FlowlistApp {
             inspector_scroll_drag_grab: Rc::new(Cell::new(None)),
             notes_scroll_drag_grab: Rc::new(Cell::new(None)),
             toast,
+            sync_conflicts: Vec::new(),
             window_size,
             window_dirty: false,
             toast_shown: None,

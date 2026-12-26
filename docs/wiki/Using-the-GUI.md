@@ -635,7 +635,9 @@ Press `⌘,`. The sheet opens at a fixed size and can be resized from the grip i
 its bottom-right corner. When the content no longer fits, a thin Zed-style
 scrollbar appears along the right edge; drag its thumb or click the track to
 move. Dragging the thumb keeps the grabbed point under the pointer instead of
-snapping its top to the cursor. The section rail stays put while the chosen section scrolls. Its sections sit on the left (`⌘1`…`⌘8` jump between the main ones):
+snapping its top to the cursor. The section rail stays put while the chosen section scrolls. Its sections sit on the left (`⌘1`–`⌘9` and `⌘0` jump to Appearance, Sidebar,
+Workflow, Reminders, Nearby, Trash, Mobile, About, Calendar and Privacy; click
+the rail for Sync or Support):
 
 - **Appearance** — theme family, light/dark, Plain's accent presets and custom
   colour picker, screen eyedropper, independent Dock icon shape (nine, Original default) and plain colour swatches (Slate default; Theme plus Ink, Terracotta, Sage, Amber, Plum, Graphite; Original + Slate = classic blue checklist, Origami F + Ink = previous dark icon), the default row
@@ -661,7 +663,8 @@ snapping its top to the cursor. The section rail stays put while the chosen sect
 - **Mobile** — the phone server, pairing code, addresses and paired devices.
 - **Sync** — local replica status and controls: Enable sync, target folder or
   `https://` URL, bearer token, CA certificate PEM and optional SHA-256
-  fingerprint, plus Save target, Sync now, Compact log and Compact store.
+  fingerprint, plus Save target, Sync now, Compact log and Compact store. A
+  **Last sync conflicts** card lists skipped remote operations after a sync.
   Target/token settings are device-local in `sync/client.json` (owner-only
   permissions), not in the library.
 - **About** — version, library folder, GitHub and wiki links, and the update

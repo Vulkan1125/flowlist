@@ -205,6 +205,71 @@ class LocalApi(val root: String) {
         json.decodeFromString(call(buildJsonObject { put("op", if (undo) "undo" else "redo") }))
     }
 
+    private fun callObject(request: JsonObject): JsonObject =
+        json.parseToJsonElement(call(request)).jsonObject
+
+    fun localSyncStatusNow(): JsonObject =
+        callObject(buildJsonObject { put("op", "sync_status") })
+
+    suspend fun syncInit(): JsonObject = withContext(Dispatchers.IO) {
+        callObject(buildJsonObject { put("op", "sync_init") })
+    }
+
+    suspend fun syncStatus(
+        target: String,
+        token: String,
+        caCert: String,
+        fingerprint: String,
+    ): JsonObject = withContext(Dispatchers.IO) {
+        callObject(buildJsonObject {
+            put("op", "sync_status")
+            put("target", target)
+            put("token", token)
+            put("ca_cert", caCert)
+            put("fingerprint", fingerprint)
+        })
+    }
+
+    suspend fun syncRun(
+        target: String,
+        token: String,
+        caCert: String,
+        fingerprint: String,
+    ): Pair<JsonObject, Snapshot?> = withContext(Dispatchers.IO) {
+        val root = callObject(buildJsonObject {
+            put("op", "sync_run")
+            put("target", target)
+            put("token", token)
+            put("ca_cert", caCert)
+            put("fingerprint", fingerprint)
+        })
+        val outcome = root["outcome"]?.jsonObject ?: JsonObject(emptyMap())
+        val snapshot = root["snapshot"]?.let { json.decodeFromString<Snapshot>(it.toString()) }
+        outcome to snapshot
+    }
+
+    suspend fun syncCompact(): JsonObject = withContext(Dispatchers.IO) {
+        callObject(buildJsonObject { put("op", "sync_compact") })
+    }
+
+    suspend fun syncCompactStore(
+        target: String,
+        token: String,
+        caCert: String,
+        fingerprint: String,
+    ): Pair<JsonObject, Snapshot?> = withContext(Dispatchers.IO) {
+        val root = callObject(buildJsonObject {
+            put("op", "sync_compact_store")
+            put("target", target)
+            put("token", token)
+            put("ca_cert", caCert)
+            put("fingerprint", fingerprint)
+        })
+        val outcome = root["outcome"]?.jsonObject ?: JsonObject(emptyMap())
+        val snapshot = root["snapshot"]?.let { json.decodeFromString<Snapshot>(it.toString()) }
+        outcome to snapshot
+    }
+
     suspend fun saveAttachment(name: String, bytes: ByteArray): String = withContext(Dispatchers.IO) {
         val clean = name.substringAfterLast('/')
             .ifBlank { "attachment" }

@@ -2046,9 +2046,13 @@ dependencies = [
  "base64 0.22.1",
  "flowlist-core",
  "jni",
+ "rustls",
+ "rustls-pemfile",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
+ "ureq",
 ]
 
 [[package]]

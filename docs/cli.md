@@ -407,7 +407,13 @@ flowlist sync run  (--store DIR | --url URL [--token TOKEN] [--ca-cert PEM] [--f
 flowlist sync compact [--json]
 flowlist sync compact-store (--store DIR | --url URL [--token TOKEN] [--ca-cert PEM] [--fingerprint HEX]) [--json]
 flowlist sync rotate-token --store DIR [--json]
-flowlist sync serve --store DIR [--port 7788] [--bind 127.0.0.1] [--cert PEM --key PEM]
+flowlist sync token list --store DIR [--json]
+flowlist sync token add --store DIR --name NAME [--json]
+flowlist sync token revoke --store DIR TOKEN [--json]
+flowlist sync rotate-cert --store DIR [--json]
+flowlist sync serve --store DIR [--port 7788] [--bind 127.0.0.1]
+                  [--cert PEM --key PEM] [--hostname NAME]...
+                  [--install-agent | --uninstall-agent | --status]
 ```
 
 Multi-replica sync is opt-in per library. `sync init` creates a local replica
@@ -436,13 +442,21 @@ certificate's SHA-256 before connecting (requires `--ca-cert`).
 
 **HTTPS transport.** `sync serve` runs an authenticated HTTPS server over a
 store directory. On first run it creates a private CA and server leaf
-certificate in `<store>/tls/` and a bearer token in `<store>/http-token`, then
-prints the URL, CA certificate path, SHA-256 fingerprint and token. Clients use
-`--url https://host:port` with `--token TOKEN` (or `FLOWLIST_SYNC_TOKEN`) and
+certificate in `<store>/tls/` and a primary bearer token (`http-token` mirror
+plus evolving `http-tokens.json`), then prints the URL, CA certificate path,
+SHA-256 fingerprint and primary token. Clients use `--url https://host:port`
+with `--token TOKEN` (or `FLOWLIST_SYNC_TOKEN`) and
 `--ca-cert <store>/tls/ca.pem`; plain `http://` URLs are refused. Public
 deployments can pass `--cert` and `--key` and rely on normal system/webpki CA
 roots. The local server listens on localhost by default; pass
-`--bind 0.0.0.0` for LAN access.
+`--bind 0.0.0.0` for LAN access. `--hostname NAME` adds SAN entries to the
+auto-generated leaf certificate. `sync rotate-cert` removes generated TLS
+files so the next server start issues a fresh cert with current
+addresses/hostnames. `sync token add|list|revoke` manages named device tokens
+(list omits secret values; a running server reads the token list on each
+request so revocation takes effect immediately). `sync serve
+--install-agent`/`--uninstall-agent`/`--status` manages a macOS launchd login
+agent that keeps the HTTPS server running.
 
 ### `next`, `ready` and `timesheet`
 

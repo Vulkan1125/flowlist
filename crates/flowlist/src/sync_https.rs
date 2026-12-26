@@ -97,7 +97,7 @@ fn write_private(path: &Path, contents: &str) -> AnyResult<()> {
     Ok(())
 }
 
-fn server_alt_names() -> Vec<String> {
+fn server_alt_names(extra: &[String]) -> Vec<String> {
     let mut names = vec![
         "localhost".to_string(),
         "127.0.0.1".to_string(),
@@ -113,10 +113,16 @@ fn server_alt_names() -> Vec<String> {
             names.push(address);
         }
     }
+    for host in extra {
+        let host = host.trim();
+        if !host.is_empty() && !names.iter().any(|existing| existing == host) {
+            names.push(host.to_string());
+        }
+    }
     names
 }
 
-fn ensure_auto_tls(store: &Path) -> AnyResult<(PathBuf, PathBuf, PathBuf)> {
+fn ensure_auto_tls(store: &Path, hostnames: &[String]) -> AnyResult<(PathBuf, PathBuf, PathBuf)> {
     let dir = store.join("tls");
     let ca_path = dir.join("ca.pem");
     let cert_path = dir.join("server.pem");
@@ -139,7 +145,7 @@ fn ensure_auto_tls(store: &Path) -> AnyResult<(PathBuf, PathBuf, PathBuf)> {
     let ca_cert = ca_params.self_signed(&ca_key)?;
     let issuer = Issuer::new(ca_params, ca_key);
 
-    let mut leaf_params = CertificateParams::new(server_alt_names())?;
+    let mut leaf_params = CertificateParams::new(server_alt_names(hostnames))?;
     leaf_params
         .distinguished_name
         .push(DnType::CommonName, "Flowlist Sync Server");
@@ -157,41 +163,173 @@ fn ensure_auto_tls(store: &Path) -> AnyResult<(PathBuf, PathBuf, PathBuf)> {
     Ok((ca_path, cert_path, key_path))
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DeviceToken {
+    pub id: String,
+    pub name: String,
+    pub token: String,
+    pub created_at: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct TokensFile {
+    #[serde(default = "schema_version")]
+    schema_version: u32,
+    #[serde(default)]
+    tokens: Vec<DeviceToken>,
+}
+
+fn schema_version() -> u32 {
+    flowlist_core::sync::SYNC_SCHEMA_VERSION
+}
+
 fn token_path(store: &Path) -> PathBuf {
     store.join("http-token")
+}
+
+fn tokens_path(store: &Path) -> PathBuf {
+    store.join("http-tokens.json")
 }
 
 fn new_token() -> String {
     format!("{}{}", ReplicaId::new().as_str(), ReplicaId::new().as_str())
 }
 
-fn read_token(store: &Path) -> AnyResult<String> {
-    let path = token_path(store);
-    let text =
-        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        bail!("{} is empty", path.display());
+fn write_tokens(store: &Path, file: &TokensFile) -> AnyResult<()> {
+    write_private(&tokens_path(store), &serde_json::to_string_pretty(file)?)?;
+    if let Some(first) = file.tokens.first() {
+        write_private(&token_path(store), &first.token)?;
+    } else {
+        let _ = std::fs::remove_file(token_path(store));
     }
-    Ok(trimmed.to_string())
+    Ok(())
 }
 
-fn ensure_token(store: &Path) -> AnyResult<String> {
-    if let Ok(token) = read_token(store) {
-        return Ok(token);
-    }
-    let token = new_token();
-    write_private(&token_path(store), &token)?;
-    Ok(token)
+fn load_tokens(store: &Path) -> AnyResult<TokensFile> {
+    let path = tokens_path(store);
+    let mut file: TokensFile = if path.exists() {
+        let bytes = std::fs::read(&path)?;
+        serde_json::from_slice(&bytes).with_context(|| format!("parsing {}", path.display()))?
+    } else {
+        TokensFile::default()
+    };
+    file.schema_version = schema_version();
+    Ok(file)
 }
 
-/// Replace the store's bearer token; a running server picks it up on the next
-/// request because it reads the token file each time.
+fn ensure_tokens(store: &Path) -> AnyResult<TokensFile> {
+    let mut file = load_tokens(store)?;
+    if file.tokens.is_empty() {
+        let legacy = std::fs::read_to_string(token_path(store))
+            .ok()
+            .map(|text| text.trim().to_string())
+            .filter(|text| !text.is_empty());
+        let token = legacy.unwrap_or_else(new_token);
+        file.tokens.push(DeviceToken {
+            id: ReplicaId::new().to_string(),
+            name: "Default".to_string(),
+            token,
+            created_at: chrono::Utc::now().to_rfc3339(),
+        });
+    }
+    write_tokens(store, &file)?;
+    Ok(file)
+}
+
+fn primary_token(store: &Path) -> AnyResult<String> {
+    let file = ensure_tokens(store)?;
+    file.tokens
+        .first()
+        .map(|entry| entry.token.clone())
+        .ok_or_else(|| anyhow!("sync store has no bearer tokens"))
+}
+
+/// Replace the primary token; additional device tokens are kept.
 pub fn rotate_token(store: &Path) -> AnyResult<String> {
     std::fs::create_dir_all(store)?;
+    let mut file = ensure_tokens(store)?;
     let token = new_token();
-    write_private(&token_path(store), &token)?;
+    if let Some(first) = file.tokens.first_mut() {
+        first.token = token.clone();
+        first.created_at = chrono::Utc::now().to_rfc3339();
+    } else {
+        file.tokens.push(DeviceToken {
+            id: ReplicaId::new().to_string(),
+            name: "Default".to_string(),
+            token: token.clone(),
+            created_at: chrono::Utc::now().to_rfc3339(),
+        });
+    }
+    write_tokens(store, &file)?;
     Ok(token)
+}
+
+/// Add a named bearer token without disturbing existing devices.
+pub fn add_token(store: &Path, name: &str) -> AnyResult<DeviceToken> {
+    std::fs::create_dir_all(store)?;
+    let name = name.trim();
+    if name.is_empty() {
+        bail!("token name cannot be empty");
+    }
+    let mut file = ensure_tokens(store)?;
+    if file
+        .tokens
+        .iter()
+        .any(|entry| entry.name.eq_ignore_ascii_case(name))
+    {
+        bail!("a sync token named “{name}” already exists");
+    }
+    let entry = DeviceToken {
+        id: ReplicaId::new().to_string(),
+        name: name.to_string(),
+        token: new_token(),
+        created_at: chrono::Utc::now().to_rfc3339(),
+    };
+    file.tokens.push(entry.clone());
+    write_tokens(store, &file)?;
+    Ok(entry)
+}
+
+pub fn list_tokens(store: &Path) -> AnyResult<Vec<DeviceToken>> {
+    std::fs::create_dir_all(store)?;
+    Ok(ensure_tokens(store)?.tokens)
+}
+
+/// Revoke a token by id, prefix or name. Returns the removed entry.
+pub fn revoke_token(store: &Path, spec: &str) -> AnyResult<DeviceToken> {
+    let spec = spec.trim();
+    if spec.is_empty() {
+        bail!("name a token id or name to revoke");
+    }
+    let mut file = ensure_tokens(store)?;
+    let index = file
+        .tokens
+        .iter()
+        .position(|entry| entry.id == spec || entry.id.starts_with(spec))
+        .or_else(|| {
+            file.tokens
+                .iter()
+                .position(|entry| entry.name.eq_ignore_ascii_case(spec))
+        })
+        .ok_or_else(|| anyhow!("sync token not found: {spec}"))?;
+    let removed = file.tokens.remove(index);
+    write_tokens(store, &file)?;
+    Ok(removed)
+}
+
+/// Remove auto-generated TLS material so the next `sync serve` creates a
+/// fresh certificate covering the current addresses and any new hostnames.
+pub fn rotate_cert(store: &Path) -> AnyResult<bool> {
+    let dir = store.join("tls");
+    let mut removed = false;
+    for name in ["ca.pem", "server.pem", "server-key.pem"] {
+        let path = dir.join(name);
+        if path.exists() {
+            std::fs::remove_file(&path)?;
+            removed = true;
+        }
+    }
+    Ok(removed)
 }
 
 fn server_config(cert_path: &Path, key_path: &Path) -> AnyResult<Arc<rustls::ServerConfig>> {
@@ -232,6 +370,7 @@ pub struct HttpSyncClient {
 }
 
 impl HttpSyncClient {
+    #[cfg(test)]
     pub fn new(url: &str, token: Option<&str>, ca_cert: Option<&Path>) -> AnyResult<Self> {
         Self::with_fingerprint(url, token, ca_cert, None)
     }
@@ -497,16 +636,17 @@ pub fn start_server(
     port: u16,
     cert: Option<&Path>,
     key: Option<&Path>,
+    hostnames: &[String],
 ) -> AnyResult<SyncServer> {
     std::fs::create_dir_all(store_dir)?;
     let _store = SyncStore::open(store_dir)?;
     let (ca_path, cert_path, key_path) = match (cert, key) {
         (Some(cert), Some(key)) => (cert.to_path_buf(), cert.to_path_buf(), key.to_path_buf()),
-        (None, None) => ensure_auto_tls(store_dir)?,
+        (None, None) => ensure_auto_tls(store_dir, hostnames)?,
         _ => bail!("--cert and --key must be provided together"),
     };
     let fingerprint = fingerprint(&ca_path)?;
-    let token = ensure_token(store_dir)?;
+    let token = primary_token(store_dir)?;
     let tls_config = server_config(&cert_path, &key_path)?;
 
     let listener =
@@ -675,12 +815,14 @@ fn constant_eq(left: &[u8], right: &[u8]) -> bool {
     diff == 0
 }
 
-fn authorized(request: &Request, token: &str) -> bool {
-    let expected = format!("Bearer {token}");
-    request
-        .authorization
-        .as_deref()
-        .is_some_and(|header| constant_eq(header.as_bytes(), expected.as_bytes()))
+fn authorized(request: &Request, tokens: &TokensFile) -> bool {
+    let Some(header) = request.authorization.as_deref() else {
+        return false;
+    };
+    tokens.tokens.iter().any(|entry| {
+        let expected = format!("Bearer {}", entry.token);
+        constant_eq(header.as_bytes(), expected.as_bytes())
+    })
 }
 
 #[derive(Deserialize)]
@@ -720,8 +862,8 @@ fn handle_connection(
         stream.flush()?;
         return Ok(());
     }
-    let token = read_token(&options.store)?;
-    if !authorized(&request, &token) {
+    let tokens = load_tokens(&options.store)?;
+    if !authorized(&request, &tokens) {
         return write_response(
             stream,
             401,
@@ -831,15 +973,20 @@ pub fn run_server(
     port: u16,
     cert: Option<&Path>,
     key: Option<&Path>,
+    hostnames: &[String],
     options: &ServerOptionsPublic,
 ) -> AnyResult<()> {
-    let server = start_server(store, bind, port, cert, key)?;
+    let server = start_server(store, bind, port, cert, key, hostnames)?;
     if !options.quiet {
         println!("Flowlist HTTPS sync server listening on {}", server.url());
         println!("Store: {}", server.store().display());
         println!("CA certificate: {}", server.ca_cert().display());
         println!("CA SHA-256: {}", server.fingerprint());
-        println!("Bearer token: {}", server.token());
+        println!("Bearer token (primary): {}", server.token());
+        println!(
+            "Manage device tokens with `flowlist sync token list|add|revoke --store {}`.",
+            store.display()
+        );
     }
     server.wait();
     Ok(())
@@ -888,7 +1035,7 @@ mod tests {
     fn https_sync_server_round_trips_and_requires_https_token_and_ca() {
         let dir = tempfile::tempdir().unwrap();
         let store_dir = dir.path().join("store");
-        let server = start_server(&store_dir, "127.0.0.1", 0, None, None).unwrap();
+        let server = start_server(&store_dir, "127.0.0.1", 0, None, None, &[]).unwrap();
         let url = server.url();
         let client =
             HttpSyncClient::new(&url, Some(server.token()), Some(server.ca_cert())).unwrap();
@@ -975,5 +1122,17 @@ mod tests {
         assert!(client.status().is_err());
         let renewed = HttpSyncClient::new(&url, Some(&new_token), Some(server.ca_cert())).unwrap();
         assert!(renewed.status().is_ok());
+
+        let phone = add_token(&store_dir, "Phone").unwrap();
+        let phone_client =
+            HttpSyncClient::new(&url, Some(&phone.token), Some(server.ca_cert())).unwrap();
+        assert!(phone_client.status().is_ok());
+        assert_eq!(list_tokens(&store_dir).unwrap().len(), 2);
+        revoke_token(&store_dir, "Phone").unwrap();
+        assert!(phone_client.status().is_err());
+        let renewed = HttpSyncClient::new(&url, Some(&new_token), Some(server.ca_cert())).unwrap();
+        assert!(renewed.status().is_ok());
+        assert!(rotate_cert(&store_dir).unwrap());
+        assert!(!rotate_cert(&store_dir).unwrap());
     }
 }

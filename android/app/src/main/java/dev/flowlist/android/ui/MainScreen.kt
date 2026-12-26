@@ -1673,6 +1673,15 @@ fun MainScreen(
                     onConnectAny = { addresses, code ->
                         scope.launch { repository.pairAny(addresses, code) }
                     },
+                    onMultiSyncRefresh = { scope.launch { repository.refreshMultiSync() } },
+                    onMultiSyncInit = { scope.launch { repository.enableMultiSync() } },
+                    onMultiSyncRun = { target, token, caCert, fingerprint ->
+                        scope.launch { repository.runMultiSync(target, token, caCert, fingerprint) }
+                    },
+                    onMultiSyncCompact = { scope.launch { repository.compactMultiSyncLog() } },
+                    onMultiSyncCompactStore = { target, token, caCert, fingerprint ->
+                        scope.launch { repository.compactMultiSyncStore(target, token, caCert, fingerprint) }
+                    },
                     onSaveAllPreference = { enabled ->
                         onPreferencesChange(preferences.copy(saveAllAttachments = enabled))
                     },

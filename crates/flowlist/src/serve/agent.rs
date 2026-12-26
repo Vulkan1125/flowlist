@@ -115,7 +115,7 @@ pub fn healthy() -> bool {
 /// around. A binary inside `Flowlist.app` is ideal because the login item gets
 /// the app's name and icon; a temporary location such as a mounted disk image
 /// is not, because launchd would respawn a path that no longer exists.
-fn install_binary() -> Result<PathBuf> {
+pub(crate) fn install_binary() -> Result<PathBuf> {
     let exe = std::env::current_exe()
         .ok()
         .map(|path| std::fs::canonicalize(&path).unwrap_or(path));
@@ -207,7 +207,7 @@ fn ephemeral_reason(path: &Path) -> Option<&'static str> {
 }
 
 /// The first `ProgramArguments` string, i.e. the executable launchd runs.
-fn program_from_plist(text: &str) -> Option<PathBuf> {
+pub(crate) fn program_from_plist(text: &str) -> Option<PathBuf> {
     let start = text.find("<key>ProgramArguments</key>")?;
     let rest = &text[start..];
     let opened = rest.find("<string>")? + "<string>".len();
@@ -287,7 +287,7 @@ fn bootout(uid: u32) -> bool {
         .unwrap_or(false)
 }
 
-fn uid() -> Result<u32> {
+pub(crate) fn uid() -> Result<u32> {
     let output = Command::new("/usr/bin/id")
         .arg("-u")
         .output()
@@ -296,7 +296,7 @@ fn uid() -> Result<u32> {
     text.trim().parse::<u32>().context("reading the user id")
 }
 
-fn xml(value: &str) -> String {
+pub(crate) fn xml(value: &str) -> String {
     value
         .replace('&', "&amp;")
         .replace('<', "&lt;")

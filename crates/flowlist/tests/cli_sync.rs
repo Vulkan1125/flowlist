@@ -178,4 +178,35 @@ fn sync_cli_compacts_store_and_rotates_token() {
     assert!(token.len() > 16);
     let on_disk = std::fs::read_to_string(store.join("http-token")).unwrap();
     assert_eq!(on_disk.trim(), token);
+
+    let phone = json(
+        &a,
+        &[
+            "sync", "token", "add", "--store", store_str, "--name", "Phone",
+        ],
+    );
+    assert_eq!(phone["name"], "Phone");
+    assert!(phone["token"].as_str().unwrap().len() > 16);
+    let listed = json(&a, &["sync", "token", "list", "--store", store_str]);
+    let tokens = listed["tokens"].as_array().unwrap();
+    assert_eq!(tokens.len(), 2);
+    assert!(tokens.iter().all(|entry| entry.get("token").is_none()));
+    let revoked = json(
+        &a,
+        &["sync", "token", "revoke", "--store", store_str, "Phone"],
+    );
+    assert_eq!(revoked["name"], "Phone");
+    assert_eq!(
+        json(&a, &["sync", "token", "list", "--store", store_str])["tokens"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // No auto-generated cert exists here, so rotate-cert reports nothing removed.
+    let cert = json(&a, &["sync", "rotate-cert", "--store", store_str]);
+    assert_eq!(cert["removed"], false);
+    let status = json(&a, &["sync", "serve", "--store", store_str, "--status"]);
+    assert!(status.get("installed").is_some());
 }

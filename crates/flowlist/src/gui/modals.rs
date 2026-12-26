@@ -14806,6 +14806,7 @@ impl FlowlistApp {
                                     });
                                     match outcome {
                                         Ok(outcome) => {
+                                            this.sync_conflicts = outcome.pull.conflicts.clone();
                                             this.toast = Some(format!(
                                                 "Synced: pulled {} (own {}, stale {}, conflicts {}), pushed {}",
                                                 outcome.pull.applied,
@@ -14870,6 +14871,7 @@ impl FlowlistApp {
                                     };
                                     let fingerprint = (!config.fingerprint.is_empty())
                                         .then_some(config.fingerprint.as_str());
+                                    let mut conflicts = Vec::new();
                                     let result = (|| -> anyhow::Result<_> {
                                         let backend = crate::sync_https::backend_for_target(
                                             &config.target,
@@ -14877,15 +14879,20 @@ impl FlowlistApp {
                                             &config.ca_cert,
                                             fingerprint,
                                         )?;
-                                        this.store.sync_pull_backend(&*backend)?;
+                                        conflicts.extend(
+                                            this.store.sync_pull_backend(&*backend)?.conflicts,
+                                        );
                                         this.store.sync_push_backend(&*backend)?;
-                                        this.store.sync_pull_backend(&*backend)?;
+                                        conflicts.extend(
+                                            this.store.sync_pull_backend(&*backend)?.conflicts,
+                                        );
                                         this.store
                                             .sync_compact_store_backend(&*backend)
                                             .map_err(Into::into)
                                     })();
                                     match result {
                                         Ok(outcome) => {
+                                            this.sync_conflicts = conflicts;
                                             this.toast = Some(format!(
                                                 "Compacted sync store: {} {} → snapshot at order {}",
                                                 outcome.compacted_ops,
@@ -14909,12 +14916,29 @@ impl FlowlistApp {
                         ),
                 ),
         );
+        let conflicts = (!self.sync_conflicts.is_empty()).then(|| {
+            let mut body = div().flex().flex_col().gap_1();
+            for conflict in &self.sync_conflicts {
+                body = body.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.warning)
+                        .child(conflict.clone()),
+                );
+            }
+            self.settings_card(
+                "Last sync conflicts",
+                Some("These remote operations were skipped; they are reported here for review."),
+                body,
+            )
+        });
         div()
             .flex()
             .flex_col()
             .gap_3()
             .child(replica_card)
             .child(target)
+            .when_some(conflicts, |this, card| this.child(card))
             .into_any_element()
     }
 
@@ -15952,8 +15976,8 @@ fn help_body(theme: super::theme::Theme) -> impl IntoElement {
             "Settings",
             vec![
                 (
-                    "⌘1…⌘7",
-                    "Appearance, Sidebar, Workflow, Nearby, Trash, Mobile, About",
+                    "⌘1…⌘9, ⌘0",
+                    "Appearance, Sidebar, Workflow, Reminders, Nearby, Trash, Mobile, About, Calendar, Privacy",
                 ),
                 ("⇥", "next field in the open section"),
                 ("1…9", "Plain accent preset while Appearance is open"),

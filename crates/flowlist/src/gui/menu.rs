@@ -1056,6 +1056,28 @@ impl FlowlistApp {
     }
 
     fn menu_perspective(&mut self, perspective: BuiltinPerspective, cx: &mut Context<Self>) {
+        // ⌘1–⌘0 switch Settings sections while the Settings sheet is open;
+        // otherwise they jump to the matching built-in perspective.
+        if let Some(modals::Modal::Settings { section, .. }) = &mut self.modal {
+            *section = match perspective {
+                BuiltinPerspective::Inbox => modals::SettingsSection::Appearance,
+                BuiltinPerspective::Projects => modals::SettingsSection::Sidebar,
+                BuiltinPerspective::Forecast => modals::SettingsSection::Workflow,
+                BuiltinPerspective::Flagged => modals::SettingsSection::Reminders,
+                BuiltinPerspective::Review => modals::SettingsSection::Nearby,
+                BuiltinPerspective::Tags => modals::SettingsSection::Trash,
+                BuiltinPerspective::Completed => modals::SettingsSection::Mobile,
+                BuiltinPerspective::Nearby => modals::SettingsSection::About,
+                BuiltinPerspective::Trash => modals::SettingsSection::Calendar,
+                BuiltinPerspective::Changed => modals::SettingsSection::Privacy,
+                _ => return,
+            };
+            let section = *section;
+            self.modal_focus = section.fields().first().copied().unwrap_or(0);
+            self.settings_toggle_boxes.borrow_mut().clear();
+            cx.notify();
+            return;
+        }
         if self.menu_free() {
             self.open_view(View::Builtin(perspective), cx);
         }
