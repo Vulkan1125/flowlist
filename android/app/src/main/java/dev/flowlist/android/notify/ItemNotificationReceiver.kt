@@ -15,6 +15,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import dev.flowlist.android.data.isArchived
+import dev.flowlist.android.data.isOpen
 
 /** Posts a per-item notification alarm, standing down when the item was
  * completed, trashed, closed or dismissed on the other device. */
@@ -53,13 +55,12 @@ class ItemNotificationReceiver : BroadcastReceiver() {
                 if (db != null) {
                     handled = if (isProject) {
                         val project = db.projects[itemId]
-                        project == null || project.archived ||
-                            (project.status != "active" && project.status != "on_hold")
+                        project == null || project.isArchived || !project.isOpen
                     } else {
                         val task = db.tasks[itemId]
                         task == null || task.completed || task.trashedAt != null ||
                             db.effectiveProject(task)?.let {
-                                it.archived || (it.status != "active" && it.status != "on_hold")
+                                it.isArchived || !it.isOpen
                             } == true
                     }
                 }

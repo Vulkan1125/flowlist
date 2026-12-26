@@ -29,7 +29,7 @@ class ReminderActionReceiver : BroadcastReceiver() {
                     TaskReminders.snooze(context, taskId, title, project, minutes)
                 }
             } finally {
-                NotificationManagerCompat.from(context).cancel(taskId.hashCode())
+                NotificationManagerCompat.from(context).cancel(reminderNotificationId(taskId))
                 // The overlay owns its window; the activity listens for the
                 // close broadcast below.
                 context.stopService(Intent(context, ReminderOverlayService::class.java))

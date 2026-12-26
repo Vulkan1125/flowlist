@@ -27,6 +27,8 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import dev.flowlist.android.data.isArchived
+import dev.flowlist.android.data.isOpen
 
 /** One upcoming per-item notification produced from the library rules. */
 data class ItemReminder(
@@ -196,7 +198,7 @@ fun itemReminders(db: Db, nowMillis: Long): List<ItemReminder> {
     for (task in db.tasks.values) {
         if (task.completed || task.trashedAt != null) continue
         val project = db.effectiveProject(task)
-        if (project != null && (project.archived || (project.status != "active" && project.status != "on_hold"))) {
+        if (project != null && (project.isArchived || !project.isOpen)) {
             continue
         }
         addItem(
@@ -216,7 +218,7 @@ fun itemReminders(db: Db, nowMillis: Long): List<ItemReminder> {
         )
     }
     for (project in db.projects.values) {
-        if (project.archived || (project.status != "active" && project.status != "on_hold")) continue
+        if (project.isArchived || !project.isOpen) continue
         addItem(
             itemKey = "project.${project.id}",
             itemId = project.id,

@@ -118,6 +118,11 @@ import dev.flowlist.android.data.tagIsBlocked
 import dev.flowlist.android.ui.sortTasks
 import dev.flowlist.android.data.tagStatusLabel
 import dev.flowlist.android.data.trashedTasks
+import dev.flowlist.android.data.isArchived
+import dev.flowlist.android.data.isOpen
+import dev.flowlist.android.data.projectTaskIds
+import dev.flowlist.android.data.nearbyPlaceCounts
+import dev.flowlist.android.data.tagUsageCounts
 
 enum class MoreView(val label: String, val icon: ImageVector) {
     Flagged("Flagged", Icons.Outlined.Flag),
@@ -734,12 +739,11 @@ fun MoreDestination(
                     }
                 }
                 items(db.archivedProjects(), key = { it.id }) { project ->
-                    val projectTasks = db.tasks.values.filter {
-                        it.project == project.id && it.trashedAt == null
-                    }
+                    val ids = db.projectTaskIds(project.id, includeCompleted = true)
+                    val projectTasks = ids.mapNotNull { db.tasks[it] }
                     val done = projectTasks.count { it.completed }
                     val restoreLabel = when {
-                        project.archived && project.status == "active" -> "Unarchive"
+                        project.isArchived && project.status == "active" -> "Unarchive"
                         project.status != "active" -> "Reopen"
                         else -> null
                     }
@@ -810,21 +814,22 @@ fun MoreDestination(
                     }
                 }
             } else {
+                val tagCounts = remember(db) { db.tagUsageCounts() }
+                val sortedTags = remember(db.tags, tagCounts) {
+                    db.tags.values.sortedWith(
+                        compareByDescending<TagDto> { tagValue ->
+                            tagCounts[tagValue.id] ?: 0
+                        }.thenBy { it.name.lowercase() },
+                    )
+                }
                 LazyColumn(
                     contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     item(key = "new-tag") { NewTagRowCard(onNewTag) }
-                    items(
-                        db.tags.values.sortedWith(
-                            compareByDescending<TagDto> { tagValue ->
-                                db.tagUsageCount(tagValue.id)
-                            }.thenBy { it.name.lowercase() },
-                        ),
-                        key = { it.id },
-                    ) { item ->
+                    items(sortedTags, key = { it.id }) { item ->
                         var menu by remember { mutableStateOf(false) }
-                        val count = db.tagUsageCount(item.id)
+                        val count = tagCounts[item.id] ?: 0
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1419,8 +1424,9 @@ private fun NearbyList(
         scopeAllPlaces(located, originCountry?.countryCode, placeCountries)
     }
     val shown = if (allPlaces) allPlacesShown else nearby
+    val placeCounts = remember(db, origin?.lat, origin?.lon) { db.nearbyPlaceCounts(origin) }
     val places = shown.map { (tag, km) ->
-        NearbyMapPlace(tag = tag, distanceKm = km, taskCount = db.tagUsageCount(tag.id))
+        NearbyMapPlace(tag = tag, distanceKm = km, taskCount = placeCounts[tag.id] ?: 0)
     }
     LaunchedEffect(origin?.lat, origin?.lon, searchedPlace?.countryCode, searchedPlace?.countryName) {
         val point = origin
@@ -1854,7 +1860,7 @@ private fun ReviewPanel(
 
     val open = remember(db) {
         db.projects.values.filter {
-            !it.archived && (it.status == "active" || it.status == "on_hold")
+            !it.isArchived && it.isOpen
         }
     }
     val byDay = remember(db) {

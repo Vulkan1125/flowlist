@@ -868,7 +868,7 @@ class DataTest {
                 "app" to ProjectDto(id = "app", name = "Client App", folder = "client"),
                 "home" to ProjectDto(id = "home", name = "Home"),
                 "archived" to ProjectDto(id = "archived", name = "Old App", archived = true),
-                "done" to ProjectDto(id = "done", name = "Done App", status = "done"),
+                "done" to ProjectDto(id = "done", name = "Done App", status = "done", archived = false),
             ),
         )
         fun condition(value: kotlinx.serialization.json.JsonObject) = buildJsonObject {

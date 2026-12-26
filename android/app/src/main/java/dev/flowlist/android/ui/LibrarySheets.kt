@@ -92,6 +92,7 @@ import dev.flowlist.android.data.SettingsDto
 import dev.flowlist.android.data.StampDto
 import dev.flowlist.android.data.TagDto
 import dev.flowlist.android.data.TaskAlertDto
+import dev.flowlist.android.data.isArchived
 
 data class ProjectEditorTarget(val project: ProjectDto?, val folder: String? = null)
 
@@ -190,7 +191,7 @@ fun ProjectEditorSheet(
     var completeWithLastAction by remember(project?.id) {
         mutableStateOf(project?.completeWithLastAction ?: false)
     }
-    var archived by remember(project?.id) { mutableStateOf(project?.archived ?: false) }
+    var archived by remember(project?.id) { mutableStateOf(project?.isArchived ?: false) }
     var due by remember(project?.id) { mutableStateOf(project?.due) }
     var defer by remember(project?.id) { mutableStateOf(project?.defer) }
     var planned by remember(project?.id) { mutableStateOf(project?.planned) }

@@ -299,8 +299,15 @@ class Repository(context: Context) {
         _state.update { it.copy(syncing = true, error = null) }
         try {
             session.startLocal()
-            outbox.clear()
-            files.saveOutbox(outbox)
+            var failure: String? = null
+            val pendingBeforeStart = outbox.toList()
+            if (pendingBeforeStart.isNotEmpty()) {
+                val initial = localApi.snapshot()
+                val response = localApi.ops(pendingBeforeStart, initial.revision)
+                failure = response.results.firstOrNull { !it.ok && it.error != null }?.error
+                outbox.removeAll(pendingBeforeStart.toSet())
+                files.saveOutbox(outbox)
+            }
             macOutbox.clear()
             files.saveMacOutbox(macOutbox)
             val snapshot = localApi.snapshot()
@@ -315,7 +322,7 @@ class Repository(context: Context) {
                     pendingCount = 0,
                     syncing = false,
                     online = true,
-                    error = null,
+                    error = failure,
                     server = session.macBaseUrl.orEmpty(),
                     canUndo = snapshot.history?.canUndo == true,
                     canRedo = snapshot.history?.canRedo == true,
@@ -1010,40 +1017,41 @@ class Repository(context: Context) {
                 }
                 return
             }
-            val batch = macOutbox.toList()
-            if (batch.isNotEmpty()) {
-                val payload = onMac { address, token ->
-                    api.sendOps(address, token, batch, baseRevision = lastMacRevision)
-                }
-                macOutbox.removeAll(batch.toSet())
-                files.saveMacOutbox(macOutbox)
-                val failure = payload.results.firstOrNull { !it.ok && it.error != null }?.error
-                lastMacRevision = payload.revision
-                session.macRevision = lastMacRevision
-                if (payload.stale && payload.db != null) {
-                    val replaced = localApi.replace(payload.db)
-                    persist(replaced)
-                    _state.update {
-                        it.copy(
-                            snapshot = replaced,
-                            canUndo = replaced.history?.canUndo == true,
-                            canRedo = replaced.history?.canRedo == true,
-                            undoLabel = replaced.history?.undoLabel,
-                            redoLabel = replaced.history?.redoLabel,
-                            error = failure ?: it.error,
-                        )
+            if (macOutbox.isNotEmpty()) {
+                var failure: String? = null
+                var replacedSnapshot: Snapshot? = null
+                while (macOutbox.isNotEmpty()) {
+                    val batch = chunkPendingOps(macOutbox.toList()).first()
+                    val payload = onMac { address, token ->
+                        api.sendOps(address, token, batch, baseRevision = lastMacRevision)
                     }
-                } else if (failure != null) {
-                    _state.update { it.copy(error = failure) }
+                    macOutbox.removeAll(batch.toSet())
+                    files.saveMacOutbox(macOutbox)
+                    failure = payload.results.firstOrNull { !it.ok && it.error != null }?.error
+                        ?: failure
+                    lastMacRevision = payload.revision
+                    session.macRevision = lastMacRevision
+                    if (payload.stale && payload.db != null) {
+                        val replaced = localApi.replace(payload.db)
+                        persist(replaced)
+                        replacedSnapshot = replaced
+                    }
                 }
                 _state.update {
+                    val snapshot = replacedSnapshot ?: it.snapshot
                     it.copy(
+                        snapshot = snapshot,
+                        canUndo = snapshot?.history?.canUndo == true,
+                        canRedo = snapshot?.history?.canRedo == true,
+                        undoLabel = snapshot?.history?.undoLabel,
+                        redoLabel = snapshot?.history?.redoLabel,
                         syncing = false,
                         online = true,
                         offlineSince = null,
                         lastSyncAt = System.currentTimeMillis(),
                         server = session.macBaseUrl ?: base,
                         macPaired = true,
+                        error = failure ?: it.error,
                     )
                 }
                 return
@@ -1148,23 +1156,11 @@ class Repository(context: Context) {
                 text = trimmed,
                 notes = cleanNotes.takeIf { it.isNotEmpty() },
                 taskId = id,
+                projectId = project,
                 label = title,
             ),
             id,
         )
-        if (project != null) {
-            enqueue(
-                PendingOp(
-                    id = "op_${UUID.randomUUID()}",
-                    command = updateCommand(
-                        id,
-                        buildJsonObject { put("project", JsonPrimitive(project)) },
-                    ),
-                    label = title,
-                ),
-                id,
-            )
-        }
         sync()
         return _state.value.snapshot?.db?.tasks?.get(id) ?: task
     }
@@ -1201,7 +1197,8 @@ class Repository(context: Context) {
         enqueue(
             PendingOp(
                 id = "op_${UUID.randomUUID()}",
-                command = addTaskCommand(clean, attachments, cleanNotes),
+                taskId = id,
+                command = addTaskCommand(clean, attachments, cleanNotes, id),
                 label = clean,
             ),
             id,
@@ -1246,14 +1243,11 @@ class Repository(context: Context) {
             if (bytes.size > 40 * 1024 * 1024) {
                 throw IllegalStateException("Files are limited to 40 MB.")
             }
-            val uploaded = if (session.macPaired) {
-                runCatching {
-                    onMac { base, token -> api.uploadFile(base, token, name, bytes) }
-                }.getOrNull()
+            if (session.macPaired) {
+                onMac { base, token -> api.uploadFile(base, token, name, bytes) }
             } else {
-                null
+                localApi.saveAttachment(name, bytes)
             }
-            uploaded ?: localApi.saveAttachment(name, bytes)
         } catch (error: Exception) {
             _state.update { it.copy(error = friendly(error)) }
             null
@@ -1346,8 +1340,10 @@ class Repository(context: Context) {
         if (taskIds.isEmpty()) return false
         val snapshot = _state.value.snapshot ?: return false
         val db = snapshot.db
-        val ids = taskIds.filter { db.tasks[it] != null }
-        if (ids.isEmpty()) return false
+        val selected = taskIds.filter { db.tasks[it] != null }
+        if (selected.isEmpty()) return false
+        val rank = db.manualRank()
+        val ids = selected.sortedBy { rank[it] ?: Int.MAX_VALUE }
         if (completed) {
             val hold = ids.firstNotNullOfOrNull { db.onHoldProjectFor(it) }
             if (hold != null) {
@@ -1358,7 +1354,10 @@ class Repository(context: Context) {
                 }
                 return false
             }
-            val blocker = ids.firstNotNullOfOrNull { db.sequenceBlocker(it) }
+            val selectedSet = ids.toSet()
+            val blocker = ids.firstNotNullOfOrNull { id ->
+                db.sequenceBlocker(id)?.takeIf { it.id !in selectedSet }
+            }
             if (blocker != null) {
                 _state.update {
                     it.copy(
@@ -1495,7 +1494,9 @@ class Repository(context: Context) {
     suspend fun deleteMany(taskIds: List<String>): List<TaskDto> {
         val snapshot = _state.value.snapshot ?: return emptyList()
         val db = snapshot.db
-        val removed = taskIds.mapNotNull { db.tasks[it] }
+        val roots = taskIds.filter { db.tasks[it] != null }
+        val removedIds = roots.flatMap { db.taskSubtreeIds(it) }.toSet()
+        val removed = removedIds.mapNotNull { db.tasks[it] }
         if (removed.isEmpty()) return emptyList()
         val ids = removed.map { it.id }
         val updated = snapshot.copy(db = db.copy(tasks = db.tasks - ids.toSet()))
@@ -1517,12 +1518,16 @@ class Repository(context: Context) {
         val snapshot = _state.value.snapshot ?: return
         val db = snapshot.db
         val restored = tasks.associateBy { it.id }
+        val subtree = tasks.flatMap { db.taskSubtreeIds(it.id) }.toSet()
+        val untrashed = db.tasks.mapValues { (id, task) ->
+            if (id in subtree && task.trashedAt != null) task.copy(trashedAt = null) else task
+        }
         val roots = tasks
             .filter { it.project == null && it.parent == null }
             .map { it.id }
         val updated = snapshot.copy(
             db = db.copy(
-                tasks = db.tasks + restored,
+                tasks = untrashed + restored,
                 inboxOrder = (db.inboxOrder + roots).distinct(),
             ),
         )
@@ -1543,6 +1548,8 @@ class Repository(context: Context) {
         val snapshot = _state.value.snapshot ?: return
         val db = snapshot.db
         val ids = taskIds.filter { db.tasks[it] != null }
+            .flatMap { db.taskSubtreeIds(it) }
+            .distinct()
         if (ids.isEmpty()) return
         val updated = snapshot.copy(db = db.copy(tasks = db.tasks - ids.toSet()))
         _state.update { it.copy(snapshot = updated) }
@@ -1606,7 +1613,9 @@ class Repository(context: Context) {
             put("planned", plannedJson)
             put("priority", priorityJson)
             put("flagged", edit.flagged)
-            put("fullscreen_reminder", edit.fullscreenReminder)
+            if (edit.fullscreenReminder != task.fullscreenReminder) {
+                put("fullscreen_reminder", edit.fullscreenReminder)
+            }
             put(
                 "reminder_at",
                 if (edit.reminderAt != null) stampJson(edit.reminderAt) else JsonNull,
@@ -2057,6 +2066,7 @@ class Repository(context: Context) {
                         put("show_priorities", sidebar.showPriorities)
                         put("show_library", sidebar.showLibrary)
                         put("show_saved", sidebar.showSaved)
+                        put("show_reports", sidebar.showReports)
                         put("show_tags", sidebar.showTags)
                         put("counts_perspectives", sidebar.countsPerspectives)
                         put("counts_priorities", sidebar.countsPriorities)
@@ -2112,7 +2122,8 @@ class Repository(context: Context) {
         val snapshot = _state.value.snapshot ?: return
         val series = task.repeatSeries ?: task.id
         val db = snapshot.db
-        val removed = db.tasks.filterValues { it.repeatSeries == series || it.id == task.id }.keys
+        val roots = db.tasks.filterValues { it.repeatSeries == series || it.id == task.id }.keys
+        val removed = roots.flatMap { db.taskSubtreeIds(it) }.toSet()
         val updated = snapshot.copy(db = db.copy(tasks = db.tasks - removed))
         _state.update { it.copy(snapshot = updated) }
         persist(updated)
@@ -2347,7 +2358,8 @@ class Repository(context: Context) {
     suspend fun purge(taskId: String) {
         val snapshot = _state.value.snapshot ?: return
         val db = snapshot.db
-        val updated = snapshot.copy(db = db.copy(tasks = db.tasks - taskId))
+        val ids = db.taskSubtreeIds(taskId)
+        val updated = snapshot.copy(db = db.copy(tasks = db.tasks - ids))
         _state.update { it.copy(snapshot = updated) }
         persist(updated)
         enqueue(
@@ -2364,7 +2376,8 @@ class Repository(context: Context) {
         val snapshot = _state.value.snapshot ?: return null
         val task = snapshot.db.tasks[taskId] ?: return null
         val db = snapshot.db
-        val updated = snapshot.copy(db = db.copy(tasks = db.tasks - taskId))
+        val ids = db.taskSubtreeIds(taskId)
+        val updated = snapshot.copy(db = db.copy(tasks = db.tasks - ids))
         _state.update { it.copy(snapshot = updated) }
         persist(updated)
         enqueue(
@@ -2381,9 +2394,17 @@ class Repository(context: Context) {
     suspend fun restore(task: TaskDto) {
         val snapshot = _state.value.snapshot ?: return
         val db = snapshot.db
+        val subtree = db.taskSubtreeIds(task.id)
+        val tasks = db.tasks.mapValues { (id, existing) ->
+            when {
+                id == task.id -> task.copy(trashedAt = null)
+                id in subtree && existing.trashedAt != null -> existing.copy(trashedAt = null)
+                else -> existing
+            }
+        } + (task.id to task.copy(trashedAt = null))
         val updated = snapshot.copy(
             db = db.copy(
-                tasks = db.tasks + (task.id to task),
+                tasks = tasks,
                 inboxOrder = if (task.project == null && task.parent == null) {
                     (db.inboxOrder + task.id).distinct()
                 } else {
@@ -2499,6 +2520,12 @@ class Repository(context: Context) {
     }
 
     suspend fun removeSavedAttachment(path: String) {
+        val snapshot = _state.value.snapshot
+        val stillReferenced = snapshot?.db?.let { db ->
+            db.tasks.values.any { path in it.attachments } ||
+                db.projects.values.any { path in it.attachments }
+        } == true
+        if (stillReferenced) return
         savedFile(path).delete()
         savedPaths.remove(path)
         persistSaved()
@@ -2523,6 +2550,29 @@ class Repository(context: Context) {
         _state.update { it.copy(savedAttachments = savedPaths.toSet()) }
     }
 
+    private fun cachedFile(directory: File, path: String): File {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(path.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        val extension = path.substringAfterLast('/', "")
+            .substringAfterLast('.', "")
+            .take(10)
+            .lowercase()
+            .filter { it.isLetterOrDigit() }
+        val name = if (extension.isBlank()) digest else "$digest.$extension"
+        return File(directory, name)
+    }
+
+    private fun writeCache(file: File, bytes: ByteArray) {
+        file.parentFile?.mkdirs()
+        val temp = File(file.parentFile, "${file.name}.part")
+        temp.writeBytes(bytes)
+        if (!temp.renameTo(file)) {
+            file.writeBytes(bytes)
+            temp.delete()
+        }
+    }
+
     /// A local file for an attachment: the saved copy when present, otherwise
     /// a cache download from the Mac.
     suspend fun attachmentFile(path: String): File? {
@@ -2534,12 +2584,11 @@ class Repository(context: Context) {
         val saved = savedFile(path).takeIf { path in savedPaths && it.exists() }
         if (saved != null) return saved
         val directory = File(appContext.cacheDir, "previews").apply { mkdirs() }
-        val name = path.substringAfterLast('/').ifBlank { "attachment" }
-        val file = File(directory, name)
+        val file = cachedFile(directory, path)
         if (file.exists()) return file
         return try {
             val bytes = onMac { base, token -> api.downloadFile(base, token, path) }
-            file.writeBytes(bytes)
+            writeCache(file, bytes)
             file
         } catch (error: Exception) {
             _state.update { it.copy(error = friendly(error)) }
@@ -2567,8 +2616,9 @@ class Repository(context: Context) {
             val file = direct ?: saved ?: run {
                 val bytes = onMac { base, token -> api.downloadFile(base, token, path) }
                 val dir = File(appContext.cacheDir, "attachments").apply { mkdirs() }
-                val name = path.substringAfterLast('/').ifBlank { "attachment" }
-                File(dir, name).apply { writeBytes(bytes) }
+                val target = cachedFile(dir, path)
+                writeCache(target, bytes)
+                target
             }
             val uri = FileProvider.getUriForFile(
                 appContext,
@@ -2690,6 +2740,7 @@ class Repository(context: Context) {
         alerts: List<TaskAlertDto> = emptyList(),
         removedNotifications: Set<String> = emptySet(),
         customNotifications: List<StampDto> = emptyList(),
+        archived: Boolean = false,
     ) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
@@ -2711,6 +2762,7 @@ class Repository(context: Context) {
                 alerts,
                 removedNotifications,
                 customNotifications,
+                archived,
             ),
             "New project “$trimmed”",
         )
@@ -2727,7 +2779,7 @@ class Repository(context: Context) {
         icon: String = project.icon,
         fullscreenReminder: Boolean = project.fullscreenReminder,
         completeWithLastAction: Boolean = project.completeWithLastAction,
-        archived: Boolean = project.archived,
+        archived: Boolean = project.isArchived,
         due: StampDto? = project.due,
         defer: StampDto? = project.defer,
         planned: StampDto? = project.planned,
@@ -2758,7 +2810,7 @@ class Repository(context: Context) {
             if (completeWithLastAction != project.completeWithLastAction) {
                 put("complete_with_last_action", completeWithLastAction)
             }
-            if (archived != project.archived) put("archived", archived)
+            if (archived != project.isArchived) put("archived", archived)
             if (due != project.due) put("due", due?.let { stampJson(it) } ?: JsonNull)
             if (defer != project.defer) put("defer", defer?.let { stampJson(it) } ?: JsonNull)
             if (planned != project.planned) {
@@ -2993,31 +3045,9 @@ class Repository(context: Context) {
     }
 
     suspend fun addTaskToBoard(board: BoardDto, task: TaskDto, column: BoardColumnDto) {
-        val view = _state.value.snapshot?.db?.taskViewFor(task.id)
-            ?: TaskView(
-                id = task.id,
-                title = task.title,
-                notes = task.notes,
-                projectName = null,
-                projectId = task.project,
-                parent = task.parent,
-                tags = emptyList(),
-                due = task.due,
-                defer = task.defer,
-                planned = task.planned,
-                repeat = task.repeat,
-                flagged = task.flagged,
-                fullscreenReminder = task.fullscreenReminder,
-                reminderAt = task.reminderAt,
-                reminderMatchDue = task.reminderMatchDue,
-                priority = task.priority,
-                completed = task.completed,
-                pending = false,
-                checklistDone = task.checklist.count { it.completed },
-                checklistTotal = task.checklist.size,
-                estimateMin = task.estimateMin,
-                attachments = task.attachments,
-            )
+        val view = _state.value.snapshot?.db?.let { db ->
+            db.tasks[task.id]?.let { db.viewOf(it) }
+        } ?: return
         addTasksToBoard(board, listOf(view), column)
     }
 

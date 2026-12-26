@@ -61,6 +61,8 @@ import dev.flowlist.android.data.ProjectDto
 import dev.flowlist.android.data.TagDto
 import dev.flowlist.android.data.TaskView
 import dev.flowlist.android.data.taskViews
+import dev.flowlist.android.data.taskProjectIsArchived
+import dev.flowlist.android.data.searchText
 import dev.flowlist.android.data.tagStatusLabel
 import kotlinx.coroutines.delay
 
@@ -100,13 +102,18 @@ fun SearchSheet(
         if (needle.isEmpty()) {
             emptyList()
         } else {
-            db.taskViews()
-                .filter { task -> !scoped || task.id in viewTaskIds.orEmpty() }
+            db.taskViews(
+                includeCompleted = true,
+                includeTrashed = scoped,
+                includeArchived = scoped,
+            )
                 .filter { task ->
-                    task.title.lowercase().contains(needle) ||
-                        task.notes.lowercase().contains(needle) ||
-                        task.projectName?.lowercase()?.contains(needle) == true ||
-                        task.tags.any { it.lowercase().contains(needle) }
+                    if (scoped) task.id in viewTaskIds.orEmpty()
+                    else !task.trashed && !db.taskProjectIsArchived(db.tasks[task.id] ?: return@filter false)
+                }
+                .filter { task ->
+                    val dto = db.tasks[task.id]
+                    dto != null && db.searchText(dto).contains(needle)
                 }
                 .sortedBy { it.title.lowercase() }
                 .take(80)

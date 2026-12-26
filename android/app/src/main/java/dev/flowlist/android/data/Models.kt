@@ -74,6 +74,10 @@ data class Db(
     /// Saved report definitions, passed through unchanged.
     val reports: Map<String, JsonElement> = emptyMap(),
     @SerialName("inbox_order") val inboxOrder: List<String> = emptyList(),
+    @SerialName("tag_roots") val tagRoots: List<String> = emptyList(),
+    /// Containers hidden inside the vault; kept so a cached migration does not
+    /// drop locked placeholders.
+    val locked: List<JsonElement> = emptyList(),
     val root: List<JsonElement> = emptyList(),
     val settings: SettingsDto = SettingsDto(),
 )
@@ -142,8 +146,13 @@ data class SettingsDto(
     @SerialName("current_location") val currentLocation: GeoDto? = null,
     @SerialName("current_location_name") val currentLocationName: String? = null,
     @SerialName("home_tag") val homeTag: String? = null,
-    @SerialName("nearby_radius_km") val nearbyRadiusKm: Double = 25.0,
+    @SerialName("week_starts_on") val weekStartsOn: Int = 0,
+    @SerialName("nearby_radius_km") val nearbyRadiusKm: Double = 10.0,
+    @SerialName("nearby_map_provider") val nearbyMapProvider: String = "apple",
     @SerialName("due_soon_days") val dueSoonDays: Int = 2,
+    @SerialName("forecast_due_counts") val forecastDueCounts: Boolean = false,
+    @SerialName("seeded_running_view") val seededRunningView: Boolean = false,
+    @SerialName("cleared_running_icon") val clearedRunningIcon: Boolean = false,
     @SerialName("auto_archive_closed_projects") val autoArchiveClosedProjects: Boolean = true,
     @SerialName("forecast_tag") val forecastTag: String? = null,
     @SerialName("forecast_flagged") val forecastFlagged: Boolean = false,
@@ -198,6 +207,8 @@ data class TaskDto(
     @SerialName("estimate_min") val estimateMin: Int? = null,
     val flagged: Boolean = false,
     @SerialName("fullscreen_reminder") val fullscreenReminder: Boolean = false,
+    /// Absolute full-screen reminder times chosen item by item (UTC seconds).
+    @SerialName("fullscreen_notifications") val fullscreenNotifications: Set<Long> = emptySet(),
     @SerialName("reminder_at") val reminderAt: StampDto? = null,
     @SerialName("reminder_match_due") val reminderMatchDue: Boolean = true,
     val priority: String? = null,
@@ -317,6 +328,15 @@ data class StampDto(
     }
 }
 
+/**
+ * Keep task rows that can be shown at the top of a flat list: roots and
+ * subtasks whose parent is not present in the same list.
+ */
+fun List<TaskView>.rootOrOrphans(): List<TaskView> {
+    val ids = map { it.id }.toSet()
+    return filter { it.parent == null || it.parent !in ids }
+}
+
 @Serializable
 data class ProjectDto(
     val id: String,
@@ -329,9 +349,12 @@ data class ProjectDto(
     val folder: String? = null,
     @SerialName("fullscreen_reminder") val fullscreenReminder: Boolean = false,
     @SerialName("next_review") val nextReview: String? = null,
+    @SerialName("last_reviewed") val lastReviewed: String? = null,
     @SerialName("review_interval_days") val reviewIntervalDays: Int = 7,
     @SerialName("complete_with_last_action") val completeWithLastAction: Boolean = false,
-    val archived: Boolean = false,
+    /// `null` is a legacy file that archived closed projects implicitly; `false`
+    /// means the user explicitly unarchived a done/dropped project.
+    val archived: Boolean? = null,
     @SerialName("task_order") val taskOrder: List<String> = emptyList(),
     val headings: List<ProjectHeadingDto> = emptyList(),
     val sequential: Boolean = false,
@@ -348,6 +371,12 @@ data class ProjectDto(
     @SerialName("created_at") val createdAt: String = "",
     @SerialName("modified_at") val modifiedAt: String = "",
 )
+
+val ProjectDto.isArchived: Boolean
+    get() = archived ?: (status == "done" || status == "dropped")
+
+val ProjectDto.isOpen: Boolean
+    get() = status == "active" || status == "on_hold"
 
 @Serializable
 data class ProjectHeadingDto(
@@ -397,6 +426,7 @@ data class TagDto(
     val parent: String? = null,
     val status: String = "available",
     val location: GeoDto? = null,
+    @SerialName("child_order") val childOrder: List<String> = emptyList(),
 )
 
 @Serializable
@@ -477,6 +507,13 @@ data class TaskView(
     val due: StampDto?,
     val defer: StampDto?,
     val planned: StampDto? = null,
+    /// Effective dates including inherited project and parent dates.
+    val effectiveDue: StampDto? = due,
+    val effectiveDefer: StampDto? = defer,
+    val effectivePlanned: StampDto? = planned,
+    /// Effective tag ids and names including parent and project tags.
+    val effectiveTagIds: List<String> = emptyList(),
+    val effectiveTags: List<String> = tags,
     /// The raw repeat rule, so rows can draw the Mac's repeat summary.
     val repeat: JsonElement? = null,
     val flagged: Boolean,
@@ -634,7 +671,25 @@ fun repeatRowLabel(repeat: JsonElement?): String? {
 /// A task opts into full-screen reminders itself, through a parent task, or
 /// through its project or any folder above the project.
 fun Db.reminderStamp(task: TaskDto): StampDto? =
-    if (task.reminderMatchDue) task.due else task.reminderAt
+    if (task.reminderMatchDue) effectiveDue(task) else task.reminderAt
+
+/// Every full-screen reminder moment for a task: selected custom times when
+/// present, otherwise the single derived due/reminder moment.
+fun Db.fullscreenReminderStamps(task: TaskDto): List<StampDto> {
+    val stamps = if (task.fullscreenNotifications.isNotEmpty()) {
+        task.fullscreenNotifications.sorted().mapNotNull { seconds ->
+            runCatching {
+                val at = java.time.Instant.ofEpochSecond(seconds).toString()
+                StampDto(at = at, hasTime = true, zone = ZoneId.systemDefault().id)
+            }.getOrNull()
+        }
+    } else if (wantsFullscreenReminder(task)) {
+        listOfNotNull(reminderStamp(task))
+    } else {
+        emptyList()
+    }
+    return stamps.sortedBy { it.instantMillis() }.distinctBy { it.instantMillis() }
+}
 
 fun Db.wantsFullscreenReminder(task: TaskDto): Boolean {
     if (task.fullscreenReminder) return true
@@ -644,15 +699,8 @@ fun Db.wantsFullscreenReminder(task: TaskDto): Boolean {
         if (ancestor.fullscreenReminder) return true
         parent = ancestor.parent
     }
-    var projectId = task.project
-    var cursor = task.parent
-    while (projectId == null && cursor != null) {
-        val ancestor = tasks[cursor] ?: break
-        projectId = ancestor.project
-        cursor = ancestor.parent
-    }
-    val project = projectId?.let { projects[it] } ?: return false
-    if (project.fullscreenReminder) return true
+    val project = effectiveProject(task) ?: return false
+    if (!project.isArchived && project.fullscreenReminder) return true
     var folder = project.folder
     while (folder != null) {
         val node = folders[folder] ?: break
@@ -662,82 +710,152 @@ fun Db.wantsFullscreenReminder(task: TaskDto): Boolean {
     return false
 }
 
+/** Library manual order: projects in container order, then the inbox. */
+fun Db.manualRank(): Map<String, Int> {
+    val order = mutableListOf<String>()
+    val seen = mutableSetOf<String>()
+    val childrenByParent = tasks.values.groupBy { it.parent }
+    val projectRoots = tasks.values
+        .filter { it.parent == null && it.project != null }
+        .groupBy { it.project!! }
+    fun addTask(id: String) {
+        if (!seen.add(id)) return
+        val task = tasks[id] ?: return
+        order += id
+        val known = task.childOrder.toSet()
+        task.childOrder.forEach { addTask(it) }
+        childrenByParent[id].orEmpty()
+            .filter { it.id !in known }
+            .sortedBy { it.title.lowercase() }
+            .forEach { addTask(it.id) }
+    }
+    val visitedProjects = mutableSetOf<String>()
+    fun addProject(id: String) {
+        val project = projects[id] ?: return
+        visitedProjects += id
+        val known = project.taskOrder.toSet()
+        project.taskOrder.forEach { addTask(it) }
+        projectRoots[id].orEmpty()
+            .filter { it.id !in known }
+            .sortedBy { it.title.lowercase() }
+            .forEach { addTask(it.id) }
+    }
+    fun visit(node: JsonElement) {
+        val obj = node as? JsonObject ?: return
+        val id = (obj["id"] as? JsonPrimitive)?.content ?: return
+        when ((obj["kind"] as? JsonPrimitive)?.content) {
+            "project" -> addProject(id)
+            "folder" -> {
+                val fromFolder = folders[id]?.childOrder.orEmpty()
+                val nested = (obj["child_order"] as? JsonArray)?.toList().orEmpty()
+                (fromFolder.takeIf { it.isNotEmpty() } ?: nested).forEach { visit(it) }
+            }
+        }
+    }
+    root.forEach { visit(it) }
+    projects.values
+        .filter { it.id !in visitedProjects }
+        .sortedBy { it.name.lowercase() }
+        .forEach { addProject(it.id) }
+    val roots = inboxOrder.ifEmpty {
+        tasks.values.filter { it.project == null && it.parent == null }.map { it.id }
+    }
+    roots.forEach { addTask(it) }
+    val knownRoots = roots.toSet()
+    tasks.values
+        .filter { it.project == null && it.parent == null && it.id !in knownRoots }
+        .sortedBy { it.title.lowercase() }
+        .forEach { addTask(it.id) }
+    tasks.values.filter { it.id !in seen }.sortedBy { it.id }.forEach { addTask(it.id) }
+    return order.withIndex().associate { it.value to it.index }
+}
+
+/** Searchable text for a task, matching the shared search haystack. */
+fun Db.searchText(task: TaskDto): String {
+    val parts = mutableListOf(task.title, task.notes)
+    task.annotations.forEach { parts.add(it.text) }
+    task.checklist.forEach { parts.add(it.title) }
+    effectiveProject(task)?.let { project ->
+        parts.add(project.name)
+        parts.add(project.notes)
+        folderPath(project.folder).takeIf { it.isNotEmpty() }?.let { parts.add(it) }
+    }
+    effectiveTagIds(task).forEach { id -> tags[id]?.name?.let { parts.add(it) } }
+    var parent = task.parent
+    var guard = 0
+    while (parent != null && guard < 64) {
+        val ancestor = tasks[parent] ?: break
+        parts.add(ancestor.title)
+        parent = ancestor.parent
+        guard += 1
+    }
+    return parts.joinToString("\n").lowercase()
+}
+
+/** A task plus every descendant in its child hierarchy. */
+fun Db.taskSubtreeIds(taskId: String): Set<String> {
+    val out = linkedSetOf<String>()
+    val childrenByParent = tasks.values.groupBy { it.parent }
+    fun visit(id: String) {
+        if (!out.add(id)) return
+        childrenByParent[id].orEmpty().forEach { visit(it.id) }
+    }
+    visit(taskId)
+    return out
+}
+
+fun Db.childrenByParent(
+    includeCompleted: Boolean = false,
+    includeArchived: Boolean = false,
+): Map<String, List<TaskView>> {
+    val children = taskViews(
+        includeCompleted = includeCompleted,
+        includeArchived = includeArchived,
+    ).filter { it.parent != null }
+    return children.groupBy { it.parent!! }
+}
+
 fun Db.taskViews(
     pending: Set<String> = emptySet(),
     includeCompleted: Boolean = false,
     includeTrashed: Boolean = false,
-): List<TaskView> =
-    tasks.values
+    includeArchived: Boolean = false,
+): List<TaskView> {
+    val rank = manualRank()
+    return tasks.values
         .asSequence()
         .filter { task ->
             (includeCompleted || !task.completed) &&
-                (includeTrashed || task.trashedAt == null)
+                (includeTrashed || task.trashedAt == null) &&
+                (includeArchived || !taskProjectIsArchived(task))
         }
-        .map { task ->
-            val effective = effectiveProject(task)
-            TaskView(
-                id = task.id,
-                title = task.title,
-                notes = task.notes,
-                projectName = task.project?.let { projects[it]?.name },
-                projectId = task.project,
-                parent = task.parent,
-                tags = task.tags.mapNotNull { tags[it]?.name },
-                due = task.due,
-                defer = task.defer,
-                planned = task.planned,
-                repeat = task.repeat,
-                flagged = task.flagged,
-                fullscreenReminder = task.fullscreenReminder,
-                reminderAt = task.reminderAt,
-                reminderMatchDue = task.reminderMatchDue,
-                priority = task.priority,
-                completed = task.completed,
-                pending = task.id in pending,
-                checklistDone = task.checklist.count { it.completed },
-                checklistTotal = task.checklist.size,
-                estimateMin = task.estimateMin,
-                attachments = task.attachments,
-                completedAt = task.completedAt,
-                createdAt = task.createdAt,
-                modifiedAt = task.modifiedAt,
-                trashed = task.trashedAt != null,
-                blockedByTag = tagBlocking(task)?.name,
-                blockedByTask = sequenceBlocker(task.id)?.title,
-                blockedByProject = effective
-                    ?.takeIf { it.status == "on_hold" }
-                    ?.name,
-                singleActionProject = effective?.kind == "single_actions",
-                heading = task.heading,
-            )
-        }
+        .sortedBy { rank[it.id] ?: Int.MAX_VALUE }
+        .map { task -> viewOf(task, pending) }
         .toList()
+}
+
+/** Whether a task's project is archived (legacy closed projects count too). */
+fun Db.taskProjectIsArchived(task: TaskDto): Boolean =
+    effectiveProject(task)?.isArchived == true
+
+/** A task is in Today/Forecast only while its project is open and unarchived. */
+fun Db.taskProjectIsOpen(task: TaskDto): Boolean {
+    val project = effectiveProject(task) ?: return true
+    return project.isOpen && !project.isArchived
+}
 
 /// Every task that belongs to a project, including subtasks whose own project
 /// field is empty because their parent carries it.
 fun Db.projectTaskIds(project: String, includeCompleted: Boolean = false): Set<String> {
-    val ids = tasks.values
-        .filter {
-            it.project == project &&
-                it.trashedAt == null &&
-                (includeCompleted || !it.completed)
+    return tasks.values
+        .asSequence()
+        .filter { task ->
+            (includeCompleted || !task.completed) &&
+                task.trashedAt == null &&
+                effectiveProject(task)?.id == project
         }
         .map { it.id }
-        .toMutableSet()
-    var grew = true
-    while (grew) {
-        grew = false
-        for (task in tasks.values) {
-            if (task.id in ids) continue
-            if (!includeCompleted && task.completed) continue
-            if (task.trashedAt != null) continue
-            if (task.parent in ids) {
-                ids += task.id
-                grew = true
-            }
-        }
-    }
-    return ids
+        .toSet()
 }
 
 fun Db.inbox(): List<TaskView> {
@@ -756,26 +874,34 @@ fun Db.inbox(): List<TaskView> {
                 it.due == null &&
                 it.defer == null
         }
-        .map { it.toView(this) }
+        .map { viewOf(it) }
 }
 
 fun Db.today(): List<TaskView> {
     val today = LocalDate.now()
     return tasks.values
         .asSequence()
-        .filter { it.isActive && it.parent == null }
+        .filter { it.isActive && taskProjectIsOpen(it) }
         .filter { task ->
-            val due = task.due?.local()?.toLocalDate()
-            val planned = task.planned?.local()?.toLocalDate()
-            (due != null && !due.isAfter(today)) || planned == today
+            val due = effectiveDue(task)?.local()?.toLocalDate()
+            val planned = effectivePlanned(task)?.local()?.toLocalDate()
+            val defer = effectiveDefer(task)?.local()?.toLocalDate()
+            val duePastOrToday = due != null && !due.isAfter(today)
+            val deferred = !duePastOrToday && defer != null && !defer.isAfter(today)
+            val plannedPastOrToday = planned != null && !planned.isAfter(today)
+            duePastOrToday || deferred || plannedPastOrToday
         }
         .sortedWith(
             compareBy(
-                { it.due?.instantMillis() ?: it.planned?.instantMillis() ?: Long.MAX_VALUE },
+                {
+                    effectiveDue(it)?.instantMillis()
+                        ?: effectivePlanned(it)?.instantMillis()
+                        ?: Long.MAX_VALUE
+                },
                 { it.title.lowercase() },
             ),
         )
-        .map { it.toView(this) }
+        .map { viewOf(it) }
         .toList()
 }
 
@@ -788,25 +914,27 @@ fun Db.widgetTasks(mode: String, showCompleted: Boolean): List<TaskView> {
         "inbox" -> inbox()
         "upcoming" -> tasks.values
             .asSequence()
-            .filter { it.isActive && it.parent == null }
+            .filter { it.isActive && it.parent == null && taskProjectIsOpen(it) }
             .filter { task ->
-                val due = task.due?.local()?.toLocalDate()
+                val due = effectiveDue(task)?.local()?.toLocalDate()
                 due != null && due.isAfter(today) && !due.isAfter(today.plusDays(14))
             }
-            .sortedWith(compareBy({ it.due?.instantMillis() ?: Long.MAX_VALUE }, { it.title.lowercase() }))
-            .map { it.toView(this) }
+            .sortedWith(
+                compareBy({ effectiveDue(it)?.instantMillis() ?: Long.MAX_VALUE }, { it.title.lowercase() }),
+            )
+            .map { viewOf(it) }
             .toList()
         else -> today()
     }
     if (!showCompleted) return active
     val done = tasks.values
         .asSequence()
-        .filter { it.completed && it.trashedAt == null }
+        .filter { it.completed && !taskProjectIsArchived(it) }
         .filter { task ->
             when (mode) {
                 "inbox" -> task.project == null && task.parent == null
                 "upcoming" -> {
-                    val due = task.due?.local()?.toLocalDate()
+                    val due = effectiveDue(task)?.local()?.toLocalDate()
                     due != null && due.isAfter(today) && !due.isAfter(today.plusDays(14))
                 }
                 else -> {
@@ -814,13 +942,13 @@ fun Db.widgetTasks(mode: String, showCompleted: Boolean): List<TaskView> {
                         ?.let { runCatching { Instant.parse(it) }.getOrNull() }
                         ?.atZone(ZoneId.systemDefault())
                         ?.toLocalDate() == today
-                    completedToday || task.due?.local()?.toLocalDate() == today
+                    completedToday || effectiveDue(task)?.local()?.toLocalDate() == today
                 }
             }
         }
         .sortedByDescending { it.completedAt.orEmpty() }
         .take(3)
-        .map { it.toView(this) }
+        .map { viewOf(it) }
         .toList()
     return active + done
 }
@@ -830,13 +958,13 @@ fun Db.forecast(): Map<LocalDate, List<TaskView>> {
     val horizon = today.plusDays(14)
     return tasks.values
         .asSequence()
-        .filter { it.isActive && it.parent == null }
+        .filter { it.isActive && it.parent == null && taskProjectIsOpen(it) }
         .filter { task ->
-            val due = task.due?.local()?.toLocalDate() ?: return@filter false
+            val due = effectiveDue(task)?.local()?.toLocalDate() ?: return@filter false
             !due.isAfter(horizon)
         }
-        .map { it.toView(this) }
-        .groupBy { it.due?.local()?.toLocalDate() ?: today }
+        .map { viewOf(it) }
+        .groupBy { it.effectiveDue?.local()?.toLocalDate() ?: today }
         .toSortedMap()
 }
 
@@ -855,33 +983,51 @@ fun TaskDto.latestStartDate(): LocalDate? {
     return anchor.minusMinutes(estimate.toLong()).toLocalDate()
 }
 
+/** Latest start using the task's effective due date. */
+fun Db.latestStartDate(task: TaskDto): LocalDate? {
+    val dueStamp = effectiveDue(task) ?: return null
+    val estimate = task.estimateMin ?: return null
+    val local = dueStamp.local() ?: return null
+    val anchor = if (dueStamp.hasTime) {
+        local
+    } else {
+        local.toLocalDate().atTime(9, 0).atZone(local.zone)
+    }
+    return anchor.minusMinutes(estimate.toLong()).toLocalDate()
+}
+
 fun Db.forecastTaskDays(
     dueOnly: Boolean,
     includePlanned: Boolean,
     includeLatestStart: Boolean = false,
 ): Map<LocalDate, List<TaskView>> {
     val days = sortedMapOf<LocalDate, LinkedHashMap<String, TaskView>>()
+    val today = LocalDate.now()
     for (task in tasks.values) {
-        if (!task.isActive || task.parent != null) continue
-        val project = task.project?.let { projects[it] }
-        if (project != null && (project.archived || (project.status != "active" && project.status != "on_hold"))) {
-            continue
-        }
+        if (!task.isActive) continue
+        if (!taskProjectIsOpen(task)) continue
         val dates = linkedSetOf<LocalDate>()
-        task.due?.local()?.toLocalDate()?.let { dates += it }
+        val due = effectiveDue(task)?.local()?.toLocalDate()
+        val defer = effectiveDefer(task)?.local()?.toLocalDate()
+        val planned = effectivePlanned(task)?.local()?.toLocalDate()
+        due?.let { dates += it }
         if (!dueOnly) {
-            task.defer?.local()?.toLocalDate()?.let { dates += it }
-            if (includePlanned) task.planned?.local()?.toLocalDate()?.let { dates += it }
-            if (includeLatestStart) task.latestStartDate()?.let { dates += it }
+            if (defer != null && !defer.isBefore(today)) dates += defer
+            if (includePlanned) planned?.let { dates += it }
+            if (includeLatestStart) latestStartDate(task)?.let { dates += it }
         }
         for (date in dates) {
-            days.getOrPut(date) { linkedMapOf() }[task.id] = task.toView(this)
+            days.getOrPut(date) { linkedMapOf() }[task.id] = viewOf(task)
         }
     }
     return days.mapValues { (_, values) ->
         values.values.sortedWith(
             compareBy(
-                { it.due?.local()?.toLocalDate() ?: it.planned?.local()?.toLocalDate() ?: it.defer?.local()?.toLocalDate() },
+                {
+                    it.effectiveDue?.local()?.toLocalDate()
+                        ?: it.effectivePlanned?.local()?.toLocalDate()
+                        ?: it.effectiveDefer?.local()?.toLocalDate()
+                },
                 { it.title.lowercase() },
             ),
         )
@@ -896,9 +1042,7 @@ fun Db.forecastProjectDays(
 ): Map<LocalDate, List<ProjectDto>> {
     val days = sortedMapOf<LocalDate, LinkedHashMap<String, ProjectDto>>()
     for (project in projects.values) {
-        if (project.archived || (project.status != "active" && project.status != "on_hold")) {
-            continue
-        }
+        if (project.isArchived || !project.isOpen) continue
         val dates = linkedSetOf<LocalDate>()
         project.due?.local()?.toLocalDate()?.let { dates += it }
         if (!dueOnly) {
@@ -930,56 +1074,61 @@ fun Db.forecastUndated(): Pair<List<TaskView>, List<TaskView>> {
     val flagged = mutableListOf<TaskView>()
     val tag = settings.forecastTag
     for (task in tasks.values) {
-        if (!task.isActive || task.parent != null) continue
-        if (task.due != null || task.defer != null || task.planned != null) continue
-        val project = task.project?.let { projects[it] }
-        if (project != null && (project.archived || (project.status != "active" && project.status != "on_hold"))) {
+        if (!task.isActive) continue
+        if (!taskProjectIsOpen(task)) continue
+        if (effectiveDue(task) != null || effectiveDefer(task) != null || effectivePlanned(task) != null) {
             continue
         }
-        if (tag != null && task.tags.contains(tag)) {
-            tagged += task.toView(this)
+        if (tag != null && effectiveTagIds(task).contains(tag)) {
+            tagged += viewOf(task)
         } else if (settings.forecastFlagged && task.flagged) {
-            flagged += task.toView(this)
+            flagged += viewOf(task)
         }
     }
     return tagged.sortedBy { it.title.lowercase() } to
         flagged.sortedBy { it.title.lowercase() }
 }
 
-private fun TaskDto.toView(db: Db): TaskView {
-    val effective = db.effectiveProject(this)
+fun Db.viewOf(task: TaskDto, pending: Set<String> = emptySet()): TaskView {
+    val effective = effectiveProject(task)
+    val effectiveTagIds = effectiveTagIds(task).sorted()
     return TaskView(
-        id = id,
-        title = title,
-        notes = notes,
-        projectName = project?.let { db.projects[it]?.name },
-        projectId = project,
-        parent = parent,
-        tags = tags.mapNotNull { db.tags[it]?.name },
-        due = due,
-        defer = defer,
-        planned = planned,
-        repeat = repeat,
-        flagged = flagged,
-        fullscreenReminder = fullscreenReminder,
-        reminderAt = reminderAt,
-        reminderMatchDue = reminderMatchDue,
-        priority = priority,
-        completed = completed,
-        pending = false,
-        checklistDone = checklist.count { it.completed },
-        checklistTotal = checklist.size,
-        estimateMin = estimateMin,
-        attachments = attachments,
-        completedAt = completedAt,
-        createdAt = createdAt,
-        modifiedAt = modifiedAt,
-        trashed = trashedAt != null,
-        blockedByTag = db.tagBlocking(this)?.name,
-        blockedByTask = db.sequenceBlocker(id)?.title,
+        id = task.id,
+        title = task.title,
+        notes = task.notes,
+        projectName = task.project?.let { projects[it]?.name },
+        projectId = task.project,
+        parent = task.parent,
+        tags = task.tags.mapNotNull { tags[it]?.name },
+        due = task.due,
+        defer = task.defer,
+        planned = task.planned,
+        effectiveDue = effectiveDue(task),
+        effectiveDefer = effectiveDefer(task),
+        effectivePlanned = effectivePlanned(task),
+        effectiveTagIds = effectiveTagIds,
+        effectiveTags = effectiveTagIds.mapNotNull { tags[it]?.name },
+        repeat = task.repeat,
+        flagged = task.flagged,
+        fullscreenReminder = task.fullscreenReminder,
+        reminderAt = task.reminderAt,
+        reminderMatchDue = task.reminderMatchDue,
+        priority = task.priority,
+        completed = task.completed,
+        pending = task.id in pending,
+        checklistDone = task.checklist.count { it.completed },
+        checklistTotal = task.checklist.size,
+        estimateMin = task.estimateMin,
+        attachments = task.attachments,
+        completedAt = task.completedAt,
+        createdAt = task.createdAt,
+        modifiedAt = task.modifiedAt,
+        trashed = task.trashedAt != null,
+        blockedByTag = tagBlocking(task)?.name,
+        blockedByTask = sequenceBlocker(task.id)?.title,
         blockedByProject = effective?.takeIf { it.status == "on_hold" }?.name,
         singleActionProject = effective?.kind == "single_actions",
-        heading = heading,
+        heading = task.heading,
     )
 }
 
@@ -1013,35 +1162,33 @@ fun StampDto.isOverdue(): Boolean {
 }
 
 fun Db.completedTasks(): List<TaskView> {
-    val days = settings.showCompletedDays.toLong()
-    val cutoff = if (days > 0) {
-        System.currentTimeMillis() - days * 24 * 60 * 60 * 1000
-    } else {
-        Long.MIN_VALUE
-    }
+    val days = settings.showCompletedDays.toLong().coerceAtLeast(1)
+    val cutoff = System.currentTimeMillis() - days * 24 * 60 * 60 * 1000
     return taskViews(includeCompleted = true)
         .filter { it.completed && !it.trashed }
         .filter { task ->
             task.completedAt?.let {
-                runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() ?: Long.MAX_VALUE
-            }?.let { it >= cutoff } ?: true
+                runCatching { Instant.parse(it).toEpochMilli() }.getOrNull()
+            }?.let { it >= cutoff } == true
         }
         .sortedByDescending { it.completedAt.orEmpty() }
 }
 
 fun Db.trashedTasks(): List<TaskView> =
-    taskViews(includeCompleted = true, includeTrashed = true)
-        .filter { it.trashed }
+    taskViews(includeCompleted = true, includeTrashed = true, includeArchived = true)
+        .filter { task ->
+            task.trashed && (task.parent == null || tasks[task.parent]?.trashedAt == null)
+        }
         .sortedByDescending { it.modifiedAt }
 
 fun Db.archivedProjects(): List<ProjectDto> =
     projects.values
-        .filter { it.archived || it.status == "done" || it.status == "dropped" }
+        .filter { it.isArchived }
         .sortedBy { it.name.lowercase() }
 
 fun Db.reviewProjects(): List<ProjectDto> =
     projects.values
-        .filter { it.status == "active" }
+        .filter { it.isOpen && !it.isArchived }
         .filter { project ->
             val next = project.nextReview ?: return@filter false
             runCatching { LocalDate.parse(next) }.getOrNull()?.let { !it.isAfter(LocalDate.now()) } == true
@@ -1080,7 +1227,7 @@ fun Db.priorityGroups(): List<Pair<String, List<TaskView>>> {
 }
 
 fun Db.changedTasks(days: Long = settings.changedDays.toLong()): List<TaskView> {
-    val cutoff = System.currentTimeMillis() - days * 24 * 60 * 60 * 1000
+    val cutoff = System.currentTimeMillis() - days.coerceAtLeast(1) * 24 * 60 * 60 * 1000
     return taskViews()
         .filter { task ->
             runCatching { Instant.parse(task.modifiedAt).toEpochMilli() }
@@ -1105,28 +1252,114 @@ private fun Db.tagFamily(tagId: String): Set<String> {
     return ids
 }
 
-/// Distinct active tasks carrying at least one tag. The Tags destination is a
-/// list of tag rows, but its drawer badge counts the work behind them.
-fun Db.taggedTaskCount(): Int =
-    tasks.values.count { it.isActive && it.tags.isNotEmpty() }
+/// Own tags plus parent task tags and the effective project's tags, matching
+/// the shared query engine's inherited tags.
+fun Db.effectiveTagIds(task: TaskDto): Set<String> {
+    val out = task.tags.toMutableSet()
+    var parent = task.parent
+    var guard = 0
+    while (parent != null && guard < 64) {
+        val ancestor = tasks[parent] ?: break
+        out.addAll(ancestor.tags)
+        parent = ancestor.parent
+        guard += 1
+    }
+    effectiveProject(task)?.tags?.let { out.addAll(it) }
+    return out
+}
 
-/// Distinct active tasks carrying a tag that has a place attached.
+/// Distinct active tasks carrying at least one effective tag. The Tags
+/// destination is a list of tag rows, but its drawer badge counts the work
+/// behind them.
+fun Db.taggedTaskCount(): Int =
+    tasks.values.count {
+        it.isActive && !taskProjectIsArchived(it) && effectiveTagIds(it).isNotEmpty()
+    }
+
+/// Distinct active tasks carrying an effective tag that has a place attached.
 fun Db.geotaggedTaskCount(): Int {
     val located = tags.values.filter { it.location != null }.map { it.id }.toSet()
-    return tasks.values.count { it.isActive && it.tags.any { id -> id in located } }
+    return tasks.values.count {
+        it.isActive && !taskProjectIsArchived(it) &&
+            effectiveTagIds(it).any { id -> id in located }
+    }
 }
 
 fun Db.tasksForTag(tagId: String): List<TaskView> {
     val ids = tagFamily(tagId)
-    return taskViews().filter { task ->
-        task.tags.any { name -> tags.values.any { it.name == name && it.id in ids } }
+    return tasks.values
+        .asSequence()
+        .filter {
+            it.isActive && !taskProjectIsArchived(it) && effectiveTagIds(it).any { id -> id in ids }
+        }
+        .map { viewOf(it) }
+        .toList()
+}
+
+/** Distance in kilometres between two coordinates on the globe. */
+fun geoDistanceKm(origin: GeoDto, place: GeoDto): Double {
+    val earth = 6371.0
+    val dLat = Math.toRadians(place.lat - origin.lat)
+    val dLon = Math.toRadians(place.lon - origin.lon)
+    val a = kotlin.math.sin(dLat / 2) * kotlin.math.sin(dLat / 2) +
+        kotlin.math.cos(Math.toRadians(origin.lat)) *
+        kotlin.math.cos(Math.toRadians(place.lat)) *
+        kotlin.math.sin(dLon / 2) * kotlin.math.sin(dLon / 2)
+    return earth * 2 * kotlin.math.atan2(kotlin.math.sqrt(a), kotlin.math.sqrt(1 - a))
+}
+
+/**
+ * Tasks per located tag, assigning each open task once to its nearest located
+ * effective tag, matching the shared Nearby query instead of counting a task
+ * under every located tag it carries.
+ */
+fun Db.nearbyPlaceCounts(origin: GeoDto?): Map<String, Int> {
+    val counts = mutableMapOf<String, Int>()
+    for (task in tasks.values) {
+        if (!task.isActive || !taskProjectIsOpen(task)) continue
+        var bestTag: String? = null
+        var bestDistance = Double.MAX_VALUE
+        for (tagId in effectiveTagIds(task)) {
+            val location = tags[tagId]?.location ?: continue
+            val distance = origin?.let { geoDistanceKm(it, location) } ?: 0.0
+            if (bestTag == null || distance < bestDistance) {
+                bestTag = tagId
+                bestDistance = distance
+            }
+        }
+        if (bestTag != null) counts[bestTag] = (counts[bestTag] ?: 0) + 1
     }
+    return counts
+}
+
+/**
+ * One pass over the open tasks for every known tag's usage count, including
+ * child-tag roll-up: a task carrying a child tag counts for its ancestors too.
+ */
+fun Db.tagUsageCounts(): Map<String, Int> {
+    val counts = tags.keys.associateWith { 0 }.toMutableMap()
+    for (task in tasks.values) {
+        if (task.completed || task.trashedAt != null || taskProjectIsArchived(task)) continue
+        val hit = mutableSetOf<String>()
+        for (tagId in effectiveTagIds(task)) {
+            var cursor: String? = tagId
+            var guard = 0
+            while (cursor != null && guard < 64) {
+                if (cursor in counts) hit += cursor
+                cursor = tags[cursor]?.parent
+                guard += 1
+            }
+        }
+        hit.forEach { counts[it] = counts.getValue(it) + 1 }
+    }
+    return counts
 }
 
 fun Db.tagUsageCount(tagId: String): Int {
     val ids = tagFamily(tagId)
     return tasks.values.count { task ->
-        !task.completed && task.trashedAt == null && task.tags.any { it in ids }
+        !task.completed && task.trashedAt == null && !taskProjectIsArchived(task) &&
+            effectiveTagIds(task).any { it in ids }
     }
 }
 
@@ -1173,11 +1406,7 @@ fun linkWithName(url: String, name: String): String {
 /// available. The chain includes ancestors, matching the Mac's inherited
 /// blocked/on-hold rules.
 fun Db.tagBlocking(task: TaskDto): TagDto? {
-    val ids = buildList {
-        addAll(task.tags)
-        task.project?.let { project -> addAll(projects[project]?.tags.orEmpty()) }
-    }
-    for (id in ids) {
+    for (id in effectiveTagIds(task)) {
         var tag = tags[id]
         while (tag != null) {
             if (tag.status != "available") return tag
@@ -1218,14 +1447,15 @@ fun Db.tagPath(id: String): String? {
 
 /// The project a task belongs to, following parents when a subtask omits it.
 fun Db.effectiveProject(task: TaskDto): ProjectDto? {
-    var projectId = task.project
     var cursor = task.parent
-    while (projectId == null && cursor != null) {
+    var guard = 0
+    while (cursor != null && guard < 64) {
         val ancestor = tasks[cursor] ?: break
-        projectId = ancestor.project
+        ancestor.project?.let { return projects[it] }
         cursor = ancestor.parent
+        guard += 1
     }
-    return projectId?.let { projects[it] }
+    return task.project?.let { projects[it] }
 }
 
 private fun stampMillis(stamp: StampDto): Long? = stamp.instantMillis()
@@ -1444,27 +1674,54 @@ fun Db.scopedToFocus(targets: Collection<String>): Db {
 fun Db.isAvailableNow(task: TaskView): Boolean {
     if (task.completed) return false
     val now = ZonedDateTime.now()
-    if (task.defer?.local()?.isAfter(now) == true) return false
+    if (task.effectiveDefer?.local()?.isAfter(now) == true) return false
+    val dto = tasks[task.id]
+    if (dto != null) {
+        val hasOpenDependency = dto.depends.any { id ->
+            tasks[id]?.let { dep -> !dep.completed && dep.trashedAt == null } == true
+        }
+        if (hasOpenDependency) return false
+    }
     var projectId = task.projectId
     var parentId = task.parent
     while (parentId != null) {
         val parent = tasks[parentId] ?: break
         if (parent.completed) return false
-        if (parent.defer?.local()?.isAfter(now) == true) return false
+        if (effectiveDefer(parent)?.local()?.isAfter(now) == true) return false
         if (tagBlocking(parent) != null) return false
         if (sequenceBlocker(parent.id) != null) return false
-        if (projectId == null) projectId = parent.project
         parentId = parent.parent
     }
-    val project = projectId?.let { projects[it] }
+    val project = (dto?.let { effectiveProject(it) } ?: projectId?.let { projects[it] })
     if (project != null) {
-        if (project.status == "done" || project.status == "dropped" || project.status == "on_hold") {
-            return false
-        }
+        if (project.status != "active" || project.isArchived) return false
         if (project.defer?.local()?.isAfter(now) == true) return false
     }
-    if (task.blockedByTag != null) return false
+    if (dto != null && tagBlocking(dto) != null) return false
+    if (dto == null && task.blockedByTag != null) return false
     return sequenceBlocker(task.id) == null
+}
+
+/** The first available action in its project outline (Mac First Available). */
+fun Db.isFirstAvailable(task: TaskView): Boolean {
+    if (!isAvailableNow(task)) return false
+    val dto = tasks[task.id] ?: return false
+    val project = effectiveProject(dto) ?: return true
+    if (!project.isOpen || project.isArchived) return false
+    if (project.kind == "single_actions") return true
+    val ordered = mutableListOf<String>()
+    fun visit(id: String) {
+        val item = tasks[id] ?: return
+        ordered += id
+        item.childOrder.forEach(::visit)
+    }
+    project.taskOrder.forEach(::visit)
+    val first = ordered.firstOrNull { id ->
+        val candidate = tasks[id] ?: return@firstOrNull false
+        !candidate.completed && candidate.trashedAt == null &&
+            isAvailableNow(viewOf(candidate))
+    }
+    return first == task.id
 }
 
 /// The earlier incomplete task that blocks this one in a sequential list, or
@@ -1483,7 +1740,7 @@ fun Db.sequenceBlocker(taskId: String): TaskDto? {
     for (id in order) {
         if (id == taskId) break
         val sibling = tasks[id] ?: continue
-        if (!sibling.completed && sibling.trashedAt == null) return sibling
+        if (!sibling.completed) return sibling
     }
     return null
 }

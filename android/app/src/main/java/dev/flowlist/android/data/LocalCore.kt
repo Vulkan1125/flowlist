@@ -90,6 +90,7 @@ class LocalApi(val root: String) {
                                 op.text?.let { put("text", it) }
                                 op.notes?.let { put("notes", it) }
                                 op.taskId?.let { put("task_id", it) }
+                                op.projectId?.let { put("project_id", it) }
                                 op.command?.let { put("command", it) }
                             },
                         )

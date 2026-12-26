@@ -93,6 +93,11 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import dev.flowlist.android.data.isArchived
+import dev.flowlist.android.data.isFirstAvailable
+import dev.flowlist.android.data.effectiveTagIds
+import dev.flowlist.android.data.childrenByParent
+import dev.flowlist.android.data.searchText
 
 data class PerspectiveEditorTarget(val perspective: PerspectiveDto? = null)
 
@@ -1169,11 +1174,17 @@ fun perspectiveFieldColors() = OutlinedTextFieldDefaults.colors(
 
 /// Number of tasks a saved perspective matches right now. Subtasks count too,
 /// matching the Mac sidebar badge, which counts every row the query returns.
-fun countPerspectiveTasks(db: Db?, perspective: PerspectiveDto): Int {
-    db ?: return 0
+fun matchingPerspectiveTasks(db: Db?, perspective: PerspectiveDto): List<TaskView> {
+    db ?: return emptyList()
     return db.taskViews(includeCompleted = perspective.showCompleted)
-        .count { task -> matchesFilter(db, task, perspective.filter) }
+        .filter { task -> matchesFilter(db, task, perspective.filter) }
 }
+
+fun matchingPerspectiveTaskIds(db: Db?, perspective: PerspectiveDto): Set<String> =
+    matchingPerspectiveTasks(db, perspective).map { it.id }.toSet()
+
+fun countPerspectiveTasks(db: Db?, perspective: PerspectiveDto): Int =
+    matchingPerspectiveTasks(db, perspective).size
 
 /// True when a saved view has any task or project to show, so hide-empty keeps
 /// views that currently only match projects.
@@ -1201,17 +1212,16 @@ fun SavedPerspectiveView(
     val all = remember(snapshot, perspective) {
         db?.taskViews(includeCompleted = perspective.showCompleted).orEmpty()
     }
-    val children = remember(snapshot) {
-        db?.taskViews()
-            ?.filter { it.parent != null }
-            ?.groupBy { it.parent!! }
-            .orEmpty()
+    val children = remember(snapshot, perspective.showCompleted) {
+        db?.childrenByParent(includeCompleted = perspective.showCompleted).orEmpty()
     }
     val tasks = remember(all, perspective, priority, availableOnly, db) {
-        val matched = all.filter { task ->
-            task.parent == null && matchesFilter(db, task, perspective.filter)
-        }
-        sortTasks(filterViewTasks(db, matched, priority, availableOnly), perspective.sort)
+        val matched = all.filter { task -> matchesFilter(db, task, perspective.filter) }
+        val matchedIds = matched.map { it.id }.toSet()
+        // A matching subtask whose parent did not match stays visible at the
+        // top of the saved view instead of being counted but hidden.
+        val visible = matched.filter { it.parent == null || it.parent !in matchedIds }
+        sortTasks(filterViewTasks(db, visible, priority, availableOnly), perspective.sort)
     }
     val projects = remember(db, perspective) {
         if (db == null) emptyList() else matchingProjects(db, perspective)
@@ -1342,7 +1352,7 @@ fun SavedPerspectiveView(
 
 fun matchingProjects(db: Db, perspective: PerspectiveDto): List<ProjectDto> {
     val matched = db.projects.values.filter { project ->
-        if (project.archived) return@filter false
+        if (project.isArchived) return@filter false
         if (!perspective.showCompleted && (project.status == "done" || project.status == "dropped")) {
             return@filter false
         }
@@ -1711,7 +1721,7 @@ private fun matchesProjectCondition(db: Db, project: ProjectDto, condition: Json
 }
 
 private fun projectIsAvailable(db: Db, project: ProjectDto): Boolean {
-    if (project.status != "active") return false
+    if (project.status != "active" || project.isArchived) return false
     if (project.defer?.local()?.isAfter(java.time.ZonedDateTime.now()) == true) return false
     val active = db.taskViews().filter { view ->
         db.tasks[view.id]?.let { db.effectiveProject(it)?.id } == project.id
@@ -1724,8 +1734,7 @@ private fun projectIsAvailable(db: Db, project: ProjectDto): Boolean {
 private fun projectTagHasAvailableAction(db: Db, tagId: String): Boolean {
     val wanted = tagIds(db, tagId, true)
     return db.taskViews().any { view ->
-        val dto = db.tasks[view.id] ?: return@any false
-        dto.tags.any { it in wanted } && db.isAvailableNow(view)
+        view.effectiveTagIds.any { it in wanted } && db.isAvailableNow(view)
     }
 }
 
@@ -1774,7 +1783,7 @@ private fun matchesNode(db: Db?, task: TaskView, element: JsonElement): Boolean 
 
 private fun matchesCondition(db: Db?, task: TaskView, condition: JsonObject): Boolean {
     val today = LocalDate.now()
-    val due = task.due?.local()?.toLocalDate()
+    val due = task.effectiveDue?.local()?.toLocalDate()
     val dto = db?.tasks?.get(task.id)
     return when (condition.text("type")) {
         "text" -> {
@@ -1795,22 +1804,22 @@ private fun matchesCondition(db: Db?, task: TaskView, condition: JsonObject): Bo
         "tag" -> {
             val tagId = condition.text("id") ?: return true
             val includeChildren = condition.boolean("include_children") ?: false
-            val names = tagNames(db, tagId, includeChildren)
-            task.tags.any { it in names }
+            val wanted = tagIds(db, tagId, includeChildren)
+            task.effectiveTagIds.any { it in wanted }
         }
         "in_inbox" -> effectiveProjectId(db, task) == null
         "flagged" -> task.flagged == (condition.boolean("value") ?: true)
         "priority" -> task.priority == condition.text("value")
         "status" -> when (condition.text("value")) {
             "completed" -> task.completed
-            "available" -> !task.completed && task.blockedByTag == null
-            "blocked" -> !task.completed && task.blockedByTag != null
-            "deferred" -> task.defer?.local()?.isAfter(java.time.ZonedDateTime.now()) == true
+            "available" -> db?.isAvailableNow(task) ?: (!task.completed && task.blockedByTag == null)
+            "blocked" -> !task.completed && (db?.let { !it.isAvailableNow(task) } ?: (task.blockedByTag != null))
+            "deferred" -> task.effectiveDefer?.local()?.isAfter(java.time.ZonedDateTime.now()) == true
             else -> true
         }
         "due" -> windowMatches(due, condition.text("window"), today)
-        "deferred" -> windowMatches(task.defer?.local()?.toLocalDate(), condition.text("window"), today)
-        "planned" -> windowMatches(task.planned?.local()?.toLocalDate(), condition.text("window"), today)
+        "deferred" -> windowMatches(task.effectiveDefer?.local()?.toLocalDate(), condition.text("window"), today)
+        "planned" -> windowMatches(task.effectivePlanned?.local()?.toLocalDate(), condition.text("window"), today)
         "has_repeat" -> {
             val expected = condition.boolean("value") ?: true
             (dto?.repeat != null) == expected
@@ -1826,7 +1835,7 @@ private fun matchesCondition(db: Db?, task: TaskView, condition: JsonObject): Bo
             effective == expected
         }
         "estimate" -> {
-            val minutes = task.estimateMin ?: return true
+            val minutes = task.estimateMin ?: return false
             val min = condition.number("min_minutes")
             val max = condition.number("max_minutes")
             (min == null || minutes >= min) && (max == null || minutes <= max)
@@ -1835,15 +1844,17 @@ private fun matchesCondition(db: Db?, task: TaskView, condition: JsonObject): Bo
             "flagged" -> task.flagged
             "due_soon" -> {
                 val days = db?.settings?.dueSoonDays ?: 2
-                !task.completed && due != null && !due.isAfter(today.plusDays(days.toLong()))
+                !task.completed && projectStatus(db, task) !in listOf("done", "dropped") &&
+                    due != null && !due.isAfter(today.plusDays(days.toLong()))
             }
             else -> true
         }
         "availability" -> when (condition.text("value")) {
-            "first_available", "available" -> !task.completed && task.blockedByTag == null &&
-                (task.defer?.local()?.isAfter(java.time.ZonedDateTime.now()) != true)
-            "remaining" -> !task.completed && projectStatus(db, task) != "dropped"
-            "completed" -> task.completed
+            "available" -> db?.isAvailableNow(task) ?: false
+            "first_available" -> db?.let { it.isAvailableNow(task) && it.isFirstAvailable(task) } ?: false
+            "remaining" -> !task.completed && projectStatus(db, task) !in listOf("done", "dropped")
+            "completed" -> task.completed ||
+                projectStatus(db, task) == "done"
             "dropped" -> projectStatus(db, task) == "dropped"
             else -> true
         }
@@ -1855,15 +1866,19 @@ private fun matchesCondition(db: Db?, task: TaskView, condition: JsonObject): Bo
             val limit = condition.number("minutes") ?: return true
             task.estimateMin?.let { it < limit } == true
         }
+        "estimate_greater_than" -> {
+            val limit = condition.number("minutes") ?: return true
+            task.estimateMin?.let { it > limit } == true
+        }
         "has_date" -> {
             val field = condition.text("field") ?: return true
             val expected = condition.boolean("value") ?: true
-            (dateFor(db, task, field) != null) == expected
+            (dateFor(task, field) != null) == expected
         }
         "date_range" -> {
             val field = condition.text("field") ?: return true
             val range = condition["range"] as? JsonObject ?: return true
-            dateFor(db, task, field)?.let { rangeMatches(it, range, today) } == true
+            dateFor(task, field)?.let { rangeMatches(it, range, today) } == true
         }
         "is_untagged" -> {
             val expected = condition.boolean("value") ?: true
@@ -1894,7 +1909,8 @@ private fun matchesCondition(db: Db?, task: TaskView, condition: JsonObject): Bo
             if (ids.isEmpty()) return true
             val includeChildren = condition.boolean("include_children") ?: false
             val tagged = effectiveTagIds(db, task)
-            ids.all { id -> tagIds(db, id, includeChildren).any { it in tagged } }
+            val wanted = ids.flatMap { id -> tagIds(db, id, includeChildren) }.toSet()
+            wanted.all { it in tagged }
         }
         "item_kind" -> {
             val group = hasChildren(db, task)
@@ -1921,7 +1937,8 @@ private fun matchesCondition(db: Db?, task: TaskView, condition: JsonObject): Bo
                 "active_with_no_remaining_actions" -> {
                     val targetProject = effectiveProjectId(db, task)
                     status == "active" && db?.tasks?.values?.none {
-                        !it.completed && it.project == targetProject
+                        !it.completed && it.trashedAt == null &&
+                            db.effectiveProject(it)?.id == targetProject
                     } == true
                 }
                 "active_with_future_defer" -> {
@@ -1954,40 +1971,30 @@ private fun stringList(condition: JsonObject, key: String): List<String> =
     (condition[key] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: emptyList()
 
 private fun effectiveProjectId(db: Db?, task: TaskView): String? {
-    var project = task.projectId
+    val dto = db?.tasks?.get(task.id)
+    if (dto != null && db != null) return db.effectiveProject(dto)?.id
     var parent = task.parent
-    var guard = 0
-    while (project == null && parent != null && guard < 64) {
-        val ancestor = db?.tasks?.get(parent) ?: break
-        project = ancestor.project
-        parent = ancestor.parent
-        guard += 1
-    }
-    return project
-}
-
-private fun effectiveTagIds(db: Db?, task: TaskView): Set<String> {
-    val dto = db?.tasks?.get(task.id) ?: return task.tags.toSet()
-    val out = dto.tags.toMutableSet()
-    var parent = dto.parent
     var guard = 0
     while (parent != null && guard < 64) {
         val ancestor = db?.tasks?.get(parent) ?: break
-        out.addAll(ancestor.tags)
+        ancestor.project?.let { return it }
         parent = ancestor.parent
         guard += 1
     }
-    effectiveProjectId(db, task)?.let { projectId ->
-        db?.projects?.get(projectId)?.tags?.let { out.addAll(it) }
-    }
-    return out
+    return task.projectId
+}
+
+private fun effectiveTagIds(db: Db?, task: TaskView): Set<String> {
+    if (task.effectiveTagIds.isNotEmpty()) return task.effectiveTagIds.toSet()
+    val dto = db?.tasks?.get(task.id) ?: return task.tags.toSet()
+    return db.effectiveTagIds(dto)
 }
 
 private fun projectStatus(db: Db?, task: TaskView): String? =
     effectiveProjectId(db, task)?.let { db?.projects?.get(it)?.status }
 
 private fun hasChildren(db: Db?, task: TaskView): Boolean =
-    db?.tasks?.values?.any { it.parent == task.id && !it.completed } == true
+    db?.tasks?.values?.any { it.parent == task.id } == true
 
 private fun tagIds(db: Db?, root: String, includeChildren: Boolean): Set<String> {
     if (db == null) return emptySet()
@@ -2007,24 +2014,17 @@ private fun tagIds(db: Db?, root: String, includeChildren: Boolean): Set<String>
 private fun tagHasAvailableAction(db: Db?, root: String, task: TaskView): Boolean {
     val data = db ?: return false
     val wanted = tagIds(data, root, true)
-    return data.tasks.values.any { candidate ->
-        !candidate.completed && candidate.trashedAt == null &&
-            candidate.tags.any { it in wanted } &&
-            data.taskViews().firstOrNull { it.id == candidate.id }?.blockedByTag == null
+    return data.taskViews().any { candidate ->
+        candidate.effectiveTagIds.any { it in wanted } && data.isAvailableNow(candidate)
     }
 }
 
 private fun searchText(db: Db?, task: TaskView): String {
+    val dto = db?.tasks?.get(task.id)
+    if (db != null && dto != null) return db.searchText(dto)
     val parts = mutableListOf(task.title, task.notes)
     task.projectName?.let { parts.add(it) }
-    task.tags.forEach { parts.add(it) }
-    effectiveProjectId(db, task)?.let { projectId ->
-        db?.projects?.get(projectId)?.let { project ->
-            parts.add(project.name)
-            parts.add(project.notes)
-            project.folder?.let { parts.add(db.folders[it]?.name.orEmpty()) }
-        }
-    }
+    task.effectiveTags.takeIf { it.isNotEmpty() }?.let { parts.addAll(it) } ?: parts.addAll(task.tags)
     var parent = task.parent
     var guard = 0
     while (parent != null && guard < 64) {
@@ -2036,15 +2036,23 @@ private fun searchText(db: Db?, task: TaskView): String {
     return parts.joinToString("\n").lowercase()
 }
 
-private fun dateFor(db: Db?, task: TaskView, field: String): LocalDate? = when (field) {
-    "due" -> task.due?.local()?.toLocalDate()
-    "planned" -> task.planned?.local()?.toLocalDate()
-    "defer" -> task.defer?.local()?.toLocalDate()
-    "latest_start" -> db?.tasks?.get(task.id)?.latestStartDate()
+private fun dateFor(task: TaskView, field: String): LocalDate? = when (field) {
+    "due" -> task.effectiveDue?.local()?.toLocalDate()
+    "planned" -> task.effectivePlanned?.local()?.toLocalDate()
+    "defer" -> task.effectiveDefer?.local()?.toLocalDate()
+    "latest_start" -> latestStartFor(task)
     "completed" -> task.completedAt?.let { parseDate(it) }
     "added" -> parseDate(task.createdAt)
     "changed" -> parseDate(task.modifiedAt)
     else -> null
+}
+
+private fun latestStartFor(task: TaskView): LocalDate? {
+    val due = task.effectiveDue ?: return null
+    val estimate = task.estimateMin ?: return null
+    val local = due.local() ?: return null
+    val anchor = if (due.hasTime) local else local.toLocalDate().atTime(9, 0).atZone(local.zone)
+    return anchor.minusMinutes(estimate.toLong()).toLocalDate()
 }
 
 private fun parseDate(value: String): LocalDate? =
@@ -2052,24 +2060,26 @@ private fun parseDate(value: String): LocalDate? =
 
 private fun rangeMatches(date: LocalDate, range: JsonObject, today: LocalDate): Boolean {
     val mode = range.text("type") ?: return true
+    fun parse(text: String?): LocalDate? =
+        text?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
     return when (mode) {
-        "on" -> date == range.text("date")?.let { LocalDate.parse(it) }
+        "on" -> parse(range.text("date"))?.let { date == it } ?: false
         "yesterday" -> date == today.minusDays(1)
         "today" -> date == today
         "tomorrow" -> date == today.plusDays(1)
         "in_past" -> {
-            val amount = range.number("amount") ?: 0
+            val amount = (range.number("amount") ?: 0).coerceIn(-100_000, 100_000)
             val shift = shiftDate(today, amount, range.text("unit"))
             !date.isBefore(shift) && !date.isAfter(today)
         }
         "in_next" -> {
-            val amount = range.number("amount") ?: 0
+            val amount = (range.number("amount") ?: 0).coerceIn(-100_000, 100_000)
             val shift = shiftDate(today, amount, range.text("unit"))
             !date.isBefore(today) && !date.isAfter(shift)
         }
         "between" -> {
-            val from = range.text("from")?.let { LocalDate.parse(it) }
-            val to = range.text("to")?.let { LocalDate.parse(it) }
+            val from = parse(range.text("from"))
+            val to = parse(range.text("to"))
             (from == null || !date.isBefore(from)) && (to == null || !date.isAfter(to))
         }
         else -> true
@@ -2077,6 +2087,7 @@ private fun rangeMatches(date: LocalDate, range: JsonObject, today: LocalDate): 
 }
 
 private fun shiftDate(today: LocalDate, amount: Int, unit: String?): LocalDate = when (unit) {
+    "hours" -> today.plusDays((amount / 24L))
     "weeks" -> today.plusWeeks(amount.toLong())
     "months" -> today.plusMonths(amount.toLong())
     "years" -> today.plusYears(amount.toLong())
@@ -2125,10 +2136,10 @@ private fun tagNames(db: Db?, root: String, includeChildren: Boolean): Set<Strin
 
 fun sortTasks(tasks: List<TaskView>, sort: String): List<TaskView> {
     val comparator: Comparator<TaskView> = when (sort) {
-        "due" -> compareBy<TaskView> { it.due?.local()?.toLocalDate() ?: LocalDate.MAX }
+        "due" -> compareBy<TaskView> { it.effectiveDue?.local()?.toLocalDate() ?: LocalDate.MAX }
             .thenBy { it.title.lowercase() }
         "latest_start" -> compareBy<TaskView> { task ->
-            val due = task.due ?: return@compareBy LocalDateTime.MAX
+            val due = task.effectiveDue ?: return@compareBy LocalDateTime.MAX
             val estimate = task.estimateMin ?: return@compareBy LocalDateTime.MAX
             val local = due.local() ?: return@compareBy LocalDateTime.MAX
             val anchor = if (due.hasTime) local else local.toLocalDate().atTime(9, 0).atZone(local.zone)
@@ -2144,7 +2155,7 @@ fun sortTasks(tasks: List<TaskView>, sort: String): List<TaskView> {
             }
         }.thenBy { it.title.lowercase() }
         "flagged" -> compareByDescending<TaskView> { it.flagged }.thenBy { it.title.lowercase() }
-        "defer" -> compareBy<TaskView> { it.defer?.local()?.toLocalDate() ?: LocalDate.MAX }
+        "defer" -> compareBy<TaskView> { it.effectiveDefer?.local()?.toLocalDate() ?: LocalDate.MAX }
             .thenBy { it.title.lowercase() }
         "estimate" -> compareBy<TaskView> { it.estimateMin ?: Int.MAX_VALUE }
             .thenBy { it.title.lowercase() }
@@ -2157,12 +2168,12 @@ fun sortTasks(tasks: List<TaskView>, sort: String): List<TaskView> {
 }
 
 fun groupLabel(db: Db?, task: TaskView, group: String): String {
-    val due = task.due?.local()?.toLocalDate()
-    val defer = task.defer?.local()?.toLocalDate()
+    val due = task.effectiveDue?.local()?.toLocalDate()
+    val defer = task.effectiveDefer?.local()?.toLocalDate()
     val today = LocalDate.now()
     return when (group) {
         "project" -> task.projectName ?: "No project"
-        "tag" -> task.tags.firstOrNull()?.let { "#$it" } ?: "No tag"
+        "tag" -> task.effectiveTags.firstOrNull()?.let { "#$it" } ?: "No tag"
         "folder" -> task.projectId
             ?.let { db?.projects?.get(it)?.folder }
             ?.let { db?.folders?.get(it)?.name }
@@ -2340,8 +2351,8 @@ fun taskSections(tasks: List<TaskView>, sort: String): List<TaskSection> {
     val groups = LinkedHashMap<String, MutableList<TaskView>>()
     tasks.forEach { task ->
         val date = when (sort) {
-            "due" -> task.due?.local()?.toLocalDate()
-            "defer" -> task.defer?.local()?.toLocalDate()
+            "due" -> task.effectiveDue?.local()?.toLocalDate()
+            "defer" -> task.effectiveDefer?.local()?.toLocalDate()
             "created" -> isoDate(task.createdAt)
             "completed_at" -> isoDate(task.completedAt)
             else -> null

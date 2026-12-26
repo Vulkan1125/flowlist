@@ -99,6 +99,7 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
+import dev.flowlist.android.data.rootOrOrphans
 
 @Composable
 fun ForecastScreen(
@@ -226,7 +227,7 @@ fun ForecastScreen(
         }
     }
     val dayTasks = remember(taskDays, selected, sort) {
-        sortTasks(taskDays[selected].orEmpty(), sort)
+        sortTasks(taskDays[selected].orEmpty().rootOrOrphans(), sort)
     }
     val dayProjects = projectDays[selected].orEmpty()
     val dayEvents = eventDays[selected].orEmpty()

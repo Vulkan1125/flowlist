@@ -107,7 +107,7 @@ object NearbyReminders {
         }
         val pending = PendingIntent.getActivity(
             context,
-            tagId.hashCode(),
+            tagId.hashCode() and 0x7FFFFFFF,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -120,7 +120,7 @@ object NearbyReminders {
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .build()
-        NotificationManagerCompat.from(context).notify(tagId.hashCode(), notification)
+        NotificationManagerCompat.from(context).notify(tagId.hashCode() and 0x7FFFFFFF, notification)
     }
 
     fun sendTest(context: Context) {

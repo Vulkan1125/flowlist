@@ -172,6 +172,8 @@ struct OpInput {
     #[serde(default)]
     task_id: Option<TaskId>,
     #[serde(default)]
+    project_id: Option<ProjectId>,
+    #[serde(default)]
     command: Option<Command>,
 }
 
@@ -295,7 +297,7 @@ fn apply_ops(
     let stale = base_revision.is_some_and(|base| base != state.store.revision());
     let mut results = Vec::new();
     let mut changed = false;
-    let seen: std::collections::HashSet<String> = state.recent_ops.iter().cloned().collect();
+    let mut seen: std::collections::HashSet<String> = state.recent_ops.iter().cloned().collect();
 
     for op in ops {
         let id = op.id.trim().to_string();
@@ -307,13 +309,38 @@ fn apply_ops(
             results.push(json!({ "id": id, "ok": true, "duplicate": true }));
             continue;
         }
-        let command = match (op.text, op.command) {
+        let OpInput {
+            id: _,
+            text,
+            notes,
+            task_id,
+            project_id,
+            command,
+        } = op;
+        let command = match (text, command) {
             (Some(text), _) => match flowlist_core::parse::parse_quick(&text, now()) {
                 Ok(entry) => {
                     let mut task = entry.into_new_task();
-                    task.id = op.task_id;
-                    if let Some(notes) = op.notes {
+                    task.id = task_id;
+                    if let Some(notes) = notes {
                         task.notes = notes;
+                    }
+                    let settings = &state.store.db().settings;
+                    if let Some(stamp) = task.due {
+                        task.due = Some(flowlist_core::parse::with_default_time(
+                            stamp,
+                            settings.default_due_time,
+                        ));
+                    }
+                    if let Some(stamp) = task.defer {
+                        task.defer = Some(flowlist_core::parse::with_default_time(
+                            stamp,
+                            settings.default_defer_time,
+                        ));
+                    }
+                    if let Some(project) = project_id {
+                        task.project = Some(project);
+                        task.project_path = None;
                     }
                     Command::CreateTask(task)
                 }
@@ -339,6 +366,7 @@ fn apply_ops(
         match state.store.execute(command) {
             Ok(outcome) => {
                 changed = true;
+                seen.insert(id.clone());
                 state.recent_ops.push_back(id.clone());
                 results.push(json!({ "id": id, "ok": true, "outcome": outcome }));
             }
@@ -803,6 +831,104 @@ mod tests {
         let reopened = call(json!({ "op": "open", "path": root }));
         assert_eq!(reopened["db"]["tasks"][task_id()]["completed"], true);
         assert_eq!(reopened["history"]["can_undo"], true);
+    }
+
+    #[test]
+    fn capture_project_id_files_the_task_in_the_same_undoable_step() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("library").to_string_lossy().to_string();
+        let _ = call(json!({ "op": "open", "path": root }));
+        let seeded = call(json!({
+            "op": "ops",
+            "ops": [{ "id": "seed", "text": "Seed ::Phone/Project" }],
+            "snapshot": true
+        }));
+        assert_eq!(seeded["results"][0]["ok"], true, "{seeded}");
+        let project_id = seeded["db"]["projects"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .next()
+            .cloned()
+            .unwrap();
+        let before = seeded["revision"].as_u64().unwrap();
+        let captured = call(json!({
+            "op": "ops",
+            "ops": [{
+                "id": "op-project",
+                "text": "Filed capture",
+                "task_id": task_id(),
+                "project_id": project_id
+            }],
+            "snapshot": true
+        }));
+        assert_eq!(captured["results"][0]["ok"], true, "{captured}");
+        assert_eq!(captured["revision"].as_u64().unwrap(), before + 1);
+        assert_eq!(captured["db"]["tasks"][task_id()]["project"], project_id);
+        let undone = call(json!({ "op": "undo" }));
+        assert!(undone["db"]["tasks"].get(task_id()).is_none(), "{undone}");
+    }
+
+    #[test]
+    fn create_task_honours_a_client_supplied_id() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("library").to_string_lossy().to_string();
+        let _ = call(json!({ "op": "open", "path": root }));
+        let created = call(json!({
+            "op": "ops",
+            "ops": [{
+                "id": "op-id",
+                "command": {
+                    "create_task": {
+                        "id": task_id(),
+                        "title": "Shared attachment note",
+                        "notes": "",
+                        "project": null,
+                        "project_path": null,
+                        "parent": null,
+                        "tags": [],
+                        "tag_paths": [],
+                        "due": null,
+                        "defer": null,
+                        "planned": null,
+                        "estimate_min": null,
+                        "flagged": false,
+                        "priority": null,
+                        "attachments": ["/tmp/a.pdf"],
+                        "repeat": null,
+                        "sequential": false,
+                        "position": "end"
+                    }
+                }
+            }],
+            "snapshot": true
+        }));
+        assert_eq!(created["results"][0]["ok"], true, "{created}");
+        assert_eq!(
+            created["db"]["tasks"][task_id()]["title"],
+            "Shared attachment note"
+        );
+    }
+
+    #[test]
+    fn duplicate_operation_ids_in_one_batch_run_once() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("library").to_string_lossy().to_string();
+        let _ = call(json!({ "op": "open", "path": root }));
+        let response = call(json!({
+            "op": "ops",
+            "ops": [
+                { "id": "same-op", "text": "Only once" },
+                { "id": "same-op", "text": "Only once" }
+            ],
+            "snapshot": true
+        }));
+        assert_eq!(response["results"][0]["ok"], true, "{response}");
+        assert_eq!(response["results"][1]["duplicate"], true, "{response}");
+        assert_eq!(response["db"]["tasks"].as_object().unwrap().len(), 1);
     }
 
     #[test]

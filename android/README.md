@@ -49,6 +49,18 @@ sdk.dir=/opt/homebrew/share/android-commandlinetools
 The core builder also reads `ANDROID_NDK_HOME`, `ANDROID_HOME` or
 `ANDROID_SDK_ROOT`.
 
+## Tests
+
+```sh
+./gradlew :app:testSideloadDebugUnitTest
+cargo test -p flowlist-android
+```
+
+Use a debug build on an emulator and a signed release APK for a personal
+phone. The unit suites cover the shared query/parity rules in `AndroidQaTest`
+and `DataTest`, and the Rust JNI bridge, quick-capture ids/projects and sync
+operations in `crates/flowlist-android`.
+
 ## Standalone library
 
 1. On first launch choose **Use Flowlist on this phone**.

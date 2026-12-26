@@ -13,7 +13,8 @@ class ReminderReceiver : BroadcastReceiver() {
         val title = intent.getStringExtra("title") ?: "Task due"
         val project = intent.getStringExtra("project")
         val dueAt = intent.getLongExtra("due_at", System.currentTimeMillis())
-        TaskReminders.markFired(context, taskId)
+        val alarmCode = intent.getIntExtra("alarm_code", -1).takeIf { it >= 0 }
+        TaskReminders.markFired(context, taskId, alarmCode)
         val keyguard = context.getSystemService(android.app.KeyguardManager::class.java)
         val locked = keyguard?.isKeyguardLocked != false
 
@@ -69,6 +70,6 @@ class ReminderReceiver : BroadcastReceiver() {
             }
         }
 
-        NotificationManagerCompat.from(context).notify(taskId.hashCode(), notification)
+        NotificationManagerCompat.from(context).notify(reminderNotificationId(taskId), notification)
     }
 }

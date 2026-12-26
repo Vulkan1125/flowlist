@@ -45,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.flowlist.android.data.Db
 import dev.flowlist.android.data.folderPath
+import dev.flowlist.android.data.isArchived
+import dev.flowlist.android.data.isOpen
 
 /// Pick projects and folders that scope every phone perspective and search.
 @OptIn(ExperimentalMaterial3Api::class)
@@ -61,7 +63,7 @@ fun FocusSheet(
     var picked by remember(selected) { mutableStateOf(selected) }
     val projects = remember(db) {
         db.projects.values
-            .filter { !it.archived && (it.status == "active" || it.status == "on_hold") }
+            .filter { !it.isArchived && it.isOpen }
             .sortedWith(
                 compareBy({ db.folderPath(it.folder).lowercase() }, { it.name.lowercase() }),
             )

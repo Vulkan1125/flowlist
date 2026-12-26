@@ -11,6 +11,9 @@ import dev.flowlist.android.data.PreferencesStore
 /** Notification id for the summary card when several reminders are due. */
 const val BATCH_ID = 0x464C42
 
+/** Stable positive notification/alarm id for a task across all reminder paths. */
+fun reminderNotificationId(taskId: String): Int = taskId.hashCode() and 0x7FFFFFFF
+
 /** The high-priority alarm notification, shared by the receiver and overlay. */
 fun buildReminderNotification(
     context: Context,
@@ -28,7 +31,7 @@ fun buildReminderNotification(
     }
     val fullScreen = PendingIntent.getActivity(
         context,
-        taskId.hashCode(),
+        reminderNotificationId(taskId),
         reminder,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
@@ -38,7 +41,7 @@ fun buildReminderNotification(
     }
     val content = PendingIntent.getActivity(
         context,
-        taskId.hashCode() + 1,
+        (reminderNotificationId(taskId) + 1) and 0x7FFFFFFF,
         openApp,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
@@ -56,8 +59,8 @@ fun buildReminderNotification(
         },
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
-    val dismiss = action(ReminderActionReceiver.ACTION_DISMISS, taskId.hashCode() + 2)
-    val snooze = action(ReminderActionReceiver.ACTION_SNOOZE, taskId.hashCode() + 3)
+    val dismiss = action(ReminderActionReceiver.ACTION_DISMISS, (reminderNotificationId(taskId) + 2) and 0x7FFFFFFF)
+    val snooze = action(ReminderActionReceiver.ACTION_SNOOZE, (reminderNotificationId(taskId) + 3) and 0x7FFFFFFF)
     val snoozeLabel = if (snoozeMinutes == 60) "Snooze 1 hour" else "Snooze $snoozeMinutes mins"
     val text = if (project.isNullOrBlank()) "Reminder · Inbox" else "Reminder · $project"
     val smallIcon = NotificationIcons.small(context)

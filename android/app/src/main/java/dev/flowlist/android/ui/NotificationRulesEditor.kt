@@ -92,6 +92,9 @@ fun NotificationRulesEditor(
     defer: StampDto?,
     planned: StampDto?,
     estimateMin: Int?,
+    effectiveDue: StampDto? = due,
+    effectiveDefer: StampDto? = defer,
+    effectivePlanned: StampDto? = planned,
     settings: SettingsDto,
     alerts: List<TaskAlertDto>,
     removedNotifications: Set<String>,
@@ -110,20 +113,20 @@ fun NotificationRulesEditor(
     var showCustomSheet by remember { mutableStateOf(false) }
 
     fun defaultTime(kind: String): Long? = when (kind) {
-        "defer" -> notificationAt(defer)
-        "planned" -> notificationAt(planned)
+        "defer" -> notificationAt(effectiveDefer)
+        "planned" -> notificationAt(effectivePlanned)
         "latest_start" -> {
-            val dueAt = notificationAt(due)
+            val dueAt = notificationAt(effectiveDue)
             if (dueAt != null && estimateMin != null) dueAt - estimateMin * 60_000L else null
         }
-        "due" -> notificationAt(due)
+        "due" -> notificationAt(effectiveDue)
         else -> null
     }
 
     fun alertBase(event: String): StampDto? = when (event) {
-        "defer" -> defer
-        "planned" -> planned
-        else -> due
+        "defer" -> effectiveDefer
+        "planned" -> effectivePlanned
+        else -> effectiveDue
     }
 
     Column(modifier = modifier) {

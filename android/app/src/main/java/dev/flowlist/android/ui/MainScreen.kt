@@ -193,6 +193,8 @@ import dev.flowlist.android.data.SyncChoice
 import dev.flowlist.android.data.SyncChoiceAction
 import dev.flowlist.android.data.TaskView
 import dev.flowlist.android.data.forecast
+import dev.flowlist.android.data.forecastTaskDays
+import dev.flowlist.android.data.forecastUndated
 import dev.flowlist.android.data.inbox
 import dev.flowlist.android.data.inboxPlacement
 import dev.flowlist.android.data.parentPlacement
@@ -203,6 +205,9 @@ import dev.flowlist.android.data.projectTaskIds
 import dev.flowlist.android.data.projectSections
 import dev.flowlist.android.data.sequenceBlocker
 import dev.flowlist.android.data.effectiveProject
+import dev.flowlist.android.data.effectiveDue
+import dev.flowlist.android.data.effectiveDefer
+import dev.flowlist.android.data.effectivePlanned
 import dev.flowlist.android.data.focusAllowsProject
 import dev.flowlist.android.data.focusLabels
 import dev.flowlist.android.data.scopedToFocus
@@ -227,6 +232,11 @@ import kotlinx.serialization.json.put
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import dev.flowlist.android.data.isArchived
+import dev.flowlist.android.data.isOpen
+import dev.flowlist.android.data.viewOf
+import dev.flowlist.android.data.childrenByParent
+import dev.flowlist.android.data.rootOrOrphans
 
 enum class Tab(val label: String, val icon: ImageVector) {
     Inbox("Inbox", Icons.Outlined.Inbox),
@@ -292,7 +302,12 @@ fun drawerCount(db: Db?, perspective: Perspective): Int {
     return when (perspective) {
         Perspective.Inbox -> db.inbox().size
         Perspective.Today -> db.today().size
-        Perspective.Forecast -> db.forecast().values.sumOf { it.size }
+        Perspective.Forecast -> {
+            val (tagged, flagged) = db.forecastUndated()
+            (db.forecastTaskDays(false, true).values.flatten() + tagged + flagged)
+                .distinctBy { it.id }
+                .size
+        }
         Perspective.Flagged -> db.flaggedTasks().size
         Perspective.Library -> db.projects.values.count { it.status == "active" }
         Perspective.Review -> db.reviewProjects().size
@@ -542,22 +557,7 @@ fun MainScreen(
         }
     }
     val children = remember(snapshot, preferences.keepCompletedSubtasks) {
-        val db = snapshot?.db
-        if (db == null) {
-            emptyMap()
-        } else {
-            val views = db.taskViews(includeCompleted = preferences.keepCompletedSubtasks)
-                .filter { it.parent != null }
-            val byId = views.associateBy { it.id }
-            db.tasks.values.associate { dto ->
-                val ordered = dto.childOrder.mapNotNull { id ->
-                    byId[id]?.takeIf { view -> view.parent == dto.id }
-                }
-                val seen = ordered.map { it.id }.toSet()
-                val extras = views.filter { it.parent == dto.id && it.id !in seen }
-                dto.id to (ordered + extras)
-            }.filterValues { it.isNotEmpty() }
-        }
+        snapshot?.db?.childrenByParent(includeCompleted = preferences.keepCompletedSubtasks).orEmpty()
     }
     LaunchedEffect(tab, moreView, savedPerspective, project?.id) {
         selecting = false
@@ -1895,6 +1895,9 @@ fun MainScreen(
                 folders = db.folders.values.toList(),
                 tags = db.tags.values.toList(),
                 settings = db.settings,
+                effectiveDue = db.effectiveDue(dto),
+                effectiveDefer = db.effectiveDefer(dto),
+                effectivePlanned = db.effectivePlanned(dto),
                 subtasks = db.orderedChildTasks(taskView.id),
                 moveTargets = db.tasks.values
                     .filter { it.isActive && it.parent == null && it.id != taskView.id }
@@ -2077,7 +2080,7 @@ fun MainScreen(
     if (movePickerOpen) {
         val db = snapshot?.db
         val projects = db?.projects?.values
-            ?.filter { !it.archived && (it.status == "active" || it.status == "on_hold") }
+            ?.filter { !it.isArchived && it.isOpen }
             ?.toList()
             .orEmpty()
         ProjectPickerSheet(
@@ -2313,6 +2316,7 @@ fun MainScreen(
                             alerts = alerts,
                             removedNotifications = removedNotifications,
                             customNotifications = customNotifications,
+                            archived = archived,
                         )
                     } else {
                         repository.updateProject(
@@ -2525,9 +2529,16 @@ fun MainScreen(
                     project!!.id,
                     includeCompleted = true,
                 )
-                searchDb.taskViews(includeCompleted = true).filter { it.id in ids }
+                searchDb.taskViews(
+                    includeCompleted = true,
+                    includeArchived = project!!.isArchived,
+                ).filter { it.id in ids }
             }
-            savedPerspective != null -> null
+            savedPerspective != null -> {
+                val ids = matchingPerspectiveTaskIds(searchDb, savedPerspective!!)
+                searchDb.taskViews(includeCompleted = savedPerspective!!.showCompleted)
+                    .filter { it.id in ids }
+            }
             moreView == MoreView.Flagged -> searchDb.flaggedTasks()
             moreView == MoreView.Completed -> searchDb.completedTasks()
             moreView == MoreView.Changed -> searchDb.changedTasks()
@@ -2537,7 +2548,11 @@ fun MainScreen(
             moreView != null -> null
             tab == Tab.Inbox -> searchDb.inbox()
             tab == Tab.Today -> searchDb.today()
-            tab == Tab.Forecast -> searchDb.forecast().values.flatten()
+            tab == Tab.Forecast -> {
+                val (tagged, flagged) = searchDb.forecastUndated()
+                searchDb.forecastTaskDays(false, true).values.flatten()
+                    .distinctBy { it.id } + tagged + flagged
+            }
             else -> null
         }
         SearchSheet(
@@ -4465,7 +4480,7 @@ private fun headerSubtitle(more: MoreView?, tab: Tab, db: Db?): String {
         Tab.Forecast -> "Your week and agenda"
         Tab.Browse -> db?.let {
             val open = it.projects.values.count { project ->
-                !project.archived && (project.status == "active" || project.status == "on_hold")
+                !project.isArchived && project.isOpen
             }
             val boardCount = it.boards.values.count { board -> !board.archived }
             val projectsLabel = when (open) {
@@ -4625,8 +4640,11 @@ private fun TodayList(
     onClick: (TaskView) -> Unit,
     onTrash: (TaskView) -> Unit,
 ) {
-    val overdue = tasks.filter { it.due?.isOverdue() == true }
-    val today = tasks - overdue.toSet()
+    val rows = tasks.rootOrOrphans()
+    val overdue = rows.filter {
+        it.effectiveDue?.local()?.toLocalDate()?.isBefore(LocalDate.now()) == true
+    }
+    val today = rows - overdue.toSet()
     val sections = if (group == "none") {
         listOfNotNull(
             overdue.takeIf { it.isNotEmpty() }?.let { TaskSection("Overdue", it) },
@@ -4635,10 +4653,10 @@ private fun TodayList(
             },
         )
     } else {
-        groupSections(db, tasks, group, sort)
+        groupSections(db, rows, group, sort)
     }
     LazyColumn(contentPadding = PaddingValues(bottom = 100.dp)) {
-        if (tasks.isEmpty()) {
+        if (rows.isEmpty()) {
             item(key = "empty") {
                 Box(
                     modifier = Modifier.fillParentMaxSize(),
@@ -4711,7 +4729,7 @@ fun ForecastList(
             }
         }
         dates.forEach { date ->
-            val tasks = sortTasks(groups[date].orEmpty(), sort)
+            val tasks = sortTasks(groups[date].orEmpty().rootOrOrphans(), sort)
             val projects = projectGroups[date].orEmpty()
             val events = calendarEvents[date].orEmpty()
             val showGroupLabels = listOf(
@@ -5063,7 +5081,7 @@ private fun BrowseList(
     var expandedFolders by remember { mutableStateOf<Set<String>>(emptySet()) }
     val entries = remember(snapshot, expandedFolders, hideLockedItems) {
         val open = projects
-            .filter { !it.archived && (it.status == "active" || it.status == "on_hold") }
+            .filter { !it.isArchived && it.isOpen }
             .sortedBy { it.name.lowercase() }
         val orderedFolders = folders.sortedBy { it.name.lowercase() }
 
@@ -5203,7 +5221,7 @@ private fun BrowseList(
                         var menu by remember { mutableStateOf(false) }
                         val projectCount = projects.count {
                             it.folder == entry.folder.id &&
-                                !it.archived && (it.status == "active" || it.status == "on_hold")
+                                !it.isArchived && it.isOpen
                         }
                         val folderExpanded = entry.folder.id in expandedFolders
                         val toggleFolder = {
@@ -5568,31 +5586,29 @@ private fun ProjectPage(
     onMoveHeading: (ProjectHeadingDto, String?) -> Unit,
 ) {
     val colors = flow
-    val total = remember(db, project.id) {
-        db?.tasks?.values?.count { it.project == project.id && it.trashedAt == null } ?: 0
+    val allIds = remember(db, project.id) {
+        db?.projectTaskIds(project.id, includeCompleted = true).orEmpty()
     }
-    val done = remember(db, project.id) {
-        db?.tasks?.values?.count {
-            it.project == project.id && it.completed && it.trashedAt == null
-        } ?: 0
+    val total = remember(db, project.id, allIds) { allIds.size }
+    val done = remember(db, project.id, allIds) {
+        allIds.count { id -> db?.tasks?.get(id)?.completed == true }
     }
-    val completedRoots = remember(db, project.id) {
-        db?.tasks?.values?.count {
-            it.project == project.id && it.parent == null && it.completed && it.trashedAt == null
-        } ?: 0
+    val completedRoots = remember(db, project.id, allIds) {
+        allIds.count { id ->
+            val task = db?.tasks?.get(id) ?: return@count false
+            task.completed && task.parent == null
+        }
     }
     val views = remember(db, project.id, showCompleted) {
         val ids = db?.projectTaskIds(project.id, includeCompleted = showCompleted).orEmpty()
-        db?.taskViews(includeCompleted = showCompleted)
+        db?.taskViews(includeCompleted = showCompleted, includeArchived = project.isArchived)
             ?.filter { it.id in ids }
             ?.map { it.copy(projectName = null) }
             .orEmpty()
     }
-    val children = remember(db, showCompleted) {
-        db?.taskViews(includeCompleted = showCompleted)
-            ?.filter { it.parent != null }
-            ?.map { it.copy(projectName = null) }
-            ?.groupBy { it.parent!! }
+    val children = remember(db, showCompleted, project.isArchived) {
+        db?.childrenByParent(includeCompleted = showCompleted, includeArchived = project.isArchived)
+            ?.mapValues { (_, list) -> list.map { it.copy(projectName = null) } }
             .orEmpty()
     }
     val roots = remember(views) { views.filter { it.parent == null } }
@@ -6299,36 +6315,7 @@ private fun detailLine(label: String, value: String, ink: androidx.compose.ui.gr
 private fun dueTaskView(db: Db, id: String, pending: Set<String>): TaskView? {
     val task = db.tasks[id] ?: return null
     if (task.trashedAt != null) return null
-    val project = task.project?.let { db.projects[it] }
-    val effective = db.effectiveProject(task)
-    return TaskView(
-        id = task.id,
-        title = task.title,
-        notes = task.notes,
-        projectName = project?.name,
-        projectId = task.project,
-        parent = task.parent,
-        tags = task.tags.mapNotNull { db.tags[it]?.name },
-        due = task.due,
-        defer = task.defer,
-        planned = task.planned,
-        repeat = task.repeat,
-        flagged = task.flagged,
-        fullscreenReminder = task.fullscreenReminder,
-        reminderAt = task.reminderAt,
-        reminderMatchDue = task.reminderMatchDue,
-        priority = task.priority,
-        completed = task.completed,
-        pending = task.id in pending,
-        checklistDone = task.checklist.count { it.completed },
-        checklistTotal = task.checklist.size,
-        estimateMin = task.estimateMin,
-        createdAt = task.createdAt,
-        blockedByTag = db.tagBlocking(task)?.name,
-        blockedByTask = db.sequenceBlocker(task.id)?.title,
-        blockedByProject = effective?.takeIf { it.status == "on_hold" }?.name,
-        singleActionProject = effective?.kind == "single_actions",
-    )
+    return db.viewOf(task, pending)
 }
 
 @Composable

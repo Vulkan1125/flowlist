@@ -120,6 +120,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
+import dev.flowlist.android.data.isArchived
 
 private val boardPalette = mapOf(
     "red" to Color(0xFFE5484D),
@@ -1578,7 +1579,7 @@ fun BoardEditSheet(
         mutableStateOf(board?.cardFields ?: listOf("project", "tags", "due", "priority"))
     }
     var showProjectPicker by remember { mutableStateOf(false) }
-    val projects = remember(db) { db?.projects?.values?.filter { !it.archived }.orEmpty().sortedBy { it.name.lowercase() } }
+    val projects = remember(db) { db?.projects?.values?.filter { !it.isArchived }.orEmpty().sortedBy { it.name.lowercase() } }
     val folders = remember(db) { db?.folders?.values?.toList().orEmpty() }
     val folderMap = remember(folders) { folders.associateBy { it.id } }
     val chosenProject = projects.firstOrNull { it.id == projectId }

@@ -54,6 +54,16 @@ desktop app caches the current view query and sidebar counts against the store
 revision, and tag sidebar order computes all effective usage counts in one
 pass.
 
+### Android app
+
+The Android data layer follows the same patterns: tag usage counts and tag-list
+sorting are computed in one pass, manual library ordering builds parent/project
+indexes once instead of scanning every task per node, single-task board and tag
+lookups avoid rebuilding every task view, and search/query helpers use
+effective project/date/tag indexes. The JVM parity suites cover these rules at
+small scale; the emulator smoke check covers rendering and navigation on a real
+debug build.
+
 ### Desktop app
 
 | Library | Window visible | Resident memory |

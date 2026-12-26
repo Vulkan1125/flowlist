@@ -155,7 +155,6 @@ class ReminderActivity : ComponentActivity() {
             IntentFilter(ReminderActionReceiver.ACTION_CLOSE),
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
-        TaskReminders.markFired(this, taskId)
         // Keep the alarm notification while the reminder is open: cancelling
         // it here cuts the alarm tone off before it can ring. It is removed in
         // onDestroy once the reminder closes.
@@ -319,7 +318,7 @@ class ReminderActivity : ComponentActivity() {
 
     override fun onDestroy() {
         getSystemService(android.app.NotificationManager::class.java)
-            ?.cancel(activeTaskId.hashCode())
+            ?.cancel(reminderNotificationId(activeTaskId))
         activeTaskId = ""
         closeReceiver?.let { runCatching { unregisterReceiver(it) } }
         closeReceiver = null

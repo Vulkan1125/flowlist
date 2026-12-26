@@ -109,14 +109,16 @@ class DueWorker(
             return Result.success()
         }
         val snapshot = FileStore(context).loadSnapshot() ?: return Result.success()
-        val due = snapshot.db.today()
+        val today = LocalDate.now()
+        val due = snapshot.db.today().filter { task ->
+            task.effectiveDue?.local()?.toLocalDate()?.let { !it.isAfter(today) } == true
+        }
         if (due.isEmpty()) return Result.success()
 
-        val today = LocalDate.now()
-        val overdue = due.count { it.due?.local()?.toLocalDate()?.isBefore(today) == true }
+        val overdue = due.count { it.effectiveDue?.local()?.toLocalDate()?.isBefore(today) == true }
         val count = due.size
         val prefs = context.getSharedPreferences("flowlist.notifications", Context.MODE_PRIVATE)
-        val stamp = "$today:$count:${snapshot.revision}"
+        val stamp = "$today:$count:$overdue"
         if (prefs.getString("last", null) == stamp) return Result.success()
         prefs.edit().putString("last", stamp).apply()
 

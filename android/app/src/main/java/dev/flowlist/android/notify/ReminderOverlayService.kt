@@ -111,7 +111,6 @@ class ReminderOverlayService :
             stopSelf()
             return START_NOT_STICKY
         }
-        TaskReminders.markFired(this, reminder.id)
         // The same alarm can arrive twice; keep one copy in the batch.
         if (current?.id == reminder.id || pending.any { it.id == reminder.id }) {
             return START_NOT_STICKY
@@ -126,7 +125,7 @@ class ReminderOverlayService :
             refreshBatchItems()
             // The receiver stays quiet for later alarms; make sure a card it
             // posted before this service was marked active does not linger.
-            NotificationManagerCompat.from(this).cancel(reminder.id.hashCode())
+            NotificationManagerCompat.from(this).cancel(reminderNotificationId(reminder.id))
             if (batchCount.value == 2) {
                 scheduleBatchSummary()
             } else if (batchSummaryShown) {
@@ -146,7 +145,7 @@ class ReminderOverlayService :
         showBatchList.value = false
         refreshBatchItems()
         startForeground(
-            reminder.id.hashCode(),
+            reminderNotificationId(reminder.id),
             buildReminderNotification(
                 this,
                 reminder.id,
@@ -173,7 +172,7 @@ class ReminderOverlayService :
     private fun finishCurrent() {
         val done = current ?: return
         removeOverlay()
-        NotificationManagerCompat.from(this).cancel(done.id.hashCode())
+        NotificationManagerCompat.from(this).cancel(reminderNotificationId(done.id))
         current = null
         val next = pending.removeFirstOrNull()
         if (next != null) {
@@ -199,7 +198,7 @@ class ReminderOverlayService :
         showBatchList.value = false
         refreshBatchItems()
         NotificationManagerCompat.from(this).cancel(BATCH_ID)
-        all.forEach { NotificationManagerCompat.from(this).cancel(it.id.hashCode()) }
+        all.forEach { NotificationManagerCompat.from(this).cancel(reminderNotificationId(it.id)) }
         CoroutineScope(Dispatchers.IO).launch {
             all.forEach { repository.dismissReminder(it.id) }
         }
@@ -252,7 +251,7 @@ class ReminderOverlayService :
 
     private fun updateBatchNotification() {
         val count = batchCount.value
-        current?.let { NotificationManagerCompat.from(this).cancel(it.id.hashCode()) }
+        current?.let { NotificationManagerCompat.from(this).cancel(reminderNotificationId(it.id)) }
         startForeground(BATCH_ID, buildBatchNotification(this, count))
     }
 
@@ -435,7 +434,7 @@ class ReminderOverlayService :
     }
 
     private fun removeFromBatch(hit: Pending) {
-        NotificationManagerCompat.from(this).cancel(hit.id.hashCode())
+        NotificationManagerCompat.from(this).cancel(reminderNotificationId(hit.id))
         if (hit.id == current?.id) {
             current = pending.removeFirstOrNull()
         } else {
@@ -460,7 +459,7 @@ class ReminderOverlayService :
             NotificationManagerCompat.from(this).cancel(BATCH_ID)
             removeOverlay()
             startForeground(
-                active.id.hashCode(),
+                reminderNotificationId(active.id),
                 buildReminderNotification(this, active.id, active.title, active.project, active.dueAt),
             )
             showOverlay(active)
@@ -502,7 +501,7 @@ class ReminderOverlayService :
             getSystemService(AudioManager::class.java)?.abandonAudioFocusRequest(it)
         }
         audioFocusRequest = null
-        current?.let { NotificationManagerCompat.from(this).cancel(it.id.hashCode()) }
+        current?.let { NotificationManagerCompat.from(this).cancel(reminderNotificationId(it.id)) }
         NotificationManagerCompat.from(this).cancel(BATCH_ID)
         current = null
         pending.clear()

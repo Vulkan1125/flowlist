@@ -1075,6 +1075,10 @@ struct OpRequest {
     /// The id the phone already shows for an offline capture.
     #[serde(default)]
     task_id: Option<flowlist_core::ids::TaskId>,
+    /// Explicit project chosen in the capture sheet, filed in the same
+    /// undoable step as the capture.
+    #[serde(default)]
+    project_id: Option<flowlist_core::ids::ProjectId>,
     #[serde(default)]
     command: Option<Command>,
 }
@@ -1120,13 +1124,38 @@ fn ops(request: &Request, shared: &Shared) -> Response {
             results.push(json!({ "id": id, "ok": true, "duplicate": true }));
             continue;
         }
-        let command = match (op.text, op.command) {
+        let OpRequest {
+            id: _,
+            text,
+            notes,
+            task_id,
+            project_id,
+            command,
+        } = op;
+        let command = match (text, command) {
             (Some(text), _) => match flowlist_core::parse::parse_quick(&text, now()) {
                 Ok(entry) => {
                     let mut task = entry.into_new_task();
-                    task.id = op.task_id;
-                    if let Some(notes) = op.notes {
+                    task.id = task_id;
+                    if let Some(notes) = notes {
                         task.notes = notes;
+                    }
+                    let settings = &store.db().settings;
+                    if let Some(stamp) = task.due {
+                        task.due = Some(flowlist_core::parse::with_default_time(
+                            stamp,
+                            settings.default_due_time,
+                        ));
+                    }
+                    if let Some(stamp) = task.defer {
+                        task.defer = Some(flowlist_core::parse::with_default_time(
+                            stamp,
+                            settings.default_defer_time,
+                        ));
+                    }
+                    if let Some(project) = project_id {
+                        task.project = Some(project);
+                        task.project_path = None;
                     }
                     Command::CreateTask(task)
                 }
@@ -1537,6 +1566,44 @@ mod tests {
         assert_eq!(value["results"][0]["duplicate"], true, "{value}");
         let tasks = value["db"]["tasks"].as_object().unwrap();
         assert_eq!(tasks.len(), 1, "a retry must not duplicate the capture");
+
+        // An explicit capture project files the task in the same operation.
+        let seed = r#"{"ops":[{"id":"op-seed","text":"Seed ::PhoneProject"}]}"#;
+        let (status, body) = http(
+            "POST",
+            &format!("{base}/api/v1/ops"),
+            Some(seed),
+            Some(&token),
+        );
+        assert_eq!(status, 200, "{body}");
+        let seeded: Value = serde_json::from_str(&body).unwrap();
+        let project_id = seeded["db"]["projects"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .next()
+            .unwrap()
+            .clone();
+        let capture_project = format!(
+            r#"{{"ops":[{{"id":"op-project","text":"Filed task","task_id":"{}","project_id":"{project_id}"}}]}}"#,
+            flowlist_core::ids::TaskId::new()
+        );
+        let (status, body) = http(
+            "POST",
+            &format!("{base}/api/v1/ops"),
+            Some(&capture_project),
+            Some(&token),
+        );
+        assert_eq!(status, 200, "{body}");
+        let filed: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(filed["results"][0]["ok"], true, "{filed}");
+        let tasks = filed["db"]["tasks"].as_object().unwrap();
+        assert!(
+            tasks
+                .values()
+                .any(|task| task["project"] == project_id.as_str()),
+            "{filed}"
+        );
 
         let (status, body) = http(
             "POST",

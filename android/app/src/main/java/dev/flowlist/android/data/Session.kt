@@ -218,9 +218,40 @@ data class PendingOp(
     val text: String? = null,
     val notes: String? = null,
     val taskId: String? = null,
+    /// Project chosen in the capture sheet; applied with the capture in one
+    /// undoable operation.
+    val projectId: String? = null,
     val command: kotlinx.serialization.json.JsonObject? = null,
     val label: String = "",
 )
+
+private val opJson = Json { encodeDefaults = false }
+
+/// Split an offline queue into batches the Mac server accepts: at most 200
+/// operations and roughly under the 2 MB request body limit.
+fun chunkPendingOps(
+    ops: List<PendingOp>,
+    maxCount: Int = 200,
+    maxChars: Int = 1_500_000,
+): List<List<PendingOp>> {
+    if (ops.isEmpty()) return emptyList()
+    val chunks = mutableListOf<List<PendingOp>>()
+    var current = mutableListOf<PendingOp>()
+    var chars = 0
+    for (op in ops) {
+        val size = runCatching { opJson.encodeToString(PendingOp.serializer(), op).length }
+            .getOrDefault(0) + 64
+        if (current.isNotEmpty() && (current.size >= maxCount || chars + size > maxChars)) {
+            chunks += current
+            current = mutableListOf()
+            chars = 0
+        }
+        current += op
+        chars += size
+    }
+    if (current.isNotEmpty()) chunks += current
+    return chunks
+}
 
 class FileStore(context: Context) {
     private val json = Json {

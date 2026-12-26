@@ -42,7 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.lifecycleScope
-import dev.flowlist.android.data.Repository
+import dev.flowlist.android.FlowlistApplication
 import dev.flowlist.android.data.ThemeStore
 import dev.flowlist.android.ui.FlowlistTheme
 import dev.flowlist.android.ui.flow
@@ -55,7 +55,7 @@ class WidgetQuickAddActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val theme = ThemeStore(this).load()
-        val repository = Repository(applicationContext)
+        val repository = (application as FlowlistApplication).repository
         setContent {
             FlowlistTheme(theme) {
                 QuickAddCard(

@@ -289,9 +289,9 @@ class FlowlistWidget : GlanceAppWidget() {
                                             ),
                                             maxLines = 2,
                                         )
-                                        val due = task.due?.label()?.takeIf { it.isNotBlank() }
+                                        val due = task.effectiveDue?.label()?.takeIf { it.isNotBlank() }
                                         if (due != null) {
-                                            val overdue = !task.completed && task.due
+                                            val overdue = !task.completed && task.effectiveDue
                                                 ?.local()
                                                 ?.toLocalDate()
                                                 ?.isBefore(LocalDate.now()) == true
@@ -371,12 +371,12 @@ private fun widgetSections(mode: String, tasks: List<TaskView>): List<WidgetSect
     val today = LocalDate.now()
     if (mode == "upcoming") {
         return tasks
-            .groupBy { it.due?.local()?.toLocalDate() ?: today }
+            .groupBy { it.effectiveDue?.local()?.toLocalDate() ?: today }
             .toSortedMap()
             .map { (date, items) -> WidgetSection(dayLabel(date, today), items) }
     }
     val overdue = tasks.filter { task ->
-        !task.completed && task.due?.local()?.toLocalDate()?.isBefore(today) == true
+        !task.completed && task.effectiveDue?.local()?.toLocalDate()?.isBefore(today) == true
     }
     val overdueIds = overdue.map { it.id }.toSet()
     val todayTasks = tasks.filterNot { it.id in overdueIds }

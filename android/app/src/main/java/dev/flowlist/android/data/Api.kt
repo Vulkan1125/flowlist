@@ -179,6 +179,7 @@ class Api(
                                 op.text?.let { put("text", it) }
                                 op.notes?.let { put("notes", it) }
                                 op.taskId?.let { put("task_id", it) }
+                                op.projectId?.let { put("project_id", it) }
                                 op.command?.let { put("command", it) }
                             },
                         )
@@ -321,11 +322,13 @@ fun addTaskCommand(
     title: String,
     attachments: List<String> = emptyList(),
     notes: String = "",
+    id: String? = null,
 ): JsonObject =
     buildJsonObject {
         put(
             "create_task",
             buildJsonObject {
+                id?.let { put("id", it) }
                 put("title", title)
                 put("notes", notes)
                 put("project", JsonNull)
@@ -614,6 +617,7 @@ fun createProjectCommand(
     alerts: List<TaskAlertDto> = emptyList(),
     removedNotifications: Set<String> = emptySet(),
     customNotifications: List<StampDto> = emptyList(),
+    archived: Boolean = false,
 ): JsonObject = buildJsonObject {
     put(
         "create_project",
@@ -633,6 +637,7 @@ fun createProjectCommand(
             put("icon", icon)
             put("attachments", buildJsonArray { attachments.forEach { add(JsonPrimitive(it)) } })
             put("fullscreen_reminder", fullscreenReminder)
+            put("archived", archived)
             put("alerts", alertsJson(alerts))
             put("removed_notifications", stringsJson(removedNotifications))
             put("custom_notifications", stampsJson(customNotifications))

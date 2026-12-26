@@ -21,7 +21,7 @@ data class BoardView(
 
 /** Mirrors the Rust core's board query: filter matches plus manual cards. */
 fun boardView(db: Db, board: BoardDto): BoardView {
-    val views = db.taskViews(includeCompleted = true, includeTrashed = true).associateBy { it.id }
+    val views = db.taskViews(includeCompleted = true, includeTrashed = true, includeArchived = true).associateBy { it.id }
     val doneIds = board.columns.filter { it.kind == "done" }.map { it.id }.toSet()
     val buckets = board.columns.associate { it.id to mutableListOf<BoardCardView>() }
     val firstId = board.columns.firstOrNull()?.id ?: return BoardView(board, emptyList())
@@ -67,26 +67,27 @@ fun boardView(db: Db, board: BoardDto): BoardView {
     return BoardView(board, columns)
 }
 
-fun Db.boardsContainingTask(taskId: String): List<BoardDto> =
-    boards.values
+fun Db.boardsContainingTask(taskId: String): List<BoardDto> {
+    val view = taskViewFor(taskId) ?: return emptyList()
+    return boards.values
         .filter { board ->
             val placement = board.placements[taskId]
             if (placement != null) {
                 val done = board.columns.firstOrNull { it.id == placement.column }?.kind == "done"
-                done || placement.manual || boardMatchesFilter(this, taskViews(includeCompleted = true, includeTrashed = true).firstOrNull { it.id == taskId } ?: return@filter false, board.filter)
+                done || placement.manual || boardMatchesFilter(this, view, board.filter)
             } else {
-                val view = taskViews(includeCompleted = true, includeTrashed = true).firstOrNull { it.id == taskId } ?: return@filter false
                 !view.completed && boardMatchesFilter(this, view, board.filter)
             }
         }
         .sortedBy { it.name.lowercase() }
+}
 
 fun Db.boardCandidates(board: BoardDto, query: String): List<TaskDto> {
     val onBoard = boardView(this, board).columns.flatMap { column -> column.cards.map { it.task.id } }.toSet()
     val terms = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
     return tasks.values
         .asSequence()
-        .filter { it.trashedAt == null && !it.completed && it.id !in onBoard }
+        .filter { it.trashedAt == null && !it.completed && it.id !in onBoard && !taskProjectIsArchived(it) }
         .filter { task ->
             if (terms.isEmpty()) return@filter true
             val title = task.title.lowercase()
@@ -104,4 +105,4 @@ fun Db.boardCandidates(board: BoardDto, query: String): List<TaskDto> {
 }
 
 fun Db.taskViewFor(taskId: String): TaskView? =
-    taskViews(includeCompleted = true, includeTrashed = true).firstOrNull { it.id == taskId }
+    tasks[taskId]?.let { viewOf(it) }

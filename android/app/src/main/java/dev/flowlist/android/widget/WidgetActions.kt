@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.glance.GlanceId
 import androidx.glance.action.ActionParameters
 import androidx.glance.appwidget.action.ActionCallback
-import dev.flowlist.android.data.Repository
+import dev.flowlist.android.FlowlistApplication
 
 /// The task id carried by a widget row's check button.
 val WidgetTaskKey = ActionParameters.Key<String>("widget_task_id")
@@ -16,7 +16,8 @@ class CompleteWidgetTaskAction : ActionCallback {
         parameters: ActionParameters,
     ) {
         val id = parameters[WidgetTaskKey] ?: return
-        runCatching { Repository(context.applicationContext).complete(id, true) }
+        val app = context.applicationContext as? FlowlistApplication
+        if (app != null) runCatching { app.repository.complete(id, true) }
         WidgetUpdater.refresh(context.applicationContext)
     }
 }

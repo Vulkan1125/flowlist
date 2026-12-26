@@ -42,6 +42,6 @@ fun parsePairingQr(raw: String): PairingScan? {
             if (value.startsWith("http://") || value.startsWith("https://")) value else "http://$value"
         }
         .distinct()
-    if (code.length < 4 || addresses.isEmpty()) return null
+    if (code.length != 6 || !code.all { it.isDigit() } || addresses.isEmpty()) return null
     return PairingScan(addresses, code)
 }
