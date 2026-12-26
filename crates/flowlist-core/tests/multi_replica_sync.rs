@@ -1,7 +1,7 @@
 //! Multi-replica sync convergence tests over the file-backed sync store.
 
 use flowlist_core::command::{Command, NewProject, NewTask, SettingsPatch, TaskPatch};
-use flowlist_core::ids::{ProjectId, TaskId};
+use flowlist_core::ids::{ContainerId, ProjectId, TaskId};
 use flowlist_core::model::{Priority, TagStatus};
 use flowlist_core::paths::DataPaths;
 use flowlist_core::store::Store;
@@ -255,4 +255,147 @@ fn sync_is_opt_in_and_status_reports_disabled_library() {
 
     let _ = Store::open(paths_b.clone()).unwrap();
     assert!(!flowlist_core::sync::enabled(&paths_b));
+}
+
+#[test]
+fn archive_changes_sync_incrementally() {
+    let (_dir, paths_a, paths_b, store_dir) = setup();
+    let mut a = Store::open(paths_a).unwrap();
+    let completed = add_task(&mut a, "Finished work", None);
+    a.execute(Command::CompleteTasks {
+        ids: vec![completed.clone()],
+        completed: true,
+    })
+    .unwrap();
+    a.sync_init().unwrap();
+    a.sync_push(&store_dir).unwrap();
+
+    let mut b = Store::open(paths_b).unwrap();
+    b.sync_init().unwrap();
+    b.sync_pull(&store_dir).unwrap();
+    assert_same_data(&a, &b);
+
+    a.execute(Command::CompactArchive {
+        projects: Vec::new(),
+        tasks: vec![completed.clone()],
+    })
+    .unwrap();
+    assert!(!a.archive_db().is_empty());
+    assert!(!a.db().tasks.contains_key(&completed));
+    a.sync_push(&store_dir).unwrap();
+    let pull = b.sync_pull(&store_dir).unwrap();
+    assert!(pull.conflicts.is_empty(), "{:?}", pull.conflicts);
+    assert_same_data(&a, &b);
+    assert_eq!(a.archive_db(), b.archive_db());
+    assert!(b.archive_db().task(&completed).is_some());
+
+    b.execute(Command::RestoreArchive {
+        projects: Vec::new(),
+        tasks: vec![completed.clone()],
+    })
+    .unwrap();
+    b.sync_push(&store_dir).unwrap();
+    let pull = a.sync_pull(&store_dir).unwrap();
+    assert!(pull.conflicts.is_empty(), "{:?}", pull.conflicts);
+    assert_same_data(&a, &b);
+    assert!(a.archive_db().is_empty());
+    assert!(a.db().tasks.contains_key(&completed));
+}
+
+#[test]
+fn vaulted_libraries_sync_clear_items_and_keep_locked_items_local() {
+    let (_dir, paths_a, paths_b, store_dir) = setup();
+    let mut a = Store::open(paths_a.clone()).unwrap();
+    a.prepare_vault("correct horse battery").unwrap();
+    a.commit_prepared_vault().unwrap();
+    let private = add_project(&mut a, "Private");
+    let secret = add_task(&mut a, "Secret", Some(&private));
+    let public = add_project(&mut a, "Public");
+    let shared = add_task(&mut a, "Shared", Some(&public));
+    a.lock_item(ContainerId::Project(private.clone()), None)
+        .unwrap();
+    assert!(!a.is_unlocked());
+    assert!(!a.db().projects.contains_key(&private));
+
+    let init = a.sync_init().unwrap();
+    assert!(init.local_ops >= 1);
+    let ops_text = std::fs::read_to_string(paths_a.sync_ops()).unwrap();
+    assert!(!ops_text.contains("Secret"));
+    assert!(!ops_text.contains("Private"));
+    assert!(ops_text.contains("Shared"));
+    a.sync_push(&store_dir).unwrap();
+
+    let mut b = Store::open(paths_b).unwrap();
+    b.sync_init().unwrap();
+    let pull = b.sync_pull(&store_dir).unwrap();
+    assert!(pull.conflicts.is_empty(), "{:?}", pull.conflicts);
+    assert!(b.db().tasks.contains_key(&shared));
+    assert!(b.db().tasks.values().all(|task| task.title != "Secret"));
+    assert!(
+        b.db()
+            .projects
+            .values()
+            .all(|project| project.name != "Private")
+    );
+
+    let from_b = add_task(&mut b, "From B", None);
+    b.sync_push(&store_dir).unwrap();
+    let pull = a.sync_pull(&store_dir).unwrap();
+    assert!(pull.applied >= 1);
+    assert!(a.db().tasks.contains_key(&from_b));
+    assert!(
+        !a.db().locked.is_empty(),
+        "locked placeholder remains local"
+    );
+
+    a.unlock("correct horse battery").unwrap();
+    assert!(a.db().projects.contains_key(&private));
+    assert_eq!(a.db().tasks[&secret].title, "Secret");
+    assert!(a.db().tasks.contains_key(&shared));
+
+    let after = add_task(&mut a, "After unlock", None);
+    a.sync_push(&store_dir).unwrap();
+    let pull = b.sync_pull(&store_dir).unwrap();
+    assert!(pull.applied >= 1);
+    assert!(b.db().tasks.contains_key(&after));
+    assert!(b.db().tasks.values().all(|task| task.title != "Secret"));
+    let ops_text = std::fs::read_to_string(paths_a.sync_ops()).unwrap();
+    assert!(!ops_text.contains("Secret"));
+    assert!(!ops_text.contains("Private"));
+}
+
+#[test]
+fn compacting_local_ops_keeps_sync_working_for_known_stores() {
+    let (_dir, paths_a, paths_b, store_dir) = setup();
+    let mut a = Store::open(paths_a).unwrap();
+    let base = add_task(&mut a, "Base", None);
+    a.sync_init().unwrap();
+    a.sync_push(&store_dir).unwrap();
+    let mut b = Store::open(paths_b).unwrap();
+    b.sync_init().unwrap();
+    b.sync_pull(&store_dir).unwrap();
+
+    let second = add_task(&mut a, "Second", None);
+    a.sync_push(&store_dir).unwrap();
+    let compact = a.sync_compact().unwrap();
+    assert!(compact.removed >= 2);
+    assert_eq!(compact.kept, 0);
+    assert_eq!(compact.pruned_through, 2);
+    assert_eq!(a.sync_status(None).unwrap().local_ops, 0);
+
+    let third = add_task(&mut a, "Third", None);
+    a.sync_push(&store_dir).unwrap();
+    assert_eq!(a.sync_status(None).unwrap().local_ops, 1);
+    let pull = b.sync_pull(&store_dir).unwrap();
+    assert!(pull.conflicts.is_empty(), "{:?}", pull.conflicts);
+    assert!(b.db().tasks.contains_key(&base));
+    assert!(b.db().tasks.contains_key(&second));
+    assert!(b.db().tasks.contains_key(&third));
+    assert_same_data(&a, &b);
+
+    // A brand-new store after pruning is refused rather than given an
+    // incomplete log.
+    let fresh_store = _dir.path().join("other-store");
+    let error = a.sync_push(&fresh_store).unwrap_err().to_string();
+    assert!(error.contains("compacted"), "{error}");
 }

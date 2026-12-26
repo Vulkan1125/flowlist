@@ -104,10 +104,34 @@ fn sync_cli_enables_pushes_pulls_and_reports_status() {
     assert!(status["local_ops"].as_u64().unwrap() >= 1);
     assert_eq!(status["store"]["latest_order"].as_u64().unwrap(), 2);
 
+    let compact = json(&a, &["sync", "compact"]);
+    assert_eq!(compact["removed"], 1);
+    assert_eq!(compact["kept"], 0);
+    assert_eq!(compact["pruned_through"], 1);
+    assert_eq!(json(&a, &["sync", "status"])["local_ops"], 0);
+
     let text = ok(&a, &["sync", "status"]);
     assert!(
         String::from_utf8_lossy(&text.stdout).contains("Sync replica"),
         "{}",
         String::from_utf8_lossy(&text.stdout)
+    );
+
+    // TLS is required for the network transport.
+    let bad = run(
+        &a,
+        &[
+            "sync",
+            "push",
+            "--url",
+            "http://127.0.0.1:1",
+            "--token",
+            "x",
+        ],
+    );
+    assert!(!bad.status.success());
+    assert!(
+        String::from_utf8_lossy(&bad.stderr).contains("https://"),
+        "{bad:?}"
     );
 }

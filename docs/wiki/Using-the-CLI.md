@@ -447,21 +447,31 @@ for shortcuts such as `flowlist alias add sprint 'report run "Sprint flow"'`.
 
 ```sh
 flowlist sync init
-flowlist sync status [--store DIR]
-flowlist sync push --store DIR
-flowlist sync pull --store DIR
-flowlist sync run --store DIR
+flowlist sync status [--store DIR | --url URL [--token TOKEN] [--ca-cert PEM]]
+flowlist sync push (--store DIR | --url URL [--token TOKEN] [--ca-cert PEM])
+flowlist sync pull (--store DIR | --url URL [--token TOKEN] [--ca-cert PEM])
+flowlist sync run  (--store DIR | --url URL [--token TOKEN] [--ca-cert PEM])
+flowlist sync compact
+flowlist sync serve --store DIR [--port 7788] [--bind 127.0.0.1] [--cert PEM --key PEM]
 ```
 
 Opt a library into multi-replica sync with `sync init`; this creates a replica
 id and baseline snapshot in `<library>/sync/`. Use a shared `--store`
-directory as the mailbox: `push` sends local changes, `pull` applies remote
-changes and `run` pulls then pushes. The store assigns one global order and
-merged edits converge with last-writer-wins per entity/collection plus
-deterministic order repair; repeated pushes/pulls are safe. A fresh empty
-replica seeds from the baseline snapshot; a baseline will not overwrite a
-library that already has data (it reports a conflict). Unlocked libraries
-only; `sync status` shows local operations, cursors and optional store stats.
+directory or an HTTPS server as the mailbox: `push` sends local changes, `pull`
+applies remote changes and `run` pulls then pushes. The store assigns one
+global order and merged edits converge with last-writer-wins per
+entity/collection plus deterministic order repair; repeated pushes/pulls are
+safe. A fresh empty replica seeds from the baseline snapshot; a baseline will
+not overwrite a library that already has clear data (it reports a conflict).
+Vaulted libraries sync only their clear library, keeping locked items
+device-local, and `sync compact` prunes local operations already delivered to
+every known store.
+
+`sync serve` runs an authenticated HTTPS server over a store. It prints the
+URL, CA certificate path, fingerprint and bearer token; clients pass
+`--url https://… --token … --ca-cert <store>/tls/ca.pem` (or set
+`FLOWLIST_SYNC_TOKEN`). Plain HTTP URLs are refused; custom `--cert`/`--key`
+servers work with normal system CA roots.
 
 ### `next`, `ready` and `timesheet`
 

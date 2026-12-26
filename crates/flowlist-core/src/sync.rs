@@ -70,6 +70,10 @@ pub struct SyncChanges {
     pub locked: Option<Vec<ContainerId>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<crate::model::Settings>,
+    /// Whole compacted archive snapshot when it changed (skipped for vaulted
+    /// libraries so locked archived records never enter the sync store).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive: Option<ArchiveDb>,
 }
 
 impl SyncChanges {
@@ -86,6 +90,7 @@ impl SyncChanges {
             && self.inbox_order.is_none()
             && self.locked.is_none()
             && self.settings.is_none()
+            && self.archive.is_none()
     }
 
     pub fn keys(&self) -> Vec<String> {
@@ -125,6 +130,9 @@ impl SyncChanges {
         }
         if self.settings.is_some() {
             keys.push("settings".to_string());
+        }
+        if self.archive.is_some() {
+            keys.push("archive".to_string());
         }
         keys
     }
@@ -176,6 +184,13 @@ pub struct SyncState {
     /// Winning operation version per synced entity or collection key.
     #[serde(default)]
     pub versions: BTreeMap<String, SyncVersion>,
+    /// Highest local sequence fully delivered to each sync store.
+    #[serde(default)]
+    pub pushed: BTreeMap<String, u64>,
+    /// Local operations at or below this sequence have been pruned from
+    /// `ops.jsonl`; adding a brand-new store after pruning is refused.
+    #[serde(default)]
+    pub pruned_through: u64,
 }
 
 fn schema_version() -> u32 {
@@ -245,7 +260,16 @@ pub struct SyncStatus {
     pub lamport: u64,
     pub local_ops: usize,
     pub cursors: BTreeMap<String, u64>,
+    pub pushed: BTreeMap<String, u64>,
+    pub pruned_through: u64,
     pub store: Option<SyncStoreStatus>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncCompactOutcome {
+    pub removed: usize,
+    pub kept: usize,
+    pub pruned_through: u64,
 }
 
 // ---------------------------------------------------------------------------
@@ -307,6 +331,141 @@ fn append_local_op(paths: &DataPaths, op: &SyncOp) -> Result<()> {
     Ok(())
 }
 
+#[derive(Clone, Debug, Default)]
+struct LockedSnapshot {
+    roots: Vec<ContainerId>,
+    placements: Vec<(Option<FolderId>, usize, ContainerId)>,
+    payload: crate::vault::VaultPayload,
+}
+
+impl LockedSnapshot {
+    fn is_empty(&self) -> bool {
+        self.roots.is_empty() && self.payload.is_empty()
+    }
+
+    fn restore(self, db: &mut Db) {
+        if self.is_empty() {
+            return;
+        }
+        for (id, folder) in self.payload.folders {
+            db.folders.insert(id, folder);
+        }
+        for (id, project) in self.payload.projects {
+            db.projects.insert(id, project);
+        }
+        for (id, task) in self.payload.tasks {
+            db.tasks.insert(id, task);
+        }
+        for (id, tag) in &self.payload.tags {
+            db.tags.insert(id.clone(), tag.clone());
+        }
+        for (id, tag) in &self.payload.tags {
+            if let Some(parent) = &tag.parent {
+                if let Some(parent_tag) = db.tags.get_mut(parent)
+                    && !parent_tag.child_order.contains(id)
+                {
+                    parent_tag.child_order.push(id.clone());
+                }
+            } else if !db.tag_roots.contains(id) {
+                db.tag_roots.push(id.clone());
+            }
+        }
+        for (task_id, boards) in &self.payload.board_placements {
+            for (board_id, placement) in boards {
+                let Some(board) = db.boards.get_mut(board_id) else {
+                    continue;
+                };
+                let mut placement = placement.clone();
+                if board.column(&placement.column).is_err() {
+                    let Some(first) = board.columns.first() else {
+                        continue;
+                    };
+                    placement.column = first.id.clone();
+                    placement.previous = None;
+                }
+                if let Some(previous) = &placement.previous
+                    && board.column(&previous.column).is_err()
+                {
+                    placement.previous = None;
+                }
+                board.placements.insert(task_id.clone(), placement);
+            }
+        }
+        let mut placements = self.placements;
+        placements.sort_by_key(|(_, index, _)| *index);
+        for (parent, index, container) in placements {
+            match parent {
+                Some(folder_id) => {
+                    if let Some(folder) = db.folders.get_mut(&folder_id) {
+                        if !folder.child_order.contains(&container) {
+                            let at = index.min(folder.child_order.len());
+                            folder.child_order.insert(at, container);
+                        }
+                    } else if !db.root.contains(&container) {
+                        db.root.push(container);
+                    }
+                }
+                None => {
+                    if !db.root.contains(&container) {
+                        let at = index.min(db.root.len());
+                        db.root.insert(at, container);
+                    }
+                }
+            }
+        }
+        db.locked = self.roots;
+    }
+}
+
+/// Split a runtime database into the clear sync view plus the local-only
+/// locked payload/placeholders so locked items stay device-local.
+fn split_locked(db: &Db) -> (Db, LockedSnapshot) {
+    if db.locked.is_empty() {
+        return (db.clone(), LockedSnapshot::default());
+    }
+    let (clear, payload) = match crate::lock::extract_locked(db) {
+        Ok((clear, payload)) => (clear, payload),
+        Err(_) => {
+            return (
+                crate::lock::without_locked_placeholders(db),
+                LockedSnapshot::default(),
+            );
+        }
+    };
+    let roots = clear.locked.clone();
+    let mut placements = Vec::new();
+    for root in &roots {
+        if let Some(index) = db.root.iter().position(|container| container == root) {
+            placements.push((None, index, root.clone()));
+            continue;
+        }
+        let mut found = false;
+        for (folder_id, folder) in &db.folders {
+            if let Some(index) = folder
+                .child_order
+                .iter()
+                .position(|container| container == root)
+            {
+                placements.push((Some(folder_id.clone()), index, root.clone()));
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            placements.push((None, usize::MAX, root.clone()));
+        }
+    }
+    let sanitized = crate::lock::without_locked_placeholders(&clear);
+    (
+        sanitized,
+        LockedSnapshot {
+            roots,
+            placements,
+            payload,
+        },
+    )
+}
+
 fn populate_versions(versions: &mut BTreeMap<String, SyncVersion>, db: &Db, version: &SyncVersion) {
     versions.clear();
     for id in db.tasks.keys() {
@@ -357,7 +516,10 @@ pub fn init_state(paths: &DataPaths, db: &Db, archive: &ArchiveDb) -> Result<Syn
     }
     std::fs::create_dir_all(paths.sync_dir())?;
     let replica = ReplicaId::new();
-    let has_baseline = library_has_data(db) || !archive.is_empty();
+    let (clear_db, _locked) = split_locked(db);
+    let archive_syncable =
+        (db.locked.is_empty() && !archive.is_empty()).then(|| Box::new(archive.clone()));
+    let has_baseline = library_has_data(&clear_db) || archive_syncable.is_some();
     let mut state = SyncState {
         schema_version: SYNC_SCHEMA_VERSION,
         replica: replica.clone(),
@@ -365,6 +527,8 @@ pub fn init_state(paths: &DataPaths, db: &Db, archive: &ArchiveDb) -> Result<Syn
         lamport: 0,
         cursors: BTreeMap::new(),
         versions: BTreeMap::new(),
+        pushed: BTreeMap::new(),
+        pruned_through: 0,
     };
     if has_baseline {
         let version = SyncVersion {
@@ -378,13 +542,13 @@ pub fn init_state(paths: &DataPaths, db: &Db, archive: &ArchiveDb) -> Result<Syn
             lamport: 1,
             at: now(),
             kind: SyncOpKind::Snapshot {
-                db: Box::new(db.clone()),
-                archive: (!archive.is_empty()).then(|| Box::new(archive.clone())),
+                db: Box::new(clear_db.clone()),
+                archive: archive_syncable,
             },
         };
         state.next_seq = 2;
         state.lamport = 1;
-        populate_versions(&mut state.versions, db, &version);
+        populate_versions(&mut state.versions, &clear_db, &version);
         append_local_op(paths, &op)?;
     }
     save_state(paths, &state)?;
@@ -452,11 +616,26 @@ pub fn diff_db(before: &Db, after: &Db) -> SyncChanges {
 
 /// Record the diff of one local mutation as the next local operation. No-op
 /// when sync has not been enabled on this library.
-pub fn record_changes(paths: &DataPaths, before: &Db, after: &Db) -> Result<Option<SyncOp>> {
+pub fn record_changes(
+    paths: &DataPaths,
+    before: &Db,
+    after: &Db,
+    before_archive: Option<&ArchiveDb>,
+    after_archive: Option<&ArchiveDb>,
+) -> Result<Option<SyncOp>> {
     let Some(mut state) = load_state(paths)? else {
         return Ok(None);
     };
-    let changes = diff_db(before, after);
+    let (before_clear, _) = split_locked(before);
+    let (after_clear, _) = split_locked(after);
+    let mut changes = diff_db(&before_clear, &after_clear);
+    if before.locked.is_empty()
+        && after.locked.is_empty()
+        && let (Some(before_archive), Some(after_archive)) = (before_archive, after_archive)
+        && before_archive != after_archive
+    {
+        changes.archive = Some(after_archive.clone());
+    }
     if changes.is_empty() {
         return Ok(None);
     }
@@ -502,6 +681,9 @@ pub fn changes_would_apply(
 /// Whether the working library has user content. Seeded shipped views and
 /// settings alone do not count, so a fresh second replica can seed itself from
 /// the first replica's baseline snapshot.
+/// Whether the working library has user content. Seeded shipped views and
+/// settings alone do not count, so a fresh second replica can seed itself from
+/// the first replica's baseline snapshot.
 pub fn library_has_data(db: &Db) -> bool {
     !db.tasks.is_empty()
         || !db.projects.is_empty()
@@ -512,7 +694,7 @@ pub fn library_has_data(db: &Db) -> bool {
         || !db.locked.is_empty()
 }
 
-pub fn apply_changes(
+fn apply_changes_clear(
     versions: &mut BTreeMap<String, SyncVersion>,
     db: &mut Db,
     changes: &SyncChanges,
@@ -601,6 +783,36 @@ pub fn apply_changes(
     data_changed
 }
 
+pub fn apply_changes(
+    versions: &mut BTreeMap<String, SyncVersion>,
+    db: &mut Db,
+    archive: &mut ArchiveDb,
+    changes: &SyncChanges,
+    version: &SyncVersion,
+) -> bool {
+    let (mut clear, locked) = split_locked(db);
+    let mut data_changed = apply_changes_clear(versions, &mut clear, changes, version);
+    if let Some(archive_snapshot) = &changes.archive
+        && wins(versions, "archive", version)
+    {
+        if *archive != *archive_snapshot {
+            *archive = archive_snapshot.clone();
+            data_changed = true;
+        }
+        versions.insert("archive".to_string(), version.clone());
+    }
+    if !locked.is_empty() {
+        locked.restore(&mut clear);
+    }
+    *db = clear;
+    data_changed
+}
+
+pub fn can_apply_snapshot(db: &Db, archive: &ArchiveDb) -> bool {
+    let (clear, _) = split_locked(db);
+    !library_has_data(&clear) && archive.is_empty()
+}
+
 pub fn apply_snapshot(
     versions: &mut BTreeMap<String, SyncVersion>,
     db: &mut Db,
@@ -609,14 +821,17 @@ pub fn apply_snapshot(
     snapshot_archive: Option<&ArchiveDb>,
     version: &SyncVersion,
 ) -> Option<bool> {
-    if library_has_data(db) || !archive.is_empty() {
+    if !can_apply_snapshot(db, archive) {
         return None;
     }
-    *db = snapshot_db.clone();
+    let (_, locked) = split_locked(db);
+    let mut next = snapshot_db.clone();
     if let Some(snapshot_archive) = snapshot_archive {
         *archive = snapshot_archive.clone();
     }
-    populate_versions(versions, db, version);
+    populate_versions(versions, &next, version);
+    locked.restore(&mut next);
+    *db = next;
     Some(true)
 }
 
@@ -767,6 +982,31 @@ impl SyncStore {
     }
 }
 
+pub trait SyncTransport {
+    fn meta(&self) -> Result<SyncStoreMeta>;
+    fn push(&self, ops: &[SyncOp]) -> Result<SyncPushOutcome>;
+    fn ops_after(&self, after: u64) -> Result<Vec<StoredSyncOp>>;
+    fn status(&self) -> Result<SyncStoreStatus>;
+}
+
+impl SyncTransport for SyncStore {
+    fn meta(&self) -> Result<SyncStoreMeta> {
+        SyncStore::meta(self)
+    }
+
+    fn push(&self, ops: &[SyncOp]) -> Result<SyncPushOutcome> {
+        SyncStore::push(self, ops)
+    }
+
+    fn ops_after(&self, after: u64) -> Result<Vec<StoredSyncOp>> {
+        SyncStore::ops_after(self, after)
+    }
+
+    fn status(&self) -> Result<SyncStoreStatus> {
+        SyncStore::status(self)
+    }
+}
+
 pub fn local_status(paths: &DataPaths, store: Option<&Path>) -> Result<SyncStatus> {
     let state = load_state(paths)?;
     let Some(state) = state else {
@@ -777,6 +1017,8 @@ pub fn local_status(paths: &DataPaths, store: Option<&Path>) -> Result<SyncStatu
             lamport: 0,
             local_ops: 0,
             cursors: BTreeMap::new(),
+            pushed: BTreeMap::new(),
+            pruned_through: 0,
             store: match store {
                 Some(path) => Some(SyncStore::open(path)?.status()?),
                 None => None,
@@ -794,7 +1036,47 @@ pub fn local_status(paths: &DataPaths, store: Option<&Path>) -> Result<SyncStatu
         lamport: state.lamport,
         local_ops: read_local_ops(paths)?.len(),
         cursors: state.cursors,
+        pushed: state.pushed,
+        pruned_through: state.pruned_through,
         store: store_status,
+    })
+}
+
+/// Prune local operations that have already been delivered to every known
+/// sync store. Future pushes send only newer operations; adding a brand-new
+/// store after pruning is refused to avoid an incomplete bootstrap.
+pub fn compact_local(paths: &DataPaths) -> Result<SyncCompactOutcome> {
+    let Some(mut state) = load_state(paths)? else {
+        return Err(Error::invalid(
+            "sync is not enabled; run `flowlist sync init` first",
+        ));
+    };
+    if state.pushed.is_empty() {
+        return Err(Error::invalid(
+            "push to a sync store before compacting the local sync log",
+        ));
+    }
+    let through = state.pushed.values().copied().min().unwrap_or(0);
+    let ops = read_local_ops(paths)?;
+    let kept: Vec<SyncOp> = ops.iter().filter(|op| op.seq > through).cloned().collect();
+    let removed = ops.len().saturating_sub(kept.len());
+    if removed > 0 {
+        std::fs::create_dir_all(paths.sync_dir())?;
+        let mut content = String::new();
+        for op in &kept {
+            content.push_str(&serde_json::to_string(op)?);
+            content.push('\n');
+        }
+        let tmp = paths.sync_dir().join("ops.jsonl.tmp");
+        std::fs::write(&tmp, content)?;
+        std::fs::rename(&tmp, paths.sync_ops())?;
+    }
+    state.pruned_through = state.pruned_through.max(through);
+    save_state(paths, &state)?;
+    Ok(SyncCompactOutcome {
+        removed,
+        kept: kept.len(),
+        pruned_through: state.pruned_through,
     })
 }
 

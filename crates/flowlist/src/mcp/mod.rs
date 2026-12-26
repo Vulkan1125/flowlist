@@ -245,6 +245,11 @@ impl Server {
             "run_report" => self.tool_run_report(args),
             "ledger_info" => self.tool_ledger_info(args),
             "compact_ledger" => self.tool_compact_ledger(args),
+            "sync_init" => self.tool_sync_init(args),
+            "sync_status" => self.tool_sync_status(args),
+            "sync_push" => self.tool_sync_push(args),
+            "sync_pull" => self.tool_sync_pull(args),
+            "sync_compact" => self.tool_sync_compact(args),
             "list_perspectives" => self.tool_list_perspectives(args),
             "create_perspective" => self.tool_create_perspective(args),
             "update_perspective" => self.tool_update_perspective(args),
@@ -2215,6 +2220,71 @@ impl Server {
         }))
     }
 
+    fn sync_transport(args: &Value) -> Result<Option<Box<dyn flowlist_core::sync::SyncTransport>>> {
+        use flowlist_core::sync::{SyncStore, SyncTransport};
+        let store = string_arg(args, "store")?;
+        let url = string_arg(args, "url")?;
+        match (store, url) {
+            (Some(_), Some(_)) => bail!("pass either store or url, not both"),
+            (None, None) => {
+                if args.get("token").is_some() || args.get("ca_cert").is_some() {
+                    bail!("token and ca_cert require url");
+                }
+                Ok(None)
+            }
+            (Some(path), None) => {
+                let store = SyncStore::open(path)?;
+                Ok(Some(Box::new(store) as Box<dyn SyncTransport>))
+            }
+            (None, Some(url)) => {
+                let token = string_arg(args, "token")?;
+                let ca_cert = string_arg(args, "ca_cert")?;
+                let client = crate::sync_https::HttpSyncClient::new(
+                    &url,
+                    token.as_deref(),
+                    ca_cert.as_deref().map(std::path::Path::new),
+                )?;
+                Ok(Some(Box::new(client) as Box<dyn SyncTransport>))
+            }
+        }
+    }
+
+    fn tool_sync_init(&mut self, _args: &Value) -> Result<Value> {
+        self.store.refresh()?;
+        let outcome = self.store.sync_init()?;
+        Ok(serde_json::to_value(outcome)?)
+    }
+
+    fn tool_sync_status(&mut self, args: &Value) -> Result<Value> {
+        self.store.refresh()?;
+        let mut status = self.store.sync_status(None)?;
+        if let Some(transport) = Self::sync_transport(args)? {
+            status.store = Some(transport.status()?);
+        }
+        Ok(serde_json::to_value(status)?)
+    }
+
+    fn tool_sync_push(&mut self, args: &Value) -> Result<Value> {
+        use flowlist_core::sync::SyncTransport;
+        self.store.refresh()?;
+        let transport = Self::sync_transport(args)?.ok_or_else(|| anyhow!("pass store or url"))?;
+        let outcome = self.store.sync_push_backend(&*transport)?;
+        Ok(serde_json::to_value(outcome)?)
+    }
+
+    fn tool_sync_pull(&mut self, args: &Value) -> Result<Value> {
+        use flowlist_core::sync::SyncTransport;
+        let transport = Self::sync_transport(args)?.ok_or_else(|| anyhow!("pass store or url"))?;
+        let outcome = self.store.sync_pull_backend(&*transport)?;
+        Ok(serde_json::to_value(outcome)?)
+    }
+
+    fn tool_sync_compact(&mut self, _args: &Value) -> Result<Value> {
+        self.store.refresh()?;
+        let outcome = self.store.sync_compact()?;
+        Ok(serde_json::to_value(outcome)?)
+    }
+
     fn tool_library_info(&mut self, args: &Value) -> Result<Value> {
         self.store.refresh()?;
         let _ = args;
@@ -3004,6 +3074,55 @@ fn tool_definitions() -> Vec<Value> {
                 }),
                 &[],
             ),
+        ),
+        tool(
+            "sync_init",
+            "Enable opt-in multi-replica sync on this library and record a baseline snapshot.",
+            schema(json!({}), &[]),
+        ),
+        tool(
+            "sync_status",
+            "Show local replica sync status and optional file-store or HTTPS-store status.",
+            schema(
+                json!({
+                    "store": s("Shared sync store directory"),
+                    "url": s("HTTPS sync server base URL (https://...)"),
+                    "token": s("Bearer token for an HTTPS sync server"),
+                    "ca_cert": s("PEM CA certificate path for an HTTPS sync server"),
+                }),
+                &[],
+            ),
+        ),
+        tool(
+            "sync_push",
+            "Send local sync operations to a file store directory or HTTPS sync server.",
+            schema(
+                json!({
+                    "store": s("Shared sync store directory"),
+                    "url": s("HTTPS sync server base URL (https://...)"),
+                    "token": s("Bearer token for an HTTPS sync server"),
+                    "ca_cert": s("PEM CA certificate path for an HTTPS sync server"),
+                }),
+                &[],
+            ),
+        ),
+        tool(
+            "sync_pull",
+            "Apply remote sync operations from a file store directory or HTTPS sync server.",
+            schema(
+                json!({
+                    "store": s("Shared sync store directory"),
+                    "url": s("HTTPS sync server base URL (https://...)"),
+                    "token": s("Bearer token for an HTTPS sync server"),
+                    "ca_cert": s("PEM CA certificate path for an HTTPS sync server"),
+                }),
+                &[],
+            ),
+        ),
+        tool(
+            "sync_compact",
+            "Prune local sync operations already delivered to every known sync store.",
+            schema(json!({}), &[]),
         ),
         tool(
             "list_perspectives",
@@ -4547,6 +4666,32 @@ mod tests {
         assert!(
             server
                 .tool_compact_ledger(&json!({"days": 5, "before": before}))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn sync_tools_initialize_push_and_compact_local_log() {
+        let (dir, mut server) = server();
+        server
+            .tool_add_task(&json!({"title": "Sync via MCP"}))
+            .unwrap();
+        let store = dir.path().join("sync-store");
+        let init = server.tool_sync_init(&json!({})).unwrap();
+        assert_eq!(init["already_enabled"], false);
+        assert_eq!(init["local_ops"], 1);
+        let push = server.tool_sync_push(&json!({"store": store})).unwrap();
+        assert_eq!(push["accepted"], 1);
+        let status = server.tool_sync_status(&json!({"store": store})).unwrap();
+        assert_eq!(status["enabled"], true);
+        assert_eq!(status["store"]["latest_order"], 1);
+        let compact = server.tool_sync_compact(&json!({})).unwrap();
+        assert_eq!(compact["removed"], 1);
+        assert_eq!(compact["kept"], 0);
+        assert!(server.tool_sync_push(&json!({})).is_err());
+        assert!(
+            server
+                .tool_sync_push(&json!({"url": "http://127.0.0.1:1", "token": "x"}))
                 .is_err()
         );
     }

@@ -116,6 +116,19 @@ message naming that date, such as **Add a time to the due date first**.
 `trash_retention_days` setting; restoring or purging is recorded in undo history
 just like the GUI buttons and `flowlist trash`.
 
+### Multi-replica sync
+
+| Tool | Purpose |
+| --- | --- |
+| `sync_init` | enable opt-in sync on this library and record a baseline snapshot |
+| `sync_status` | local replica status, optional `store` directory or `url`/`token`/`ca_cert` status |
+| `sync_push` / `sync_pull` | exchange operations with a file `store` or HTTPS `url` (bearer `token`, `ca_cert`) |
+| `sync_compact` | prune local operations already delivered to every known store |
+
+Sync covers clear library data, settings and the compacted archive; vaulted
+libraries keep locked items device-local. HTTPS requires CA validation (system
+roots or `ca_cert`) and refuses plain HTTP.
+
 ### Checklist items
 
 | Tool | Purpose |

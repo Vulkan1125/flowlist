@@ -119,10 +119,14 @@ perspectives.
 
 - `data.json` as `{schema_version, revision, updated_at, db}`;
 - `sync/state.json` and `sync/ops.jsonl` hold an optional replica id, Lamport
-  versions, store cursors and the append-only local operation log for
-  multi-replica sync; a shared sync store directory (`store.json` + ordered
-  `ops.jsonl`) exchanges changes between libraries, and remote ops apply
-  through the store transaction path with deterministic order repair;
+  versions, store cursors, pushed/pruned markers and the append-only local
+  operation log for multi-replica sync; a shared sync store directory
+  (`store.json` + ordered `ops.jsonl`) exchanges changes between libraries,
+  and remote ops apply through the store transaction path with deterministic
+  order repair. Archive changes ride as whole archive snapshots and vaulted
+  libraries sync their clear view while preserving local locked payloads; the
+  optional HTTPS server wraps a store with bearer-token auth and auto-generated
+  private CA + leaf certificates (or custom cert/key) under `tls/`;
 - `ledger.json` as the append-only task lifecycle ledger (`created`, `completed`,
   `reopened`, `trashed`, `restored`, `deleted`) used by `history`, `burndown`
   and `flow`; it is written in the same transaction as `data.json`, and

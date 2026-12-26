@@ -1089,17 +1089,22 @@ Follow-up from the Android ↔ Mac gap audit. Priorities for the next pass:
       `ReportDef` definitions already provide custom report config
       (`summary`/`list`/`history`/`burndown`/`flow`, filter, grouping, sort,
       columns, periods, board). Both commands support `--json`.
-- [x] **Multi-replica sync backend.** Added a core sync log and file-backed
-      sync store (`crates/flowlist-core/src/sync.rs`): `sync init` creates a
-      replica id and baseline snapshot, every local mutation records entity,
-      ordering-list and settings changes in `sync/ops.jsonl`, and the store
-      assigns one global operation order. `sync push|pull|run|status` exchange
-      operations through a shared directory; remote changes apply with
+- [x] **Multi-replica sync backend and HTTPS transport.** Added a core sync
+      log and file-backed sync store (`crates/flowlist-core/src/sync.rs`):
+      `sync init` creates a replica id and baseline snapshot, every local
+      mutation records entity, ordering-list, settings and archive changes in
+      `sync/ops.jsonl`, and the store assigns one global operation order.
+      `sync push|pull|run|status|compact` exchange operations through a shared
+      directory or an authenticated HTTPS server; remote changes apply with
       Lamport-versioned last-writer-wins per entity/collection plus
       deterministic order repair, and replayed/duplicate operations are
-      idempotent. Covered by two/three-replica convergence tests and CLI
-      tests. Currently for unlocked libraries; archive baseline is synced but
-      later archive edits and HTTP transport remain separate follow-ups.
+      idempotent. Vaulted libraries sync their clear library only (locked
+      items stay device-local and never enter the log); `sync compact` prunes
+      local operations already delivered to every known store. HTTPS transport
+      (`sync serve`, `--url https://…`, bearer token, CA certificate or
+      auto-generated CA/leaf certs) refuses plain HTTP. Covered by two/three
+      replica convergence, archive, vault, compaction, HTTPS auth/TLS and
+      CLI/MCP tests.
 
 ## Task-manager gap research (first pass, November 2026)
 

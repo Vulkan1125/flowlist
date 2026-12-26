@@ -400,26 +400,40 @@ command. Aliases are ideal for saved-report shortcuts, for example
 
 ```sh
 flowlist sync init [--json]
-flowlist sync status [--store DIR] [--json]
-flowlist sync push --store DIR [--json]
-flowlist sync pull --store DIR [--json]
-flowlist sync run --store DIR [--json]
+flowlist sync status [--store DIR | --url URL [--token TOKEN] [--ca-cert PEM]] [--json]
+flowlist sync push (--store DIR | --url URL [--token TOKEN] [--ca-cert PEM]) [--json]
+flowlist sync pull (--store DIR | --url URL [--token TOKEN] [--ca-cert PEM]) [--json]
+flowlist sync run  (--store DIR | --url URL [--token TOKEN] [--ca-cert PEM]) [--json]
+flowlist sync compact [--json]
+flowlist sync serve --store DIR [--port 7788] [--bind 127.0.0.1] [--cert PEM --key PEM]
 ```
 
 Multi-replica sync is opt-in per library. `sync init` creates a local replica
-id in `<library>/sync/` and records a baseline snapshot of the current library
-and compacted archive; later mutations automatically append entity, ordering
-and settings diffs to `sync/ops.jsonl`. The `--store` directory is a shared
-file-backed mailbox: `push` sends local operations, `pull` applies remote
-operations in the store's single global order, and `run` does pull then push.
-Remote operations use a Lamport-versioned last-writer-wins rule per
-entity/collection with deterministic order repair, so offline edits converge
-even when received in different local orders; duplicate pushes and re-pulls
-are idempotent. `sync status` shows the local replica, operation count,
-Lamport clock, store cursors and (with `--store`) the store's operation count.
-A new empty replica pulls the baseline snapshot; pulling a baseline into a
-library that already has user data reports a conflict instead of overwriting
-it. Sync currently requires an unlocked library (no vault lock).
+id in `<library>/sync/` and records a baseline snapshot of the clear library
+and archive; later mutations append entity, ordering, settings and archive
+diffs to `sync/ops.jsonl`. The `--store` directory is a shared file-backed
+mailbox: `push` sends local operations, `pull` applies remote operations in
+the store's single global order, and `run` does pull then push. Remote
+operations use a Lamport-versioned last-writer-wins rule per entity/collection
+with deterministic order repair, so offline edits converge even when received
+in different local orders; duplicate pushes and re-pulls are idempotent. A new
+empty replica pulls the baseline snapshot; pulling a baseline into a library
+that already has clear user data reports a conflict instead of overwriting it.
+Vaulted libraries sync their clear library only: locked items stay device-local
+and never enter the sync log. `sync compact` prunes local operations already
+delivered to every known sync store (adding a brand-new store after pruning is
+refused). `sync status` shows the local replica, operation count, pushed/pruned
+markers, Lamport clock, store cursors and optional store status.
+
+**HTTPS transport.** `sync serve` runs an authenticated HTTPS server over a
+store directory. On first run it creates a private CA and server leaf
+certificate in `<store>/tls/` and a bearer token in `<store>/http-token`, then
+prints the URL, CA certificate path, SHA-256 fingerprint and token. Clients use
+`--url https://host:port` with `--token TOKEN` (or `FLOWLIST_SYNC_TOKEN`) and
+`--ca-cert <store>/tls/ca.pem`; plain `http://` URLs are refused. Public
+deployments can pass `--cert` and `--key` and rely on normal system/webpki CA
+roots. The local server listens on localhost by default; pass
+`--bind 0.0.0.0` for LAN access.
 
 ### `next`, `ready` and `timesheet`
 

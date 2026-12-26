@@ -169,6 +169,10 @@ Checklist steps are not tasks and never appear as tasks in a list.
 | `export_library` | Export JSON or TaskPaper. |
 | `import_library` | Import JSON or TaskPaper, replacing or merging. |
 | `library_info` | Paths, schema revision, undo state, ledger summary, counters and built-in views. |
+| `sync_init` | Enable opt-in multi-replica sync on this library and record a baseline snapshot. |
+| `sync_status` | Local replica status plus optional file-store or HTTPS server status (`store`, `url`, `token`, `ca_cert`). |
+| `sync_push` / `sync_pull` | Send local operations to / apply remote operations from a file store directory or HTTPS URL (bearer token, CA cert). |
+| `sync_compact` | Prune local sync operations already delivered to every known store. |
 
 ### Trash
 

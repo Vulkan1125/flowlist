@@ -1263,12 +1263,7 @@ impl Store {
     pub fn sync_init(&mut self) -> Result<crate::sync::SyncInitOutcome> {
         let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
         let (disk, _warning) = self.load_latest_locked()?;
-        let runtime = self.reveal_runtime(&disk)?;
-        if runtime.vault.is_some() || !runtime.db.locked.is_empty() {
-            return Err(Error::invalid(
-                "Multi-replica sync does not support locked libraries yet; remove the vault lock first.",
-            ));
-        }
+        let runtime = self.reveal_runtime(&disk).unwrap_or(disk);
         let archive = match persist::load_archive(&self.paths) {
             Ok((archive, _)) => archive,
             Err(_) => self.archive.clone(),
@@ -1285,45 +1280,56 @@ impl Store {
         &mut self,
         store_dir: &std::path::Path,
     ) -> Result<crate::sync::SyncPushOutcome> {
+        let backend = crate::sync::SyncStore::open(store_dir)?;
+        self.sync_push_backend(&backend)
+    }
+
+    pub fn sync_push_backend(
+        &mut self,
+        backend: &dyn crate::sync::SyncTransport,
+    ) -> Result<crate::sync::SyncPushOutcome> {
         let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
         self.flush_writes()?;
         replay_pending_transaction(&self.paths)?;
-        if crate::sync::load_state(&self.paths)?.is_none() {
+        let mut state = crate::sync::load_state(&self.paths)?
+            .ok_or_else(|| Error::invalid("sync is not enabled; run `flowlist sync init` first"))?;
+        let meta = backend.meta()?;
+        let store_key = meta.store_id.to_string();
+        if state.pruned_through > 0 && !state.pushed.contains_key(&store_key) {
             return Err(Error::invalid(
-                "sync is not enabled; run `flowlist sync init` first",
-            ));
-        }
-        if self.data.vault.is_some() || !self.data.db.locked.is_empty() {
-            return Err(Error::invalid(
-                "Multi-replica sync is paused while the vault lock is set.",
+                "the local sync log was compacted; use an existing store or start a fresh replica",
             ));
         }
         let ops = crate::sync::read_local_ops(&self.paths)?;
-        let store = crate::sync::SyncStore::open(store_dir)?;
-        store.push(&ops)
+        let outcome = backend.push(&ops)?;
+        state
+            .pushed
+            .insert(store_key, state.next_seq.saturating_sub(1));
+        crate::sync::save_state(&self.paths, &state)?;
+        Ok(outcome)
     }
 
     pub fn sync_pull(
         &mut self,
         store_dir: &std::path::Path,
     ) -> Result<crate::sync::SyncPullOutcome> {
+        let backend = crate::sync::SyncStore::open(store_dir)?;
+        self.sync_pull_backend(&backend)
+    }
+
+    pub fn sync_pull_backend(
+        &mut self,
+        backend: &dyn crate::sync::SyncTransport,
+    ) -> Result<crate::sync::SyncPullOutcome> {
         let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
         self.flush_writes()?;
         replay_pending_transaction(&self.paths)?;
         let mut state = crate::sync::load_state(&self.paths)?
             .ok_or_else(|| Error::invalid("sync is not enabled; run `flowlist sync init` first"))?;
-        let (disk, _warning) = self.load_latest_locked()?;
-        let runtime = self.reveal_runtime(&disk).unwrap_or(disk);
-        if runtime.vault.is_some() || !runtime.db.locked.is_empty() {
-            return Err(Error::invalid(
-                "Multi-replica sync is paused while the vault lock is set.",
-            ));
-        }
-        let store = crate::sync::SyncStore::open(store_dir)?;
-        let meta = store.meta()?;
+        let meta = backend.meta()?;
         let store_key = meta.store_id.to_string();
         let cursor = *state.cursors.get(&store_key).unwrap_or(&0);
-        let stored = store.ops_after(cursor)?;
+        let stored = backend.ops_after(cursor)?;
         let mut outcome = crate::sync::SyncPullOutcome {
             store_id: meta.store_id.clone(),
             applied: 0,
@@ -1355,9 +1361,7 @@ impl Store {
                         Ok((archive, _)) => archive,
                         Err(_) => self.archive.clone(),
                     };
-                    if crate::sync::library_has_data(&latest_runtime.db)
-                        || !latest_archive.is_empty()
-                    {
+                    if !crate::sync::can_apply_snapshot(&latest_runtime.db, &latest_archive.db) {
                         conflict = Some(format!(
                             "snapshot from {} skipped: the local library is not empty",
                             op.replica
@@ -1407,8 +1411,10 @@ impl Store {
                         let changes = changes.clone();
                         let operation = op.clone();
                         let result = self.mutate_locked(
-                            |db, _archive, _at| {
-                                crate::sync::apply_changes(&mut trial, db, &changes, &version);
+                            |db, archive, _at| {
+                                crate::sync::apply_changes(
+                                    &mut trial, db, archive, &changes, &version,
+                                );
                                 Ok(Outcome::new(format!("Sync from {}", operation.replica)))
                             },
                             false,
@@ -1438,14 +1444,29 @@ impl Store {
             outcome.cursor = entry.order;
             crate::sync::save_state(&self.paths, &state)?;
         }
-        outcome.latest_order = store.status()?.latest_order.max(outcome.cursor);
+        outcome.latest_order = backend.status()?.latest_order.max(outcome.cursor);
         Ok(outcome)
     }
 
     pub fn sync_run(&mut self, store_dir: &std::path::Path) -> Result<crate::sync::SyncRunOutcome> {
-        let pull = self.sync_pull(store_dir)?;
-        let push = self.sync_push(store_dir)?;
+        let backend = crate::sync::SyncStore::open(store_dir)?;
+        self.sync_run_backend(&backend)
+    }
+
+    pub fn sync_run_backend(
+        &mut self,
+        backend: &dyn crate::sync::SyncTransport,
+    ) -> Result<crate::sync::SyncRunOutcome> {
+        let pull = self.sync_pull_backend(backend)?;
+        let push = self.sync_push_backend(backend)?;
         Ok(crate::sync::SyncRunOutcome { pull, push })
+    }
+
+    pub fn sync_compact(&mut self) -> Result<crate::sync::SyncCompactOutcome> {
+        let _guard = StoreGuard::acquire(&self.paths.lock(), LOCK_TIMEOUT)?;
+        self.flush_writes()?;
+        replay_pending_transaction(&self.paths)?;
+        crate::sync::compact_local(&self.paths)
     }
 
     pub fn revision(&self) -> u64 {
@@ -1611,21 +1632,21 @@ impl Store {
                 return self.mutate_inner(
                     |db, archive, at| crate::archive::compact(db, archive, &projects, &tasks, at),
                     false,
-                    false,
+                    true,
                 );
             }
             Command::RestoreArchive { projects, tasks } => {
                 return self.mutate_inner(
                     |db, archive, at| crate::archive::restore(db, archive, &projects, &tasks, at),
                     false,
-                    false,
+                    true,
                 );
             }
             Command::DeleteArchive { projects, tasks } => {
                 return self.mutate_inner(
                     |_db, archive, _at| crate::archive::delete(archive, &projects, &tasks),
                     false,
-                    false,
+                    true,
                 );
             }
             command => {
@@ -1823,10 +1844,7 @@ impl Store {
         if warning.is_some() {
             runtime.recovered_from = warning.clone();
         }
-        let sync_active = record_sync
-            && crate::sync::enabled(&self.paths)
-            && runtime.vault.is_none()
-            && runtime.db.locked.is_empty();
+        let sync_active = record_sync && crate::sync::enabled(&self.paths);
         let before_sync_db = sync_active.then(|| runtime.db.clone());
         let at = now();
         let mut label_terms = if self.vault_key.is_some() {
@@ -1905,9 +1923,15 @@ impl Store {
             persisted_label,
         )?;
         let sync_warning = before_sync_db.as_ref().and_then(|before| {
-            crate::sync::record_changes(&self.paths, before, &runtime.db)
-                .err()
-                .map(|error| format!("sync log: {error}"))
+            crate::sync::record_changes(
+                &self.paths,
+                before,
+                &runtime.db,
+                Some(&archive_before.db),
+                Some(&archive.db),
+            )
+            .err()
+            .map(|error| format!("sync log: {error}"))
         });
 
         runtime.vault = sealed.vault;
@@ -1982,11 +2006,8 @@ impl Store {
         if target_archive != disk_archive {
             target_archive.updated_at = now();
         }
-        let before_travel_db = if crate::sync::enabled(&self.paths) && data.vault.is_none() {
-            self.reveal_runtime(&disk)
-                .ok()
-                .map(|runtime| runtime.db)
-                .filter(|db| db.locked.is_empty())
+        let before_travel_db = if crate::sync::enabled(&self.paths) {
+            self.reveal_runtime(&disk).ok().map(|runtime| runtime.db)
         } else {
             None
         };
@@ -2020,9 +2041,15 @@ impl Store {
             ),
         )?;
         let sync_warning = before_travel_db.as_ref().and_then(|before| {
-            crate::sync::record_changes(&self.paths, before, &runtime.db)
-                .err()
-                .map(|error| format!("sync log: {error}"))
+            crate::sync::record_changes(
+                &self.paths,
+                before,
+                &runtime.db,
+                Some(&disk_archive.db),
+                Some(&target_archive.db),
+            )
+            .err()
+            .map(|error| format!("sync log: {error}"))
         });
 
         self.data = runtime;

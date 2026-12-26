@@ -30,6 +30,9 @@ gpui = { version = "=0.2.2", features = ["runtime_shaders"] }
 mail-parser = "1.0"
 image = { version = "0.25.1", default-features = false, features = ["ico", "png", "jpeg"] }
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pemfile = "2"
+rcgen = "0.14"
 owo-colors = "4.4"
 qrcodegen = "1.8"
 schemars = "1.2"

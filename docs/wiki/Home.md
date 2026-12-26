@@ -237,7 +237,7 @@ the full rule tree, project rules, date ranges and comments.
   checklists, trash, history, contexts, aliases, multi-replica sync,
   import/export and server control.
 - MCP server over stdio with task, project, tag, folder, review, checklist,
-  trash, history, export and library tools.
+  trash, history, multi-replica sync, export and library tools.
 - Android app that pairs with the Mac over the local network.
 
 ## Install

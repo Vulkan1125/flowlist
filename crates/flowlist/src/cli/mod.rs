@@ -598,30 +598,61 @@ pub struct SyncArgs {
 pub enum SyncCommand {
     /// Enable sync on this library and record a baseline snapshot.
     Init,
-    /// Show local replica status and optional store status.
+    /// Show local replica status and optional store/server status.
     #[command(alias = "show")]
     Status(SyncStatusArgs),
-    /// Send local operations to a sync store.
-    Push(SyncStoreArgs),
-    /// Apply operations from a sync store.
-    Pull(SyncStoreArgs),
-    /// Pull then push against a sync store.
+    /// Send local operations to a sync store directory or HTTPS server.
+    Push(SyncRemoteArgs),
+    /// Apply operations from a sync store directory or HTTPS server.
+    Pull(SyncRemoteArgs),
+    /// Pull then push against a sync store or HTTPS server.
     #[command(alias = "sync")]
-    Run(SyncStoreArgs),
+    Run(SyncRemoteArgs),
+    /// Prune local operations already delivered to every known store.
+    Compact,
+    /// Run an authenticated HTTPS sync server over a store directory.
+    Serve(SyncServeArgs),
+}
+
+#[derive(Args, Debug, Clone, Default)]
+pub struct SyncRemoteArgs {
+    /// Shared sync store directory.
+    #[arg(long, value_name = "DIR", conflicts_with = "url")]
+    pub store: Option<PathBuf>,
+    /// Base URL of an HTTPS sync server (must start with https://).
+    #[arg(long, value_name = "URL", conflicts_with = "store")]
+    pub url: Option<String>,
+    /// Bearer token for an HTTPS sync server.
+    #[arg(long, value_name = "TOKEN", env = "FLOWLIST_SYNC_TOKEN")]
+    pub token: Option<String>,
+    /// PEM CA certificate to trust for an HTTPS sync server.
+    #[arg(long, value_name = "PEM")]
+    pub ca_cert: Option<PathBuf>,
 }
 
 #[derive(Args, Debug, Clone, Default)]
 pub struct SyncStatusArgs {
-    /// Also show this sync store's operation count and latest order.
-    #[arg(long, value_name = "DIR")]
-    pub store: Option<PathBuf>,
+    #[command(flatten)]
+    pub target: SyncRemoteArgs,
 }
 
 #[derive(Args, Debug, Clone)]
-pub struct SyncStoreArgs {
-    /// Sync store directory.
+pub struct SyncServeArgs {
+    /// Sync store directory to serve.
     #[arg(long, value_name = "DIR")]
     pub store: PathBuf,
+    /// Port to listen on.
+    #[arg(long, default_value_t = 7788)]
+    pub port: u16,
+    /// Interface to bind (default localhost; use 0.0.0.0 for LAN).
+    #[arg(long, default_value = "127.0.0.1")]
+    pub bind: String,
+    /// Custom PEM certificate chain (requires --key).
+    #[arg(long, value_name = "PEM")]
+    pub cert: Option<PathBuf>,
+    /// Custom PEM private key (requires --cert).
+    #[arg(long, value_name = "PEM")]
+    pub key: Option<PathBuf>,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -7929,12 +7960,50 @@ fn cmd_period_report(
     )
 }
 
+fn sync_backend(
+    args: &SyncRemoteArgs,
+) -> Result<Option<Box<dyn flowlist_core::sync::SyncTransport>>> {
+    match (&args.store, &args.url) {
+        (Some(_), Some(_)) => bail!("choose either --store or --url, not both"),
+        (None, None) => {
+            if args.token.is_some() || args.ca_cert.is_some() {
+                bail!("--token and --ca-cert require --url");
+            }
+            Ok(None)
+        }
+        (Some(path), None) => Ok(Some(Box::new(flowlist_core::sync::SyncStore::open(path)?))),
+        (None, Some(url)) => Ok(Some(Box::new(crate::sync_https::HttpSyncClient::new(
+            url,
+            args.token.as_deref(),
+            args.ca_cert.as_deref(),
+        )?))),
+    }
+}
+
+fn require_sync_backend(
+    args: &SyncRemoteArgs,
+) -> Result<Box<dyn flowlist_core::sync::SyncTransport>> {
+    sync_backend(args)?.ok_or_else(|| anyhow!("pass --store DIR or --url https://…"))
+}
+
 fn cmd_sync(cli: &Cli, args: SyncArgs, paint: &Paint) -> Result<()> {
+    if let Some(SyncCommand::Serve(serve_args)) = args.command.clone() {
+        return crate::sync_https::run_server(
+            &serve_args.store,
+            &serve_args.bind,
+            serve_args.port,
+            serve_args.cert.as_deref(),
+            serve_args.key.as_deref(),
+            &crate::sync_https::ServerOptionsPublic { quiet: cli.quiet },
+        )
+        .map_err(Into::into);
+    }
     let mut store = open_store(cli)?;
     match args
         .command
         .unwrap_or(SyncCommand::Status(SyncStatusArgs::default()))
     {
+        SyncCommand::Serve(_) => unreachable!(),
         SyncCommand::Init => {
             store.refresh()?;
             let outcome = store.sync_init()?;
@@ -7964,9 +8033,41 @@ fn cmd_sync(cli: &Cli, args: SyncArgs, paint: &Paint) -> Result<()> {
                 );
             }
         }
+        SyncCommand::Compact => {
+            store.refresh()?;
+            let outcome = store.sync_compact()?;
+            if cli.json {
+                inform!("{}", serde_json::to_string_pretty(&outcome)?);
+            } else if outcome.removed == 0 {
+                inform!(
+                    "{}",
+                    paint.dim(
+                        "Nothing to compact; all local operations are still unpushed or recent."
+                    )
+                );
+            } else {
+                inform!(
+                    "{} {} {} {}",
+                    paint.green("Compacted"),
+                    outcome.removed,
+                    if outcome.removed == 1 {
+                        "operation"
+                    } else {
+                        "operations"
+                    },
+                    paint.dim(&format!(
+                        "(kept {}, pruned through {})",
+                        outcome.kept, outcome.pruned_through
+                    ))
+                );
+            }
+        }
         SyncCommand::Status(args) => {
             store.refresh()?;
-            let status = store.sync_status(args.store.as_deref())?;
+            let mut status = store.sync_status(None)?;
+            if let Some(backend) = sync_backend(&args.target)? {
+                status.store = Some(backend.status()?);
+            }
             if cli.json {
                 inform!("{}", serde_json::to_string_pretty(&status)?);
             } else if !status.enabled {
@@ -7989,6 +8090,9 @@ fn cmd_sync(cli: &Cli, args: SyncArgs, paint: &Paint) -> Result<()> {
                     paint.cyan(status.replica.as_ref().unwrap().short())
                 );
                 inform!("  local operations  {}", status.local_ops);
+                if status.pruned_through > 0 {
+                    inform!("  pruned through    {}", status.pruned_through);
+                }
                 inform!("  lamport clock     {}", status.lamport);
                 if status.cursors.is_empty() {
                     inform!("  stores            {}", paint.dim("none yet"));
@@ -8015,7 +8119,8 @@ fn cmd_sync(cli: &Cli, args: SyncArgs, paint: &Paint) -> Result<()> {
         }
         SyncCommand::Push(args) => {
             store.refresh()?;
-            let outcome = store.sync_push(&args.store)?;
+            let backend = require_sync_backend(&args)?;
+            let outcome = store.sync_push_backend(&*backend)?;
             if cli.json {
                 inform!("{}", serde_json::to_string_pretty(&outcome)?);
             } else if outcome.accepted == 0 {
@@ -8049,7 +8154,8 @@ fn cmd_sync(cli: &Cli, args: SyncArgs, paint: &Paint) -> Result<()> {
             }
         }
         SyncCommand::Pull(args) => {
-            let outcome = store.sync_pull(&args.store)?;
+            let backend = require_sync_backend(&args)?;
+            let outcome = store.sync_pull_backend(&*backend)?;
             print_sync_pull(&outcome, cli.json, paint)?;
             if !cli.json {
                 for conflict in &outcome.conflicts {
@@ -8058,7 +8164,8 @@ fn cmd_sync(cli: &Cli, args: SyncArgs, paint: &Paint) -> Result<()> {
             }
         }
         SyncCommand::Run(args) => {
-            let outcome = store.sync_run(&args.store)?;
+            let backend = require_sync_backend(&args)?;
+            let outcome = store.sync_run_backend(&*backend)?;
             if cli.json {
                 inform!("{}", serde_json::to_string_pretty(&outcome)?);
             } else {
