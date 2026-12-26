@@ -6110,8 +6110,12 @@ impl FlowlistApp {
                             let label = human_date(&stamp, now());
                             content = content
                                 .text_color(due_color)
-                                .child(date_icon(Icon::DueDate, due_color))
-                                .child(label);
+                                .child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .child(date_icon(Icon::DueDate, due_color)),
+                                )
+                                .child(div().min_w_0().truncate().child(label));
                         }
                         cell.child(content)
                     }
@@ -6157,8 +6161,12 @@ impl FlowlistApp {
                         if let Some(stamp) = defer.filter(|stamp| stamp.instant() > now()) {
                             let label = human_date(&stamp, now());
                             content = content
-                                .child(date_icon(Icon::DeferDate, theme.text_faint))
-                                .child(label);
+                                .child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .child(date_icon(Icon::DeferDate, theme.text_faint)),
+                                )
+                                .child(div().min_w_0().truncate().child(label));
                         }
                         cell.child(content)
                     }
@@ -6204,8 +6212,12 @@ impl FlowlistApp {
                         if let Some(stamp) = planned {
                             let label = human_date(&stamp, now());
                             content = content
-                                .child(date_icon(Icon::PlannedDate, theme.text_faint))
-                                .child(label);
+                                .child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .child(date_icon(Icon::PlannedDate, theme.text_faint)),
+                                )
+                                .child(div().min_w_0().truncate().child(label));
                         }
                         cell.child(content)
                     }

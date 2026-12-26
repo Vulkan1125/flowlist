@@ -154,6 +154,22 @@ fn priority_rank(task: &Task) -> u8 {
 /// contribution are still present so callers can explain or serialize the
 /// whole polynomial consistently.
 pub fn breakdown(db: &Db, task: &Task, at: DateTime<Utc>) -> UrgencyBreakdown {
+    breakdown_with_blocking(
+        db,
+        task,
+        at,
+        availability::blocking_tasks(db, &task.id).first().is_some(),
+    )
+}
+
+/// Compute a breakdown when the caller already knows whether other open tasks
+/// depend on this one (avoids scanning the whole library per task).
+pub fn breakdown_with_blocking(
+    db: &Db,
+    task: &Task,
+    at: DateTime<Utc>,
+    blocking: bool,
+) -> UrgencyBreakdown {
     let w = &db.settings.urgency;
     let open = !task.completed && !task.is_trashed();
     let mut terms = Vec::with_capacity(13);
@@ -205,11 +221,7 @@ pub fn breakdown(db: &Db, task: &Task, at: DateTime<Utc>) -> UrgencyBreakdown {
         value: planned_value,
     });
 
-    let blocking_value = if open && !availability::blocking_tasks(db, &task.id).is_empty() {
-        w.blocking
-    } else {
-        0.0
-    };
+    let blocking_value = if open && blocking { w.blocking } else { 0.0 };
     terms.push(UrgencyTerm {
         name: "blocking",
         value: blocking_value,
@@ -286,6 +298,10 @@ pub fn breakdown(db: &Db, task: &Task, at: DateTime<Utc>) -> UrgencyBreakdown {
 /// Computed urgency for one task. Higher means more pressing.
 pub fn score(db: &Db, task: &Task, at: DateTime<Utc>) -> f64 {
     breakdown(db, task, at).total
+}
+
+pub fn score_with_blocking(db: &Db, task: &Task, at: DateTime<Utc>, blocking: bool) -> f64 {
+    breakdown_with_blocking(db, task, at, blocking).total
 }
 
 /// Deterministic ordering for equal urgency scores: earlier due dates first,

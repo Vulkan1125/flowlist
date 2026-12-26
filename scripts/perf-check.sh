@@ -23,17 +23,20 @@ seed="$root/seed.taskpaper"
 trap '[ "${KEEP:-0}" = "1" ] || rm -rf "$root"' EXIT
 
 python3 - "$seed" "$count" <<'PY'
+import datetime
 import sys
 
 path, count = sys.argv[1], int(sys.argv[2])
 per_project = 20
 projects = max(1, count // per_project)
+today = datetime.date.today()
 with open(path, "w") as out:
     out.write("# Flowlist TaskPaper\n\n")
     for p in range(projects):
         out.write(f"# Project: Area {p // 25:02d}/Project {p:04d}\n")
         for t in range(per_project):
-            due = f" @due(2026-12-{(t % 28) + 1:02d})" if t % 3 == 0 else ""
+            due_day = today + datetime.timedelta(days=(t % 28) - 5)
+            due = f" @due({due_day.isoformat()})" if t % 3 == 0 else ""
             flag = " @flag" if t % 17 == 0 else ""
             est = " @estimate(45m)" if t % 4 == 0 else ""
             tag = f" @tags(Context {t % 8:02d})" if t % 5 == 0 else ""
@@ -58,6 +61,9 @@ commands = [
     ("list", "--group", "project", "--sort", "due", "--json"),
     ("list", "--forecast", "--json"),
     ("list", "--flagged", "--json"),
+    ("list", "--today", "--json"),
+    ("list", "--changed", "--json"),
+    ("list", "--search", "Task", "--json"),
     ("stats",),
 ]
 env = dict(os.environ)

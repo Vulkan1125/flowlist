@@ -11,87 +11,57 @@ use crate::query::TaskRow;
 pub fn sort_rows(db: &Db, rows: &mut [TaskRow], sort: SortBy) {
     match sort {
         SortBy::Manual => {}
-        SortBy::Due => rows.sort_by(|a, b| {
-            let left = db.effective_due(&a.id).map(|s| s.instant());
-            let right = db.effective_due(&b.id).map(|s| s.instant());
-            option_cmp(left, right)
-        }),
-        SortBy::Defer => rows.sort_by(|a, b| {
-            let left = db.effective_defer(&a.id).map(|s| s.instant());
-            let right = db.effective_defer(&b.id).map(|s| s.instant());
-            option_cmp(left, right)
-        }),
-        SortBy::Planned => rows.sort_by(|a, b| {
-            let left = db.effective_planned(&a.id).map(|s| s.instant());
-            let right = db.effective_planned(&b.id).map(|s| s.instant());
-            option_cmp(left, right)
-        }),
+        SortBy::Due => {
+            rows.sort_by_cached_key(|row| db.effective_due(&row.id).map(|stamp| stamp.instant()))
+        }
+        SortBy::Defer => {
+            rows.sort_by_cached_key(|row| db.effective_defer(&row.id).map(|stamp| stamp.instant()))
+        }
+        SortBy::Planned => rows
+            .sort_by_cached_key(|row| db.effective_planned(&row.id).map(|stamp| stamp.instant())),
         SortBy::Name => rows.sort_by_cached_key(|row| {
             db.tasks
                 .get(&row.id)
                 .map(|task| task.title.to_lowercase())
                 .unwrap_or_default()
         }),
-        SortBy::Priority => rows.sort_by(|a, b| {
-            let rank = |id: &crate::ids::TaskId| {
-                db.tasks
-                    .get(id)
-                    .and_then(|task| task.priority)
-                    .map(|priority| match priority {
-                        Priority::High => 0u8,
-                        Priority::Medium => 1,
-                        Priority::Low => 2,
-                    })
-                    .unwrap_or(3)
-            };
-            rank(&a.id).cmp(&rank(&b.id))
+        SortBy::Priority => rows.sort_by_cached_key(|row| {
+            db.tasks
+                .get(&row.id)
+                .and_then(|task| task.priority)
+                .map(|priority| match priority {
+                    Priority::High => 0u8,
+                    Priority::Medium => 1,
+                    Priority::Low => 2,
+                })
+                .unwrap_or(3)
         }),
-        SortBy::Flagged => rows.sort_by(|a, b| {
-            let left = db.tasks.get(&a.id).is_some_and(|task| task.flagged);
-            let right = db.tasks.get(&b.id).is_some_and(|task| task.flagged);
-            right.cmp(&left)
-        }),
-        SortBy::Estimate => rows.sort_by(|a, b| {
-            let left = db
-                .tasks
-                .get(&a.id)
+        SortBy::Flagged => {
+            rows.sort_by_cached_key(|row| !db.tasks.get(&row.id).is_some_and(|task| task.flagged))
+        }
+        SortBy::Estimate => rows.sort_by_cached_key(|row| {
+            db.tasks
+                .get(&row.id)
                 .and_then(|task| task.estimate_min)
-                .unwrap_or(u32::MAX);
-            let right = db
-                .tasks
-                .get(&b.id)
-                .and_then(|task| task.estimate_min)
-                .unwrap_or(u32::MAX);
-            left.cmp(&right)
+                .unwrap_or(u32::MAX)
         }),
-        SortBy::Created => rows.sort_by(|a, b| {
-            let left = db.tasks.get(&a.id).map(|task| task.created_at);
-            let right = db.tasks.get(&b.id).map(|task| task.created_at);
-            option_cmp(left, right)
-        }),
-        SortBy::CompletedAt => rows.sort_by(|a, b| {
-            let left = db.tasks.get(&a.id).and_then(|task| task.completed_at);
-            let right = db.tasks.get(&b.id).and_then(|task| task.completed_at);
-            option_cmp(right, left)
-        }),
-        SortBy::DueFlagged => rows.sort_by(|a, b| {
-            let rank = |id: &crate::ids::TaskId| {
-                let task = db.tasks.get(id);
-                let flagged = task.is_some_and(|task| task.flagged);
-                let due = db.effective_due(id);
-                match (flagged, due.is_some()) {
-                    (true, true) => 0u8,
-                    (true, false) => 1,
-                    (false, true) => 2,
-                    (false, false) => 3,
-                }
+        SortBy::Created => {
+            rows.sort_by_cached_key(|row| db.tasks.get(&row.id).map(|task| task.created_at))
+        }
+        SortBy::CompletedAt => {
+            rows.sort_by_cached_key(|row| db.tasks.get(&row.id).and_then(|task| task.completed_at))
+        }
+        SortBy::DueFlagged => rows.sort_by_cached_key(|row| {
+            let task = db.tasks.get(&row.id);
+            let flagged = task.is_some_and(|task| task.flagged);
+            let due = db.effective_due(&row.id);
+            let rank = match (flagged, due.is_some()) {
+                (true, true) => 0u8,
+                (true, false) => 1,
+                (false, true) => 2,
+                (false, false) => 3,
             };
-            rank(&a.id).cmp(&rank(&b.id)).then_with(|| {
-                option_cmp(
-                    db.effective_due(&a.id).map(|stamp| stamp.instant()),
-                    db.effective_due(&b.id).map(|stamp| stamp.instant()),
-                )
-            })
+            (rank, due.map(|stamp| stamp.instant()))
         }),
         SortBy::Tag => rows.sort_by_cached_key(|row| {
             let mut names: Vec<String> = db
@@ -105,60 +75,93 @@ pub fn sort_rows(db: &Db, rows: &mut [TaskRow], sort: SortBy) {
             names.sort();
             names.join(" · ")
         }),
-        SortBy::AddedDate => rows.sort_by(|a, b| {
-            let left = db.tasks.get(&a.id).map(|task| task.created_at);
-            let right = db.tasks.get(&b.id).map(|task| task.created_at);
-            option_cmp(right, left)
+        SortBy::AddedDate => rows.sort_by_cached_key(|row| {
+            std::cmp::Reverse(db.tasks.get(&row.id).map(|task| task.created_at))
         }),
-        SortBy::ChangedDate => rows.sort_by(|a, b| {
-            let left = db.tasks.get(&a.id).map(|task| task.modified_at);
-            let right = db.tasks.get(&b.id).map(|task| task.modified_at);
-            option_cmp(right, left)
+        SortBy::ChangedDate => rows.sort_by_cached_key(|row| {
+            std::cmp::Reverse(db.tasks.get(&row.id).map(|task| task.modified_at))
         }),
-        SortBy::DroppedDate => rows.sort_by(|a, b| {
-            let dropped = |row: &TaskRow| {
-                db.tasks
-                    .get(&row.id)
-                    .and_then(|task| task.trashed_at)
-                    .or_else(|| {
-                        row.project
-                            .as_ref()
-                            .and_then(|id| db.projects.get(id))
-                            .filter(|project| {
-                                project.status == crate::model::ProjectStatus::Dropped
-                            })
-                            .and_then(|project| project.dropped_at)
-                    })
-            };
-            option_cmp(dropped(b), dropped(a))
+        SortBy::DroppedDate => rows.sort_by_cached_key(|row| {
+            let dropped = db
+                .tasks
+                .get(&row.id)
+                .and_then(|task| task.trashed_at)
+                .or_else(|| {
+                    row.project
+                        .as_ref()
+                        .and_then(|id| db.projects.get(id))
+                        .filter(|project| project.status == crate::model::ProjectStatus::Dropped)
+                        .and_then(|project| project.dropped_at)
+                });
+            std::cmp::Reverse(dropped)
         }),
-        SortBy::NextReview => rows.sort_by(|a, b| {
-            let left = db
-                .effective_project(&a.id)
+        SortBy::NextReview => rows.sort_by_cached_key(|row| {
+            db.effective_project(&row.id)
                 .and_then(|id| db.projects.get(&id))
-                .map(|project| project.next_review);
-            let right = db
-                .effective_project(&b.id)
-                .and_then(|id| db.projects.get(&id))
-                .map(|project| project.next_review);
-            option_cmp(left, right)
+                .map(|project| project.next_review)
         }),
-        SortBy::LatestStart => rows.sort_by(|a, b| {
-            let left = db
-                .effective_latest_start(&a.id)
-                .map(|stamp| stamp.instant());
-            let right = db
-                .effective_latest_start(&b.id)
-                .map(|stamp| stamp.instant());
-            option_cmp(left, right)
+        SortBy::LatestStart => rows.sort_by_cached_key(|row| {
+            db.effective_latest_start(&row.id)
+                .map(|stamp| stamp.instant())
         }),
         SortBy::Urgency => {
             let at = crate::time::now();
-            rows.sort_by(|a, b| crate::urgency::compare_ids(db, &a.id, &b.id, at));
+            let scores: std::collections::BTreeMap<crate::ids::TaskId, f64> = rows
+                .iter()
+                .map(|row| {
+                    let score = db
+                        .tasks
+                        .get(&row.id)
+                        .map(|task| crate::urgency::score(db, task, at))
+                        .unwrap_or(f64::NEG_INFINITY);
+                    (row.id.clone(), score)
+                })
+                .collect();
+            rows.sort_by(|a, b| {
+                let left = scores.get(&a.id).copied().unwrap_or(f64::NEG_INFINITY);
+                let right = scores.get(&b.id).copied().unwrap_or(f64::NEG_INFINITY);
+                right
+                    .total_cmp(&left)
+                    .then_with(|| {
+                        let left_due = db.effective_due(&a.id).map(|stamp| stamp.instant());
+                        let right_due = db.effective_due(&b.id).map(|stamp| stamp.instant());
+                        match (left_due, right_due) {
+                            (Some(x), Some(y)) => x.cmp(&y),
+                            (Some(_), None) => Ordering::Less,
+                            (None, Some(_)) => Ordering::Greater,
+                            (None, None) => Ordering::Equal,
+                        }
+                    })
+                    .then_with(|| {
+                        let rank = |id: &crate::ids::TaskId| {
+                            db.tasks
+                                .get(id)
+                                .and_then(|task| task.priority)
+                                .map(|priority| match priority {
+                                    Priority::High => 0u8,
+                                    Priority::Medium => 1,
+                                    Priority::Low => 2,
+                                })
+                                .unwrap_or(3)
+                        };
+                        rank(&a.id).cmp(&rank(&b.id))
+                    })
+                    .then_with(|| {
+                        let left = db.tasks.get(&a.id).is_some_and(|task| task.flagged);
+                        let right = db.tasks.get(&b.id).is_some_and(|task| task.flagged);
+                        right.cmp(&left)
+                    })
+                    .then_with(|| {
+                        db.tasks
+                            .get(&a.id)
+                            .map(|task| task.created_at)
+                            .cmp(&db.tasks.get(&b.id).map(|task| task.created_at))
+                    })
+                    .then_with(|| a.id.as_str().cmp(b.id.as_str()))
+            });
         }
     }
 }
-
 /// Order project rows. Task-only sort keys fall back to library order.
 pub fn sort_projects(db: &Db, projects: &mut [ProjectId], sort: SortBy) {
     match sort {
@@ -169,70 +172,39 @@ pub fn sort_projects(db: &Db, projects: &mut [ProjectId], sort: SortBy) {
                 .map(|project| project.name.to_lowercase())
                 .unwrap_or_default()
         }),
-        SortBy::Due => projects.sort_by(|a, b| {
-            let left = db
-                .projects
-                .get(a)
+        SortBy::Due => projects.sort_by_cached_key(|id| {
+            db.projects
+                .get(id)
                 .and_then(|project| project.due)
-                .map(|s| s.instant());
-            let right = db
-                .projects
-                .get(b)
-                .and_then(|project| project.due)
-                .map(|s| s.instant());
-            option_cmp(left, right)
+                .map(|stamp| stamp.instant())
         }),
-        SortBy::Defer => projects.sort_by(|a, b| {
-            let left = db
-                .projects
-                .get(a)
+        SortBy::Defer => projects.sort_by_cached_key(|id| {
+            db.projects
+                .get(id)
                 .and_then(|project| project.defer)
-                .map(|s| s.instant());
-            let right = db
-                .projects
-                .get(b)
-                .and_then(|project| project.defer)
-                .map(|s| s.instant());
-            option_cmp(left, right)
+                .map(|stamp| stamp.instant())
         }),
-        SortBy::Planned => projects.sort_by(|a, b| {
-            let left = db
-                .projects
-                .get(a)
+        SortBy::Planned => projects.sort_by_cached_key(|id| {
+            db.projects
+                .get(id)
                 .and_then(|project| project.planned)
-                .map(|s| s.instant());
-            let right = db
-                .projects
-                .get(b)
-                .and_then(|project| project.planned)
-                .map(|s| s.instant());
-            option_cmp(left, right)
+                .map(|stamp| stamp.instant())
         }),
-        SortBy::Created => projects.sort_by(|a, b| {
-            let left = db.projects.get(a).map(|project| project.created_at);
-            let right = db.projects.get(b).map(|project| project.created_at);
-            option_cmp(left, right)
+        SortBy::Created => {
+            projects.sort_by_cached_key(|id| db.projects.get(id).map(|project| project.created_at))
+        }
+        SortBy::AddedDate => projects.sort_by_cached_key(|id| {
+            std::cmp::Reverse(db.projects.get(id).map(|project| project.created_at))
         }),
-        SortBy::AddedDate => projects.sort_by(|a, b| {
-            let left = db.projects.get(a).map(|project| project.created_at);
-            let right = db.projects.get(b).map(|project| project.created_at);
-            option_cmp(right, left)
+        SortBy::ChangedDate => projects.sort_by_cached_key(|id| {
+            std::cmp::Reverse(db.projects.get(id).map(|project| project.modified_at))
         }),
-        SortBy::ChangedDate => projects.sort_by(|a, b| {
-            let left = db.projects.get(a).map(|project| project.modified_at);
-            let right = db.projects.get(b).map(|project| project.modified_at);
-            option_cmp(right, left)
+        SortBy::DroppedDate => projects.sort_by_cached_key(|id| {
+            std::cmp::Reverse(db.projects.get(id).and_then(|project| project.dropped_at))
         }),
-        SortBy::DroppedDate => projects.sort_by(|a, b| {
-            let left = db.projects.get(a).and_then(|project| project.dropped_at);
-            let right = db.projects.get(b).and_then(|project| project.dropped_at);
-            option_cmp(right, left)
-        }),
-        SortBy::NextReview => projects.sort_by(|a, b| {
-            let left = db.projects.get(a).map(|project| project.next_review);
-            let right = db.projects.get(b).map(|project| project.next_review);
-            option_cmp(left, right)
-        }),
+        SortBy::NextReview => {
+            projects.sort_by_cached_key(|id| db.projects.get(id).map(|project| project.next_review))
+        }
         SortBy::LatestStart
         | SortBy::Priority
         | SortBy::Flagged

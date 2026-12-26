@@ -4803,7 +4803,10 @@ pub fn date_conflicts_for_project_patch(
     let project_defer = patch.defer.unwrap_or(project.defer);
     let mut out = Vec::new();
     for task in db.tasks.values() {
-        if task.project.as_ref() != Some(id) || task.completed || task.is_trashed() {
+        if db.effective_project(&task.id).as_ref() != Some(id)
+            || task.completed
+            || task.is_trashed()
+        {
             continue;
         }
         let mut container_due = project_due;

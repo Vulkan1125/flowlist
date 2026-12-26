@@ -31,7 +31,11 @@ pub struct Stats {
 pub fn compute(db: &Db, at: DateTime<Utc>) -> Stats {
     let today = local_date(at);
     let mut stats = Stats {
-        total_tasks: db.tasks.values().filter(|task| !task.is_trashed()).count(),
+        total_tasks: db
+            .tasks
+            .values()
+            .filter(|task| !task.is_trashed() && !db.task_project_is_archived(&task.id))
+            .count(),
         tags: db.tags.len(),
         folders: db.folders.len(),
         ..Stats::default()
@@ -42,6 +46,9 @@ pub fn compute(db: &Db, at: DateTime<Utc>) -> Stats {
             stats.trashed_tasks += 1;
             continue;
         }
+        if db.task_project_is_archived(&task.id) {
+            continue;
+        }
         if task.completed {
             stats.completed_tasks += 1;
             if task
@@ -50,9 +57,6 @@ pub fn compute(db: &Db, at: DateTime<Utc>) -> Stats {
             {
                 stats.completed_today += 1;
             }
-            continue;
-        }
-        if db.task_project_is_archived(&task.id) {
             continue;
         }
         stats.open_tasks += 1;

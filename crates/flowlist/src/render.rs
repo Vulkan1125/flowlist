@@ -13,10 +13,22 @@ use flowlist_core::stats::Stats;
 use flowlist_core::time::now;
 
 pub fn task_value(db: &Db, id: &TaskId) -> Value {
+    task_value_with_blocking(db, id, None)
+}
+
+fn task_value_with_blocking(
+    db: &Db,
+    id: &TaskId,
+    blocking_map: Option<&std::collections::BTreeMap<TaskId, Vec<TaskId>>>,
+) -> Value {
     let Some(task) = db.tasks.get(id) else {
         return Value::Null;
     };
     let status = availability::availability(db, id, now());
+    let blocking_ids = match blocking_map {
+        Some(map) => map.get(id).cloned().unwrap_or_default(),
+        None => flowlist_core::query::availability::blocking_tasks(db, &task.id),
+    };
     let project_path = db
         .effective_project(id)
         .map(|project| db.project_path(&project));
@@ -79,11 +91,15 @@ pub fn task_value(db: &Db, id: &TaskId) -> Value {
         })).collect::<Vec<_>>(),
         "started_at": task.started_at.map(|at| at.to_rfc3339()),
         "depends": task.depends.iter().map(ToString::to_string).collect::<Vec<_>>(),
-        "blocking": flowlist_core::query::availability::blocking_tasks(db, &task.id)
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>(),
-        "urgency": flowlist_core::urgency::rounded(flowlist_core::urgency::score(db, task, now())),
+        "blocking": blocking_ids.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        "urgency": flowlist_core::urgency::rounded(
+            flowlist_core::urgency::score_with_blocking(
+                db,
+                task,
+                now(),
+                !blocking_ids.is_empty(),
+            ),
+        ),
         "udas": task.udas,
         "trashed_at": task.trashed_at.map(|at| at.to_rfc3339()),
         "trashed": task.is_trashed(),
@@ -235,13 +251,14 @@ fn blocked_by_value(db: &Db, status: &Availability) -> Value {
 }
 
 pub fn groups_value(db: &Db, groups: &[Group]) -> Value {
+    let blocking = availability::blocking_map(db);
     json!({
         "groups": groups.iter().map(|group| json!({
             "key": group.key,
             "title": group.title,
             "projects": group.projects.iter().map(|id| project_value(db, id)).collect::<Vec<_>>(),
             "tasks": group.rows.iter().map(|row| {
-                let mut value = task_value(db, &row.id);
+                let mut value = task_value_with_blocking(db, &row.id, Some(&blocking));
                 if let Some(object) = value.as_object_mut() {
                     object.insert("group".into(), json!(group.title));
                     object.insert("depth".into(), json!(row.depth));

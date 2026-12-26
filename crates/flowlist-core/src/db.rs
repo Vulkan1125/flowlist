@@ -766,7 +766,7 @@ impl Db {
         let ids: Vec<TaskId> = self
             .tasks
             .values()
-            .filter(|task| task.project.as_ref() == Some(project))
+            .filter(|task| self.effective_project(&task.id).as_ref() == Some(project))
             .map(|task| task.id.clone())
             .collect();
         ids.iter()
@@ -1426,7 +1426,9 @@ impl Db {
                 !task.completed
                     && !task.is_trashed()
                     && !self.task_project_is_archived(&task.id)
-                    && task.tags.iter().any(|t| ids.contains(t))
+                    && crate::query::perspective::effective_tags(self, task)
+                        .iter()
+                        .any(|t| ids.contains(t))
             })
             .count()
     }
@@ -1438,9 +1440,28 @@ impl Db {
             Some(tag) => self.tag_children(tag).to_vec(),
             None => self.tag_roots().to_vec(),
         };
+        let mut counts: std::collections::BTreeMap<TagId, usize> =
+            std::collections::BTreeMap::new();
+        for task in self.tasks.values() {
+            if task.completed || task.is_trashed() || self.task_project_is_archived(&task.id) {
+                continue;
+            }
+            for tag in crate::query::perspective::effective_tags(self, task) {
+                let mut cursor = Some(tag);
+                let mut guard = 0;
+                while let Some(id) = cursor {
+                    guard += 1;
+                    if guard > 64 {
+                        break;
+                    }
+                    *counts.entry(id.clone()).or_default() += 1;
+                    cursor = self.tags.get(&id).and_then(|tag| tag.parent.clone());
+                }
+            }
+        }
         tags.sort_by_cached_key(|tag| {
             (
-                std::cmp::Reverse(self.tag_usage_count(tag, true)),
+                std::cmp::Reverse(counts.get(tag).copied().unwrap_or(0)),
                 self.tag_name_key(tag),
                 tag.clone(),
             )
@@ -1691,7 +1712,12 @@ impl Db {
         let mut out: Vec<TaskId> = self
             .tasks
             .values()
-            .filter(|task| !task.is_trashed() && task.tags.iter().any(|t| tags.contains(t)))
+            .filter(|task| {
+                !task.is_trashed()
+                    && crate::query::perspective::effective_tags(self, task)
+                        .iter()
+                        .any(|t| tags.contains(t))
+            })
             .map(|task| task.id.clone())
             .collect();
         out.sort_by_cached_key(|id| {

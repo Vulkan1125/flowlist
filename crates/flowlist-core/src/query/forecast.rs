@@ -55,6 +55,7 @@ impl Forecast {
         out.extend(self.overdue.iter().cloned());
         out.extend(self.today.iter().cloned());
         out.extend(self.tomorrow.iter().cloned());
+        out.extend(self.deferred_today.iter().cloned());
         for day in self.days.values() {
             out.extend(day.due.iter().cloned());
             out.extend(day.deferred.iter().cloned());
@@ -223,7 +224,7 @@ pub fn forecast(db: &Db, at: DateTime<Utc>, due_only: bool, show_latest_start: b
             .settings
             .forecast_tag
             .as_ref()
-            .is_some_and(|tag| task.tags.contains(tag))
+            .is_some_and(|tag| crate::query::perspective::effective_tags(db, task).contains(tag))
         {
             result.tagged.push(task.id.clone());
         } else if db.settings.forecast_flagged && task.flagged {

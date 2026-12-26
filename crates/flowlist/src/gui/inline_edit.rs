@@ -100,6 +100,7 @@ impl FlowlistApp {
             return;
         }
         self.select_only(task.clone());
+        self.focus = FocusArea::Content;
         self.date_picker = None;
         self.inline_date_anchor.set(None);
         self.inline_cell_edit = Some(InlineCellEdit::Project {
@@ -126,6 +127,7 @@ impl FlowlistApp {
             return;
         }
         self.select_only(task.clone());
+        self.focus = FocusArea::Content;
         self.date_picker = None;
         self.inline_date_anchor.set(None);
         self.inline_cell_edit = Some(InlineCellEdit::Tags {
@@ -158,6 +160,7 @@ impl FlowlistApp {
             return;
         };
         self.select_only(task.clone());
+        self.focus = FocusArea::Content;
         self.date_picker = None;
         self.inline_date_anchor.set(None);
         let mut text = text::TextBuffer::empty();

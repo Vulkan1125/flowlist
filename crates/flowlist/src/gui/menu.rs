@@ -847,6 +847,36 @@ impl FlowlistApp {
     }
 
     fn menu_paste(&mut self, cx: &mut Context<Self>) {
+        // Notes fields turn pasted URLs and image paths into pending
+        // attachments, and paste images directly. Menu Paste must take the
+        // same route as the keyboard handler, not bypass it.
+        if self.notes_expanded && !self.notes_read_mode && self.modal.is_none() {
+            self.focus = FocusArea::Field;
+            self.editing = Some(EditField::Notes);
+        }
+        if self.focus == FocusArea::Field && self.editing == Some(EditField::Notes) {
+            if let Some(item) = cx.read_from_clipboard() {
+                if let Some(text) = item.text()
+                    && self.try_attach_pasted_note(&text, cx)
+                {
+                    cx.notify();
+                    return;
+                }
+                let image = item.entries().iter().find_map(|entry| match entry {
+                    gpui::ClipboardEntry::Image(image) => Some(image.clone()),
+                    gpui::ClipboardEntry::String(_) => None,
+                });
+                if let Some(image) = image
+                    && self.attach_clipboard_image(&image, cx)
+                {
+                    cx.notify();
+                    return;
+                }
+            }
+            if self.notes_expanded {
+                self.note_snapshot();
+            }
+        }
         let clipboard = cx.read_from_clipboard().and_then(|item| item.text());
         if let Some(buffer) = self.active_buffer_mut() {
             if let Some(text) = clipboard {
@@ -871,9 +901,8 @@ impl FlowlistApp {
             cx.notify();
             return;
         }
-        if self.modal.is_none() && self.focus == FocusArea::Content {
-            self.paste_clipboard(cx);
-        }
+        // A task list has no text cursor: plain ⌘V leaves the list alone, and
+        // vim `p` remains the explicit route for pasting clipboard tasks.
     }
 
     fn menu_select_all(&mut self, cx: &mut Context<Self>) {

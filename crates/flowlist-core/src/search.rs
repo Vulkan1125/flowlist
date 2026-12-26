@@ -47,40 +47,15 @@ impl SearchHit {
 
 pub fn search(db: &Db, query: &str, limit: usize) -> Vec<SearchHit> {
     let needle = query.trim().to_lowercase();
-    if needle.is_empty() {
+    if needle.is_empty() || limit == 0 {
         return Vec::new();
     }
-    let mut hits: Vec<SearchHit> = Vec::new();
-
-    for task in db.tasks.values() {
-        if task.is_trashed() {
-            continue;
-        }
-        let total = task_score_normalized(db, task, &needle);
-        if total == 0 {
-            continue;
-        }
-        let location = match db.effective_project(&task.id) {
-            Some(project) => db.project_path(&project),
-            None => "Inbox".to_string(),
-        };
-        let status = if task.completed {
-            "completed".to_string()
-        } else if task.flagged {
-            "flagged".to_string()
-        } else {
-            "open".to_string()
-        };
-        hits.push(SearchHit {
-            kind: SearchKind::Task,
-            id: task.id.to_string(),
-            title: task.title.clone(),
-            subtitle: format!("{location} · {status}"),
-            score: total,
-        });
-    }
+    let mut hits = task_hits(db, &needle);
 
     for project in db.projects.values() {
+        if project.is_archived() {
+            continue;
+        }
         let total = score(&project.name, &needle) * 2 + score(&project.notes, &needle);
         if total > 0 {
             hits.push(SearchHit {
@@ -132,13 +107,49 @@ pub fn search(db: &Db, query: &str, limit: usize) -> Vec<SearchHit> {
         }
     }
 
+    sort_hits(&mut hits);
+    hits.truncate(limit);
+    hits
+}
+
+fn task_hits(db: &Db, needle: &str) -> Vec<SearchHit> {
+    let mut hits = Vec::new();
+    for task in db.tasks.values() {
+        if task.is_trashed() || db.task_project_is_archived(&task.id) {
+            continue;
+        }
+        let total = task_score_normalized(db, task, needle);
+        if total == 0 {
+            continue;
+        }
+        let location = match db.effective_project(&task.id) {
+            Some(project) => db.project_path(&project),
+            None => "Inbox".to_string(),
+        };
+        let status = if task.completed {
+            "completed".to_string()
+        } else if task.flagged {
+            "flagged".to_string()
+        } else {
+            "open".to_string()
+        };
+        hits.push(SearchHit {
+            kind: SearchKind::Task,
+            id: task.id.to_string(),
+            title: task.title.clone(),
+            subtitle: format!("{location} · {status}"),
+            score: total,
+        });
+    }
+    hits
+}
+
+fn sort_hits(hits: &mut [SearchHit]) {
     hits.sort_by(|a, b| {
         b.score
             .cmp(&a.score)
             .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
     });
-    hits.truncate(limit.max(1));
-    hits
 }
 
 /// How well one task fits a search: title hits outrank notes, tags and
@@ -186,10 +197,15 @@ pub fn task_score_normalized(db: &Db, task: &crate::model::Task, needle: &str) -
 
 /// Search restricted to tasks, for the CLI's `flowlist list --search`.
 pub fn task_ids(db: &Db, query: &str, limit: usize) -> Vec<TaskId> {
-    search(db, query, limit)
-        .into_iter()
-        .filter(|hit| hit.is_task())
-        .filter_map(|hit| db.tasks.keys().find(|id| id.as_str() == hit.id).cloned())
+    let needle = query.trim().to_lowercase();
+    if needle.is_empty() || limit == 0 {
+        return Vec::new();
+    }
+    let mut hits = task_hits(db, &needle);
+    sort_hits(&mut hits);
+    hits.truncate(limit);
+    hits.into_iter()
+        .map(|hit| TaskId::from_string(hit.id))
         .collect()
 }
 

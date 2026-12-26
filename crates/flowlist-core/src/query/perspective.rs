@@ -1,6 +1,7 @@
 //! Evaluating saved filters against tasks.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{Mutex, OnceLock};
 
 use chrono::{DateTime, Datelike, Duration, Months, NaiveDate, Utc};
 
@@ -457,18 +458,33 @@ pub fn condition_matches(db: &Db, task: &Task, condition: &Condition, at: DateTi
     }
 }
 
+fn cached_regex(needle: &str, case_sensitive: bool) -> Option<regex::Regex> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Option<regex::Regex>>>> = OnceLock::new();
+    let key = format!("{}{}", if case_sensitive { "1" } else { "0" }, needle);
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(found) = cache.lock().ok()?.get(&key) {
+        return found.clone();
+    }
+    let pattern = if case_sensitive {
+        needle.to_string()
+    } else {
+        format!("(?i){needle}")
+    };
+    let compiled = regex::Regex::new(&pattern).ok();
+    if let Ok(mut guard) = cache.lock() {
+        if guard.len() >= 128 {
+            guard.clear();
+        }
+        guard.insert(key, compiled.clone());
+    }
+    compiled
+}
+
 fn text_mode_matches(haystack: &str, mode: TextMode, value: &str, case_sensitive: bool) -> bool {
     let needle = value.trim();
     match mode {
         TextMode::Regex => {
-            let pattern = if case_sensitive {
-                needle.to_string()
-            } else {
-                format!("(?i){needle}")
-            };
-            regex::Regex::new(&pattern)
-                .map(|regex| regex.is_match(haystack))
-                .unwrap_or(false)
+            cached_regex(needle, case_sensitive).is_some_and(|regex| regex.is_match(haystack))
         }
         _ => {
             let haystack = haystack.to_lowercase();
@@ -702,7 +718,7 @@ fn tag_set(db: &Db, ids: &[TagId], include_children: bool) -> BTreeSet<TagId> {
 
 /// Every tag that applies to an action: its own tags, tags on parent actions,
 /// and tags on the project.
-pub(crate) fn effective_tags(db: &Db, task: &Task) -> BTreeSet<TagId> {
+pub fn effective_tags(db: &Db, task: &Task) -> BTreeSet<TagId> {
     let mut tags = task.tags.clone();
     let mut current = task.parent.clone();
     let mut guard = 0;

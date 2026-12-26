@@ -1163,6 +1163,25 @@ All six follow-up candidates from this list are now implemented and verified:
       inspector, Organize menu/shortcut, CLI, MCP and Android with dates,
       reminders, flag and notes carried across.
 
+## Mac QA and performance pass (December 2026)
+
+- [x] **False inclusion/exclusion audit** — archived projects and their actions
+      leave active perspectives/search/stats; Forecast Future respects
+      inherited project state; Today keeps deferred-today work with a future
+      due date; inherited tags drive the Forecast tag rule, Tags view, tag
+      counts and availability; project date conflicts/clamping include
+      inherited subtasks; Completed and sidebar counts match their views.
+- [x] **Query and render performance** — cached sort keys, linear project
+      grouping, single-pass group context, reverse dependency index for JSON
+      task rendering, GUI view/sidebar count caches and one-pass effective tag
+      usage sorting; `scripts/perf-check.sh` covers relative dates, today,
+      changed, search and 1k/10k/30k scaling.
+- [x] **Regression probes and fixes** — added convert, Quick Open, Review,
+      Columns edit and view-consistency probes; all existing GUI probes rerun;
+      fixed plain `⌘V` list paste, Notes menu paste/image attachment, file
+      paths with spaces and Columns date-label overflow; layout probe row
+      selection targets the title instead of a newly editable cell.
+
 ### Explicitly skipped for now
 
 - Hosted sync, web accounts, web access and automation plug-ins: they conflict

@@ -92,8 +92,18 @@ if [ -z "$point" ]; then
 	echo "FAIL: the attachment toggle never painted" >&2
 	exit 1
 fi
-app_pid=$(pgrep -f "$app/Contents/MacOS/flowlist" | head -1)
-bounds=$("$tmp/window" "$app_pid" list | head -1)
+app_pid=""
+for candidate in $(pgrep -f "$app/Contents/MacOS/flowlist"); do
+	case "$(ps -p "$candidate" -o args=)" in
+	*" serve "*) continue ;;
+	*) app_pid=$candidate; break ;;
+	esac
+done
+if [ -z "$app_pid" ]; then
+	echo "FAIL: could not find the opened Flowlist window process" >&2
+	exit 1
+fi
+bounds=$("$tmp/window" "$app_pid" move 40 20 | head -1)
 read -r _ wx wy _ <<<"$bounds"
 WX=${wx%.*}; WY=${wy%.*}
 "$tmp/flowctl" mouse "$((WX + ${point% *}))" "$((WY + ${point#* }))"

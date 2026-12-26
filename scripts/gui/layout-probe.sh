@@ -473,7 +473,16 @@ wait_value highlighted_column ""
 echo "  the Tags column highlighted and cleared"
 
 echo "6d. The inspector narrows the pane by dropping columns, not squeezing them"
-click_map content_row_boxes "$task"
+wait_map content_row_boxes "$task"
+point=$(python3 - "$state" "$task" <<'PY'
+import json, sys
+b = json.load(open(sys.argv[1]))["content_row_boxes"][sys.argv[2]]
+print(int(b[0] + 120), int(b[1] + b[3] / 2))
+PY
+)
+set -- $point
+"$helpers/flowctl" mouse $((WX + $1)) $((WY + $2))
+sleep 0.5
 python3 - "$state" <<'PY' > "$state.wide"
 import json, sys
 d = json.load(open(sys.argv[1]))

@@ -1631,6 +1631,12 @@ pub struct FlowlistApp {
     inline_cell_edit: Option<inline_edit::InlineCellEdit>,
     inline_cell_anchor: Rc<Cell<Option<Bounds<gpui::Pixels>>>>,
     inline_edit_scroll: ScrollHandle,
+    /// Cached current view groups, invalidated by the query signature.
+    group_cache: RefCell<Option<(String, Vec<Group>)>>,
+    /// Cached built-in sidebar counts for the current query signature.
+    perspective_count_cache: RefCell<BTreeMap<String, (String, usize)>>,
+    /// Bumped when Calendar events are refreshed, so Forecast caches refresh.
+    calendar_generation: u64,
     scroll: ScrollHandle,
     /// Where the pointer grabbed the task list's scrollbar thumb.
     content_scroll_grab: Rc<Cell<Option<f32>>>,
@@ -2292,6 +2298,9 @@ impl FlowlistApp {
             inline_cell_edit: None,
             inline_cell_anchor: Rc::new(Cell::new(None)),
             inline_edit_scroll: ScrollHandle::new(),
+            group_cache: RefCell::new(None),
+            perspective_count_cache: RefCell::new(BTreeMap::new()),
+            calendar_generation: 0,
             scroll: ScrollHandle::new(),
             content_scroll_grab: Rc::new(Cell::new(None)),
             content_scroll_shown_at: None,
@@ -2379,6 +2388,7 @@ impl FlowlistApp {
     }
 
     fn refresh_calendar_events(&mut self, cx: &mut Context<Self>) {
+        self.calendar_generation = self.calendar_generation.wrapping_add(1);
         self.calendar_permission = calendar::permission();
         if !self.calendar_events_enabled || !self.calendar_permission.allowed() {
             self.calendar_events.clear();
@@ -3208,19 +3218,59 @@ impl FlowlistApp {
         self.focus_targets.is_empty() || self.focus_priority_count(priority) > 0
     }
 
+    fn sidebar_count_key(&self) -> String {
+        let focus = self
+            .focus_targets
+            .iter()
+            .map(FocusTarget::key)
+            .collect::<Vec<_>>()
+            .join(",");
+        let db = self.store.db();
+        format!(
+            "{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            self.store.revision(),
+            db.modified_at.timestamp_millis(),
+            db.tasks.len(),
+            focus,
+            self.forecast_due_only as u8,
+            self.forecast_latest_start as u8,
+            self.forecast_planned as u8,
+            self.forecast_calendar_open as u8,
+            chrono::Utc::now().timestamp() / 60,
+        )
+    }
+
     fn custom_perspective_count(&self, perspective: &flowlist_core::model::Perspective) -> usize {
-        query::custom(self.store.db(), perspective, now())
+        let key = self.sidebar_count_key();
+        let slug = format!("custom:{}", perspective.id);
+        if let Some((cached_key, count)) = self.perspective_count_cache.borrow().get(&slug)
+            && *cached_key == key
+        {
+            return *count;
+        }
+        let count = query::custom(self.store.db(), perspective, now())
             .iter()
             .flat_map(|group| group.rows.iter())
             .filter(|row| self.focus_allows_task(&row.id))
-            .count()
+            .count();
+        self.perspective_count_cache
+            .borrow_mut()
+            .insert(slug, (key, count));
+        count
     }
 
     fn focus_custom_relevant(&self, perspective: &flowlist_core::model::Perspective) -> bool {
         if self.focus_targets.is_empty() {
             return true;
         }
-        query::custom(self.store.db(), perspective, now())
+        let key = self.sidebar_count_key();
+        let slug = format!("custom-focus:{}", perspective.id);
+        if let Some((cached_key, value)) = self.perspective_count_cache.borrow().get(&slug)
+            && *cached_key == key
+        {
+            return *value > 0;
+        }
+        let relevant = query::custom(self.store.db(), perspective, now())
             .iter()
             .any(|group| {
                 group.rows.iter().any(|row| self.focus_allows_task(&row.id))
@@ -3228,7 +3278,11 @@ impl FlowlistApp {
                         .projects
                         .iter()
                         .any(|project| self.focus_allows_project(project))
-            })
+            });
+        self.perspective_count_cache
+            .borrow_mut()
+            .insert(slug, (key, usize::from(relevant)));
+        relevant
     }
 
     /// Whether a sidebar row belongs to the active focus. Reports are
@@ -3572,7 +3626,71 @@ impl FlowlistApp {
         groups.sort_by(|left, right| left.position.cmp(&right.position));
     }
 
+    fn group_cache_key(&self) -> String {
+        let db = self.store.db();
+        let priorities = self
+            .priority_filters
+            .iter()
+            .map(|priority| priority.slug())
+            .collect::<Vec<_>>()
+            .join(",");
+        let focus = self
+            .focus_targets
+            .iter()
+            .map(FocusTarget::key)
+            .collect::<Vec<_>>()
+            .join(",");
+        format!(
+            "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            self.store.revision(),
+            db.modified_at.timestamp_millis(),
+            db.tasks.len(),
+            db.projects.len(),
+            self.view.key(),
+            self.sort.map(sort_slug).unwrap_or(""),
+            self.group.map(group_slug).unwrap_or(""),
+            self.show_completed as u8,
+            self.keep_completed_subtasks as u8,
+            self.only_available as u8,
+            self.hide_past as u8,
+            self.search.text(),
+            self.search_library as u8,
+            priorities,
+            focus,
+            self.forecast_calendar_open as u8,
+            self.forecast_planned as u8,
+            self.forecast_latest_start as u8,
+            self.forecast_due_only as u8,
+            self.forecast_past as u8,
+            self.forecast_future as u8,
+            self.forecast_date
+                .map(|date| date.to_string())
+                .unwrap_or_default(),
+            self.forecast_month,
+            self.forecast_week,
+            self.calendar_events_enabled as u8,
+            self.calendar_generation,
+            self.review_date
+                .map(|date| date.to_string())
+                .unwrap_or_default(),
+            chrono::Utc::now().timestamp() / 60,
+        )
+    }
+
     fn current_groups(&self) -> Vec<Group> {
+        let key = self.group_cache_key();
+        if let Some((cached_key, groups)) = &*self.group_cache.borrow()
+            && *cached_key == key
+        {
+            *self.redundant_fields.borrow_mut() = self.redundant_fields_for(groups);
+            return groups.clone();
+        }
+        let groups = self.compute_groups();
+        *self.group_cache.borrow_mut() = Some((key, groups.clone()));
+        groups
+    }
+
+    fn compute_groups(&self) -> Vec<Group> {
         let db = self.store.db();
         let at = now();
         let mut groups = match &self.view {
@@ -3907,7 +4025,7 @@ impl FlowlistApp {
         let mut scored: Vec<(i64, String, TaskId)> = db
             .tasks
             .values()
-            .filter(|task| !task.is_trashed())
+            .filter(|task| !task.is_trashed() && !db.task_project_is_archived(&task.id))
             .filter_map(|task| {
                 let score = flowlist_core::search::task_score_normalized(db, task, &needle);
                 (score > 0).then_some((score, task.title.to_lowercase(), task.id.clone()))
@@ -5365,7 +5483,7 @@ impl FlowlistApp {
     /// prose, code blocks and ordinary text fall through to the normal paste.
     fn try_attach_pasted_note(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
         let trimmed = text.trim();
-        if trimmed.is_empty() || trimmed.chars().any(char::is_whitespace) {
+        if trimmed.is_empty() || trimmed.contains('\n') || trimmed.contains('\r') {
             return false;
         }
         let before: String = self
@@ -13535,11 +13653,16 @@ fn roman_source_marker(number: u32) -> String {
 
 fn note_paste_item(text: &str) -> Option<NotePasteItem> {
     let trimmed = text.trim();
-    if trimmed.is_empty() || trimmed.chars().any(char::is_whitespace) {
+    if trimmed.is_empty() || trimmed.contains('\n') || trimmed.contains('\r') {
         return None;
     }
+    // File paths may contain spaces; check the filesystem before rejecting
+    // whitespace for URL and prose inputs.
     if std::path::Path::new(trimmed).is_file() {
         return Some(NotePasteItem::Path(trimmed.to_string()));
+    }
+    if trimmed.chars().any(char::is_whitespace) {
+        return None;
     }
     let looks_like_url = flowlist_core::model::attachment::is_web_link(trimmed)
         || trimmed
@@ -13643,9 +13766,16 @@ fn effective_priority_filters(view: &View, saved: BTreeSet<Priority>) -> BTreeSe
 
 impl FlowlistApp {
     fn perspective_count(&self, perspective: BuiltinPerspective) -> usize {
+        let key = self.sidebar_count_key();
         let db = self.store.db();
+        let slug = perspective.slug();
+        if let Some((cached_key, count)) = self.perspective_count_cache.borrow().get(slug)
+            && *cached_key == key
+        {
+            return *count;
+        }
         let at = now();
-        match perspective {
+        let count = match perspective {
             BuiltinPerspective::Inbox => db
                 .inbox_unscheduled_outline(false)
                 .into_iter()
@@ -13664,7 +13794,6 @@ impl FlowlistApp {
             BuiltinPerspective::Forecast => {
                 let due_counts = db.settings.forecast_due_counts;
                 if due_counts {
-                    let today = local_date(at);
                     db.tasks
                         .values()
                         .filter(|task| {
@@ -13672,7 +13801,7 @@ impl FlowlistApp {
                                 && !task.is_trashed()
                                 && db.task_project_is_open(&task.id)
                                 && self.focus_allows_task(&task.id)
-                                && task.due.is_some_and(|stamp| stamp.local_date() <= today)
+                                && db.effective_due(&task.id).is_some()
                         })
                         .count()
                 } else {
@@ -13714,7 +13843,7 @@ impl FlowlistApp {
                     {
                         continue;
                     }
-                    tags.extend(task.tags.iter().cloned());
+                    tags.extend(query::perspective::effective_tags(db, task));
                 }
                 tags.len()
             }
@@ -13726,6 +13855,7 @@ impl FlowlistApp {
                     .filter(|task| {
                         task.completed
                             && !task.is_trashed()
+                            && !db.task_project_is_archived(&task.id)
                             && task
                                 .completed_at
                                 .is_some_and(|completed| completed >= cutoff)
@@ -13778,7 +13908,11 @@ impl FlowlistApp {
                 })
                 .count(),
             BuiltinPerspective::Trash => db.trash_count(),
-        }
+        };
+        self.perspective_count_cache
+            .borrow_mut()
+            .insert(slug.to_string(), (key, count));
+        count
     }
 
     /// Write the state the GUI smoke test waits on. The file is only touched
@@ -13938,6 +14072,7 @@ impl FlowlistApp {
                     let (start, end) = buffer.selection();
                     [start, end]
                 }),
+            "modal_focus": self.modal.is_some().then_some(self.modal_focus),
             "modal_field": anchor(self.modal_field_anchor.get()),
             "modal_close": self.modal.as_ref().is_some_and(|modal| modal.shows_close()),
             "tip": self.hovered_tip.as_ref().map(|tip| tip.to_string()),
@@ -16790,6 +16925,14 @@ mod tests {
             Some(NotePasteItem::Path(path.to_string_lossy().to_string()))
         );
         std::fs::remove_file(&path).ok();
+
+        let spaced = std::env::temp_dir().join("flowlist note paste with spaces.txt");
+        std::fs::write(&spaced, b"x").unwrap();
+        assert_eq!(
+            note_paste_item(&spaced.to_string_lossy()),
+            Some(NotePasteItem::Path(spaced.to_string_lossy().to_string()))
+        );
+        std::fs::remove_file(&spaced).ok();
     }
 
     #[test]

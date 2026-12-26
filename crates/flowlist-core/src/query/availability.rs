@@ -141,20 +141,14 @@ fn availability_inner(db: &Db, task: &Task, at: DateTime<Utc>) -> Availability {
         return Availability::BlockedByDependency(blocker);
     }
 
-    let mut tags: Vec<&TagId> = task.tags.iter().collect();
-    if let Some(project_id) = &task.project {
-        if let Some(project) = db.projects.get(project_id) {
-            tags.extend(project.tags.iter());
-        }
-    }
-    for tag_id in tags {
-        if let Some(tag) = db.tags.get(tag_id) {
+    for tag_id in crate::query::perspective::effective_tags(db, task) {
+        if let Some(tag) = db.tags.get(&tag_id) {
             let inherited_blocked = tag
                 .parent
                 .as_ref()
                 .is_some_and(|parent| !db.tag_is_available(parent));
             if tag.status != TagStatus::Available || inherited_blocked {
-                return Availability::BlockedByTag(tag_id.clone());
+                return Availability::BlockedByTag(tag_id);
             }
         }
     }
@@ -236,6 +230,23 @@ pub fn dependency_blocker(db: &Db, task_id: &TaskId) -> Option<TaskId> {
         .and_then(|task| dependency_blocker_inner(db, task))
 }
 
+/// Reverse dependency index: every task id mapped to the open tasks waiting on it.
+pub fn blocking_map(db: &Db) -> std::collections::BTreeMap<TaskId, Vec<TaskId>> {
+    let mut map: std::collections::BTreeMap<TaskId, Vec<TaskId>> =
+        std::collections::BTreeMap::new();
+    for other in db.tasks.values() {
+        if other.completed || other.is_trashed() {
+            continue;
+        }
+        for dep in &other.depends {
+            if dep != &other.id && db.tasks.contains_key(dep) {
+                map.entry(dep.clone()).or_default().push(other.id.clone());
+            }
+        }
+    }
+    map
+}
+
 /// Open tasks that depend on this task and are waiting for it.
 pub fn blocking_tasks(db: &Db, task_id: &TaskId) -> Vec<TaskId> {
     db.tasks
@@ -269,6 +280,8 @@ pub fn due_today(db: &Db, at: DateTime<Utc>) -> Vec<TaskId> {
         .values()
         .filter(|task| {
             !task.completed
+                && !task.is_trashed()
+                && db.task_project_is_open(&task.id)
                 && db
                     .effective_due(&task.id)
                     .is_some_and(|stamp| stamp.local_date() == today)
@@ -286,6 +299,8 @@ pub fn overdue(db: &Db, at: DateTime<Utc>) -> Vec<TaskId> {
         .values()
         .filter(|task| {
             !task.completed
+                && !task.is_trashed()
+                && db.task_project_is_open(&task.id)
                 && db
                     .effective_due(&task.id)
                     .is_some_and(|stamp| stamp.local_date() < today)

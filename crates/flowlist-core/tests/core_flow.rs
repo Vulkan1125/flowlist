@@ -5530,3 +5530,259 @@ fn locked_items_stay_hidden_from_every_view_and_public_names_are_optional() {
     let _ = repaired.repair();
     assert!(repaired.validate().is_ok());
 }
+
+#[test]
+fn archived_projects_leave_active_views_search_and_stats() {
+    use flowlist_core::model::BuiltinPerspective;
+    use flowlist_core::{query, search, stats};
+
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths).unwrap();
+    let at = Utc::now();
+    let today = local_date(at);
+    let future = today + Duration::days(10);
+    let tag = store
+        .execute(Command::CreateTag {
+            name: "Shelved".to_string(),
+            parent: None,
+            status: TagStatus::Available,
+            location: None,
+            position: Position::End,
+        })
+        .unwrap()
+        .created[0]
+        .clone();
+    let tag = TagId::from_string(tag);
+    let mut new_project = NewProject::new("Shelved project");
+    new_project.tags = vec![tag.clone()].into_iter().collect();
+    let project = store
+        .execute(Command::CreateProject(new_project))
+        .unwrap()
+        .created[0]
+        .clone();
+    let project = store.db().resolve_project(&project).unwrap();
+
+    let mut parent = NewTask::new("Archived parent");
+    parent.project = Some(project.clone());
+    parent.due = Some(Stamp::date_only(future));
+    let parent = store.execute(Command::CreateTask(parent)).unwrap().created[0].clone();
+    let parent = store.db().resolve_task(&parent).unwrap();
+    let mut child = NewTask::new("Archived child");
+    child.parent = Some(parent.clone());
+    child.due = Some(Stamp::date_only(future));
+    let child = store.execute(Command::CreateTask(child)).unwrap().created[0].clone();
+    let child = store.db().resolve_task(&child).unwrap();
+    let done = store
+        .execute(Command::CreateTask(NewTask::new("Archived finished")))
+        .unwrap()
+        .created[0]
+        .clone();
+    let done = store.db().resolve_task(&done).unwrap();
+    store
+        .execute(Command::MoveTasks {
+            ids: vec![done.clone()],
+            placement: TaskPlacement::Project {
+                project: project.clone(),
+                position: Position::End,
+            },
+        })
+        .unwrap();
+    store
+        .execute(Command::CompleteTasks {
+            ids: vec![done.clone()],
+            completed: true,
+        })
+        .unwrap();
+    store
+        .execute(Command::ArchiveProjects {
+            ids: vec![project.clone()],
+            archived: true,
+        })
+        .unwrap();
+
+    let future_ids = query::forecast_future(store.db(), at, today, true, false, false);
+    assert!(!future_ids.contains(&parent), "{future_ids:?}");
+    assert!(!future_ids.contains(&child), "{future_ids:?}");
+    let completed = query::view(store.db(), BuiltinPerspective::Completed, at);
+    assert!(
+        completed
+            .iter()
+            .all(|group| group.rows.iter().all(|row| row.id != done))
+    );
+    let tags = query::view(store.db(), BuiltinPerspective::Tags, at);
+    assert!(tags.is_empty(), "{tags:?}");
+    assert!(
+        query::view(store.db(), BuiltinPerspective::Forecast, at)
+            .iter()
+            .all(|group| group
+                .rows
+                .iter()
+                .all(|row| row.id != parent && row.id != child))
+    );
+    let hits = search::search(store.db(), "Archived", 20);
+    assert!(
+        hits.iter().all(|hit| hit.id != project.as_str()
+            && hit.id != parent.as_str()
+            && hit.id != child.as_str()
+            && hit.id != done.as_str()),
+        "{hits:?}"
+    );
+    let counts = stats::compute(store.db(), at);
+    assert_eq!(counts.total_tasks, 0);
+    assert_eq!(counts.completed_tasks, 0);
+    assert_eq!(counts.open_tasks, 0);
+    assert_eq!(store.db().tag_usage_count(&tag, true), 0);
+}
+
+#[test]
+fn today_includes_deferred_today_with_a_later_due_date() {
+    use flowlist_core::query;
+
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths).unwrap();
+    let at = Utc::now();
+    let today = local_date(at);
+    let mut task = NewTask::new("Deferred with deadline");
+    task.defer = Some(Stamp::date_only(today));
+    task.due = Some(Stamp::date_only(today + Duration::days(3)));
+    let id = store.execute(Command::CreateTask(task)).unwrap().created[0].clone();
+    let id = store.db().resolve_task(&id).unwrap();
+    let mut later = NewTask::new("Deferred tomorrow");
+    later.defer = Some(Stamp::date_only(today + Duration::days(1)));
+    store.execute(Command::CreateTask(later)).unwrap();
+
+    let groups = query::today(store.db(), true, at);
+    let hits: Vec<TaskId> = groups
+        .into_iter()
+        .flat_map(|group| group.rows.into_iter().map(|row| row.id))
+        .collect();
+    assert_eq!(hits.iter().filter(|hit| **hit == id).count(), 1, "{hits:?}");
+    assert_eq!(hits.len(), 1, "{hits:?}");
+}
+
+#[test]
+fn forecast_tag_uses_inherited_project_tags() {
+    use flowlist_core::query;
+    use flowlist_core::query::forecast;
+
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths).unwrap();
+    let tag = store
+        .execute(Command::CreateTag {
+            name: "Focus".to_string(),
+            parent: None,
+            status: TagStatus::Available,
+            location: None,
+            position: Position::End,
+        })
+        .unwrap()
+        .created[0]
+        .clone();
+    let tag = TagId::from_string(tag);
+    let mut new_project = NewProject::new("Tagged project");
+    new_project.tags = vec![tag.clone()].into_iter().collect();
+    let project = store
+        .execute(Command::CreateProject(new_project))
+        .unwrap()
+        .created[0]
+        .clone();
+    let project = store.db().resolve_project(&project).unwrap();
+    let mut task = NewTask::new("Inherited tag task");
+    task.project = Some(project);
+    let id = store.execute(Command::CreateTask(task)).unwrap().created[0].clone();
+    let id = store.db().resolve_task(&id).unwrap();
+    store
+        .execute(Command::UpdateSettings(SettingsPatch {
+            forecast_tag: Some(Some(tag)),
+            ..Default::default()
+        }))
+        .unwrap();
+    let data = forecast::forecast(store.db(), Utc::now(), false, false);
+    assert_eq!(data.tagged, vec![id.clone()]);
+    let tags = query::view(store.db(), BuiltinPerspective::Tags, Utc::now());
+    let tagged: Vec<TaskId> = tags
+        .into_iter()
+        .filter(|group| group.key.starts_with("tag:"))
+        .flat_map(|group| group.rows.into_iter().map(|row| row.id))
+        .collect();
+    assert_eq!(tagged, vec![id]);
+}
+
+#[test]
+fn search_task_ids_limit_is_for_tasks_only() {
+    use flowlist_core::search;
+
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths).unwrap();
+    for index in 0..8 {
+        let mut task = NewTask::new(format!("Work item {index}"));
+        task.notes = "work".to_string();
+        store.execute(Command::CreateTask(task)).unwrap();
+    }
+    for index in 0..4 {
+        store
+            .execute(Command::CreateProject(NewProject::new(format!(
+                "Work project {index}"
+            ))))
+            .unwrap();
+    }
+    let ids = search::task_ids(store.db(), "work", 3);
+    assert_eq!(ids.len(), 3, "{ids:?}");
+    assert!(ids.iter().all(|id| store.db().tasks.contains_key(id)));
+    assert!(search::search(store.db(), "work", 0).is_empty());
+}
+
+#[test]
+fn project_date_conflicts_and_clamping_include_inherited_subtasks() {
+    use flowlist_core::command::date_conflicts_for_project_patch;
+
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths).unwrap();
+    let today = local_date(Utc::now());
+    let later = today + Duration::days(10);
+    let earlier = today + Duration::days(4);
+    let mut new_project = NewProject::new("Paced");
+    new_project.due = Some(Stamp::date_only(later));
+    let project = store
+        .execute(Command::CreateProject(new_project))
+        .unwrap()
+        .created[0]
+        .clone();
+    let project = store.db().resolve_project(&project).unwrap();
+    let mut parent = NewTask::new("Parent action");
+    parent.project = Some(project.clone());
+    parent.due = Some(Stamp::date_only(later));
+    let parent = store.execute(Command::CreateTask(parent)).unwrap().created[0].clone();
+    let parent = store.db().resolve_task(&parent).unwrap();
+    let mut child = NewTask::new("Inherited action");
+    child.parent = Some(parent.clone());
+    child.due = Some(Stamp::date_only(later));
+    let child = store.execute(Command::CreateTask(child)).unwrap().created[0].clone();
+    let child = store.db().resolve_task(&child).unwrap();
+
+    let patch = ProjectPatch {
+        due: Some(Some(Stamp::date_only(earlier))),
+        ..Default::default()
+    };
+    let conflicts = date_conflicts_for_project_patch(store.db(), &project, &patch);
+    assert!(
+        conflicts.iter().any(|conflict| conflict.task == child),
+        "subtask inherited-project conflict missing: {conflicts:?}"
+    );
+    assert!(conflicts.iter().any(|conflict| conflict.task == parent));
+
+    store
+        .execute(Command::UpdateProjectAdjusted {
+            id: project.clone(),
+            patch,
+        })
+        .unwrap();
+    assert_eq!(
+        store.db().tasks[&child].due,
+        Some(Stamp::date_only(earlier))
+    );
+    assert_eq!(
+        store.db().tasks[&parent].due,
+        Some(Stamp::date_only(earlier))
+    );
+}

@@ -183,12 +183,14 @@ pub fn run_projects(
     let context = ProjectGroupContext::new(db, at);
     let mut groups: Vec<Group> = Vec::new();
     if project_group_by == GroupBy::Project {
+        let mut by_project: BTreeMap<ProjectId, Vec<TaskRow>> = BTreeMap::new();
+        for row in nested {
+            if let Some(project) = row.project.clone() {
+                by_project.entry(project).or_default().push(row);
+            }
+        }
         for (index, id) in projects.iter().enumerate() {
-            let rows = nested
-                .iter()
-                .filter(|row| row.project.as_ref() == Some(id))
-                .cloned()
-                .collect();
+            let rows = by_project.remove(id).unwrap_or_default();
             groups.push(Group {
                 projects: Vec::new(),
                 key: format!("project:{id}"),
@@ -220,22 +222,26 @@ pub fn run_projects(
             a.2.cmp(&b.2)
                 .then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase()))
         });
-        for (key, title, position, ids) in buckets {
-            let rows = nested
-                .iter()
-                .filter(|row| {
-                    row.project
-                        .as_ref()
-                        .is_some_and(|project| ids.contains(project))
-                })
-                .cloned()
-                .collect();
+        let bucket_for: BTreeMap<ProjectId, usize> = buckets
+            .iter()
+            .enumerate()
+            .flat_map(|(bucket, (_, _, _, ids))| ids.iter().cloned().map(move |id| (id, bucket)))
+            .collect();
+        let mut bucket_rows: Vec<Vec<TaskRow>> = vec![Vec::new(); buckets.len()];
+        for row in nested {
+            if let Some(project) = &row.project
+                && let Some(bucket) = bucket_for.get(project).copied()
+            {
+                bucket_rows[bucket].push(row);
+            }
+        }
+        for (index, (key, title, position, ids)) in buckets.into_iter().enumerate() {
             groups.push(Group {
                 projects: ids,
                 key: format!("project-nest:{key}"),
                 title,
                 position,
-                rows,
+                rows: std::mem::take(&mut bucket_rows[index]),
             });
         }
     }
@@ -367,6 +373,7 @@ pub fn view(db: &Db, which: BuiltinPerspective, at: DateTime<Utc>) -> Vec<Group>
                 .filter(|task| {
                     task.completed
                         && !task.is_trashed()
+                        && !db.task_project_is_archived(&task.id)
                         && task
                             .completed_at
                             .is_some_and(|completed| completed >= cutoff)
@@ -519,27 +526,34 @@ pub fn today(db: &Db, include_past: bool, at: DateTime<Utc>) -> Vec<Group> {
         }
         let due = db.effective_due(&id);
         let defer = db.effective_defer(&id);
+        let due_past_today = due.is_some_and(|stamp| stamp.local_date() <= today);
         match due {
             Some(due) if due.local_date() < today => overdue.push(id),
             Some(due) if due.local_date() == today => due_today.push(id),
-            Some(_) => {}
-            // A task deferred until today (or earlier) has come due even
-            // without a deadline, so it belongs in the day's list.
-            None if defer.is_some_and(|stamp| stamp.local_date() <= today) => deferred.push(id),
-            None => {}
+            _ if !due_past_today && defer.is_some_and(|stamp| stamp.local_date() <= today) => {
+                // Deferred work joins Today even when a later deadline exists.
+                deferred.push(id);
+            }
+            _ => {}
         }
     }
 
     overdue.sort_by_key(|id| db.effective_due(id).map(|stamp| stamp.instant()));
-    past_planned.retain(|id| {
-        !overdue.contains(id)
-            && !due_today.contains(id)
-            && !deferred.contains(id)
-            && !planned_today.contains(id)
-    });
-    past_planned.sort_by_key(|id| db.effective_planned(id).map(|stamp| stamp.instant()));
-    planned_today
-        .retain(|id| !overdue.contains(id) && !due_today.contains(id) && !deferred.contains(id));
+    let already: BTreeSet<TaskId> = overdue
+        .iter()
+        .chain(due_today.iter())
+        .chain(deferred.iter())
+        .chain(planned_today.iter())
+        .cloned()
+        .collect();
+    past_planned.retain(|id| !already.contains(id));
+    let shown: BTreeSet<TaskId> = overdue
+        .iter()
+        .chain(due_today.iter())
+        .chain(deferred.iter())
+        .cloned()
+        .collect();
+    planned_today.retain(|id| !shown.contains(id));
     due_today.extend(planned_today);
     due_today.sort_by_cached_key(|id| {
         (
@@ -694,8 +708,7 @@ pub fn forecast_past(
         .map(|task| task.id.clone())
         .collect();
     ids.sort_by_key(|id| {
-        db.tasks[id]
-            .due
+        db.effective_due(id)
             .or_else(|| db.effective_planned(id))
             .map(|stamp| stamp.instant())
     });
@@ -716,14 +729,8 @@ pub fn forecast_future(
         .tasks
         .values()
         .filter(|task| {
-            if task.completed || task.is_trashed() {
+            if task.completed || task.is_trashed() || !db.task_project_is_open(&task.id) {
                 return false;
-            }
-            if let Some(project_id) = &task.project {
-                match db.projects.get(project_id).map(|project| project.status) {
-                    Some(ProjectStatus::Active) | None => {}
-                    _ => return false,
-                }
             }
             db.effective_due(&task.id)
                 .is_some_and(|stamp| stamp.local_date() > after)
@@ -1153,7 +1160,7 @@ pub fn located_places(
             continue;
         }
         let mut best: Option<(TagId, crate::model::tag::Geo, f64)> = None;
-        for tag_id in &task.tags {
+        for tag_id in &perspective::effective_tags(db, task) {
             let Some(location) = db.tags.get(tag_id).and_then(|tag| tag.location) else {
                 continue;
             };
@@ -1211,7 +1218,7 @@ pub fn nearby_from(db: &Db, current: crate::model::tag::Geo, at: DateTime<Utc>) 
             continue;
         }
         let mut best: Option<NearbyHit> = None;
-        for tag_id in &task.tags {
+        for tag_id in &perspective::effective_tags(db, task) {
             let Some(tag) = db.tags.get(tag_id) else {
                 continue;
             };
@@ -1249,29 +1256,15 @@ struct GroupContext<'a> {
 
 impl<'a> GroupContext<'a> {
     fn new(db: &'a Db, at: DateTime<Utc>) -> Self {
-        let containers = db
-            .flatten_containers()
-            .into_iter()
-            .enumerate()
-            .map(|(index, row)| (row.container, index as i64))
-            .collect();
-        let folders = db
-            .flatten_containers()
-            .into_iter()
-            .filter_map(|row| match row.container {
-                ContainerId::Folder(id) => {
-                    let index = db
-                        .flatten_containers()
-                        .iter()
-                        .position(|candidate| {
-                            candidate.container == ContainerId::Folder(id.clone())
-                        })
-                        .unwrap_or(0) as i64;
-                    Some((id, index))
-                }
-                ContainerId::Project(_) => None,
-            })
-            .collect();
+        let flattened = db.flatten_containers();
+        let mut containers = BTreeMap::new();
+        let mut folders = BTreeMap::new();
+        for (index, row) in flattened.iter().enumerate() {
+            containers.insert(row.container.clone(), index as i64);
+            if let ContainerId::Folder(id) = &row.container {
+                folders.insert(id.clone(), index as i64);
+            }
+        }
         let tags = db
             .flatten_tags()
             .into_iter()

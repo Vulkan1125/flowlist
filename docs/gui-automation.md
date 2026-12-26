@@ -443,6 +443,9 @@ library:
   persistence across relaunch.
 - `scripts/gui/column-edit-probe.sh` edits Project, Tags and Estimate cells in
   place in Columns mode and verifies each shared-store mutation.
+- `scripts/gui/views-consistency-probe.sh` checks Today/Forecast/Completed/Tags
+  sidebar counts against archived exclusion, deferred-today and due-only
+  Forecast modes, including relaunch invalidation.
 - `scripts/gui/settings-probe.sh` checks the sectioned sheet, the `⌘1`–`⌘0`
   section shortcuts, Plain's keyboard accent presets, the default layout
   dropdown in Appearance, the shared layout switch (including live propagation
