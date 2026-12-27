@@ -1,6 +1,6 @@
 # Flowlist Workspace integration contract
 
-_Phase 0 contract for the shared team task mode and the InsightBooks connector._
+_Integration contract for the opt-in shared team task mode and the InsightBooks connector._
 
 ## Boundaries
 
@@ -42,14 +42,34 @@ Collaboration metadata is optional on a task and omitted from serialized JSON wh
 
 - **InsightBooks hub is the identity authority.** Users sign in to the hub; the hub maps its stable user id to a Flowlist `Actor { provider: "insightbooks", id, name }`.
 - **v1 server-to-server auth:** scoped Workspace service token in `Authorization: Bearer …`; the authenticated hub passes the acting user using `X-Flowlist-Actor` (actor id), optional `X-Flowlist-Actor-Name` (percent-encoded display name) and optional `X-Flowlist-Actor-Provider` (default `insightbooks`). Mutations may also pass `actor` in the JSON body. These are trusted only together with a valid service token and only on the Workspace API.
-- **Current scopes:** each server token can read/write only the listed allow-listed projects; `tasks.create`, `tasks.update`, `comments.create` are available through the endpoints below. No snapshot, undo/redo, personal library or file endpoints are exposed. Per-scope token management (`webhooks.manage`/token admin UI) and persistent workspace/member records are next.
+- **Managed workspace config (`workspace.json`):** created only by explicit `flowlist workspace init` commands beside a dedicated workspace library. It stores mapped members (`provider + actor id`, role `owner|admin|member`, status), hashed service tokens (only a SHA-256 hash and display hint are stored; the secret is shown once), and webhook endpoints/secrets. The file is private (`0600` on Unix) and workspace commands create it only on request; normal personal libraries never gain it.
+- **Members:** in managed mode every acting/assigned/created-by actor must be an active workspace member. Add/remove mappings with `flowlist workspace member add|remove|list`; removed actors are rejected with `403 actor_not_member`.
+- **Scoped tokens:** `tasks.read`, `tasks.create`, `tasks.update`, `comments.create`, `webhooks.manage`. Each token has its own project allow-list; a missing scope returns `403 insufficient_scope`. Token create/list/revoke never prints a stored secret, and revocation takes effect on the next request because the config is re-read per request. The earlier single-token `--token --project` mode remains for quick local setups and grants all task/comment scopes for its explicit project allow-list.
+- **No personal data routes:** snapshots, undo/redo, personal projects, Inbox tasks, vault contents and file endpoints are never exposed.
 - **InsightBooks permission check:** the hub checks `entries.approve`/role rules before creating, returning, claiming or showing approval-linked tasks. Flowlist stores the actor and records who updated/claimed/completed it.
 - **Later:** standard OIDC/“Sign in with InsightBooks” for Flowlist desktop/Android workspace members; lightweight signed handoff comes before full OIDC.
 
 ## Phase 1a REST API (implemented on the separate Workspace server, default port 3031)
 
 Run the opt-in server against a dedicated shared library directory (never the
-personal mobile-sync server):
+personal mobile-sync server). Managed mode keeps members, hashed tokens and
+webhooks in `workspace.json` and re-reads it for every request:
+
+```sh
+flowlist --data-dir /path/to/workspace-library workspace init --name "Accounts Team"
+flowlist --data-dir /path/to/workspace-library workspace member add 42 --name Reviewer --role admin
+flowlist --data-dir /path/to/workspace-library workspace token create \
+  --name "InsightBooks Hub" --project "Folder / Shared project" \
+  --scope tasks.read --scope tasks.create --scope tasks.update \
+  --scope comments.create --scope webhooks.manage
+flowlist --data-dir /path/to/workspace-library workspace webhook add \
+  https://hub.example/api/flowlist/webhook --event task.created --event task.completed
+flowlist --data-dir /path/to/workspace-library workspace serve --port 3031
+```
+
+`flowlist workspace show|member|token|webhook|deliveries` inspect or manage the
+config and delivery diagnostics; `--json` returns machine-readable output.
+Quick single-token mode still works without a config file:
 
 ```sh
 flowlist --data-dir /path/to/workspace-library workspace serve \
@@ -57,9 +77,9 @@ flowlist --data-dir /path/to/workspace-library workspace serve \
   --project "Folder / Shared project"
 ```
 
-The token is limited to the listed `--project` allow-lists; personal projects
-and Inbox tasks are not visible or writable, and the existing `flowlist serve`
-personal sync endpoints are not part of this server.
+In both modes the token is limited to its project allow-list; personal
+projects and Inbox tasks are not visible or writable, and the existing
+`flowlist serve` personal sync endpoints are not part of this server.
 
 All endpoints return JSON and require the scoped service token unless noted. Errors use:
 
@@ -71,26 +91,30 @@ All endpoints return JSON and require the scoped service token unless noted. Err
 | --- | --- | --- |
 | `GET` | `/api/v1/info` | Server version, workspace name; no personal data |
 | `POST` | `/api/v1/tasks` | Create a task; idempotent when `external_ref` matches an existing task (returns existing task with 200 and `created: false`; new task returns 201 with `created: true` and `{ "task": … }`) |
-| `GET` | `/api/v1/tasks` | Filter by `assignee=me` (needs actor header), `assignee=<actor-id>` (optional `provider`), or external-reference fields (`provider`, `workspace_id`, `company_id`, `entity_type`, `entity_id`); returns `{ "tasks": […], "count": n }` |
+| `GET` | `/api/v1/tasks` | Filter by `assignee=me` (needs actor header), `assignee=unassigned`/`none`, `assignee=<actor-id>` (optional `provider`), or external-reference fields (`provider`, `workspace_id`, `company_id`, `entity_type`, `entity_id`); returns `{ "tasks": […], "count": n }` |
 | `GET` | `/api/v1/tasks/:id` | Read one task JSON (same shape as CLI JSON plus collaboration fields) |
 | `PATCH` | `/api/v1/tasks/:id` | Update title, notes, assignee, priority, dates, or `completed`; sets `updated_by` |
 | `POST` | `/api/v1/tasks/:id/claim` | Atomically assign an unassigned task to the authenticated actor |
 | `POST` | `/api/v1/tasks/:id/comments` | Append an actor-attributed comment/activity entry (v1 stores a timestamped annotation prefixed with the actor display name) |
+| `POST` | `/api/v1/webhooks/ping` | Queue a signed `webhook.ping` to every active endpoint subscribed to it (requires `webhooks.manage` and managed config) |
 
-- **`POST /api/v1/tasks` minimum body:** `title` and `project` (id/short id/name/path in the allowlist); optional `notes`, `assignee`, `created_by`, `actor`, `external_ref`, `priority`, `due`, `defer`, `planned`, `estimate_min`, `flagged`.
-- **Mutation responses:** `PATCH`, `claim` and `comments` return `{ "task": … }`; `PATCH` cannot move a task to another project and accepts `completed` to close it. `GET /api/v1/tasks/:id` also returns `{ "task": … }`.
-- **Assignment:** `assignee: null` means unassigned. `PATCH` with `assignee: null` clears it.
+- **`POST /api/v1/tasks` minimum body:** `title` and `project` (id/short id/name/path in the token's allowlist); optional `notes`, `assignee`, `created_by`, `actor`, `external_ref`, `priority`, `due`, `defer`, `planned`, `estimate_min`, `flagged`.
+- **Single-task responses:** create/retry/read/update/claim/comments return `{ "task": …, "links": { "flowlist": "flowlist://task/<id>", "workspace": "/tasks/<id>", "external": "…" } }` (`external` is present when `external_ref.url` is set); list returns `{ "tasks": […], "count": n }`.
+- **Errors:** `401 unauthorized` for a missing/revoked/wrong token; `403 insufficient_scope`, `actor_not_member` or `project_not_allowed`; `404 not_found`; `409 conflict` for invalid updates or a trashed linked task; `400` for malformed JSON/requests/dates. Workspace lookup errors are retryable only for 5xx/429.
+- **Assignment:** `assignee: null` means unassigned. `PATCH` with `assignee: null` clears it. `PATCH` cannot move a task to another project and accepts `completed` to close it.
 - **Events:** `task.created`, `task.updated`, `task.completed`, `task.reassigned`, `task.claimed`, `comment.created`, `webhook.ping`.
 
-## Webhooks (planned)
+## Webhooks (implemented in managed config mode)
 
-- Outgoing POST with JSON envelope `{ "id": "delivery-id", "event": "task.completed", "created_at": "…", "data": { … } }`.
-- Headers: `X-Flowlist-Event`, `X-Flowlist-Delivery`, `X-Flowlist-Signature: sha256=<hex>` over the raw body using the webhook secret.
-- Retry with exponential backoff; consumers dedupe by delivery id; replay/delivery status is retained for diagnostics.
+- Outgoing POST with JSON envelope `{ "id": "delivery-id", "event": "task.completed", "created_at": "…", "workspace": { "id": "…", "name": "…" }, "data": { "task": …, "links": … } }`; comments also include `data.comment` when applicable.
+- Headers: `X-Flowlist-Event`, `X-Flowlist-Delivery`, `X-Flowlist-Attempt`, and `X-Flowlist-Signature: sha256=<hex>` over the raw body using the endpoint's HMAC-SHA256 secret.
+- Each endpoint subscribes to selected events (default all) and optionally to selected shared projects (empty means all). `flowlist workspace webhook add` prints the signing secret once; the config stores it in the private file and list/show output never reveals it.
+- Retries use exponential backoff (1s, 2s, 4s, 8s, 16s, 32s; up to 6 attempts) for transport errors, `429` and `5xx`; other `4xx` responses fail immediately. Consumers dedupe by `X-Flowlist-Delivery` / envelope `id`.
+- Delivery state and payloads are retained in `workspace-deliveries.json` (bounded log) and exposed without payloads through `flowlist workspace deliveries [--failed] [--limit N]`. Pending deliveries resume after a server restart using current endpoint secrets; removed endpoints fail their pending deliveries.
 
 ## Deep links
 
-- `flowlist://task/<id>` opens the task in Flowlist desktop/Android.
+- `flowlist://task/<id>` opens the task in Flowlist desktop/Android. The macOS app bundle registers the `flowlist` URL scheme (packaging script), the GUI handles incoming task URLs, and Android's manifest accepts `flowlist://task/<id>` and opens the task detail when the library is loaded. `workspace` responses include the link beside the task.
 - Workspace web links use `/tasks/<id>`; InsightBooks links directly to its own review screen for approvals.
 - Links carry identity only; they never encode amounts or permission-gated data.
 

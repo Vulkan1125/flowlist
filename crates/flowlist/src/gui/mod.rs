@@ -16399,17 +16399,34 @@ pub fn run(paths: DataPaths, open_task: Option<String>, open_emails: Vec<PathBuf
         cx.spawn(async move |cx| {
             use futures::StreamExt as _;
             while let Some(urls) = open_rx.next().await {
-                let files: Vec<String> = urls.iter().filter_map(|url| file_url_path(url)).collect();
-                if files.is_empty() {
+                let mut files = Vec::new();
+                let mut tasks = Vec::new();
+                for url in &urls {
+                    if let Some(path) = file_url_path(url) {
+                        files.push(path);
+                    } else if let Some(id) = crate::workspace::task_url_id(url) {
+                        tasks.push(id);
+                    }
+                }
+                if files.is_empty() && tasks.is_empty() {
                     continue;
                 }
                 let _ = cx.update(|cx| {
                     for window in cx.windows() {
                         if let Some(handle) = window.downcast::<FlowlistApp>() {
                             let files = files.clone();
+                            let tasks = tasks.clone();
                             let _ = handle.update(cx, |app, _, cx| {
-                                app.focus = FocusArea::Content;
-                                app.import_email_paths(files, cx);
+                                for id in tasks {
+                                    let id = TaskId::from(id);
+                                    if app.store.db().tasks.contains_key(&id) {
+                                        app.reveal_task(id, cx);
+                                    }
+                                }
+                                if !files.is_empty() {
+                                    app.focus = FocusArea::Content;
+                                    app.import_email_paths(files, cx);
+                                }
                             });
                         }
                     }

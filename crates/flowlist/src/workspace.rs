@@ -8,6 +8,7 @@
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
@@ -16,7 +17,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use flowlist_core::command::{Command, NewTask, TaskPatch};
 use flowlist_core::db::Db;
-use flowlist_core::ids::ProjectId;
+use flowlist_core::ids::{ProjectId, TaskId};
 use flowlist_core::model::{Actor, ExternalRef, Priority, Task};
 use flowlist_core::parse::{parse_stamp, with_default_time};
 use flowlist_core::paths::DataPaths;
@@ -24,6 +25,11 @@ use flowlist_core::store::Store;
 use flowlist_core::time::now;
 use serde::Deserialize;
 use serde_json::{Value, json};
+
+use crate::workspace_config::{
+    ServiceToken, TokenScope, WebhookEvent, WorkspaceConfig, constant_time_eq,
+};
+use crate::workspace_webhook::Queue;
 
 pub const DEFAULT_PORT: u16 = 3031;
 pub const DEFAULT_BIND: &str = "0.0.0.0";
@@ -35,9 +41,12 @@ pub struct Options {
     pub bind: String,
     pub token: String,
     /// Project ids, short ids, names or `Folder / Project` paths this token
-    /// may access. At least one is required.
+    /// may access. At least one is required in legacy single-token mode.
     pub projects: Vec<String>,
     pub workspace_name: String,
+    /// Persistent workspace config. When set, `token` and `projects` must be
+    /// empty and bearer tokens are verified against this file on every request.
+    pub config: Option<PathBuf>,
 }
 
 impl Default for Options {
@@ -48,6 +57,7 @@ impl Default for Options {
             token: String::new(),
             projects: Vec::new(),
             workspace_name: "Flowlist Workspace".to_string(),
+            config: None,
         }
     }
 }
@@ -79,25 +89,81 @@ impl Drop for Running {
     }
 }
 
+enum AuthMode {
+    Static {
+        token: String,
+        projects: BTreeSet<ProjectId>,
+    },
+    Config {
+        path: PathBuf,
+    },
+}
+
 struct Shared {
     paths: DataPaths,
-    token: String,
-    allowed_projects: BTreeSet<ProjectId>,
+    mode: AuthMode,
     workspace_name: String,
+    webhooks: Queue,
+}
+
+/// Authorization details resolved for one request. In managed mode the config
+/// file is re-read for every request, so member and token changes take effect
+/// without restarting the server.
+struct AuthContext {
+    workspace_name: String,
+    projects: BTreeSet<ProjectId>,
+    scopes: BTreeSet<TokenScope>,
+    token_id: Option<String>,
+    config: Option<WorkspaceConfig>,
+}
+
+impl AuthContext {
+    fn has_scope(&self, scope: TokenScope) -> bool {
+        self.scopes.contains(&scope)
+    }
 }
 
 pub fn start(paths: &DataPaths, options: Options) -> Result<Running> {
-    if options.token.trim().is_empty() {
-        bail!("a workspace service token is required (use --token or FLOWLIST_WORKSPACE_TOKEN)");
-    }
-    if options.projects.is_empty() {
-        bail!("at least one --project allowlist entry is required");
-    }
+    let (mode, workspace_name, initial_config) = if let Some(config_path) = options.config.clone() {
+        if !options.token.trim().is_empty() || !options.projects.is_empty() {
+            bail!("--token and --project cannot be combined with a workspace config file");
+        }
+        let config = WorkspaceConfig::load(&config_path)?;
+        if !config.tokens.iter().any(ServiceToken::is_active) {
+            bail!("workspace has no active service tokens; run `flowlist workspace token create`");
+        }
+        let name = config.name.clone();
+        (AuthMode::Config { path: config_path }, name, Some(config))
+    } else {
+        if options.token.trim().is_empty() {
+            bail!(
+                "a workspace service token is required (use --token, FLOWLIST_WORKSPACE_TOKEN or --config)"
+            );
+        }
+        if options.projects.is_empty() {
+            bail!("at least one --project allowlist entry is required");
+        }
+        paths.ensure()?;
+        let store = Store::open(paths.clone()).context("opening the workspace library")?;
+        let mut projects = BTreeSet::new();
+        for spec in &options.projects {
+            projects.insert(resolve_project_spec(store.db(), spec)?);
+        }
+        (
+            AuthMode::Static {
+                token: options.token,
+                projects,
+            },
+            options.workspace_name,
+            None,
+        )
+    };
     paths.ensure()?;
-    let store = Store::open(paths.clone()).context("opening the workspace library")?;
-    let mut allowed_projects = BTreeSet::new();
-    for spec in &options.projects {
-        allowed_projects.insert(resolve_project_spec(store.db(), spec)?);
+    let _store = Store::open(paths.clone()).context("opening the workspace library")?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let webhooks = Queue::open(paths.workspace_deliveries(), stop.clone())?;
+    if let Some(config) = &initial_config {
+        webhooks.resume_pending(config);
     }
     let listener = TcpListener::bind((options.bind.as_str(), options.port))
         .with_context(|| format!("binding {}:{}", options.bind, options.port))?;
@@ -105,11 +171,10 @@ pub fn start(paths: &DataPaths, options: Options) -> Result<Running> {
     let port = listener.local_addr()?.port();
     let shared = Arc::new(Shared {
         paths: paths.clone(),
-        token: options.token,
-        allowed_projects,
-        workspace_name: options.workspace_name,
+        mode,
+        workspace_name,
+        webhooks,
     });
-    let stop = Arc::new(AtomicBool::new(false));
     let thread_stop = stop.clone();
     let thread_shared = shared.clone();
     let thread = thread::Builder::new()
@@ -140,7 +205,7 @@ fn accept_loop(listener: TcpListener, shared: Arc<Shared>, stop: Arc<AtomicBool>
     }
 }
 
-fn resolve_project_spec(db: &Db, spec: &str) -> Result<ProjectId> {
+pub(crate) fn resolve_project_spec(db: &Db, spec: &str) -> Result<ProjectId> {
     let clean = spec.trim();
     if clean.is_empty() {
         bail!("project allowlist entry cannot be empty");
@@ -378,34 +443,80 @@ fn hex(byte: u8) -> Option<u8> {
     }
 }
 
-fn token_matches(expected: &str, actual: &str) -> bool {
-    let left = expected.as_bytes();
-    let right = actual.as_bytes();
-    if left.len() != right.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (a, b) in left.iter().zip(right) {
-        diff |= a ^ b;
-    }
-    diff == 0
-}
-
-fn authorize(request: &Request, shared: &Shared) -> std::result::Result<(), Response> {
+fn bearer_token(request: &Request) -> &str {
     let header = request.header("authorization").unwrap_or("");
-    let token = header
+    header
         .strip_prefix("Bearer ")
         .or_else(|| header.strip_prefix("bearer "))
         .map(str::trim)
-        .unwrap_or("");
-    if token.is_empty() || !token_matches(&shared.token, token) {
+        .unwrap_or("")
+}
+
+fn authorize(request: &Request, shared: &Shared) -> std::result::Result<AuthContext, Response> {
+    let token = bearer_token(request);
+    if token.is_empty() {
         return Err(Response::error(
             401,
             "unauthorized",
             "a valid workspace service token is required",
         ));
     }
-    Ok(())
+    match &shared.mode {
+        AuthMode::Static {
+            token: expected,
+            projects,
+        } => {
+            if !constant_time_eq(expected.as_bytes(), token.as_bytes()) {
+                return Err(Response::error(
+                    401,
+                    "unauthorized",
+                    "a valid workspace service token is required",
+                ));
+            }
+            Ok(AuthContext {
+                workspace_name: shared.workspace_name.clone(),
+                projects: projects.clone(),
+                scopes: TokenScope::ALL.into_iter().collect(),
+                token_id: None,
+                config: None,
+            })
+        }
+        AuthMode::Config { path } => {
+            let config = WorkspaceConfig::load(path).map_err(|error| {
+                Response::error(
+                    500,
+                    "config_error",
+                    format!("could not load workspace config: {error}"),
+                )
+            })?;
+            let Some(service_token) = config.token_by_raw(token) else {
+                return Err(Response::error(
+                    401,
+                    "unauthorized",
+                    "a valid workspace service token is required",
+                ));
+            };
+            Ok(AuthContext {
+                workspace_name: config.name.clone(),
+                projects: service_token.projects.clone(),
+                scopes: service_token.scopes.clone(),
+                token_id: Some(service_token.id.clone()),
+                config: Some(config),
+            })
+        }
+    }
+}
+
+fn require_scope(auth: &AuthContext, scope: TokenScope) -> std::result::Result<(), Response> {
+    if auth.has_scope(scope) {
+        Ok(())
+    } else {
+        Err(Response::error(
+            403,
+            "insufficient_scope",
+            format!("this token lacks the {scope} scope"),
+        ))
+    }
 }
 
 fn actor_from_request(
@@ -443,9 +554,93 @@ fn actor_from_request(
     Ok(actor)
 }
 
-fn allowed_task(db: &Db, shared: &Shared, task: &Task) -> bool {
+fn ensure_active_member(auth: &AuthContext, actor: &Actor) -> std::result::Result<(), Response> {
+    if let Some(config) = &auth.config
+        && config.active_member(actor).is_none()
+    {
+        return Err(Response::error(
+            403,
+            "actor_not_member",
+            format!(
+                "actor {} ({}) is not an active workspace member",
+                actor.id, actor.provider
+            ),
+        ));
+    }
+    Ok(())
+}
+
+fn same_optional_actor(left: Option<&Actor>, right: Option<&Actor>) -> bool {
+    match (left, right) {
+        (None, None) => true,
+        (Some(left), Some(right)) => left.same_actor(right),
+        _ => false,
+    }
+}
+
+fn allowed_task(db: &Db, auth: &AuthContext, task: &Task) -> bool {
     db.effective_project(&task.id)
-        .is_some_and(|id| shared.allowed_projects.contains(&id))
+        .is_some_and(|id| auth.projects.contains(&id))
+}
+
+pub fn task_deep_link(id: &TaskId) -> String {
+    format!("flowlist://task/{id}")
+}
+
+/// Parse `flowlist://task/<id>` (or `flowlist:///task/<id>`) into a task id.
+/// Query strings and fragments are ignored; links carry identity only.
+pub fn task_url_id(url: &str) -> Option<String> {
+    let trimmed = url.trim();
+    let rest = trimmed
+        .strip_prefix("flowlist://task/")
+        .or_else(|| trimmed.strip_prefix("flowlist:///task/"))?;
+    let id = rest.split(['?', '#']).next().unwrap_or("");
+    let id = percent_decode(id);
+    let id = id.trim();
+    if id.is_empty() || id.contains('/') {
+        return None;
+    }
+    Some(id.to_string())
+}
+
+fn task_links(db: &Db, id: &TaskId) -> Value {
+    let external = db
+        .tasks
+        .get(id)
+        .and_then(|task| task.external_ref.as_ref())
+        .and_then(|reference| reference.url.clone());
+    let mut links = json!({
+        "flowlist": task_deep_link(id),
+        "workspace": format!("/tasks/{id}"),
+    });
+    if let Some(url) = external
+        && let Some(object) = links.as_object_mut()
+    {
+        object.insert("external".into(), json!(url));
+    }
+    links
+}
+
+fn task_event_data(db: &Db, id: &TaskId) -> Value {
+    json!({
+        "task": crate::render::task_value(db, id),
+        "links": task_links(db, id),
+    })
+}
+
+fn emit_webhook(
+    shared: &Shared,
+    auth: &AuthContext,
+    event: WebhookEvent,
+    project_id: Option<&ProjectId>,
+    data: Value,
+) {
+    let Some(config) = &auth.config else {
+        return;
+    };
+    if let Err(error) = shared.webhooks.emit(config, event, project_id, data) {
+        eprintln!("flowlist workspace: could not queue {event} webhook: {error}");
+    }
 }
 
 fn resolve_task(db: &Db, spec: &str) -> std::result::Result<flowlist_core::ids::TaskId, Response> {
@@ -483,42 +678,95 @@ fn route(request: &Request, shared: &Shared) -> Response {
             "Flowlist Workspace server. Integration API is under /api/v1.\n",
         );
     }
-    if let Err(response) = authorize(request, shared) {
-        return response;
-    }
+    let auth = match authorize(request, shared) {
+        Ok(auth) => auth,
+        Err(response) => return response,
+    };
     let path = request.path.split('?').next().unwrap_or("/");
     match (request.method.as_str(), path) {
         ("GET", "/api/v1/info") => {
-            let store = match Store::open(shared.paths.clone()) {
-                Ok(store) => store,
-                Err(error) => return Response::error(500, "library_error", error.to_string()),
-            };
-            Response::json(
-                200,
-                json!({
-                    "name": shared.workspace_name,
-                    "product": "Flowlist Workspace",
-                    "version": env!("CARGO_PKG_VERSION"),
-                    "projects": shared.allowed_projects.iter().map(ToString::to_string).collect::<Vec<_>>(),
-                }),
-            )
+            let mut info = json!({
+                "name": auth.workspace_name,
+                "product": "Flowlist Workspace",
+                "version": env!("CARGO_PKG_VERSION"),
+                "projects": auth.projects.iter().map(ToString::to_string).collect::<Vec<_>>(),
+                "scopes": auth.scopes,
+            });
+            if let Some(config) = &auth.config
+                && let Some(object) = info.as_object_mut()
+            {
+                object.insert("workspace_id".into(), json!(config.id));
+            }
+            if let Some(token_id) = &auth.token_id
+                && let Some(object) = info.as_object_mut()
+            {
+                object.insert("token_id".into(), json!(token_id));
+            }
+            Response::json(200, info)
         }
-        ("POST", "/api/v1/tasks") => create_task(request, shared),
-        ("GET", "/api/v1/tasks") => list_tasks(request, shared),
+        ("POST", "/api/v1/tasks") => {
+            if let Err(response) = require_scope(&auth, TokenScope::TasksCreate) {
+                return response;
+            }
+            create_task(request, shared, &auth)
+        }
+        ("GET", "/api/v1/tasks") => {
+            if let Err(response) = require_scope(&auth, TokenScope::TasksRead) {
+                return response;
+            }
+            list_tasks(request, shared, &auth)
+        }
         ("PATCH", path)
             if path.starts_with("/api/v1/tasks/")
                 && !path["/api/v1/tasks/".len()..].contains('/') =>
         {
-            update_task(request, shared)
+            if let Err(response) = require_scope(&auth, TokenScope::TasksUpdate) {
+                return response;
+            }
+            update_task(request, shared, &auth)
         }
         ("GET", path)
             if path.starts_with("/api/v1/tasks/")
                 && !path["/api/v1/tasks/".len()..].contains('/') =>
         {
-            get_task(request, shared)
+            if let Err(response) = require_scope(&auth, TokenScope::TasksRead) {
+                return response;
+            }
+            get_task(request, shared, &auth)
         }
-        ("POST", path) if path.ends_with("/claim") => claim_task(request, shared),
-        ("POST", path) if path.ends_with("/comments") => comment_task(request, shared),
+        ("POST", path) if path.ends_with("/claim") => {
+            if let Err(response) = require_scope(&auth, TokenScope::TasksUpdate) {
+                return response;
+            }
+            claim_task(request, shared, &auth)
+        }
+        ("POST", path) if path.ends_with("/comments") => {
+            if let Err(response) = require_scope(&auth, TokenScope::CommentsCreate) {
+                return response;
+            }
+            comment_task(request, shared, &auth)
+        }
+        ("POST", "/api/v1/webhooks/ping") => {
+            if let Err(response) = require_scope(&auth, TokenScope::WebhooksManage) {
+                return response;
+            }
+            let Some(config) = &auth.config else {
+                return Response::error(
+                    400,
+                    "webhooks_unconfigured",
+                    "webhooks require a managed workspace config file",
+                );
+            };
+            match shared.webhooks.emit(
+                config,
+                WebhookEvent::WebhookPing,
+                None,
+                json!({ "message": "ping" }),
+            ) {
+                Ok(queued) => Response::json(200, json!({ "queued": queued })),
+                Err(error) => Response::error(500, "webhook_error", error.to_string()),
+            }
+        }
         _ => Response::error(404, "not_found", "unknown workspace endpoint"),
     }
 }
@@ -568,7 +816,7 @@ fn parse_priority(value: &str) -> std::result::Result<Priority, Response> {
         })
 }
 
-fn create_task(request: &Request, shared: &Shared) -> Response {
+fn create_task(request: &Request, shared: &Shared, auth: &AuthContext) -> Response {
     let body = match request.json() {
         Ok(Value::Object(object)) => object,
         Ok(_) => return Response::error(400, "invalid_request", "expected a JSON object"),
@@ -588,6 +836,19 @@ fn create_task(request: &Request, shared: &Shared) -> Response {
         Ok(actor) => actor,
         Err(response) => return response,
     };
+    if let Err(response) = ensure_active_member(auth, &actor) {
+        return response;
+    }
+    if let Some(assignee) = &body.assignee
+        && let Err(response) = ensure_active_member(auth, assignee)
+    {
+        return response;
+    }
+    if let Some(creator) = &body.created_by
+        && let Err(response) = ensure_active_member(auth, creator)
+    {
+        return response;
+    }
     let mut store = match Store::open(shared.paths.clone()) {
         Ok(store) => store,
         Err(error) => return Response::error(500, "library_error", error.to_string()),
@@ -596,7 +857,7 @@ fn create_task(request: &Request, shared: &Shared) -> Response {
         Ok(project) => project,
         Err(error) => return Response::error(400, "invalid_project", error.to_string()),
     };
-    if !shared.allowed_projects.contains(&project) {
+    if !auth.projects.contains(&project) {
         return Response::error(
             403,
             "project_not_allowed",
@@ -606,7 +867,7 @@ fn create_task(request: &Request, shared: &Shared) -> Response {
     if let Some(reference) = &body.external_ref
         && let Some(existing) = store.db().task_by_external_ref(reference)
     {
-        if !allowed_task(store.db(), shared, existing) {
+        if !allowed_task(store.db(), auth, existing) {
             return Response::error(
                 403,
                 "project_not_allowed",
@@ -621,6 +882,7 @@ fn create_task(request: &Request, shared: &Shared) -> Response {
             200,
             json!({
                 "task": crate::render::task_value(store.db(), &existing_id),
+                "links": task_links(store.db(), &existing_id),
                 "created": false,
             }),
         );
@@ -670,16 +932,23 @@ fn create_task(request: &Request, shared: &Shared) -> Response {
     let Ok(id) = store.db().resolve_task(created) else {
         return Response::error(500, "server_error", "created task could not be resolved");
     };
-    Response::json(
-        201,
-        json!({
-            "task": crate::render::task_value(store.db(), &id),
-            "created": true,
-        }),
-    )
+    let project_id = store.db().effective_project(&id);
+    let response = json!({
+        "task": crate::render::task_value(store.db(), &id),
+        "links": task_links(store.db(), &id),
+        "created": true,
+    });
+    emit_webhook(
+        shared,
+        auth,
+        WebhookEvent::TaskCreated,
+        project_id.as_ref(),
+        task_event_data(store.db(), &id),
+    );
+    Response::json(201, response)
 }
 
-fn list_tasks(request: &Request, shared: &Shared) -> Response {
+fn list_tasks(request: &Request, shared: &Shared, auth: &AuthContext) -> Response {
     let store = match Store::open(shared.paths.clone()) {
         Ok(store) => store,
         Err(error) => return Response::error(500, "library_error", error.to_string()),
@@ -688,7 +957,7 @@ fn list_tasks(request: &Request, shared: &Shared) -> Response {
     let mut tasks: Vec<&Task> = db
         .tasks
         .values()
-        .filter(|task| !task.is_trashed() && allowed_task(db, shared, task))
+        .filter(|task| !task.is_trashed() && allowed_task(db, auth, task))
         .collect();
 
     if let Some(assignee) = request.query("assignee") {
@@ -697,11 +966,18 @@ fn list_tasks(request: &Request, shared: &Shared) -> Response {
                 Ok(actor) => actor,
                 Err(response) => return response,
             };
+            if let Err(response) = ensure_active_member(auth, &actor) {
+                return response;
+            }
             tasks.retain(|task| {
                 task.assignee
                     .as_ref()
                     .is_some_and(|value| value.same_actor(&actor))
             });
+        } else if assignee.eq_ignore_ascii_case("unassigned")
+            || assignee.eq_ignore_ascii_case("none")
+        {
+            tasks.retain(|task| task.assignee.is_none());
         } else {
             let provider = request
                 .query("provider")
@@ -777,7 +1053,7 @@ fn task_id_from_path(path: &str, suffix: &str) -> Option<String> {
     Some(percent_decode(id))
 }
 
-fn get_task(request: &Request, shared: &Shared) -> Response {
+fn get_task(request: &Request, shared: &Shared, auth: &AuthContext) -> Response {
     let path = request.path.split('?').next().unwrap_or("/");
     let Some(spec) = task_id_from_path(path, "") else {
         return Response::error(404, "not_found", "unknown workspace endpoint");
@@ -793,16 +1069,19 @@ fn get_task(request: &Request, shared: &Shared) -> Response {
     let Some(task) = store.db().tasks.get(&id) else {
         return Response::error(404, "not_found", "task not found");
     };
-    if !allowed_task(store.db(), shared, task) {
+    if !allowed_task(store.db(), auth, task) {
         return Response::error(403, "project_not_allowed", "task is outside this workspace");
     }
     Response::json(
         200,
-        json!({ "task": crate::render::task_value(store.db(), &id) }),
+        json!({
+            "task": crate::render::task_value(store.db(), &id),
+            "links": task_links(store.db(), &id),
+        }),
     )
 }
 
-fn update_task(request: &Request, shared: &Shared) -> Response {
+fn update_task(request: &Request, shared: &Shared, auth: &AuthContext) -> Response {
     let path = request.path.split('?').next().unwrap_or("/");
     let Some(spec) = task_id_from_path(path, "") else {
         return Response::error(404, "not_found", "unknown workspace endpoint");
@@ -829,12 +1108,20 @@ fn update_task(request: &Request, shared: &Shared) -> Response {
         Ok(actor) => actor,
         Err(response) => return response,
     };
+    if let Err(response) = ensure_active_member(auth, &actor) {
+        return response;
+    }
     let mut patch: TaskPatch = match serde_json::from_value(Value::Object(body)) {
         Ok(patch) => patch,
         Err(error) => {
             return Response::error(400, "invalid_request", format!("invalid patch: {error}"));
         }
     };
+    if let Some(Some(assignee)) = &patch.assignee
+        && let Err(response) = ensure_active_member(auth, assignee)
+    {
+        return response;
+    }
     patch.updated_by = Some(Some(actor));
     let mut store = match Store::open(shared.paths.clone()) {
         Ok(store) => store,
@@ -844,12 +1131,15 @@ fn update_task(request: &Request, shared: &Shared) -> Response {
         Ok(id) => id,
         Err(response) => return response,
     };
-    let Some(task) = store.db().tasks.get(&id) else {
+    let Some(before) = store.db().tasks.get(&id).cloned() else {
         return Response::error(404, "not_found", "task not found");
     };
-    if !allowed_task(store.db(), shared, task) {
+    if !allowed_task(store.db(), auth, &before) {
         return Response::error(403, "project_not_allowed", "task is outside this workspace");
     }
+    let before_assignee = before.assignee.clone();
+    let before_completed = before.completed;
+    let project_id = store.db().effective_project(&id);
     if let Err(error) = store.execute(Command::UpdateTask {
         id: id.clone(),
         patch,
@@ -864,13 +1154,43 @@ fn update_task(request: &Request, shared: &Shared) -> Response {
     {
         return response_for_core_error(error);
     }
-    Response::json(
-        200,
-        json!({ "task": crate::render::task_value(store.db(), &id) }),
-    )
+    let Some(after) = store.db().tasks.get(&id).cloned() else {
+        return Response::error(500, "server_error", "updated task could not be read back");
+    };
+    let response = json!({
+        "task": crate::render::task_value(store.db(), &id),
+        "links": task_links(store.db(), &id),
+    });
+    let data = task_event_data(store.db(), &id);
+    emit_webhook(
+        shared,
+        auth,
+        WebhookEvent::TaskUpdated,
+        project_id.as_ref(),
+        data.clone(),
+    );
+    if after.completed && !before_completed {
+        emit_webhook(
+            shared,
+            auth,
+            WebhookEvent::TaskCompleted,
+            project_id.as_ref(),
+            data.clone(),
+        );
+    }
+    if !same_optional_actor(before_assignee.as_ref(), after.assignee.as_ref()) {
+        emit_webhook(
+            shared,
+            auth,
+            WebhookEvent::TaskReassigned,
+            project_id.as_ref(),
+            data,
+        );
+    }
+    Response::json(200, response)
 }
 
-fn claim_task(request: &Request, shared: &Shared) -> Response {
+fn claim_task(request: &Request, shared: &Shared, auth: &AuthContext) -> Response {
     let path = request.path.split('?').next().unwrap_or("/");
     let Some(spec) = task_id_from_path(path, "/claim") else {
         return Response::error(404, "not_found", "unknown workspace endpoint");
@@ -886,6 +1206,9 @@ fn claim_task(request: &Request, shared: &Shared) -> Response {
         Ok(actor) => actor,
         Err(response) => return response,
     };
+    if let Err(response) = ensure_active_member(auth, &actor) {
+        return response;
+    }
     let mut store = match Store::open(shared.paths.clone()) {
         Ok(store) => store,
         Err(error) => return Response::error(500, "library_error", error.to_string()),
@@ -894,25 +1217,37 @@ fn claim_task(request: &Request, shared: &Shared) -> Response {
         Ok(id) => id,
         Err(response) => return response,
     };
-    let Some(task) = store.db().tasks.get(&id) else {
+    let Some(before) = store.db().tasks.get(&id).cloned() else {
         return Response::error(404, "not_found", "task not found");
     };
-    if !allowed_task(store.db(), shared, task) {
+    if !allowed_task(store.db(), auth, &before) {
         return Response::error(403, "project_not_allowed", "task is outside this workspace");
     }
+    let before_assignee = before.assignee.clone();
+    let project_id = store.db().effective_project(&id);
     if let Err(error) = store.execute(Command::ClaimTask {
         id: id.clone(),
-        actor,
+        actor: actor.clone(),
     }) {
         return response_for_core_error(error);
     }
-    Response::json(
-        200,
-        json!({ "task": crate::render::task_value(store.db(), &id) }),
-    )
+    let response = json!({
+        "task": crate::render::task_value(store.db(), &id),
+        "links": task_links(store.db(), &id),
+    });
+    if !same_optional_actor(before_assignee.as_ref(), Some(&actor)) {
+        emit_webhook(
+            shared,
+            auth,
+            WebhookEvent::TaskClaimed,
+            project_id.as_ref(),
+            task_event_data(store.db(), &id),
+        );
+    }
+    Response::json(200, response)
 }
 
-fn comment_task(request: &Request, shared: &Shared) -> Response {
+fn comment_task(request: &Request, shared: &Shared, auth: &AuthContext) -> Response {
     let path = request.path.split('?').next().unwrap_or("/");
     let Some(spec) = task_id_from_path(path, "/comments") else {
         return Response::error(404, "not_found", "unknown workspace endpoint");
@@ -940,6 +1275,9 @@ fn comment_task(request: &Request, shared: &Shared) -> Response {
         Ok(actor) => actor,
         Err(response) => return response,
     };
+    if let Err(response) = ensure_active_member(auth, &actor) {
+        return response;
+    }
     let mut store = match Store::open(shared.paths.clone()) {
         Ok(store) => store,
         Err(error) => return Response::error(500, "library_error", error.to_string()),
@@ -951,9 +1289,10 @@ fn comment_task(request: &Request, shared: &Shared) -> Response {
     let Some(task) = store.db().tasks.get(&id) else {
         return Response::error(404, "not_found", "task not found");
     };
-    if !allowed_task(store.db(), shared, task) {
+    if !allowed_task(store.db(), auth, task) {
         return Response::error(403, "project_not_allowed", "task is outside this workspace");
     }
+    let project_id = store.db().effective_project(&id);
     let patch = TaskPatch {
         updated_by: Some(Some(actor.clone())),
         ..TaskPatch::default()
@@ -970,17 +1309,134 @@ fn comment_task(request: &Request, shared: &Shared) -> Response {
     }) {
         return response_for_core_error(error);
     }
-    Response::json(
-        201,
-        json!({ "task": crate::render::task_value(store.db(), &id) }),
-    )
+    let response = json!({
+        "task": crate::render::task_value(store.db(), &id),
+        "links": task_links(store.db(), &id),
+    });
+    emit_webhook(
+        shared,
+        auth,
+        WebhookEvent::CommentCreated,
+        project_id.as_ref(),
+        json!({
+            "task": crate::render::task_value(store.db(), &id),
+            "links": task_links(store.db(), &id),
+            "comment": {
+                "text": text,
+                "actor": actor,
+            },
+        }),
+    );
+    Response::json(201, response)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::workspace_config::{MemberRole, WebhookEvent};
+    use crate::workspace_webhook::{DeliveryStatus, read_deliveries, sign_payload};
     use flowlist_core::command::NewProject;
     use std::net::TcpStream;
+    use std::sync::Mutex;
+    use std::time::Instant;
+
+    #[test]
+    fn task_deep_links_parse_ids_only() {
+        assert_eq!(
+            task_url_id("flowlist://task/01ABC"),
+            Some("01ABC".to_string())
+        );
+        assert_eq!(
+            task_url_id("flowlist://task/01ABC?from=insightbooks#top"),
+            Some("01ABC".to_string())
+        );
+        assert_eq!(
+            task_url_id("flowlist:///task/01ABC"),
+            Some("01ABC".to_string())
+        );
+        assert_eq!(task_url_id("flowlist://task/"), None);
+        assert_eq!(task_url_id("flowlist://task/a/b"), None);
+        assert_eq!(task_url_id("https://example.test/tasks/01ABC"), None);
+        let id = TaskId::from("01ABC");
+        assert_eq!(task_deep_link(&id), "flowlist://task/01ABC");
+    }
+
+    fn header_value<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+        headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
+
+    struct Receiver {
+        port: u16,
+        stop: Arc<AtomicBool>,
+        requests: Arc<Mutex<Vec<(String, Vec<(String, String)>, Vec<u8>)>>>,
+        thread: Option<thread::JoinHandle<()>>,
+    }
+
+    impl Receiver {
+        fn start() -> Self {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let stop = Arc::new(AtomicBool::new(false));
+            let requests = Arc::new(Mutex::new(Vec::new()));
+            let thread_stop = stop.clone();
+            let thread_requests = requests.clone();
+            let thread = thread::spawn(move || {
+                let mut success_sent = false;
+                while !thread_stop.load(Ordering::Relaxed) {
+                    match listener.accept() {
+                        Ok((mut stream, _)) => {
+                            stream.set_nonblocking(false).ok();
+                            stream.set_read_timeout(Some(Duration::from_secs(2))).ok();
+                            if let Ok(Some(request)) = read_request(&mut stream) {
+                                {
+                                    let mut guard = thread_requests.lock().unwrap();
+                                    guard.push((
+                                        request.path.clone(),
+                                        request.headers.clone(),
+                                        request.body.clone(),
+                                    ));
+                                }
+                                if !success_sent {
+                                    success_sent = true;
+                                    let _ =
+                                        write_response(&mut stream, Response::text(500, "retry"));
+                                } else {
+                                    let _ = write_response(&mut stream, Response::text(200, "ok"));
+                                }
+                            }
+                        }
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            thread::sleep(Duration::from_millis(10));
+                        }
+                        Err(_) => break,
+                    }
+                }
+            });
+            Self {
+                port,
+                stop,
+                requests,
+                thread: Some(thread),
+            }
+        }
+
+        fn requests(&self) -> Vec<(String, Vec<(String, String)>, Vec<u8>)> {
+            self.requests.lock().unwrap().clone()
+        }
+    }
+
+    impl Drop for Receiver {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::Relaxed);
+            if let Some(thread) = self.thread.take() {
+                let _ = thread.join();
+            }
+        }
+    }
 
     fn setup_workspace() -> (tempfile::TempDir, DataPaths, ProjectId, ProjectId) {
         let dir = tempfile::tempdir().unwrap();
@@ -1015,6 +1471,7 @@ mod tests {
                 token: "test-token".into(),
                 projects: vec![shared.to_string()],
                 workspace_name: "Test Workspace".into(),
+                config: None,
             },
         )
         .unwrap()
@@ -1147,6 +1604,17 @@ mod tests {
         );
         assert_eq!(status, 201, "{open}");
         let open_id = open["task"]["id"].as_str().unwrap();
+        let (status, queue) = http(
+            port,
+            "GET",
+            "/api/v1/tasks?assignee=unassigned",
+            Some("test-token"),
+            None,
+            None,
+        );
+        assert_eq!(status, 200, "{queue}");
+        assert_eq!(queue["count"], 1);
+        assert_eq!(queue["tasks"][0]["id"], open_id);
         let (status, claimed) = http(
             port,
             "POST",
@@ -1210,5 +1678,250 @@ mod tests {
             Some(&json!({"title":"Nope","project":personal.to_string()}).to_string()),
         );
         assert_eq!(status, 403, "{denied}");
+    }
+
+    #[test]
+    fn managed_workspace_enforces_scopes_members_and_signed_webhooks() {
+        let (_dir, paths, shared, _personal) = setup_workspace();
+        let receiver = Receiver::start();
+        let config_path = paths.workspace_config();
+        let projects: BTreeSet<ProjectId> = [shared.clone()].into_iter().collect();
+
+        let mut config = WorkspaceConfig::new("Accounts Team").unwrap();
+        config
+            .add_member(
+                Actor::new("insightbooks", "7", "Submitter"),
+                MemberRole::Member,
+            )
+            .unwrap();
+        config
+            .add_member(
+                Actor::new("insightbooks", "42", "Reviewer"),
+                MemberRole::Admin,
+            )
+            .unwrap();
+        let (writer, writer_raw) = config
+            .add_token(
+                "InsightBooks Hub",
+                TokenScope::ALL.into_iter().collect(),
+                projects.clone(),
+            )
+            .unwrap();
+        let (reader, reader_raw) = config
+            .add_token(
+                "Read only",
+                [TokenScope::TasksRead].into_iter().collect(),
+                projects,
+            )
+            .unwrap();
+        let (hook, hook_secret) = config
+            .add_webhook(
+                &format!("http://127.0.0.1:{}/hook", receiver.port),
+                Some("whsec_test".into()),
+                [WebhookEvent::TaskCreated, WebhookEvent::WebhookPing]
+                    .into_iter()
+                    .collect(),
+                BTreeSet::new(),
+            )
+            .unwrap();
+        config.save(&config_path).unwrap();
+        let workspace_id = config.id.clone();
+
+        let running = start(
+            &paths,
+            Options {
+                port: 0,
+                bind: "127.0.0.1".into(),
+                token: String::new(),
+                projects: Vec::new(),
+                workspace_name: String::new(),
+                config: Some(config_path.clone()),
+            },
+        )
+        .unwrap();
+        let port = running.port;
+
+        let (status, _) = http(port, "GET", "/api/v1/info", Some("wrong"), None, None);
+        assert_eq!(status, 401);
+        let (status, info) = http(port, "GET", "/api/v1/info", Some(&writer_raw), None, None);
+        assert_eq!(status, 200, "{info}");
+        assert_eq!(info["name"], "Accounts Team");
+        assert_eq!(info["workspace_id"], workspace_id.as_str());
+        assert_eq!(info["token_id"], writer.id.as_str());
+        assert_eq!(info["projects"][0], shared.to_string());
+        assert!(
+            info["scopes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|scope| scope == "tasks.create")
+        );
+
+        let create_body = json!({
+            "title": "Review purchase bill",
+            "project": shared.to_string(),
+            "assignee": { "provider": "insightbooks", "id": "42", "name": "Reviewer" },
+            "external_ref": {
+                "provider": "insightbooks",
+                "workspace_id": "ib-hub-1",
+                "company_id": 1,
+                "entity_type": "approval",
+                "entity_id": 123,
+                "url": "http://hub/review/123"
+            }
+        })
+        .to_string();
+        // A read-only token cannot mutate.
+        let (status, denied) = http(
+            port,
+            "POST",
+            "/api/v1/tasks",
+            Some(&reader_raw),
+            Some(("7", "Submitter")),
+            Some(&create_body),
+        );
+        assert_eq!(status, 403, "{denied}");
+        assert_eq!(denied["error"]["code"], "insufficient_scope");
+        let _ = reader;
+        // An actor who is not an active workspace member is rejected.
+        let (status, denied) = http(
+            port,
+            "POST",
+            "/api/v1/tasks",
+            Some(&writer_raw),
+            Some(("99", "Stranger")),
+            Some(&create_body),
+        );
+        assert_eq!(status, 403, "{denied}");
+        assert_eq!(denied["error"]["code"], "actor_not_member");
+        // A mapped member creates the task.
+        let (status, created) = http(
+            port,
+            "POST",
+            "/api/v1/tasks",
+            Some(&writer_raw),
+            Some(("7", "Submitter")),
+            Some(&create_body),
+        );
+        assert_eq!(status, 201, "{created}");
+        let id = created["task"]["id"].as_str().unwrap().to_string();
+        assert_eq!(
+            created["links"]["flowlist"],
+            format!("flowlist://task/{id}")
+        );
+        assert_eq!(created["links"]["workspace"], format!("/tasks/{id}"));
+        assert_eq!(created["links"]["external"], "http://hub/review/123");
+
+        // The webhook retries a 500 and succeeds on the second attempt.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while receiver.requests().len() < 2 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
+        let requests = receiver.requests();
+        assert!(requests.len() >= 2, "webhook was not retried: {requests:?}");
+        let delivery = read_deliveries(&paths.workspace_deliveries())
+            .unwrap()
+            .into_iter()
+            .find(|delivery| delivery.event == WebhookEvent::TaskCreated)
+            .expect("task.created delivery");
+        assert_eq!(delivery.endpoint_id, hook.id);
+        assert_eq!(delivery.status, DeliveryStatus::Delivered);
+        assert_eq!(delivery.attempts, 2);
+        let (path, headers, body) = &requests[0];
+        assert_eq!(path, "/hook");
+        assert_eq!(
+            header_value(headers, "x-flowlist-event"),
+            Some("task.created")
+        );
+        assert_eq!(
+            header_value(headers, "x-flowlist-delivery"),
+            Some(delivery.id.as_str())
+        );
+        let signature = header_value(headers, "x-flowlist-signature").unwrap();
+        assert_eq!(signature, sign_payload(&hook_secret, body));
+        let envelope: Value = serde_json::from_slice(body).unwrap();
+        assert_eq!(envelope["event"], "task.created");
+        assert_eq!(envelope["workspace"]["id"], workspace_id.as_str());
+        assert_eq!(envelope["data"]["task"]["id"], id.as_str());
+        assert_eq!(
+            envelope["data"]["links"]["flowlist"],
+            format!("flowlist://task/{id}")
+        );
+        let (_path, second_headers, second_body) = &requests[1];
+        assert_eq!(
+            header_value(second_headers, "x-flowlist-delivery"),
+            Some(delivery.id.as_str())
+        );
+        assert_eq!(second_body, body);
+
+        // Webhook management requires its scope; a ping is signed and delivered.
+        let (status, denied) = http(
+            port,
+            "POST",
+            "/api/v1/webhooks/ping",
+            Some(&reader_raw),
+            None,
+            Some("{}"),
+        );
+        assert_eq!(status, 403, "{denied}");
+        let (status, ping) = http(
+            port,
+            "POST",
+            "/api/v1/webhooks/ping",
+            Some(&writer_raw),
+            None,
+            Some("{}"),
+        );
+        assert_eq!(status, 200, "{ping}");
+        assert_eq!(ping["queued"], 1);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while receiver.requests().len() < 3 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
+        let requests = receiver.requests();
+        assert!(requests.len() >= 3, "ping was not delivered");
+        assert_eq!(
+            header_value(&requests[2].1, "x-flowlist-event"),
+            Some("webhook.ping")
+        );
+
+        // Member-only actions and live config reload after token revocation.
+        let (status, denied) = http(
+            port,
+            "PATCH",
+            &format!("/api/v1/tasks/{id}"),
+            Some(&reader_raw),
+            Some(("42", "Reviewer")),
+            Some(r#"{"completed":true}"#),
+        );
+        assert_eq!(status, 403, "{denied}");
+        assert_eq!(denied["error"]["code"], "insufficient_scope");
+        let (status, patched) = http(
+            port,
+            "PATCH",
+            &format!("/api/v1/tasks/{id}"),
+            Some(&writer_raw),
+            Some(("77", "Other")),
+            Some(r#"{"completed":true}"#),
+        );
+        assert_eq!(status, 403, "{patched}");
+        assert_eq!(patched["error"]["code"], "actor_not_member");
+        let (status, patched) = http(
+            port,
+            "PATCH",
+            &format!("/api/v1/tasks/{id}"),
+            Some(&writer_raw),
+            Some(("42", "Reviewer")),
+            Some(r#"{"completed":true}"#),
+        );
+        assert_eq!(status, 200, "{patched}");
+        assert_eq!(patched["task"]["completed"], true);
+        assert_eq!(patched["links"]["workspace"], format!("/tasks/{id}"));
+
+        let mut latest = WorkspaceConfig::load(&config_path).unwrap();
+        latest.revoke_token(&writer.id).unwrap();
+        latest.save(&config_path).unwrap();
+        let (status, _) = http(port, "GET", "/api/v1/info", Some(&writer_raw), None, None);
+        assert_eq!(status, 401);
     }
 }

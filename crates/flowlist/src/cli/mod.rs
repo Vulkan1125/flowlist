@@ -1,6 +1,7 @@
 //! Command-line interface. Every mutation goes through the same `Store` and
 //! `Command` engine as the GUI, so the CLI is fully scriptable and undoable.
 
+use std::collections::BTreeSet;
 use std::io::{IsTerminal, Read};
 use std::path::PathBuf;
 
@@ -256,8 +257,27 @@ pub struct WorkspaceArgs {
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum WorkspaceCommand {
+    /// Create a persistent workspace config beside the library.
+    Init(WorkspaceInitArgs),
     /// Serve allow-listed shared projects over the scoped integration API.
     Serve(WorkspaceServeArgs),
+    /// Manage workspace members mapped from InsightBooks actors.
+    Member(WorkspaceMemberArgs),
+    /// Manage scoped service tokens (stored hashed).
+    Token(WorkspaceTokenArgs),
+    /// Manage signed outbound webhooks.
+    Webhook(WorkspaceWebhookArgs),
+    /// Show recent webhook deliveries and retry diagnostics.
+    Deliveries(WorkspaceDeliveriesArgs),
+    /// Show the public workspace configuration (no secrets).
+    Show,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct WorkspaceInitArgs {
+    /// Workspace display name.
+    #[arg(long, value_name = "NAME", default_value = "Flowlist Workspace")]
+    pub name: String,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -270,13 +290,118 @@ pub struct WorkspaceServeArgs {
     pub bind: Option<String>,
     /// Scoped service token for the integration client (or FLOWLIST_WORKSPACE_TOKEN).
     #[arg(long, env = "FLOWLIST_WORKSPACE_TOKEN", hide_env_values = true)]
-    pub token: String,
+    pub token: Option<String>,
     /// Project id/short id/name/path allowed for this token; repeat for more.
     #[arg(long = "project", value_name = "PROJECT")]
     pub projects: Vec<String>,
-    /// Workspace display name returned by /api/v1/info.
+    /// Managed workspace config file (defaults to workspace.json when present).
+    #[arg(long, value_name = "PATH")]
+    pub config: Option<PathBuf>,
+    /// Workspace display name returned by /api/v1/info in single-token mode.
     #[arg(long, default_value = "Flowlist Workspace")]
     pub name: String,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct WorkspaceMemberArgs {
+    #[command(subcommand)]
+    pub command: WorkspaceMemberCommand,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum WorkspaceMemberCommand {
+    /// Add or reactivate a member mapped from an InsightBooks actor.
+    Add {
+        #[arg(value_name = "ACTOR_ID")]
+        actor_id: String,
+        /// Display name snapshot shown in Flowlist.
+        #[arg(long)]
+        name: Option<String>,
+        /// Identity provider (default insightbooks).
+        #[arg(long, default_value = "insightbooks")]
+        provider: String,
+        /// owner | admin | member.
+        #[arg(long, default_value = "member")]
+        role: String,
+    },
+    /// List mapped workspace members.
+    List,
+    /// Remove a member so the integration can no longer act as them.
+    Remove {
+        #[arg(value_name = "ACTOR_ID")]
+        actor_id: String,
+        #[arg(long, default_value = "insightbooks")]
+        provider: String,
+    },
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct WorkspaceTokenArgs {
+    #[command(subcommand)]
+    pub command: WorkspaceTokenCommand,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum WorkspaceTokenCommand {
+    /// Create a scoped service token; the secret is printed once.
+    Create {
+        #[arg(long)]
+        name: String,
+        /// Project id/short id/name/path in this token's allowlist; repeat for more.
+        #[arg(long = "project", value_name = "PROJECT", required = true)]
+        projects: Vec<String>,
+        /// Scope: tasks.read | tasks.create | tasks.update | comments.create | webhooks.manage. Defaults to all.
+        #[arg(long = "scope", value_name = "SCOPE")]
+        scopes: Vec<String>,
+    },
+    /// List token metadata and hints (never secrets).
+    List,
+    /// Revoke a token so future requests fail.
+    Revoke {
+        #[arg(value_name = "TOKEN")]
+        token: String,
+    },
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct WorkspaceWebhookArgs {
+    #[command(subcommand)]
+    pub command: WorkspaceWebhookCommand,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum WorkspaceWebhookCommand {
+    /// Register a signed outgoing webhook; the signing secret is shown once.
+    Add {
+        #[arg(value_name = "URL")]
+        url: String,
+        /// Signing secret (generated when omitted).
+        #[arg(long)]
+        secret: Option<String>,
+        /// Restrict events to a project id/short id/name/path; repeat for more.
+        #[arg(long = "project", value_name = "PROJECT")]
+        projects: Vec<String>,
+        /// Event: task.created | task.updated | task.completed | task.reassigned | task.claimed | comment.created | webhook.ping. Defaults to all.
+        #[arg(long = "event", value_name = "EVENT")]
+        events: Vec<String>,
+    },
+    /// List registered webhooks without secrets.
+    List,
+    /// Remove a registered webhook.
+    Remove {
+        #[arg(value_name = "WEBHOOK")]
+        webhook: String,
+    },
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct WorkspaceDeliveriesArgs {
+    /// Show at most this many recent deliveries.
+    #[arg(long, default_value_t = 20)]
+    pub limit: usize,
+    /// Show only failed deliveries.
+    #[arg(long)]
+    pub failed: bool,
 }
 
 #[derive(Args, Debug, Clone, Default)]
@@ -2373,18 +2498,92 @@ fn cmd_serve(cli: &Cli, args: ServeArgs, paint: &Paint) -> Result<()> {
     Ok(())
 }
 
+fn workspace_config_for(paths: &DataPaths) -> Result<crate::workspace_config::WorkspaceConfig> {
+    let path = paths.workspace_config();
+    crate::workspace_config::WorkspaceConfig::load_if_exists(&path)?.ok_or_else(|| {
+        anyhow!(
+            "no workspace config at {}; run `flowlist workspace init` first",
+            path.display()
+        )
+    })
+}
+
+fn workspace_save_config(
+    paths: &DataPaths,
+    config: &mut crate::workspace_config::WorkspaceConfig,
+) -> Result<()> {
+    config.save(&paths.workspace_config())
+}
+
+fn workspace_resolve_projects(paths: &DataPaths, specs: &[String]) -> Result<BTreeSet<ProjectId>> {
+    let store = Store::open(paths.clone()).context("opening the workspace library")?;
+    let mut projects = BTreeSet::new();
+    for spec in specs {
+        projects.insert(crate::workspace::resolve_project_spec(store.db(), spec)?);
+    }
+    Ok(projects)
+}
+
 fn cmd_workspace(cli: &Cli, args: WorkspaceArgs, paint: &Paint) -> Result<()> {
     let paths = DataPaths::discover(cli.data_dir.clone()).context("locating the library")?;
     match args.command {
+        WorkspaceCommand::Init(args) => {
+            let config_path = paths.workspace_config();
+            if config_path.is_file() {
+                bail!(
+                    "workspace config already exists at {}; remove it first to start over",
+                    config_path.display()
+                );
+            }
+            paths.ensure()?;
+            let _store = Store::open(paths.clone()).context("opening the workspace library")?;
+            let mut config = crate::workspace_config::WorkspaceConfig::new(args.name)?;
+            config.save(&config_path)?;
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "config": config_path,
+                        "workspace": config.public_value(),
+                    }))?
+                );
+            } else {
+                println!("{}", paint.bold("Flowlist Workspace created"));
+                println!("  {}", paint.dim(&config.name));
+                println!("  {}", paint.dim(&config_path.display().to_string()));
+                println!(
+                    "{}",
+                    paint.dim(
+                        "Next: add members, create a scoped token, then run `flowlist workspace serve`."
+                    )
+                );
+            }
+            Ok(())
+        }
         WorkspaceCommand::Serve(args) => {
+            let config_path = if let Some(path) = args.config.clone() {
+                if args.token.is_some() || !args.projects.is_empty() {
+                    bail!("--config cannot be combined with --token or --project");
+                }
+                Some(path)
+            } else if args.token.is_none()
+                && args.projects.is_empty()
+                && paths.workspace_config().is_file()
+            {
+                Some(paths.workspace_config())
+            } else {
+                None
+            };
+            let managed = config_path.is_some();
             let options = crate::workspace::Options {
                 port: args.port.unwrap_or(crate::workspace::DEFAULT_PORT),
                 bind: args
                     .bind
                     .unwrap_or_else(|| crate::workspace::DEFAULT_BIND.to_string()),
-                token: args.token,
+                token: args.token.unwrap_or_default(),
                 projects: args.projects,
                 workspace_name: args.name,
+                config: config_path.clone(),
             };
             let running = crate::workspace::start(&paths, options)?;
             if cli.json {
@@ -2393,18 +2592,353 @@ fn cmd_workspace(cli: &Cli, args: WorkspaceArgs, paint: &Paint) -> Result<()> {
                     serde_json::to_string_pretty(&json!({
                         "port": running.port,
                         "library": paths.root,
+                        "config": config_path,
+                        "mode": if managed { "managed" } else { "single-token" },
                     }))?
                 );
             } else {
                 println!("{}", paint.bold("Flowlist Workspace server"));
                 println!("  {}", paint.dim(&paths.root.display().to_string()));
                 println!("  Listening on port {}", running.port);
+                if let Some(config) = &config_path {
+                    println!("  Config {}", paint.dim(&config.display().to_string()));
+                }
                 println!(
                     "{}",
                     paint.dim("Scoped integration API only; personal libraries are not exposed.")
                 );
             }
             running.wait();
+            Ok(())
+        }
+        WorkspaceCommand::Member(args) => match args.command {
+            WorkspaceMemberCommand::Add {
+                actor_id,
+                name,
+                provider,
+                role,
+            } => {
+                let mut config = workspace_config_for(&paths)?;
+                let role: crate::workspace_config::MemberRole = role.parse()?;
+                let actor =
+                    flowlist_core::model::Actor::new(provider, actor_id, name.unwrap_or_default());
+                let member = config.add_member(actor, role)?.clone();
+                workspace_save_config(&paths, &mut config)?;
+                if cli.json {
+                    println!("{}", serde_json::to_string_pretty(&member.public_value())?);
+                } else {
+                    println!(
+                        "{} {} ({}) as {}",
+                        paint.green("Member saved:"),
+                        member.actor.display_name(),
+                        paint.dim(&format!("{}:{}", member.actor.provider, member.actor.id)),
+                        paint.bold(&member.role.to_string())
+                    );
+                }
+                Ok(())
+            }
+            WorkspaceMemberCommand::List => {
+                let config = workspace_config_for(&paths)?;
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "members": config.members.iter().map(|member| member.public_value()).collect::<Vec<_>>(),
+                        }))?
+                    );
+                } else if config.members.is_empty() {
+                    println!("{}", paint.dim("No workspace members mapped yet."));
+                } else {
+                    for member in &config.members {
+                        println!(
+                            "{}  {}  {}  {}",
+                            member.actor.id,
+                            paint.dim(&format!("{}:{}", member.actor.provider, member.actor.name)),
+                            member.role,
+                            member.status
+                        );
+                    }
+                }
+                Ok(())
+            }
+            WorkspaceMemberCommand::Remove { actor_id, provider } => {
+                let mut config = workspace_config_for(&paths)?;
+                let resolved = config.resolve_member_spec(&actor_id, Some(&provider))?;
+                let member = config.remove_member(&provider, &resolved)?;
+                workspace_save_config(&paths, &mut config)?;
+                if cli.json {
+                    println!("{}", serde_json::to_string_pretty(&member.public_value())?);
+                } else {
+                    println!(
+                        "{} {} ({})",
+                        paint.green("Member removed:"),
+                        member.actor.display_name(),
+                        paint.dim(&format!("{}:{}", member.actor.provider, member.actor.id))
+                    );
+                }
+                Ok(())
+            }
+        },
+        WorkspaceCommand::Token(args) => match args.command {
+            WorkspaceTokenCommand::Create {
+                name,
+                projects,
+                scopes,
+            } => {
+                let mut config = workspace_config_for(&paths)?;
+                let projects = workspace_resolve_projects(&paths, &projects)?;
+                let scopes: BTreeSet<crate::workspace_config::TokenScope> = if scopes.is_empty() {
+                    crate::workspace_config::TokenScope::ALL
+                        .into_iter()
+                        .collect()
+                } else {
+                    scopes
+                        .iter()
+                        .map(|scope| scope.parse())
+                        .collect::<Result<_>>()?
+                };
+                let (token, raw) = config.add_token(&name, scopes, projects)?;
+                workspace_save_config(&paths, &mut config)?;
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "token": raw,
+                            "token_id": token.id,
+                            "name": token.name,
+                            "hint": token.token_hint,
+                            "scopes": token.scopes,
+                            "projects": token.projects,
+                        }))?
+                    );
+                } else {
+                    println!(
+                        "{} {} {}",
+                        paint.green("Created workspace token"),
+                        paint.bold(&token.name),
+                        paint.dim(&format!("({})", token.id))
+                    );
+                    println!("  {}", paint.bold(&raw));
+                    println!(
+                        "{}",
+                        paint.dim(
+                            "Store this secret now; only its hash is saved in workspace.json."
+                        )
+                    );
+                    println!(
+                        "  Scopes: {}",
+                        token
+                            .scopes
+                            .iter()
+                            .map(ToString::to_string)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    );
+                }
+                Ok(())
+            }
+            WorkspaceTokenCommand::List => {
+                let config = workspace_config_for(&paths)?;
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "tokens": config.tokens.iter().map(|token| token.public_value()).collect::<Vec<_>>(),
+                        }))?
+                    );
+                } else if config.tokens.is_empty() {
+                    println!("{}", paint.dim("No workspace tokens yet."));
+                } else {
+                    for token in &config.tokens {
+                        let status = if token.is_active() {
+                            paint.green("active")
+                        } else {
+                            paint.dim("revoked")
+                        };
+                        println!(
+                            "{}  {}  {}  {}  {}",
+                            token.id,
+                            token.name,
+                            token.token_hint,
+                            status,
+                            token
+                                .scopes
+                                .iter()
+                                .map(ToString::to_string)
+                                .collect::<Vec<_>>()
+                                .join(",")
+                        );
+                    }
+                }
+                Ok(())
+            }
+            WorkspaceTokenCommand::Revoke { token } => {
+                let mut config = workspace_config_for(&paths)?;
+                let revoked = config.revoke_token(&token)?;
+                workspace_save_config(&paths, &mut config)?;
+                if cli.json {
+                    println!("{}", serde_json::to_string_pretty(&revoked.public_value())?);
+                } else {
+                    println!(
+                        "{} {} ({})",
+                        paint.green("Revoked workspace token"),
+                        revoked.name,
+                        paint.dim(&revoked.id)
+                    );
+                }
+                Ok(())
+            }
+        },
+        WorkspaceCommand::Webhook(args) => match args.command {
+            WorkspaceWebhookCommand::Add {
+                url,
+                secret,
+                projects,
+                events,
+            } => {
+                let mut config = workspace_config_for(&paths)?;
+                let projects = workspace_resolve_projects(&paths, &projects)?;
+                let events: BTreeSet<crate::workspace_config::WebhookEvent> = events
+                    .iter()
+                    .map(|event| event.parse())
+                    .collect::<Result<_>>()?;
+                let (endpoint, secret) = config.add_webhook(&url, secret, events, projects)?;
+                workspace_save_config(&paths, &mut config)?;
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "webhook": endpoint.public_value(),
+                            "secret": secret,
+                        }))?
+                    );
+                } else {
+                    println!(
+                        "{} {}",
+                        paint.green("Registered webhook"),
+                        paint.bold(&endpoint.id)
+                    );
+                    println!("  {}", endpoint.url);
+                    println!("  Secret {}", paint.bold(&secret));
+                    println!(
+                        "{}",
+                        paint
+                            .dim("Store this signing secret now; `webhook list` never reveals it.")
+                    );
+                }
+                Ok(())
+            }
+            WorkspaceWebhookCommand::List => {
+                let config = workspace_config_for(&paths)?;
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "webhooks": config.webhooks.iter().map(|webhook| webhook.public_value()).collect::<Vec<_>>(),
+                        }))?
+                    );
+                } else if config.webhooks.is_empty() {
+                    println!("{}", paint.dim("No workspace webhooks yet."));
+                } else {
+                    for webhook in &config.webhooks {
+                        println!(
+                            "{}  {}  {}  {}",
+                            webhook.id,
+                            webhook.url,
+                            webhook
+                                .events
+                                .iter()
+                                .map(ToString::to_string)
+                                .collect::<Vec<_>>()
+                                .join(","),
+                            if webhook.active {
+                                paint.green("active")
+                            } else {
+                                paint.dim("inactive")
+                            }
+                        );
+                    }
+                }
+                Ok(())
+            }
+            WorkspaceWebhookCommand::Remove { webhook } => {
+                let mut config = workspace_config_for(&paths)?;
+                let removed = config.remove_webhook(&webhook)?;
+                workspace_save_config(&paths, &mut config)?;
+                if cli.json {
+                    println!("{}", serde_json::to_string_pretty(&removed.public_value())?);
+                } else {
+                    println!(
+                        "{} {} {}",
+                        paint.green("Removed webhook"),
+                        removed.id,
+                        paint.dim(&removed.url)
+                    );
+                }
+                Ok(())
+            }
+        },
+        WorkspaceCommand::Deliveries(args) => {
+            let path = paths.workspace_deliveries();
+            let records = crate::workspace_webhook::read_deliveries(&path)?;
+            let mut filtered: Vec<_> = records
+                .iter()
+                .filter(|record| {
+                    !args.failed
+                        || record.status == crate::workspace_webhook::DeliveryStatus::Failed
+                })
+                .collect();
+            filtered.sort_by(|left, right| right.created_at.cmp(&left.created_at));
+            filtered.truncate(args.limit);
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "path": path,
+                        "deliveries": filtered.iter().map(|record| record.public_value()).collect::<Vec<_>>(),
+                    }))?
+                );
+            } else if filtered.is_empty() {
+                println!("{}", paint.dim("No webhook deliveries recorded."));
+            } else {
+                for record in filtered {
+                    println!(
+                        "{}  {}  {}  attempts {}/{}  {}",
+                        record.id,
+                        record.event,
+                        record.status.slug(),
+                        record.attempts,
+                        record.max_attempts,
+                        record
+                            .last_error
+                            .as_deref()
+                            .unwrap_or(record.last_status.map(|_| "ok").unwrap_or(""))
+                    );
+                }
+            }
+            Ok(())
+        }
+        WorkspaceCommand::Show => {
+            let config = workspace_config_for(&paths)?;
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&config.public_value())?);
+            } else {
+                println!("{}", paint.bold(&config.name));
+                println!(
+                    "  {}",
+                    paint.dim(&format!(
+                        "id {}  config {}",
+                        config.id,
+                        paths.workspace_config().display()
+                    ))
+                );
+                println!(
+                    "  {} member(s), {} token(s), {} webhook(s)",
+                    config.members.len(),
+                    config.tokens.len(),
+                    config.webhooks.len()
+                );
+            }
             Ok(())
         }
     }

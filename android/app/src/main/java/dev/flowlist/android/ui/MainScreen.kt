@@ -357,6 +357,8 @@ fun MainScreen(
     onMoreConsumed: () -> Unit = {},
     initialCapture: Boolean = false,
     onCaptureConsumed: () -> Unit = {},
+    initialTaskId: String? = null,
+    onTaskConsumed: () -> Unit = {},
     initialDueNow: List<String> = emptyList(),
     onDueNowConsumed: () -> Unit = {},
     preferences: AppPreferences,
@@ -436,6 +438,15 @@ fun MainScreen(
     }
     var focusSheet by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<TaskView?>(null) }
+    LaunchedEffect(initialTaskId, state.snapshot?.db, state.snapshot?.vault?.unlocked) {
+        val id = initialTaskId ?: return@LaunchedEffect
+        val snap = state.snapshot ?: return@LaunchedEffect
+        val vault = snap.vault
+        if (vault?.exists == true && !vault.unlocked) return@LaunchedEffect
+        val view = snap.db.taskViews().firstOrNull { it.id == id }
+        if (view != null) detail = view
+        onTaskConsumed()
+    }
     var dueNowIds by remember { mutableStateOf(initialDueNow) }
     var project by remember { mutableStateOf<ProjectDto?>(null) }
     var openBoardId by rememberSaveable { mutableStateOf<String?>(null) }

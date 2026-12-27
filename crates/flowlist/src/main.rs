@@ -29,6 +29,8 @@ mod toast_payload;
 #[cfg(target_os = "windows")]
 mod win_shortcut;
 mod workspace;
+mod workspace_config;
+mod workspace_webhook;
 
 fn main() {
     std::process::exit(cli::run());

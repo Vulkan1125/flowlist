@@ -1111,7 +1111,29 @@ command. The Windows installer will own startup and uninstall.
 ## Flowlist Workspace server
 
 The opt-in shared-workspace integration API is a separate command from the
-personal mobile-sync server:
+personal mobile-sync server. Managed mode keeps mapped members, hashed scoped
+tokens and webhooks in a private `workspace.json` beside the workspace library;
+ordinary personal libraries never create it.
+
+```sh
+flowlist --data-dir /path/to/workspace-library workspace init --name "Accounts Team"
+flowlist --data-dir /path/to/workspace-library workspace member add 42 --name Reviewer --role admin
+flowlist --data-dir /path/to/workspace-library workspace token create \
+  --name "InsightBooks Hub" --project "Folder / Shared project" \
+  --scope tasks.read --scope tasks.create --scope tasks.update \
+  --scope comments.create --scope webhooks.manage
+flowlist --data-dir /path/to/workspace-library workspace webhook add \
+  https://hub.example/api/flowlist/webhook --event task.created --event task.completed
+flowlist --data-dir /path/to/workspace-library workspace serve --port 3031
+```
+
+`workspace show` prints the public config summary, `member list|remove` and
+`token list|revoke` manage access (token secrets are shown once on create and
+only ever stored as hashes), `webhook list|remove` manage endpoints, and
+`deliveries [--failed] [--limit N]` shows the signed webhook delivery log with
+attempts and errors. All workspace commands respect `--json`.
+
+Quick single-token mode still works without a config file:
 
 ```sh
 flowlist --data-dir /path/to/workspace-library workspace serve \
@@ -1119,13 +1141,15 @@ flowlist --data-dir /path/to/workspace-library workspace serve \
   --project "Folder / Shared project"
 ```
 
-`--token` (or `FLOWLIST_WORKSPACE_TOKEN`) is a scoped bearer token and
-`--project` (repeatable) is the only project allowlist that token can see or
-write. It exposes `/api/v1/info`, `/api/v1/tasks` (create/list/get/update),
-`/api/v1/tasks/:id/claim` and `/api/v1/tasks/:id/comments`; it never exposes
-personal snapshots, undo/redo or files. See
-[workspace-integration.md](workspace-integration.md) for the contract and
-authorization headers. Normal Flowlist users never need to run it.
+`--token` (or `FLOWLIST_WORKSPACE_TOKEN`) and `--project` (repeatable) are the
+token and project allowlist in single-token mode; managed mode loads tokens and
+their allowlists from `workspace.json` (or `--config PATH`). The server exposes
+`/api/v1/info`, `/api/v1/tasks` (create/list/get/update),
+`/api/v1/tasks/:id/claim`, `/api/v1/tasks/:id/comments` and
+`/api/v1/webhooks/ping`; it never exposes personal snapshots, undo/redo or
+files. See [workspace-integration.md](workspace-integration.md) for the
+contract, scopes, members, webhooks and deep links. Normal Flowlist users never
+need to run any of it.
 
 ## MCP server
 

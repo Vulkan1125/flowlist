@@ -64,6 +64,12 @@
                 <data android:mimeType="message/rfc822" />
                 <data android:mimeType="application/eml" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="flowlist" android:host="task" />
+            </intent-filter>
         </activity>
 
         <activity-alias
