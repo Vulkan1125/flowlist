@@ -169,3 +169,159 @@ fn workspace_cli_manages_members_tokens_webhooks_and_redacts_secrets() {
     let removed_member = json(&root, &["workspace", "member", "remove", "42"]);
     assert_eq!(removed_member["status"], "removed");
 }
+
+#[test]
+fn workspace_actor_flags_assignee_claim_filter_and_external_ref_round_trip() {
+    let (_dir, root) = library();
+    ok(&root, &["project", "add", "Approvals", "-q"]);
+    json(&root, &["workspace", "init", "--name", "Accounts Team"]);
+    json(
+        &root,
+        &[
+            "workspace",
+            "member",
+            "add",
+            "42",
+            "--name",
+            "Reviewer",
+            "--role",
+            "admin",
+        ],
+    );
+    json(
+        &root,
+        &["workspace", "member", "add", "7", "--name", "Submitter"],
+    );
+    let me = json(&root, &["workspace", "me", "42"]);
+    assert_eq!(me["actor"]["id"], "42");
+    assert_eq!(me["actor"]["provider"], "external");
+    assert_eq!(me["actor"]["name"], "Reviewer");
+
+    let linked = json(
+        &root,
+        &[
+            "add",
+            "Review purchase bill",
+            "--project",
+            "Approvals",
+            "--assignee",
+            "7",
+            "--external-ref",
+            "acme:ws-1:approval:123",
+            "--external-ref-url",
+            "https://example.test/review/123",
+            "--external-ref-summary",
+            "Review bill",
+        ],
+    );
+    assert_eq!(linked["assignee"]["id"], "7");
+    assert_eq!(linked["assignee"]["provider"], "external");
+    assert_eq!(linked["assignee"]["name"], "Submitter");
+    assert_eq!(linked["created_by"]["id"], "42");
+    assert_eq!(linked["updated_by"]["id"], "42");
+    assert_eq!(linked["external_ref"]["provider"], "acme");
+    assert_eq!(linked["external_ref"]["workspace_id"], "ws-1");
+    assert_eq!(linked["external_ref"]["entity_type"], "approval");
+    assert_eq!(linked["external_ref"]["entity_id"], "123");
+    assert_eq!(
+        linked["external_ref"]["url"],
+        "https://example.test/review/123"
+    );
+    assert_eq!(linked["external_ref"]["summary"], "Review bill");
+
+    let unassigned = json(&root, &["add", "Open approval", "--project", "Approvals"]);
+    assert!(unassigned.get("assignee").is_none());
+    let unassigned_id = unassigned["id"].as_str().unwrap().to_string();
+
+    let mine = json(
+        &root,
+        &[
+            "add",
+            "My approval task",
+            "--project",
+            "Approvals",
+            "--assignee",
+            "me",
+        ],
+    );
+    assert_eq!(mine["assignee"]["id"], "42");
+    assert_eq!(mine["assignee"]["name"], "Reviewer");
+
+    let unassigned_count = json(
+        &root,
+        &[
+            "list",
+            "--project",
+            "Approvals",
+            "--assignee",
+            "unassigned",
+            "--count",
+        ],
+    );
+    assert_eq!(unassigned_count["count"], 1);
+    let mine_count = json(
+        &root,
+        &[
+            "list",
+            "--project",
+            "Approvals",
+            "--assignee",
+            "me",
+            "--count",
+        ],
+    );
+    assert_eq!(mine_count["count"], 1);
+    let actor_count = json(
+        &root,
+        &[
+            "list",
+            "--project",
+            "Approvals",
+            "--assignee",
+            "7",
+            "--count",
+        ],
+    );
+    assert_eq!(actor_count["count"], 1);
+
+    let claimed = json(&root, &["claim", &unassigned_id]);
+    assert_eq!(claimed["claimed"][0], unassigned_id);
+    assert_eq!(claimed["tasks"][0]["assignee"]["id"], "42");
+    assert_eq!(claimed["tasks"][0]["updated_by"]["id"], "42");
+
+    let edited = json(
+        &root,
+        &[
+            "edit",
+            &unassigned_id,
+            "--assignee",
+            "none",
+            "--external-ref",
+            "none",
+        ],
+    );
+    assert!(edited.get("assignee").is_none());
+    assert!(edited.get("external_ref").is_none());
+    assert_eq!(edited["updated_by"]["id"], "42");
+
+    let by_seven = json(
+        &root,
+        &[
+            "--actor",
+            "7",
+            "add",
+            "Created by seven",
+            "--project",
+            "Approvals",
+        ],
+    );
+    assert_eq!(by_seven["created_by"]["id"], "7");
+    assert_eq!(by_seven["updated_by"]["id"], "7");
+
+    let linked_id = linked["id"].as_str().unwrap();
+    let failed = run(&root, &["--json", "claim", linked_id, "--actor", "42"]);
+    assert!(
+        !failed.status.success(),
+        "claimed by another actor should fail"
+    );
+}

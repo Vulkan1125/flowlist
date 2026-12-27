@@ -230,6 +230,29 @@ data class TaskDto(
     @SerialName("started_at") val startedAt: String? = null,
     val depends: List<String> = emptyList(),
     val udas: Map<String, String> = emptyMap(),
+    /// Opt-in Workspace collaboration metadata, preserved when Android saves.
+    val assignee: ActorDto? = null,
+    @SerialName("created_by") val createdBy: ActorDto? = null,
+    @SerialName("updated_by") val updatedBy: ActorDto? = null,
+    @SerialName("external_ref") val externalRef: ExternalRefDto? = null,
+)
+
+@Serializable
+data class ActorDto(
+    val provider: String = "external",
+    val id: String = "",
+    val name: String = "",
+)
+
+@Serializable
+data class ExternalRefDto(
+    val provider: String = "",
+    @SerialName("workspace_id") val workspaceId: String = "",
+    @SerialName("company_id") val companyId: Long? = null,
+    @SerialName("entity_type") val entityType: String = "",
+    @SerialName("entity_id") val entityId: String = "",
+    val url: String? = null,
+    val summary: String? = null,
 )
 
 @Serializable

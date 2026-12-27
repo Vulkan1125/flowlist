@@ -340,6 +340,10 @@ pub struct WorkspaceConfig {
     pub tokens: Vec<ServiceToken>,
     #[serde(default)]
     pub webhooks: Vec<WebhookEndpoint>,
+    /// This device's local actor for "Assigned to me" and actor-attributed
+    /// edits. Optional; ordinary personal libraries never have a config.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_actor: Option<Actor>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -366,6 +370,7 @@ impl WorkspaceConfig {
             members: Vec::new(),
             tokens: Vec::new(),
             webhooks: Vec::new(),
+            local_actor: None,
             created_at: at,
             updated_at: at,
         })
@@ -423,6 +428,11 @@ impl WorkspaceConfig {
                 );
             }
         }
+        if let Some(actor) = &self.local_actor {
+            actor
+                .validate()
+                .context("validating local workspace actor")?;
+        }
         let mut token_ids = BTreeSet::new();
         for token in &self.tokens {
             if token.id.trim().is_empty() || token.name.trim().is_empty() {
@@ -473,6 +483,76 @@ impl WorkspaceConfig {
         self.members
             .iter()
             .find(|member| member.status == MemberStatus::Active && member.actor.same_actor(actor))
+    }
+
+    /// The configured local actor, resolved to the current active member entry
+    /// so a renamed member keeps its latest display name.
+    pub fn me(&self) -> Option<&Actor> {
+        let actor = self.local_actor.as_ref()?;
+        self.active_member(actor).map(|member| &member.actor)
+    }
+
+    /// Select the local actor. It must be an active workspace member so a
+    /// removed member cannot keep acting locally.
+    pub fn set_me(&mut self, actor: &Actor) -> Result<()> {
+        let Some(member) = self.active_member(actor) else {
+            bail!(
+                "actor {} ({}) is not an active workspace member; add them first",
+                actor.id,
+                actor.provider
+            );
+        };
+        self.local_actor = Some(member.actor.clone());
+        Ok(())
+    }
+
+    pub fn clear_me(&mut self) {
+        self.local_actor = None;
+    }
+
+    /// Resolve an actor spec such as `42`, `provider:42`, or a unique member id
+    /// from the active member list, filling in the member's display name.
+    pub fn resolve_actor(
+        &self,
+        spec: &str,
+        provider: Option<&str>,
+        name: Option<&str>,
+    ) -> Result<Actor> {
+        let spec = spec.trim();
+        if spec.is_empty() {
+            bail!("actor id cannot be empty");
+        }
+        let explicit_provider = provider.map(str::trim).filter(|value| !value.is_empty());
+        let has_colon = spec.contains(':');
+        let mut actor = parse_actor_spec(spec, explicit_provider, name)?;
+        if let Some(member) = self.active_member(&actor) {
+            return Ok(member.actor.clone());
+        }
+        if explicit_provider.is_none() && !has_colon {
+            let matches: Vec<&WorkspaceMember> = self
+                .members
+                .iter()
+                .filter(|member| member.status == MemberStatus::Active && member.actor.id == spec)
+                .collect();
+            if matches.len() == 1 {
+                return Ok(matches[0].actor.clone());
+            }
+        }
+        actor.name = actor.name.trim().to_string();
+        Ok(actor)
+    }
+
+    /// Projects explicitly shared with Workspace integrations (the union of
+    /// active token allow-lists and any webhook project filters).
+    pub fn shared_projects(&self) -> BTreeSet<ProjectId> {
+        let mut projects = BTreeSet::new();
+        for token in self.tokens.iter().filter(|token| token.is_active()) {
+            projects.extend(token.projects.iter().cloned());
+        }
+        for webhook in self.webhooks.iter().filter(|webhook| webhook.active) {
+            projects.extend(webhook.projects.iter().cloned());
+        }
+        projects
     }
 
     pub fn add_member(&mut self, actor: Actor, role: MemberRole) -> Result<&WorkspaceMember> {
@@ -670,10 +750,39 @@ impl WorkspaceConfig {
             "members": self.members.iter().map(WorkspaceMember::public_value).collect::<Vec<_>>(),
             "tokens": self.tokens.iter().map(ServiceToken::public_value).collect::<Vec<_>>(),
             "webhooks": self.webhooks.iter().map(WebhookEndpoint::public_value).collect::<Vec<_>>(),
+            "me": self.me(),
             "created_at": self.created_at.to_rfc3339(),
             "updated_at": self.updated_at.to_rfc3339(),
         })
     }
+}
+
+pub const DEFAULT_ACTOR_PROVIDER: &str = "external";
+
+/// Parse an actor reference (`42` or `provider:42`) into an Actor.
+pub fn parse_actor_spec(spec: &str, provider: Option<&str>, name: Option<&str>) -> Result<Actor> {
+    let spec = spec.trim();
+    if spec.is_empty() {
+        bail!("actor id cannot be empty");
+    }
+    let explicit_provider = provider.map(str::trim).filter(|value| !value.is_empty());
+    let (parsed_provider, id) = if explicit_provider.is_none()
+        && let Some((left, right)) = spec.split_once(':')
+        && !left.trim().is_empty()
+        && !right.trim().is_empty()
+    {
+        (left.trim().to_string(), right.trim().to_string())
+    } else {
+        (
+            explicit_provider
+                .unwrap_or(DEFAULT_ACTOR_PROVIDER)
+                .to_string(),
+            spec.to_string(),
+        )
+    };
+    let actor = Actor::new(parsed_provider, id, name.unwrap_or(""));
+    actor.validate()?;
+    Ok(actor)
 }
 
 pub fn validate_webhook_url(url: &str) -> Result<()> {
@@ -791,6 +900,32 @@ mod tests {
         let mut loaded = loaded;
         loaded.revoke_token(&token.id).unwrap();
         assert!(loaded.token_by_raw(&raw).is_none());
+    }
+
+    #[test]
+    fn local_actor_me_resolves_members_and_shared_projects() {
+        let mut config = WorkspaceConfig::new("Team").unwrap();
+        let member = Actor::new("acme", "42", "Reviewer");
+        config
+            .add_member(member.clone(), MemberRole::Admin)
+            .unwrap();
+        let resolved = config.resolve_actor("42", None, None).unwrap();
+        assert_eq!(resolved, member);
+        config.set_me(&resolved).unwrap();
+        assert_eq!(config.me(), Some(&member));
+        assert_eq!(config.resolve_actor("acme:42", None, None).unwrap(), member);
+        let project = ProjectId::from("01PROJECT");
+        config
+            .add_token(
+                "Client",
+                [TokenScope::TasksRead].into_iter().collect(),
+                [project.clone()].into_iter().collect(),
+            )
+            .unwrap();
+        assert!(config.shared_projects().contains(&project));
+        config.remove_member("acme", "42").unwrap();
+        assert!(config.me().is_none());
+        assert!(config.set_me(&member).is_err());
     }
 
     #[test]

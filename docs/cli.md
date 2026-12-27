@@ -1118,6 +1118,7 @@ ordinary personal libraries never create it.
 ```sh
 flowlist --data-dir /path/to/workspace-library workspace init --name "Accounts Team"
 flowlist --data-dir /path/to/workspace-library workspace member add 42 --name Reviewer --role admin
+flowlist --data-dir /path/to/workspace-library workspace me 42
 flowlist --data-dir /path/to/workspace-library workspace token create \
   --name "Directory Hub" --project "Folder / Shared project" \
   --scope tasks.read --scope tasks.create --scope tasks.update \
@@ -1127,11 +1128,36 @@ flowlist --data-dir /path/to/workspace-library workspace webhook add \
 flowlist --data-dir /path/to/workspace-library workspace serve --port 3031
 ```
 
-`workspace show` prints the public config summary, `member list|remove` and
-`token list|revoke` manage access (token secrets are shown once on create and
-only ever stored as hashes), `webhook list|remove` manage endpoints, and
-`deliveries [--failed] [--limit N]` shows the signed webhook delivery log with
-attempts and errors. All workspace commands respect `--json`.
+`workspace show` prints the public config summary, `workspace me <ACTOR>` sets
+(or `--clear` clears) the local actor used for “Assigned to me” and
+actor-attributed edits, `member list|remove` and `token list|revoke` manage
+access (token secrets are shown once on create and only ever stored as hashes),
+`webhook list|remove` manage endpoints, and `deliveries [--failed] [--limit N]`
+shows the signed webhook delivery log with attempts and errors. All workspace
+commands respect `--json`.
+
+Workspace task commands read the local actor from `workspace me` (or the global
+`--actor` / `FLOWLIST_ACTOR` override, accepting an actor id or `provider:id`):
+
+```sh
+flowlist add "Review purchase bill" --project Approvals --assignee 7 \
+  --external-ref "acme:ws-1:approval:123"
+flowlist edit <TASK> --assignee me
+flowlist edit <TASK> --assignee none --external-ref none
+flowlist claim <TASK> [--filter EXPR]
+flowlist list --project Approvals --assignee unassigned
+flowlist list --assignee me
+```
+
+`--assignee` accepts a member/actor id, `provider:id`, `me`, or on `edit`
+`none` to clear. `--external-ref` accepts a JSON object or compact
+`provider:workspace_id:entity_type:entity_id`, with optional
+`--external-ref-url` and `--external-ref-summary`; `none` clears it on `edit`.
+`claim` atomically assigns unassigned tasks to the current actor and fails if
+another actor already owns the task. `list --assignee` filters by `me`,
+`unassigned`/`none`, or an actor spec; `show` prints assignee, creator, updater
+and external-reference details. Personal libraries with no workspace config and
+no `--actor` keep their existing task JSON and behaviour.
 
 Quick single-token mode still works without a config file:
 
