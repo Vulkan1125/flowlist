@@ -56,7 +56,6 @@ class MainActivity : FragmentActivity() {
     private var shared by mutableStateOf<SharedPayload?>(null)
     private var openMore by mutableStateOf<String?>(null)
     private var openCapture by mutableStateOf(false)
-    private var openTaskId by mutableStateOf<String?>(null)
     private var dueNowIds by mutableStateOf<List<String>>(emptyList())
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,7 +64,6 @@ class MainActivity : FragmentActivity() {
         openTab = intent.getStringExtra("tab")
         openMore = intent.getStringExtra("more")
         openCapture = intent?.getBooleanExtra("capture", false) == true
-        openTaskId = taskIdFromIntent(intent)
         dueNowIds = intent?.getStringArrayListExtra("due_task_ids")?.toList().orEmpty()
         shared = sharedPayload(intent)
         setContent {
@@ -78,8 +76,6 @@ class MainActivity : FragmentActivity() {
                 onMoreConsumed = { openMore = null },
                 initialCapture = openCapture,
                 onCaptureConsumed = { openCapture = false },
-                initialTaskId = openTaskId,
-                onTaskConsumed = { openTaskId = null },
                 initialDueNow = dueNowIds,
                 onDueNowConsumed = { dueNowIds = emptyList() },
             )
@@ -92,24 +88,8 @@ class MainActivity : FragmentActivity() {
         openTab = intent.getStringExtra("tab")
         openMore = intent.getStringExtra("more")
         openCapture = intent.getBooleanExtra("capture", false)
-        openTaskId = taskIdFromIntent(intent)
         dueNowIds = intent.getStringArrayListExtra("due_task_ids")?.toList().orEmpty()
         shared = sharedPayload(intent)
-    }
-
-    private fun taskIdFromIntent(intent: Intent?): String? {
-        if (intent?.action != Intent.ACTION_VIEW) return null
-        val uri = intent.data ?: return null
-        if (!uri.scheme.equals("flowlist", ignoreCase = true)) return null
-        val segments = uri.pathSegments
-        val id = when {
-            uri.host.equals("task", ignoreCase = true) -> segments.firstOrNull()
-            uri.host.isNullOrEmpty() &&
-                segments.size >= 2 &&
-                segments[0].equals("task", ignoreCase = true) -> segments[1]
-            else -> null
-        }
-        return id?.trim()?.takeIf { it.isNotEmpty() && !it.contains('/') }
     }
 
     /** What another app shared: a file, an email, a link, or plain text. */
@@ -262,8 +242,6 @@ private fun FlowlistApp(
     onMoreConsumed: () -> Unit = {},
     initialCapture: Boolean = false,
     onCaptureConsumed: () -> Unit = {},
-    initialTaskId: String? = null,
-    onTaskConsumed: () -> Unit = {},
     initialDueNow: List<String> = emptyList(),
     onDueNowConsumed: () -> Unit = {},
 ) {
@@ -342,8 +320,6 @@ private fun FlowlistApp(
                 onMoreConsumed = onMoreConsumed,
                 initialCapture = initialCapture,
                 onCaptureConsumed = onCaptureConsumed,
-                initialTaskId = initialTaskId,
-                onTaskConsumed = onTaskConsumed,
                 initialDueNow = initialDueNow,
                 onDueNowConsumed = onDueNowConsumed,
                 preferences = preferences,

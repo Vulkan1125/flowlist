@@ -115,46 +115,9 @@ impl ReportRef {
     }
 }
 
-/// Opt-in Workspace lists. Rows are only shown when a workspace config with a
-/// local actor exists, so ordinary personal libraries never see them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WorkspaceView {
-    Assigned,
-    Unassigned,
-}
-
-impl WorkspaceView {
-    pub fn slug(self) -> &'static str {
-        match self {
-            WorkspaceView::Assigned => "assigned",
-            WorkspaceView::Unassigned => "unassigned",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            WorkspaceView::Assigned => "Assigned to me",
-            WorkspaceView::Unassigned => "Unassigned",
-        }
-    }
-
-    pub fn from_slug(value: &str) -> Option<Self> {
-        match value {
-            "assigned" => Some(WorkspaceView::Assigned),
-            "unassigned" => Some(WorkspaceView::Unassigned),
-            _ => None,
-        }
-    }
-
-    pub fn key(self) -> String {
-        format!("workspace:{}", self.slug())
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum View {
     Builtin(BuiltinPerspective),
-    Workspace(WorkspaceView),
     Project(ProjectId),
     Folder(FolderId),
     Tag(TagId),
@@ -168,7 +131,6 @@ impl View {
     pub fn key(&self) -> String {
         match self {
             View::Builtin(perspective) => perspective.slug().to_string(),
-            View::Workspace(view) => view.key(),
             View::Project(id) => format!("project:{id}"),
             View::Folder(id) => format!("folder:{id}"),
             View::Tag(id) => format!("tag:{id}"),
@@ -185,7 +147,6 @@ impl View {
         }
         let (kind, id) = key.split_once(':')?;
         match kind {
-            "workspace" => WorkspaceView::from_slug(id).map(View::Workspace),
             "project" => db.resolve_project(id).ok().map(View::Project),
             "folder" => db.resolve_folder(id).ok().map(View::Folder),
             "tag" => db.resolve_tag(id).ok().map(View::Tag),
@@ -200,7 +161,6 @@ impl View {
     pub fn title(&self, db: &Db) -> String {
         match self {
             View::Builtin(perspective) => perspective.label().to_string(),
-            View::Workspace(view) => view.label().to_string(),
             View::Project(id) => db
                 .projects
                 .get(id)
@@ -259,7 +219,6 @@ impl View {
             View::Builtin(BuiltinPerspective::Fullscreen) => "",
             View::Builtin(BuiltinPerspective::Nearby) => "",
             View::Builtin(BuiltinPerspective::Trash) => "",
-            View::Workspace(_) => "",
             View::Project(_) => "",
             View::Folder(_) => "",
             View::Tag(_) => "",
@@ -979,21 +938,6 @@ mod tests {
             session(Some("tokyo-night"), Some("dark")).theme_choice(),
             (ThemeKind::TokyoNight, Appearance::Dark)
         );
-    }
-
-    #[test]
-    fn workspace_view_keys_round_trip() {
-        let db = Db::new();
-        let assigned = View::Workspace(WorkspaceView::Assigned);
-        assert_eq!(assigned.key(), "workspace:assigned");
-        assert_eq!(View::from_key(&db, "workspace:assigned"), Some(assigned));
-        let unassigned = View::Workspace(WorkspaceView::Unassigned);
-        assert_eq!(unassigned.key(), "workspace:unassigned");
-        assert_eq!(
-            View::from_key(&db, "workspace:unassigned"),
-            Some(unassigned)
-        );
-        assert_eq!(View::from_key(&db, "workspace:other"), None);
     }
 
     #[test]

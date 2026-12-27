@@ -13,12 +13,12 @@ use crate::ids::{
     ProjectId, ReportId, TagId, TaskId,
 };
 use crate::model::{
-    Actor, Annotation, Board, BoardCardField, BoardColumn, BoardColumnKind, BoardSwimlane,
-    CardPlacement, CardPosition, ChecklistItem, ColumnPosition, DefaultNotification, ExternalRef,
-    FilterNode, Folder, Geo, IconSpec, Perspective, PreviousPlacement, Priority, Project,
-    ProjectHeading, ProjectKind, ProjectStatus, RepeatEnd, RepeatMode, RepeatRule, ReportDef, Tag,
-    TagStatus, Task, TaskAlert, UdaDef, UdaType, WipPolicy, default_card_fields,
-    increment_repeat_title, uda::normalize_uda_name,
+    Annotation, Board, BoardCardField, BoardColumn, BoardColumnKind, BoardSwimlane, CardPlacement,
+    CardPosition, ChecklistItem, ColumnPosition, DefaultNotification, FilterNode, Folder, Geo,
+    IconSpec, Perspective, PreviousPlacement, Priority, Project, ProjectHeading, ProjectKind,
+    ProjectStatus, RepeatEnd, RepeatMode, RepeatRule, ReportDef, Tag, TagStatus, Task, TaskAlert,
+    UdaDef, UdaType, WipPolicy, default_card_fields, increment_repeat_title,
+    uda::normalize_uda_name,
 };
 use crate::time::{Stamp, local_date, now};
 
@@ -98,15 +98,6 @@ pub struct NewTask {
     /// User-defined attribute values keyed by lowercase UDA name.
     #[serde(default)]
     pub udas: BTreeMap<String, String>,
-    /// Opt-in workspace collaboration fields.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub assignee: Option<Actor>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub created_by: Option<Actor>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub updated_by: Option<Actor>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub external_ref: Option<ExternalRef>,
 }
 
 impl NewTask {
@@ -143,10 +134,6 @@ impl NewTask {
             annotations: Vec::new(),
             depends: Vec::new(),
             udas: BTreeMap::new(),
-            assignee: None,
-            created_by: None,
-            updated_by: None,
-            external_ref: None,
         }
     }
 
@@ -227,12 +214,6 @@ pub struct TaskPatch {
     pub repeat: Option<Option<RepeatRule>>,
     pub sequential: Option<bool>,
     pub steps_one_off: Option<bool>,
-    #[serde(default, deserialize_with = "deserialize_double_option")]
-    pub assignee: Option<Option<Actor>>,
-    #[serde(default, deserialize_with = "deserialize_double_option")]
-    pub updated_by: Option<Option<Actor>>,
-    #[serde(default, deserialize_with = "deserialize_double_option")]
-    pub external_ref: Option<Option<ExternalRef>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -804,11 +785,6 @@ pub enum Command {
         ids: Vec<TaskId>,
         started: bool,
     },
-    /// Atomically assign an unassigned shared-workspace task to an actor.
-    ClaimTask {
-        id: TaskId,
-        actor: Actor,
-    },
     /// Clone a task with a fresh id and fresh annotations. Completion, Trash
     /// and active state reset; dates, notes, tags, checklist and dependencies
     /// are copied.
@@ -968,23 +944,6 @@ fn create_task(db: &mut Db, mut new_task: NewTask, at: DateTime<Utc>) -> Result<
             return Err(Error::invalid("annotation text cannot be empty"));
         }
     }
-    if let Some(actor) = &new_task.assignee {
-        actor.validate()?;
-    }
-    if let Some(actor) = &new_task.created_by {
-        actor.validate()?;
-    }
-    if let Some(actor) = &new_task.updated_by {
-        actor.validate()?;
-    }
-    if let Some(reference) = &new_task.external_ref {
-        reference.validate()?;
-        if db.task_by_external_ref(reference).is_some() {
-            return Err(Error::invalid(
-                "another task already has this external reference",
-            ));
-        }
-    }
     if let Some(path) = new_task.project_path.clone() {
         new_task.project = Some(db.ensure_project_path(&path)?);
     }
@@ -1073,10 +1032,6 @@ fn create_task(db: &mut Db, mut new_task: NewTask, at: DateTime<Utc>) -> Result<
         }
     }
     task.udas = udas;
-    task.assignee = new_task.assignee;
-    task.created_by = new_task.created_by.clone();
-    task.updated_by = new_task.updated_by.or(new_task.created_by);
-    task.external_ref = new_task.external_ref;
     if let Some(rule) = &new_task.repeat {
         ensure_repeat_ranges(rule)?;
     }
@@ -1421,10 +1376,6 @@ impl Command {
                 if *started { "Start" } else { "Stop" },
                 task_count(ids.len())
             ),
-            Command::ClaimTask { id, .. } => match task_name(id) {
-                Some(name) => format!("Claim “{name}”"),
-                None => "Claim task".to_string(),
-            },
             Command::DuplicateTask { id } => match task_name(id) {
                 Some(name) => format!("Duplicate task “{name}”"),
                 None => "Duplicate task".to_string(),
@@ -1592,28 +1543,6 @@ impl Command {
                 } else {
                     None
                 };
-                if let Some(Some(actor)) = &patch.assignee {
-                    actor.validate()?;
-                }
-                if let Some(Some(actor)) = &patch.updated_by {
-                    actor.validate()?;
-                }
-                let desired_external_ref = if let Some(external_ref) = patch.external_ref.clone() {
-                    if let Some(reference) = &external_ref {
-                        reference.validate()?;
-                        if db
-                            .task_by_external_ref(reference)
-                            .is_some_and(|existing| existing.id != id)
-                        {
-                            return Err(Error::invalid(
-                                "another task already has this external reference",
-                            ));
-                        }
-                    }
-                    Some(external_ref)
-                } else {
-                    None
-                };
                 let dates_changed =
                     patch.due.is_some() || patch.defer.is_some() || patch.planned.is_some();
                 let fullscreen_touched =
@@ -1701,15 +1630,6 @@ impl Command {
                         task.repeat_series = Some(task.id.clone());
                     } else if task.repeat.is_none() {
                         task.repeat_series = None;
-                    }
-                    if let Some(assignee) = patch.assignee {
-                        task.assignee = assignee;
-                    }
-                    if let Some(updated_by) = patch.updated_by {
-                        task.updated_by = updated_by;
-                    }
-                    if let Some(external_ref) = desired_external_ref {
-                        task.external_ref = external_ref;
                     }
                     if let Some(sequential) = patch.sequential {
                         task.sequential = sequential;
@@ -1855,8 +1775,6 @@ impl Command {
                     let depends = task.depends.clone();
                     let annotations = task.annotations.clone();
                     let udas = task.udas.clone();
-                    let assignee = task.assignee.clone();
-                    let created_by = task.created_by.clone();
                     {
                         let task = db.task_mut(&id)?;
                         task.completed = completed;
@@ -1913,8 +1831,6 @@ impl Command {
                                 spawned.depends = depends.clone();
                                 spawned.annotations = annotations.clone();
                                 spawned.udas = udas.clone();
-                                spawned.assignee = assignee.clone();
-                                spawned.created_by = created_by.clone();
                                 spawned.checklist = db
                                     .tasks
                                     .get(&id)
@@ -3401,30 +3317,6 @@ impl Command {
                     db.touch();
                 }
             }
-            Command::ClaimTask { id, actor } => {
-                actor.validate()?;
-                let task = db.task_mut(&id)?;
-                if task.is_trashed() {
-                    return Err(Error::invalid("cannot claim a task in Trash"));
-                }
-                if task.completed {
-                    return Err(Error::invalid("cannot claim a completed task"));
-                }
-                if let Some(existing) = &task.assignee
-                    && !existing.same_actor(&actor)
-                {
-                    return Err(Error::invalid(format!(
-                        "task is already assigned to {}",
-                        existing.display_name()
-                    )));
-                }
-                task.assignee = Some(actor.clone());
-                task.updated_by = Some(actor);
-                task.modified_at = at;
-                outcome.affected.push(id.to_string());
-                outcome.message = Some(format!("Claimed “{}”", task.title));
-                db.touch();
-            }
             Command::DuplicateTask { id } => {
                 let original = db.task(&id)?.clone();
                 if original.is_trashed() {
@@ -3447,10 +3339,6 @@ impl Command {
                     .map(|annotation| Annotation::new(annotation.text.clone(), annotation.at))
                     .collect();
                 copy.repeat_series = original.repeat.as_ref().map(|_| copy.id.clone());
-                copy.assignee = None;
-                copy.created_by = None;
-                copy.updated_by = None;
-                copy.external_ref = None;
                 let new_id = copy.id.clone();
                 db.tasks.insert(new_id.clone(), copy);
                 if let Some(key) = key {

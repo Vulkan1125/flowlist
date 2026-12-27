@@ -3,7 +3,6 @@
 pub mod annotation;
 pub mod attachment;
 pub mod board;
-pub mod collaboration;
 pub mod folder;
 pub mod icon;
 pub mod perspective;
@@ -20,7 +19,6 @@ pub use board::{
     Board, BoardCardField, BoardColumn, BoardColumnKind, BoardSwimlane, CardPlacement,
     CardPosition, ColumnPosition, PreviousPlacement, WipPolicy, default_card_fields,
 };
-pub use collaboration::{Actor, ExternalRef};
 pub use folder::Folder;
 pub use icon::IconSpec;
 pub use perspective::{

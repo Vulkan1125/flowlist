@@ -18,10 +18,10 @@ use flowlist_core::ids::{
     BoardId, ChecklistId, ColumnId, ContainerId, FolderId, ProjectId, TagId, TaskId,
 };
 use flowlist_core::model::{
-    Actor, BoardCardField, BoardColumn, BoardColumnKind, BoardSwimlane, BuiltinPerspective,
-    CardPosition, ColumnPosition, Condition, DefaultNotification, ExternalRef, FilterNode, Geo,
-    GroupBy, IconSpec, Perspective, Priority, ProjectKind, ProjectStatus, SortBy, TagStatus,
-    TaskAlert, TaskStatus, UdaType, WipPolicy,
+    BoardCardField, BoardColumn, BoardColumnKind, BoardSwimlane, BuiltinPerspective, CardPosition,
+    ColumnPosition, Condition, DefaultNotification, FilterNode, Geo, GroupBy, IconSpec,
+    Perspective, Priority, ProjectKind, ProjectStatus, SortBy, TagStatus, TaskAlert, TaskStatus,
+    UdaType, WipPolicy,
 };
 use flowlist_core::parse::{
     parse_duration, parse_quick, parse_repeat, parse_stamp, with_default_time,
@@ -206,7 +206,6 @@ impl Server {
             "annotate_task" => self.tool_annotate_task(args),
             "denotate_task" => self.tool_denotate_task(args),
             "start_task" | "stop_task" => self.tool_start_stop(name == "start_task", args),
-            "claim_task" | "claim" => self.tool_claim_task(args),
             "duplicate_task" => self.tool_duplicate_task(args),
             "complete_task" => self.tool_complete_task(args),
             "delete_task" => self.tool_delete_task(args),
@@ -291,8 +290,6 @@ impl Server {
         let title = require_string(args, "title")?;
         let reference = now();
         let settings = self.store.db().settings.clone();
-        let workspace_config = workspace_config_for_store(&self.store);
-        let actor = self.workspace_actor(args, workspace_config.as_ref())?;
         let entry = parse_quick(&title, reference)?;
         let mut new_task = entry.into_new_task();
         if let Some(notes) = string_arg(args, "notes")? {
@@ -398,34 +395,6 @@ impl Server {
         new_task.defer = new_task
             .defer
             .map(|stamp| with_default_time(stamp, settings.default_defer_time));
-        if let Some(value) = args.get("assignee").filter(|value| !value.is_null())
-            && !is_none_string(value)
-        {
-            new_task.assignee = Some(resolve_actor_json(
-                value,
-                workspace_config.as_ref(),
-                actor.as_ref(),
-                "assignee",
-            )?);
-        }
-        if let Some(value) = args.get("external_ref").filter(|value| !value.is_null())
-            && !is_none_string(value)
-        {
-            new_task.external_ref = Some(external_ref_from_json(value)?);
-        }
-        let creator = match args.get("created_by").filter(|value| !value.is_null()) {
-            Some(value) => Some(resolve_actor_json(
-                value,
-                workspace_config.as_ref(),
-                actor.as_ref(),
-                "created_by",
-            )?),
-            None => actor.clone(),
-        };
-        if let Some(creator) = creator {
-            new_task.created_by = Some(creator.clone());
-            new_task.updated_by = Some(creator);
-        }
         let outcome = self.store.execute(CoreCommand::CreateTask(new_task))?;
         let created = outcome
             .created
@@ -448,8 +417,6 @@ impl Server {
     fn tool_update_task(&mut self, args: &Value) -> Result<Value> {
         let id = self.store.db().resolve_task(&require_string(args, "id")?)?;
         let reference = now();
-        let workspace_config = workspace_config_for_store(&self.store);
-        let actor = self.workspace_actor(args, workspace_config.as_ref())?;
         let mut patch = TaskPatch::default();
         if let Some(title) = string_arg(args, "title")? {
             patch.title = Some(title);
@@ -576,28 +543,6 @@ impl Server {
                 patch.remove_udas.push(name.to_string());
             }
         }
-        if let Some(value) = args.get("assignee") {
-            if value.is_null() || is_none_string(value) {
-                patch.assignee = Some(None);
-            } else {
-                patch.assignee = Some(Some(resolve_actor_json(
-                    value,
-                    workspace_config.as_ref(),
-                    actor.as_ref(),
-                    "assignee",
-                )?));
-            }
-        }
-        if let Some(value) = args.get("external_ref") {
-            if value.is_null() || is_none_string(value) {
-                patch.external_ref = Some(None);
-            } else {
-                patch.external_ref = Some(Some(external_ref_from_json(value)?));
-            }
-        }
-        if let Some(actor) = &actor {
-            patch.updated_by = Some(Some(actor.clone()));
-        }
         let step_mode = match string_arg(args, "step_mode")? {
             Some(mode) => Some(match mode.to_lowercase().as_str() {
                 "parallel" => (false, false),
@@ -618,51 +563,6 @@ impl Server {
                 steps_one_off: one_off,
             })?;
         }
-        Ok(render::task_value(self.store.db(), &id))
-    }
-
-    fn workspace_actor(
-        &self,
-        args: &Value,
-        config: Option<&crate::workspace_config::WorkspaceConfig>,
-    ) -> Result<Option<Actor>> {
-        let Some(value) = args.get("actor").filter(|value| !value.is_null()) else {
-            return Ok(config.and_then(|config| config.me().cloned()));
-        };
-        if let Value::String(spec) = value
-            && spec.trim().eq_ignore_ascii_case("me")
-        {
-            return config
-                .and_then(|config| config.me().cloned())
-                .map(Some)
-                .ok_or_else(|| {
-                    anyhow!("no workspace actor selected; configure `flowlist workspace me`")
-                });
-        }
-        let actor = match value {
-            Value::String(spec) => match config {
-                Some(config) => config.resolve_actor(spec, None, None)?,
-                None => crate::workspace_config::parse_actor_spec(spec, None, None)?,
-            },
-            _ => actor_from_json(value, "actor")?,
-        };
-        Ok(Some(ensure_active_actor(config, actor)?))
-    }
-
-    fn tool_claim_task(&mut self, args: &Value) -> Result<Value> {
-        let id = self.store.db().resolve_task(&require_string(args, "id")?)?;
-        let workspace_config = workspace_config_for_store(&self.store);
-        let actor = self
-            .workspace_actor(args, workspace_config.as_ref())?
-            .ok_or_else(|| {
-                anyhow!(
-                    "no workspace actor selected; pass actor or configure `flowlist workspace me`"
-                )
-            })?;
-        self.store.execute(CoreCommand::ClaimTask {
-            id: id.clone(),
-            actor,
-        })?;
         Ok(render::task_value(self.store.db(), &id))
     }
 
@@ -1104,8 +1004,6 @@ impl Server {
     fn tool_list_tasks(&mut self, args: &Value) -> Result<Value> {
         self.store.refresh()?;
         let at = now();
-        let workspace_config = workspace_config_for_store(&self.store);
-        let current_actor = self.workspace_actor(args, workspace_config.as_ref())?;
         let db = self.store.db();
         let raw_view = string_arg(args, "view")?;
         let perspective_spec = string_arg(args, "perspective")?;
@@ -1344,15 +1242,6 @@ impl Server {
                 })
                 .filter(|group| !group.rows.is_empty())
                 .collect();
-        }
-        if let Some(assignee) = string_arg(args, "assignee")? {
-            groups = filter_groups_by_assignee(
-                db,
-                groups,
-                &assignee,
-                workspace_config.as_ref(),
-                current_actor.as_ref(),
-            )?;
         }
         if let Some(limit) = limit {
             let mut remaining = limit;
@@ -2904,10 +2793,6 @@ fn tool_definitions() -> Vec<Value> {
                     "attachments": arr("Local file paths or http(s) links to reference"),
                     "depends": arr("Task ids this task depends on"),
                     "udas": obj("User-defined attribute values, e.g. {\"size\": \"L\"}"),
-                    "assignee": s("Workspace assignee: actor object, actor id/provider:id, or \"me\""),
-                    "created_by": s("Optional workspace creator actor object or id (defaults to actor/workspace me)"),
-                    "external_ref": s("Link to an external record: object with provider, workspace_id, entity_type, entity_id (optional company_id, url, summary) or compact provider:workspace:type:id string"),
-                    "actor": s("Acting workspace actor object or id; defaults to workspace me"),
                 }),
                 &["title"],
             ),
@@ -2938,10 +2823,6 @@ fn tool_definitions() -> Vec<Value> {
                     "attachments": arr("Local file paths or http(s) links to reference"),
                     "depends": arr("Task ids this task depends on"),
                     "udas": obj("User-defined attribute values, e.g. {\"size\": \"L\"}"),
-                    "assignee": s("Workspace assignee: actor object, actor id/provider:id, or \"me\""),
-                    "created_by": s("Optional workspace creator actor object or id (defaults to actor/workspace me)"),
-                    "external_ref": s("Link to an external record: object with provider, workspace_id, entity_type, entity_id (optional company_id, url, summary) or compact string"),
-                    "actor": s("Acting workspace actor object or id; defaults to workspace me"),
                 }),
                 &["title"],
             ),
@@ -2976,17 +2857,6 @@ fn tool_definitions() -> Vec<Value> {
             "stop_task",
             "Clear the active marker from a task.",
             schema(json!({"id": s("Task id or prefix")}), &["id"]),
-        ),
-        tool(
-            "claim_task",
-            "Atomically claim an unassigned shared-workspace task as the current actor.",
-            schema(
-                json!({
-                    "id": s("Task id or prefix"),
-                    "actor": s("Acting workspace actor object or id; defaults to workspace me"),
-                }),
-                &["id"],
-            ),
         ),
         tool(
             "duplicate_task",
@@ -3025,9 +2895,6 @@ fn tool_definitions() -> Vec<Value> {
                     "depends_remove": arr("Remove dependencies on these task ids"),
                     "udas": obj("Set user-defined attribute values, e.g. {\"size\": \"L\"}"),
                     "remove_udas": arr("Clear user-defined attributes by name"),
-                    "assignee": s("Workspace assignee: actor object, actor id/provider:id, \"me\", or null/\"none\" to clear"),
-                    "external_ref": s("External record link object/compact string, or null/\"none\" to clear"),
-                    "actor": s("Acting workspace actor object or id; defaults to workspace me"),
                 }),
                 &["id"],
             ),
@@ -3232,8 +3099,6 @@ fn tool_definitions() -> Vec<Value> {
                     "show_completed": b("Include completed tasks"),
                     "active": b("Only started tasks"),
                     "ready": b("Only available open tasks"),
-                    "assignee": s("Workspace assignee filter: \"me\", \"unassigned\", \"none\", or an actor id/provider:id"),
-                    "actor": s("Acting workspace actor object or id for assignee=me; defaults to workspace me"),
                     "limit": n("Maximum number of rows"),
                 }),
                 &[],
@@ -3888,172 +3753,6 @@ fn tool_definitions() -> Vec<Value> {
 }
 
 // ------------------------------------------------------------------- helpers
-
-fn workspace_config_for_store(store: &Store) -> Option<crate::workspace_config::WorkspaceConfig> {
-    crate::workspace_config::WorkspaceConfig::load_if_exists(&store.paths().workspace_config())
-        .ok()
-        .flatten()
-}
-
-fn ensure_active_actor(
-    config: Option<&crate::workspace_config::WorkspaceConfig>,
-    actor: Actor,
-) -> Result<Actor> {
-    match config {
-        Some(config) => {
-            let Some(member) = config.active_member(&actor) else {
-                bail!(
-                    "actor {} ({}) is not an active workspace member",
-                    actor.id,
-                    actor.provider
-                );
-            };
-            Ok(member.actor.clone())
-        }
-        None => Ok(actor),
-    }
-}
-
-fn actor_from_json(value: &Value, key: &str) -> Result<Actor> {
-    match value {
-        Value::String(spec) => crate::workspace_config::parse_actor_spec(spec, None, None),
-        Value::Object(map) => {
-            let id = map
-                .get("id")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .ok_or_else(|| anyhow!("{key}.id is required"))?;
-            let provider = map
-                .get("provider")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .unwrap_or(crate::workspace_config::DEFAULT_ACTOR_PROVIDER);
-            let name = map.get("name").and_then(Value::as_str).unwrap_or("");
-            let actor = Actor::new(provider, id, name);
-            actor.validate()?;
-            Ok(actor)
-        }
-        _ => bail!("{key} must be an actor object or string"),
-    }
-}
-
-fn resolve_actor_json(
-    value: &Value,
-    config: Option<&crate::workspace_config::WorkspaceConfig>,
-    current: Option<&Actor>,
-    key: &str,
-) -> Result<Actor> {
-    if let Value::String(spec) = value {
-        let clean = spec.trim();
-        if clean.is_empty() {
-            bail!("{key} actor id cannot be empty");
-        }
-        if clean.eq_ignore_ascii_case("me") {
-            return current.cloned().ok_or_else(|| {
-                anyhow!("no workspace actor selected; configure `flowlist workspace me`")
-            });
-        }
-        let actor = match config {
-            Some(config) => config.resolve_actor(clean, None, None)?,
-            None => crate::workspace_config::parse_actor_spec(clean, None, None)?,
-        };
-        return ensure_active_actor(config, actor);
-    }
-    let actor = actor_from_json(value, key)?;
-    ensure_active_actor(config, actor)
-}
-
-fn is_none_string(value: &Value) -> bool {
-    value
-        .as_str()
-        .is_some_and(|text| matches!(text.trim().to_ascii_lowercase().as_str(), "none" | "null"))
-}
-
-fn external_ref_from_json(value: &Value) -> Result<ExternalRef> {
-    let reference: ExternalRef = match value {
-        Value::String(spec) => {
-            let clean = spec.trim();
-            if clean.starts_with('{') {
-                serde_json::from_str(clean).context("external_ref must be a JSON object")?
-            } else {
-                let mut parts = clean.splitn(4, ':');
-                let provider = parts.next().unwrap_or("").trim();
-                let workspace_id = parts.next().unwrap_or("").trim();
-                let entity_type = parts.next().unwrap_or("").trim();
-                let entity_id = parts.next().unwrap_or("").trim();
-                if provider.is_empty()
-                    || workspace_id.is_empty()
-                    || entity_type.is_empty()
-                    || entity_id.is_empty()
-                {
-                    bail!(
-                        "external_ref expects a JSON object or provider:workspace_id:entity_type:entity_id"
-                    );
-                }
-                ExternalRef {
-                    provider: provider.to_string(),
-                    workspace_id: workspace_id.to_string(),
-                    company_id: None,
-                    entity_type: entity_type.to_string(),
-                    entity_id: entity_id.to_string(),
-                    url: None,
-                    summary: None,
-                }
-            }
-        }
-        Value::Object(_) => {
-            serde_json::from_value(value.clone()).context("invalid external_ref object")?
-        }
-        _ => bail!("external_ref must be an object, string or null"),
-    };
-    reference.validate()?;
-    Ok(reference)
-}
-
-fn filter_groups_by_assignee(
-    db: &Db,
-    groups: Vec<Group>,
-    spec: &str,
-    config: Option<&crate::workspace_config::WorkspaceConfig>,
-    current: Option<&Actor>,
-) -> Result<Vec<Group>> {
-    let spec = spec.trim();
-    enum Filter {
-        Unassigned,
-        Actor(Actor),
-    }
-    let filter = if spec.eq_ignore_ascii_case("unassigned") || spec.eq_ignore_ascii_case("none") {
-        Filter::Unassigned
-    } else if spec.eq_ignore_ascii_case("me") {
-        let actor = current.cloned().ok_or_else(|| {
-            anyhow!("no workspace actor selected; configure `flowlist workspace me` or pass actor")
-        })?;
-        Filter::Actor(actor)
-    } else {
-        let actor = match config {
-            Some(config) => config.resolve_actor(spec, None, None)?,
-            None => crate::workspace_config::parse_actor_spec(spec, None, None)?,
-        };
-        Filter::Actor(ensure_active_actor(config, actor)?)
-    };
-    Ok(groups
-        .into_iter()
-        .filter_map(|mut group| {
-            group.rows.retain(|row| {
-                db.tasks.get(&row.id).is_some_and(|task| match &filter {
-                    Filter::Unassigned => task.assignee.is_none(),
-                    Filter::Actor(actor) => task
-                        .assignee
-                        .as_ref()
-                        .is_some_and(|value| value.same_actor(actor)),
-                })
-            });
-            (!group.rows.is_empty()).then_some(group)
-        })
-        .collect())
-}
 
 fn require_string(args: &Value, key: &str) -> Result<String> {
     args.get(key)

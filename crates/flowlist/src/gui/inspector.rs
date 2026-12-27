@@ -2045,15 +2045,6 @@ impl FlowlistApp {
         let completed = task.completed;
         let flagged = task.flagged;
         let priority = task.priority;
-        let assignee = task.assignee.clone();
-        let created_by = task.created_by.clone();
-        let updated_by = task.updated_by.clone();
-        let external_ref = task.external_ref.clone();
-        let has_workspace = self.workspace.is_some()
-            || assignee.is_some()
-            || created_by.is_some()
-            || updated_by.is_some()
-            || external_ref.is_some();
         let project = task
             .project
             .as_ref()
@@ -2152,9 +2143,6 @@ impl FlowlistApp {
             .inspector_repeat_task(&id, repeat_rule.clone(), cx)
             .into_any_element();
         let notifications_content = self.inspector_notifications(notifications_target, cx);
-        let workspace_content = self
-            .inspector_workspace(&id, assignee, created_by, updated_by, external_ref, cx)
-            .into_any_element();
         let notes_content = div()
             .flex()
             .flex_col()
@@ -2235,13 +2223,6 @@ impl FlowlistApp {
                 ))
             })
             .child(self.inspector_section("task:action", "Action", has_action, action_content, cx))
-            .child(self.inspector_section(
-                "task:workspace",
-                "Workspace",
-                has_workspace,
-                workspace_content,
-                cx,
-            ))
             .child(self.inspector_section(
                 "task:notes",
                 "Notes & Attachments",
@@ -5437,153 +5418,6 @@ impl FlowlistApp {
             .border_1()
             .border_color(theme.border)
             .bg(theme.field)
-    }
-
-    fn inspector_workspace(
-        &self,
-        id: &TaskId,
-        assignee: Option<flowlist_core::model::Actor>,
-        created_by: Option<flowlist_core::model::Actor>,
-        updated_by: Option<flowlist_core::model::Actor>,
-        external_ref: Option<flowlist_core::model::ExternalRef>,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let theme = self.theme;
-        let mut content = div().flex().flex_col().gap_2();
-        let mut assignee_row = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .min_w_0()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.text_faint)
-                            .child("Assignee"),
-                    )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(if assignee.is_some() {
-                                theme.text
-                            } else {
-                                theme.text_faint
-                            })
-                            .child(
-                                assignee
-                                    .as_ref()
-                                    .map(|actor| actor.display_name().to_string())
-                                    .unwrap_or_else(|| "Unassigned".to_string()),
-                            ),
-                    ),
-            );
-        if assignee.is_none() && self.workspace.is_some() {
-            let claim_id = id.clone();
-            assignee_row = assignee_row.child(
-                div()
-                    .id("workspace-claim")
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(theme.accent)
-                    .bg(theme.selection)
-                    .text_xs()
-                    .text_color(theme.accent)
-                    .cursor_pointer()
-                    .hover(|style| style.bg(theme.hover))
-                    .flow_tip(self, cx, theme, "Claim this task as yourself")
-                    .child("Claim")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let Some(actor) = this
-                            .workspace
-                            .as_ref()
-                            .map(|workspace| workspace.actor.clone())
-                        else {
-                            return;
-                        };
-                        this.execute(Command::ClaimTask {
-                            id: claim_id.clone(),
-                            actor,
-                        });
-                        cx.notify();
-                    })),
-            );
-        }
-        content = content.child(assignee_row);
-
-        if let Some(reference) = &external_ref {
-            let detail = reference
-                .summary
-                .clone()
-                .filter(|value| !value.trim().is_empty())
-                .or_else(|| reference.url.clone())
-                .unwrap_or_else(|| format!("{}:{}", reference.entity_type, reference.entity_id));
-            let mut external = div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.text_faint)
-                        .child("External"),
-                )
-                .child(div().text_color(theme.text_dim).child(detail));
-            if let Some(url) = reference
-                .url
-                .clone()
-                .filter(|value| !value.trim().is_empty())
-            {
-                external = external.child(
-                    div()
-                        .id("workspace-open-external")
-                        .px_2()
-                        .py_1()
-                        .rounded_md()
-                        .text_xs()
-                        .text_color(theme.accent)
-                        .cursor_pointer()
-                        .hover(|style| style.bg(theme.hover))
-                        .flow_tip(self, cx, theme, "Open the linked external record")
-                        .child("Open link")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            match super::open_external(&url) {
-                                Ok(()) => this.toast = Some("Opened external link".to_string()),
-                                Err(error) => {
-                                    this.toast = Some(format!("Could not open link: {error}"))
-                                }
-                            }
-                            cx.notify();
-                        })),
-                );
-            }
-            content = content.child(external);
-        }
-        if let Some(creator) = created_by {
-            content = content.child(
-                div()
-                    .text_xs()
-                    .text_color(theme.text_faint)
-                    .child(format!("Created by {}", creator.display_name())),
-            );
-        }
-        if let Some(updater) = updated_by {
-            content = content.child(
-                div()
-                    .text_xs()
-                    .text_color(theme.text_faint)
-                    .child(format!("Updated by {}", updater.display_name())),
-            );
-        }
-        content
     }
 
     fn inspector_project_row(

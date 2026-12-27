@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::annotation::Annotation;
-use super::collaboration::{Actor, ExternalRef};
 use super::repeat::RepeatRule;
 use crate::ids::{ChecklistId, HeadingId, ProjectId, TagId, TaskId};
 use crate::time::{Stamp, now};
@@ -307,16 +306,6 @@ pub struct Task {
     /// Values for user-defined attributes, keyed by lowercase name.
     #[serde(default)]
     pub udas: BTreeMap<String, String>,
-    /// Opt-in workspace assignment. Absent on ordinary personal tasks.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub assignee: Option<Actor>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub created_by: Option<Actor>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub updated_by: Option<Actor>,
-    /// Stable link to an external record such as an approval or business object.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub external_ref: Option<ExternalRef>,
     #[serde(default)]
     pub completed: bool,
     #[serde(default)]
@@ -380,10 +369,6 @@ impl Task {
             started_at: None,
             depends: BTreeSet::new(),
             udas: BTreeMap::new(),
-            assignee: None,
-            created_by: None,
-            updated_by: None,
-            external_ref: None,
             completed: false,
             completed_at: None,
             repeat: None,

@@ -17,14 +17,13 @@ use super::drag::{DragFolder, DragProject, DragTask};
 use super::icons::{self, Icon};
 use super::modals;
 use super::reports::{kind_description, ordered_reports, report_kind_icon};
-use super::session::{BuiltinReport, ReportRef, WorkspaceView};
+use super::session::{BuiltinReport, ReportRef};
 use super::widgets::TipExt;
 use super::{FlowlistApp, FocusArea, FocusTarget, View, widgets};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum SidebarTarget {
     Builtin(BuiltinPerspective),
-    Workspace(WorkspaceView),
     Custom(PerspectiveId),
     Report(ReportRef),
     Folder(FolderId),
@@ -40,7 +39,6 @@ impl SidebarTarget {
     pub(super) fn key(&self) -> String {
         match self {
             SidebarTarget::Builtin(perspective) => format!("builtin:{}", perspective.slug()),
-            SidebarTarget::Workspace(view) => view.key(),
             SidebarTarget::Custom(id) => format!("custom:{id}"),
             SidebarTarget::Report(report) => report.key(),
             SidebarTarget::Folder(id) => format!("folder:{id}"),
@@ -273,10 +271,6 @@ impl FlowlistApp {
                 }
             }
         }
-        if self.workspace.is_some() && self.is_open("section:workspace", true) {
-            out.push(SidebarTarget::Workspace(WorkspaceView::Assigned));
-            out.push(SidebarTarget::Workspace(WorkspaceView::Unassigned));
-        }
         let saved = ordered_perspectives(db);
         if self.is_open("section:saved", true) {
             for perspective in &saved {
@@ -393,7 +387,6 @@ impl FlowlistApp {
     pub(super) fn target_for_view(&self, view: &View) -> Option<SidebarTarget> {
         let target = match view {
             View::Builtin(perspective) => SidebarTarget::Builtin(*perspective),
-            View::Workspace(view) => SidebarTarget::Workspace(*view),
             View::Project(id) => SidebarTarget::Project(id.clone()),
             View::Folder(id) => SidebarTarget::Folder(id.clone()),
             View::Tag(id) => SidebarTarget::Tag(id.clone()),
@@ -482,7 +475,6 @@ impl FlowlistApp {
         self.sidebar_selection.clear();
         let view = match &target {
             SidebarTarget::Builtin(perspective) => View::Builtin(*perspective),
-            SidebarTarget::Workspace(workspace_view) => View::Workspace(*workspace_view),
             SidebarTarget::Custom(id) => View::Custom(id.clone()),
             SidebarTarget::Report(report) => View::Report(report.clone()),
             SidebarTarget::Folder(id) => View::Folder(id.clone()),
@@ -826,17 +818,6 @@ impl FlowlistApp {
             ));
         } else {
             match target.clone() {
-                SidebarTarget::Workspace(view) => {
-                    let open_target = SidebarTarget::Workspace(view);
-                    items.push(self.sidebar_menu_item(
-                        "menu-open-view".to_string(),
-                        format!("Open {}", view.label()),
-                        false,
-                        false,
-                        cx,
-                        move |this, cx| this.sidebar_activate(open_target.clone(), cx),
-                    ));
-                }
                 SidebarTarget::Builtin(perspective) => {
                     let open_target = SidebarTarget::Builtin(perspective);
                     items.push(self.sidebar_menu_item(
@@ -1680,18 +1661,6 @@ impl FlowlistApp {
 
         let mut lower = div()
             .id("sidebar-scroll")
-            .child({
-                let mut section = div().flex().flex_col();
-                if self.workspace.is_some() {
-                    section = section.child(self.sidebar_section("workspace", "Workspace", cx));
-                    if self.is_open("section:workspace", true) {
-                        section = section
-                            .child(self.workspace_row(WorkspaceView::Assigned, cx))
-                            .child(self.workspace_row(WorkspaceView::Unassigned, cx));
-                    }
-                }
-                section
-            })
             .flex()
             .flex_col()
             .flex_1()
@@ -1949,7 +1918,6 @@ impl FlowlistApp {
             let boxes = self.sidebar_section_boxes.borrow();
             let strings = self.strings();
             let measured: Vec<(&'static str, f32)> = [
-                ("workspace", "Workspace"),
                 ("saved", strings.saved),
                 ("reports", strings.reports),
                 ("boards", strings.boards),
@@ -2262,86 +2230,6 @@ impl FlowlistApp {
             row = row.opacity(0.38);
         }
         self.row_box(format!("priority:{}", priority.slug()), row)
-    }
-
-    fn workspace_count(&self, view: WorkspaceView) -> usize {
-        let Some(workspace) = &self.workspace else {
-            return 0;
-        };
-        let db = self.store.db();
-        let shared = workspace.config.shared_projects();
-        if shared.is_empty() {
-            return 0;
-        }
-        db.tasks
-            .values()
-            .filter(|task| {
-                if task.is_trashed()
-                    || (task.completed && !self.show_completed)
-                    || db.task_project_is_archived(&task.id)
-                {
-                    return false;
-                }
-                if !db
-                    .effective_project(&task.id)
-                    .is_some_and(|project| shared.contains(&project))
-                {
-                    return false;
-                }
-                match view {
-                    WorkspaceView::Assigned => task
-                        .assignee
-                        .as_ref()
-                        .is_some_and(|actor| actor.same_actor(&workspace.actor)),
-                    WorkspaceView::Unassigned => task.assignee.is_none(),
-                }
-            })
-            .count()
-    }
-
-    fn workspace_row(&self, view: WorkspaceView, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = self.theme;
-        let active = self.view == View::Workspace(view);
-        let target = SidebarTarget::Workspace(view);
-        let key = target.key();
-        let cursor = self.sidebar_cursor_is(&target);
-        let count = self.workspace_count(view);
-        let show_count = !self.store.db().settings.sidebar.is_count_hidden(&key);
-        let icon = match view {
-            WorkspaceView::Assigned => Icon::User,
-            WorkspaceView::Unassigned => Icon::Inbox,
-        };
-        let icon_color = if active { theme.accent } else { theme.text_dim };
-        let row = div()
-            .id(super::sid(format!("workspace:{}", view.slug())))
-            .flex()
-            .items_center()
-            .gap_2()
-            .h(px(28.))
-            .mx_2()
-            .px_2()
-            .rounded_md()
-            .bg(if active { theme.selection } else { theme.clear })
-            .when(cursor, |this| this.bg(theme.hover))
-            .text_color(if active { theme.accent } else { theme.text_dim })
-            .cursor_pointer()
-            .hover(|style| style.bg(theme.hover))
-            .child(
-                div()
-                    .w(px(18.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(icons::icon(icon, 14.0, icon_color)),
-            )
-            .child(div().flex_1().min_w_0().child(view.label()))
-            .when(show_count && count > 0, |this| {
-                this.child(self.count_box(key.clone(), count, widgets::count(theme, count)))
-            })
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.sidebar_activate(SidebarTarget::Workspace(view), cx)
-            }));
-        self.row_box(target.key(), row)
     }
 
     fn board_row(&self, row: SlideBoardRow, cx: &mut Context<Self>) -> impl IntoElement {

@@ -1,7 +1,6 @@
 //! Command-line interface. Every mutation goes through the same `Store` and
 //! `Command` engine as the GUI, so the CLI is fully scriptable and undoable.
 
-use std::collections::BTreeSet;
 use std::io::{IsTerminal, Read};
 use std::path::PathBuf;
 
@@ -20,10 +19,10 @@ use flowlist_core::ids::{
     BoardId, ChecklistId, ColumnId, ContainerId, FolderId, PerspectiveId, ProjectId, TagId, TaskId,
 };
 use flowlist_core::model::{
-    Actor, BoardCardField, BoardColumn, BoardSwimlane, BuiltinPerspective, CardPosition,
-    ColumnPosition, Condition, DefaultNotification, DueWindow, ExternalRef, FilterNode, GroupBy,
-    IconSpec, Perspective, Priority, ProjectKind, ProjectStatus, RepeatRule, SortBy, TagStatus,
-    Task, TaskAlert, TaskStatus, UdaDef, UdaType, WipPolicy,
+    BoardCardField, BoardColumn, BoardSwimlane, BuiltinPerspective, CardPosition, ColumnPosition,
+    Condition, DefaultNotification, DueWindow, FilterNode, GroupBy, IconSpec, Perspective,
+    Priority, ProjectKind, ProjectStatus, RepeatRule, SortBy, TagStatus, Task, TaskAlert,
+    TaskStatus, UdaDef, UdaType, WipPolicy,
 };
 use flowlist_core::parse::{
     parse_duration, parse_quick, parse_repeat, parse_stamp, with_default_time,
@@ -64,10 +63,6 @@ pub struct Cli {
     /// Colour: auto, always or never. NO_COLOR is honoured in auto.
     #[arg(long, global = true, value_name = "WHEN")]
     pub color: Option<String>,
-
-    /// Workspace actor for this command (actor id or provider:id; defaults to `workspace me`).
-    #[arg(long, global = true, env = "FLOWLIST_ACTOR", value_name = "ACTOR")]
-    pub actor: Option<String>,
 
     /// Open the GUI and reveal this task (used by Windows toast activation).
     #[arg(long, global = true, hide = true, value_name = "ID")]
@@ -138,8 +133,6 @@ per-command file (add the printed script to $PROFILE).")]
     Start(BulkArgs),
     /// Clear the active marker from tasks.
     Stop(BulkArgs),
-    /// Claim unassigned shared-workspace tasks as the current actor.
-    Claim(BulkArgs),
     /// Clone a task with a fresh id.
     #[command(alias = "dup")]
     Duplicate(DuplicateArgs),
@@ -228,8 +221,6 @@ per-command file (add the printed script to $PROFILE).")]
     Uninstall(UninstallArgs),
     /// Serve the library to the Android app over the local network.
     Serve(ServeArgs),
-    /// Serve shared tasks to an authorized integration client (Flowlist Workspace).
-    Workspace(WorkspaceArgs),
     /// Run the MCP server on stdio.
     Mcp,
     /// Open the graphical application.
@@ -253,209 +244,6 @@ pub struct ServeArgs {
     /// Print whether the server is running and the current pairing code.
     #[arg(long)]
     pub status: bool,
-}
-
-#[derive(Args, Debug, Clone)]
-pub struct WorkspaceArgs {
-    #[command(subcommand)]
-    pub command: WorkspaceCommand,
-}
-
-#[derive(Subcommand, Debug, Clone)]
-pub enum WorkspaceCommand {
-    /// Create a persistent workspace config beside the library.
-    Init(WorkspaceInitArgs),
-    /// Serve allow-listed shared projects over the scoped integration API.
-    Serve(WorkspaceServeArgs),
-    /// Manage workspace members mapped from external directory actors.
-    Member(WorkspaceMemberArgs),
-    /// Select the local workspace actor used for "me" and actor-attributed edits.
-    Me(WorkspaceMeArgs),
-    /// Show or rotate the shared HMAC key for signed identity handoff tokens.
-    HandoffKey(WorkspaceHandoffKeyArgs),
-    /// Issue a short-lived signed identity handoff token for an active member.
-    HandoffToken(WorkspaceHandoffTokenArgs),
-    /// Link this device from a signed handoff token or flowlist://link URL.
-    Link(WorkspaceLinkArgs),
-    /// Manage scoped service tokens (stored hashed).
-    Token(WorkspaceTokenArgs),
-    /// Manage signed outbound webhooks.
-    Webhook(WorkspaceWebhookArgs),
-    /// Show recent webhook deliveries and retry diagnostics.
-    Deliveries(WorkspaceDeliveriesArgs),
-    /// Show the public workspace configuration (no secrets).
-    Show,
-}
-
-#[derive(Args, Debug, Clone)]
-pub struct WorkspaceInitArgs {
-    /// Workspace display name.
-    #[arg(long, value_name = "NAME", default_value = "Flowlist Workspace")]
-    pub name: String,
-}
-
-#[derive(Args, Debug, Clone)]
-pub struct WorkspaceServeArgs {
-    /// Port to listen on (default 3031).
-    #[arg(long)]
-    pub port: Option<u16>,
-    /// Interface to bind (default 0.0.0.0; keep it on LAN/Tailscale).
-    #[arg(long)]
-    pub bind: Option<String>,
-    /// Scoped service token for the integration client (or FLOWLIST_WORKSPACE_TOKEN).
-    #[arg(long, env = "FLOWLIST_WORKSPACE_TOKEN", hide_env_values = true)]
-    pub token: Option<String>,
-    /// Project id/short id/name/path allowed for this token; repeat for more.
-    #[arg(long = "project", value_name = "PROJECT")]
-    pub projects: Vec<String>,
-    /// Managed workspace config file (defaults to workspace.json when present).
-    #[arg(long, value_name = "PATH")]
-    pub config: Option<PathBuf>,
-    /// Workspace display name returned by /api/v1/info in single-token mode.
-    #[arg(long, default_value = "Flowlist Workspace")]
-    pub name: String,
-}
-
-#[derive(Args, Debug, Clone)]
-pub struct WorkspaceMemberArgs {
-    #[command(subcommand)]
-    pub command: WorkspaceMemberCommand,
-}
-
-#[derive(Subcommand, Debug, Clone)]
-pub enum WorkspaceMemberCommand {
-    /// Add or reactivate a member mapped from an external identity provider.
-    Add {
-        #[arg(value_name = "ACTOR_ID")]
-        actor_id: String,
-        /// Display name snapshot shown in Flowlist.
-        #[arg(long)]
-        name: Option<String>,
-        /// Identity provider (default external).
-        #[arg(long, default_value = "external")]
-        provider: String,
-        /// owner | admin | member.
-        #[arg(long, default_value = "member")]
-        role: String,
-    },
-    /// List mapped workspace members.
-    List,
-    /// Remove a member so the integration can no longer act as them.
-    Remove {
-        #[arg(value_name = "ACTOR_ID")]
-        actor_id: String,
-        #[arg(long, default_value = "external")]
-        provider: String,
-    },
-}
-
-#[derive(Args, Debug, Clone)]
-pub struct WorkspaceMeArgs {
-    /// Actor id, member id/prefix, or provider:id. Omit to show the current choice.
-    #[arg(value_name = "ACTOR")]
-    pub actor: Option<String>,
-    /// Identity provider used to resolve a plain member id.
-    #[arg(long)]
-    pub provider: Option<String>,
-    /// Clear the local workspace actor.
-    #[arg(long, conflicts_with = "actor")]
-    pub clear: bool,
-}
-
-#[derive(Args, Debug, Clone)]
-pub struct WorkspaceHandoffKeyArgs {
-    /// Replace the current signing key; existing handoff tokens stop working.
-    #[arg(long)]
-    pub rotate: bool,
-}
-
-#[derive(Args, Debug, Clone)]
-pub struct WorkspaceHandoffTokenArgs {
-    /// Active member id, member prefix, or provider:id.
-    #[arg(value_name = "ACTOR")]
-    pub actor: String,
-    /// Identity provider used for a plain actor id.
-    #[arg(long)]
-    pub provider: Option<String>,
-    /// Token lifetime, for example 15m, 1h or 1d (max 7d).
-    #[arg(long, default_value = "15m")]
-    pub ttl: String,
-}
-
-#[derive(Args, Debug, Clone)]
-pub struct WorkspaceLinkArgs {
-    /// Handoff token, or a flowlist://link?token=... URL.
-    #[arg(value_name = "TOKEN")]
-    pub token: String,
-}
-
-#[derive(Args, Debug, Clone)]
-pub struct WorkspaceTokenArgs {
-    #[command(subcommand)]
-    pub command: WorkspaceTokenCommand,
-}
-
-#[derive(Subcommand, Debug, Clone)]
-pub enum WorkspaceTokenCommand {
-    /// Create a scoped service token; the secret is printed once.
-    Create {
-        #[arg(long)]
-        name: String,
-        /// Project id/short id/name/path in this token's allowlist; repeat for more.
-        #[arg(long = "project", value_name = "PROJECT", required = true)]
-        projects: Vec<String>,
-        /// Scope: tasks.read | tasks.create | tasks.update | comments.create | webhooks.manage. Defaults to all.
-        #[arg(long = "scope", value_name = "SCOPE")]
-        scopes: Vec<String>,
-    },
-    /// List token metadata and hints (never secrets).
-    List,
-    /// Revoke a token so future requests fail.
-    Revoke {
-        #[arg(value_name = "TOKEN")]
-        token: String,
-    },
-}
-
-#[derive(Args, Debug, Clone)]
-pub struct WorkspaceWebhookArgs {
-    #[command(subcommand)]
-    pub command: WorkspaceWebhookCommand,
-}
-
-#[derive(Subcommand, Debug, Clone)]
-pub enum WorkspaceWebhookCommand {
-    /// Register a signed outgoing webhook; the signing secret is shown once.
-    Add {
-        #[arg(value_name = "URL")]
-        url: String,
-        /// Signing secret (generated when omitted).
-        #[arg(long)]
-        secret: Option<String>,
-        /// Restrict events to a project id/short id/name/path; repeat for more.
-        #[arg(long = "project", value_name = "PROJECT")]
-        projects: Vec<String>,
-        /// Event: task.created | task.updated | task.completed | task.reassigned | task.claimed | comment.created | webhook.ping. Defaults to all.
-        #[arg(long = "event", value_name = "EVENT")]
-        events: Vec<String>,
-    },
-    /// List registered webhooks without secrets.
-    List,
-    /// Remove a registered webhook.
-    Remove {
-        #[arg(value_name = "WEBHOOK")]
-        webhook: String,
-    },
-}
-
-#[derive(Args, Debug, Clone)]
-pub struct WorkspaceDeliveriesArgs {
-    /// Show at most this many recent deliveries.
-    #[arg(long, default_value_t = 20)]
-    pub limit: usize,
-    /// Show only failed deliveries.
-    #[arg(long)]
-    pub failed: bool,
 }
 
 #[derive(Args, Debug, Clone, Default)]
@@ -535,18 +323,6 @@ pub struct AddArgs {
     /// Set a user-defined attribute (KEY=VALUE); repeat for several.
     #[arg(long = "uda", value_name = "KEY=VALUE")]
     pub udas: Vec<String>,
-    /// Workspace assignee: actor id, provider:id, or `me`.
-    #[arg(long)]
-    pub assignee: Option<String>,
-    /// Link to an external record: JSON object or provider:workspace_id:entity_type:entity_id.
-    #[arg(long, value_name = "REF")]
-    pub external_ref: Option<String>,
-    /// URL attached to --external-ref.
-    #[arg(long)]
-    pub external_ref_url: Option<String>,
-    /// Summary attached to --external-ref.
-    #[arg(long)]
-    pub external_ref_summary: Option<String>,
 }
 
 #[derive(Args, Debug, Clone, Default)]
@@ -1085,9 +861,6 @@ pub struct ListArgs {
     /// Filter by planned window or date (`today`, `next7`, `2026-12-01`).
     #[arg(long)]
     pub planned: Option<String>,
-    /// Workspace assignee filter: `me`, `unassigned`, or an actor id/provider:id.
-    #[arg(long)]
-    pub assignee: Option<String>,
     /// manual | due | defer | planned | name | flagged | estimate | created | completed |
     /// due_flagged | tag | added | changed | dropped | review | urgency | uda.<name>
     #[arg(long, default_value = "manual")]
@@ -1293,18 +1066,6 @@ pub struct EditArgs {
     /// Remove every absolute custom notification.
     #[arg(long)]
     pub clear_custom_notifications: bool,
-    /// Workspace assignee: actor id, provider:id, `me`, or `none` to clear.
-    #[arg(long)]
-    pub assignee: Option<String>,
-    /// Link to an external record: JSON object, provider:workspace_id:entity_type:entity_id, or `none` to clear.
-    #[arg(long, value_name = "REF")]
-    pub external_ref: Option<String>,
-    /// URL attached to --external-ref.
-    #[arg(long)]
-    pub external_ref_url: Option<String>,
-    /// Summary attached to --external-ref.
-    #[arg(long)]
-    pub external_ref_summary: Option<String>,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -2412,7 +2173,6 @@ fn try_run() -> Result<()> {
         CliCommand::Denotate(args) => cmd_denotate(&cli, args, &paint),
         CliCommand::Start(args) => cmd_start_stop(&cli, args, true, &paint),
         CliCommand::Stop(args) => cmd_start_stop(&cli, args, false, &paint),
-        CliCommand::Claim(args) => cmd_claim(&cli, args, &paint),
         CliCommand::Duplicate(args) => cmd_duplicate(&cli, args, &paint),
         CliCommand::Append(args) => cmd_affix(&cli, args, false, &paint),
         CliCommand::Prepend(args) => cmd_affix(&cli, args, true, &paint),
@@ -2454,7 +2214,6 @@ fn try_run() -> Result<()> {
         CliCommand::UninstallCli => cmd_uninstall_cli(&paint),
         CliCommand::Uninstall(args) => cmd_uninstall(&cli, args, &paint),
         CliCommand::Serve(args) => cmd_serve(&cli, args, &paint),
-        CliCommand::Workspace(args) => cmd_workspace(&cli, args, &paint),
         CliCommand::Mcp => {
             let paths = DataPaths::discover(cli.data_dir.clone())?;
             crate::mcp::serve(paths)
@@ -2580,600 +2339,6 @@ fn cmd_serve(cli: &Cli, args: ServeArgs, paint: &Paint) -> Result<()> {
     Ok(())
 }
 
-fn workspace_config_for(paths: &DataPaths) -> Result<crate::workspace_config::WorkspaceConfig> {
-    let path = paths.workspace_config();
-    crate::workspace_config::WorkspaceConfig::load_if_exists(&path)?.ok_or_else(|| {
-        anyhow!(
-            "no workspace config at {}; run `flowlist workspace init` first",
-            path.display()
-        )
-    })
-}
-
-fn workspace_save_config(
-    paths: &DataPaths,
-    config: &mut crate::workspace_config::WorkspaceConfig,
-) -> Result<()> {
-    config.save(&paths.workspace_config())
-}
-
-fn workspace_resolve_projects(paths: &DataPaths, specs: &[String]) -> Result<BTreeSet<ProjectId>> {
-    let store = Store::open(paths.clone()).context("opening the workspace library")?;
-    let mut projects = BTreeSet::new();
-    for spec in specs {
-        projects.insert(crate::workspace::resolve_project_spec(store.db(), spec)?);
-    }
-    Ok(projects)
-}
-
-fn cmd_workspace(cli: &Cli, args: WorkspaceArgs, paint: &Paint) -> Result<()> {
-    let paths = DataPaths::discover(cli.data_dir.clone()).context("locating the library")?;
-    match args.command {
-        WorkspaceCommand::Init(args) => {
-            let config_path = paths.workspace_config();
-            if config_path.is_file() {
-                bail!(
-                    "workspace config already exists at {}; remove it first to start over",
-                    config_path.display()
-                );
-            }
-            paths.ensure()?;
-            let _store = Store::open(paths.clone()).context("opening the workspace library")?;
-            let mut config = crate::workspace_config::WorkspaceConfig::new(args.name)?;
-            config.save(&config_path)?;
-            if cli.json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&json!({
-                        "config": config_path,
-                        "workspace": config.public_value(),
-                    }))?
-                );
-            } else {
-                println!("{}", paint.bold("Flowlist Workspace created"));
-                println!("  {}", paint.dim(&config.name));
-                println!("  {}", paint.dim(&config_path.display().to_string()));
-                println!(
-                    "{}",
-                    paint.dim(
-                        "Next: add members, create a scoped token, then run `flowlist workspace serve`."
-                    )
-                );
-            }
-            Ok(())
-        }
-        WorkspaceCommand::Serve(args) => {
-            let config_path = if let Some(path) = args.config.clone() {
-                if args.token.is_some() || !args.projects.is_empty() {
-                    bail!("--config cannot be combined with --token or --project");
-                }
-                Some(path)
-            } else if args.token.is_none()
-                && args.projects.is_empty()
-                && paths.workspace_config().is_file()
-            {
-                Some(paths.workspace_config())
-            } else {
-                None
-            };
-            let managed = config_path.is_some();
-            let options = crate::workspace::Options {
-                port: args.port.unwrap_or(crate::workspace::DEFAULT_PORT),
-                bind: args
-                    .bind
-                    .unwrap_or_else(|| crate::workspace::DEFAULT_BIND.to_string()),
-                token: args.token.unwrap_or_default(),
-                projects: args.projects,
-                workspace_name: args.name,
-                config: config_path.clone(),
-            };
-            let running = crate::workspace::start(&paths, options)?;
-            if cli.json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&json!({
-                        "port": running.port,
-                        "library": paths.root,
-                        "config": config_path,
-                        "mode": if managed { "managed" } else { "single-token" },
-                    }))?
-                );
-            } else {
-                println!("{}", paint.bold("Flowlist Workspace server"));
-                println!("  {}", paint.dim(&paths.root.display().to_string()));
-                println!("  Listening on port {}", running.port);
-                if let Some(config) = &config_path {
-                    println!("  Config {}", paint.dim(&config.display().to_string()));
-                }
-                println!(
-                    "{}",
-                    paint.dim("Scoped integration API only; personal libraries are not exposed.")
-                );
-            }
-            running.wait();
-            Ok(())
-        }
-        WorkspaceCommand::Member(args) => match args.command {
-            WorkspaceMemberCommand::Add {
-                actor_id,
-                name,
-                provider,
-                role,
-            } => {
-                let mut config = workspace_config_for(&paths)?;
-                let role: crate::workspace_config::MemberRole = role.parse()?;
-                let actor =
-                    flowlist_core::model::Actor::new(provider, actor_id, name.unwrap_or_default());
-                let member = config.add_member(actor, role)?.clone();
-                workspace_save_config(&paths, &mut config)?;
-                if cli.json {
-                    println!("{}", serde_json::to_string_pretty(&member.public_value())?);
-                } else {
-                    println!(
-                        "{} {} ({}) as {}",
-                        paint.green("Member saved:"),
-                        member.actor.display_name(),
-                        paint.dim(&format!("{}:{}", member.actor.provider, member.actor.id)),
-                        paint.bold(&member.role.to_string())
-                    );
-                }
-                Ok(())
-            }
-            WorkspaceMemberCommand::List => {
-                let config = workspace_config_for(&paths)?;
-                if cli.json {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&json!({
-                            "members": config.members.iter().map(|member| member.public_value()).collect::<Vec<_>>(),
-                        }))?
-                    );
-                } else if config.members.is_empty() {
-                    println!("{}", paint.dim("No workspace members mapped yet."));
-                } else {
-                    for member in &config.members {
-                        println!(
-                            "{}  {}  {}  {}",
-                            member.actor.id,
-                            paint.dim(&format!("{}:{}", member.actor.provider, member.actor.name)),
-                            member.role,
-                            member.status
-                        );
-                    }
-                }
-                Ok(())
-            }
-            WorkspaceMemberCommand::Remove { actor_id, provider } => {
-                let mut config = workspace_config_for(&paths)?;
-                let resolved = config.resolve_member_spec(&actor_id, Some(&provider))?;
-                let member = config.remove_member(&provider, &resolved)?;
-                workspace_save_config(&paths, &mut config)?;
-                if cli.json {
-                    println!("{}", serde_json::to_string_pretty(&member.public_value())?);
-                } else {
-                    println!(
-                        "{} {} ({})",
-                        paint.green("Member removed:"),
-                        member.actor.display_name(),
-                        paint.dim(&format!("{}:{}", member.actor.provider, member.actor.id))
-                    );
-                }
-                Ok(())
-            }
-        },
-        WorkspaceCommand::Me(args) => {
-            let mut config = workspace_config_for(&paths)?;
-            if args.clear {
-                config.clear_me();
-                workspace_save_config(&paths, &mut config)?;
-                if cli.json {
-                    println!("{}", serde_json::to_string_pretty(&json!({"actor": null}))?);
-                } else {
-                    println!("{}", paint.green("Cleared the local workspace actor."));
-                }
-                return Ok(());
-            }
-            if let Some(spec) = args.actor.as_deref() {
-                let actor = config.resolve_actor(spec, args.provider.as_deref(), None)?;
-                config.set_me(&actor)?;
-                workspace_save_config(&paths, &mut config)?;
-            }
-            let current = config.me().cloned();
-            let linked_until = config.linked_until();
-            if cli.json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&json!({
-                        "actor": current,
-                        "linked_until": linked_until.map(|at| at.to_rfc3339()),
-                    }))?
-                );
-            } else if let Some(actor) = current {
-                let suffix = linked_until
-                    .map(|at| format!(" until {}", at.to_rfc3339()))
-                    .unwrap_or_default();
-                println!(
-                    "{} {}{}",
-                    paint.green("Workspace actor:"),
-                    actor_detail_label(&actor),
-                    paint.dim(&suffix)
-                );
-            } else {
-                println!(
-                    "{}",
-                    paint.dim(
-                        "No local workspace actor selected. Run `flowlist workspace me <ACTOR>`."
-                    )
-                );
-            }
-            Ok(())
-        }
-        WorkspaceCommand::HandoffKey(args) => {
-            let mut config = workspace_config_for(&paths)?;
-            let existing = config.handoff_secret().map(str::to_string);
-            let secret = if args.rotate || existing.is_none() {
-                let secret = config.rotate_handoff_secret();
-                workspace_save_config(&paths, &mut config)?;
-                secret
-            } else {
-                existing.expect("checked above")
-            };
-            if cli.json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&json!({
-                        "workspace_id": config.id,
-                        "secret": secret,
-                        "algorithm": "HMAC-SHA256",
-                        "token_prefix": crate::workspace_handoff::TOKEN_PREFIX,
-                    }))?
-                );
-            } else {
-                println!("{}", paint.bold("Workspace handoff key"));
-                println!("  Workspace {}", config.id);
-                println!("  Secret {}", paint.bold(&secret));
-                println!(
-                    "{}",
-                    paint.dim(
-                        "Share this key only with the identity authority; keep workspace.json private."
-                    )
-                );
-            }
-            Ok(())
-        }
-        WorkspaceCommand::HandoffToken(args) => {
-            let config = workspace_config_for(&paths)?;
-            let actor = config.resolve_actor(&args.actor, args.provider.as_deref(), None)?;
-            if config.active_member(&actor).is_none() {
-                bail!(
-                    "actor {} ({}) is not an active workspace member",
-                    actor.id,
-                    actor.provider
-                );
-            }
-            let secret = config.handoff_secret().ok_or_else(|| {
-                anyhow!(
-                    "workspace has no handoff signing key; run `flowlist workspace handoff-key --rotate`"
-                )
-            })?;
-            let minutes = flowlist_core::parse::parse_duration(args.ttl.trim())? as i64;
-            let token =
-                crate::workspace_handoff::issue_handoff_token(secret, &config.id, &actor, minutes)?;
-            let expires_at = now() + Duration::minutes(minutes);
-            let url = crate::workspace_handoff::link_url(&token);
-            if cli.json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&json!({
-                        "workspace_id": config.id,
-                        "token": token,
-                        "url": url,
-                        "actor": actor,
-                        "expires_at": expires_at.to_rfc3339(),
-                    }))?
-                );
-            } else {
-                println!(
-                    "{} {} {}",
-                    paint.green("Handoff token for"),
-                    actor_detail_label(&actor),
-                    paint.dim(&format!("(valid until {})", expires_at.to_rfc3339()))
-                );
-                println!("  {}", paint.bold(&token));
-                println!("  {}", paint.dim(&url));
-            }
-            Ok(())
-        }
-        WorkspaceCommand::Link(args) => {
-            let mut config = workspace_config_for(&paths)?;
-            let raw = crate::workspace_handoff::token_from_url(&args.token)
-                .unwrap_or_else(|| args.token.trim().to_string());
-            let verified = crate::workspace_handoff::link_config(&mut config, &raw)?;
-            workspace_save_config(&paths, &mut config)?;
-            if cli.json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&json!({
-                        "workspace_id": config.id,
-                        "actor": verified.actor,
-                        "expires_at": verified.expires_at.to_rfc3339(),
-                    }))?
-                );
-            } else {
-                println!(
-                    "{} {} {}",
-                    paint.green("Linked workspace actor"),
-                    actor_detail_label(&verified.actor),
-                    paint.dim(&format!("until {}", verified.expires_at.to_rfc3339()))
-                );
-            }
-            Ok(())
-        }
-        WorkspaceCommand::Token(args) => match args.command {
-            WorkspaceTokenCommand::Create {
-                name,
-                projects,
-                scopes,
-            } => {
-                let mut config = workspace_config_for(&paths)?;
-                let projects = workspace_resolve_projects(&paths, &projects)?;
-                let scopes: BTreeSet<crate::workspace_config::TokenScope> = if scopes.is_empty() {
-                    crate::workspace_config::TokenScope::ALL
-                        .into_iter()
-                        .collect()
-                } else {
-                    scopes
-                        .iter()
-                        .map(|scope| scope.parse())
-                        .collect::<Result<_>>()?
-                };
-                let (token, raw) = config.add_token(&name, scopes, projects)?;
-                workspace_save_config(&paths, &mut config)?;
-                if cli.json {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&json!({
-                            "token": raw,
-                            "token_id": token.id,
-                            "name": token.name,
-                            "hint": token.token_hint,
-                            "scopes": token.scopes,
-                            "projects": token.projects,
-                        }))?
-                    );
-                } else {
-                    println!(
-                        "{} {} {}",
-                        paint.green("Created workspace token"),
-                        paint.bold(&token.name),
-                        paint.dim(&format!("({})", token.id))
-                    );
-                    println!("  {}", paint.bold(&raw));
-                    println!(
-                        "{}",
-                        paint.dim(
-                            "Store this secret now; only its hash is saved in workspace.json."
-                        )
-                    );
-                    println!(
-                        "  Scopes: {}",
-                        token
-                            .scopes
-                            .iter()
-                            .map(ToString::to_string)
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    );
-                }
-                Ok(())
-            }
-            WorkspaceTokenCommand::List => {
-                let config = workspace_config_for(&paths)?;
-                if cli.json {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&json!({
-                            "tokens": config.tokens.iter().map(|token| token.public_value()).collect::<Vec<_>>(),
-                        }))?
-                    );
-                } else if config.tokens.is_empty() {
-                    println!("{}", paint.dim("No workspace tokens yet."));
-                } else {
-                    for token in &config.tokens {
-                        let status = if token.is_active() {
-                            paint.green("active")
-                        } else {
-                            paint.dim("revoked")
-                        };
-                        println!(
-                            "{}  {}  {}  {}  {}",
-                            token.id,
-                            token.name,
-                            token.token_hint,
-                            status,
-                            token
-                                .scopes
-                                .iter()
-                                .map(ToString::to_string)
-                                .collect::<Vec<_>>()
-                                .join(",")
-                        );
-                    }
-                }
-                Ok(())
-            }
-            WorkspaceTokenCommand::Revoke { token } => {
-                let mut config = workspace_config_for(&paths)?;
-                let revoked = config.revoke_token(&token)?;
-                workspace_save_config(&paths, &mut config)?;
-                if cli.json {
-                    println!("{}", serde_json::to_string_pretty(&revoked.public_value())?);
-                } else {
-                    println!(
-                        "{} {} ({})",
-                        paint.green("Revoked workspace token"),
-                        revoked.name,
-                        paint.dim(&revoked.id)
-                    );
-                }
-                Ok(())
-            }
-        },
-        WorkspaceCommand::Webhook(args) => match args.command {
-            WorkspaceWebhookCommand::Add {
-                url,
-                secret,
-                projects,
-                events,
-            } => {
-                let mut config = workspace_config_for(&paths)?;
-                let projects = workspace_resolve_projects(&paths, &projects)?;
-                let events: BTreeSet<crate::workspace_config::WebhookEvent> = events
-                    .iter()
-                    .map(|event| event.parse())
-                    .collect::<Result<_>>()?;
-                let (endpoint, secret) = config.add_webhook(&url, secret, events, projects)?;
-                workspace_save_config(&paths, &mut config)?;
-                if cli.json {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&json!({
-                            "webhook": endpoint.public_value(),
-                            "secret": secret,
-                        }))?
-                    );
-                } else {
-                    println!(
-                        "{} {}",
-                        paint.green("Registered webhook"),
-                        paint.bold(&endpoint.id)
-                    );
-                    println!("  {}", endpoint.url);
-                    println!("  Secret {}", paint.bold(&secret));
-                    println!(
-                        "{}",
-                        paint
-                            .dim("Store this signing secret now; `webhook list` never reveals it.")
-                    );
-                }
-                Ok(())
-            }
-            WorkspaceWebhookCommand::List => {
-                let config = workspace_config_for(&paths)?;
-                if cli.json {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&json!({
-                            "webhooks": config.webhooks.iter().map(|webhook| webhook.public_value()).collect::<Vec<_>>(),
-                        }))?
-                    );
-                } else if config.webhooks.is_empty() {
-                    println!("{}", paint.dim("No workspace webhooks yet."));
-                } else {
-                    for webhook in &config.webhooks {
-                        println!(
-                            "{}  {}  {}  {}",
-                            webhook.id,
-                            webhook.url,
-                            webhook
-                                .events
-                                .iter()
-                                .map(ToString::to_string)
-                                .collect::<Vec<_>>()
-                                .join(","),
-                            if webhook.active {
-                                paint.green("active")
-                            } else {
-                                paint.dim("inactive")
-                            }
-                        );
-                    }
-                }
-                Ok(())
-            }
-            WorkspaceWebhookCommand::Remove { webhook } => {
-                let mut config = workspace_config_for(&paths)?;
-                let removed = config.remove_webhook(&webhook)?;
-                workspace_save_config(&paths, &mut config)?;
-                if cli.json {
-                    println!("{}", serde_json::to_string_pretty(&removed.public_value())?);
-                } else {
-                    println!(
-                        "{} {} {}",
-                        paint.green("Removed webhook"),
-                        removed.id,
-                        paint.dim(&removed.url)
-                    );
-                }
-                Ok(())
-            }
-        },
-        WorkspaceCommand::Deliveries(args) => {
-            let path = paths.workspace_deliveries();
-            let records = crate::workspace_webhook::read_deliveries(&path)?;
-            let mut filtered: Vec<_> = records
-                .iter()
-                .filter(|record| {
-                    !args.failed
-                        || record.status == crate::workspace_webhook::DeliveryStatus::Failed
-                })
-                .collect();
-            filtered.sort_by(|left, right| right.created_at.cmp(&left.created_at));
-            filtered.truncate(args.limit);
-            if cli.json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&json!({
-                        "path": path,
-                        "deliveries": filtered.iter().map(|record| record.public_value()).collect::<Vec<_>>(),
-                    }))?
-                );
-            } else if filtered.is_empty() {
-                println!("{}", paint.dim("No webhook deliveries recorded."));
-            } else {
-                for record in filtered {
-                    println!(
-                        "{}  {}  {}  attempts {}/{}  {}",
-                        record.id,
-                        record.event,
-                        record.status.slug(),
-                        record.attempts,
-                        record.max_attempts,
-                        record
-                            .last_error
-                            .as_deref()
-                            .unwrap_or(record.last_status.map(|_| "ok").unwrap_or(""))
-                    );
-                }
-            }
-            Ok(())
-        }
-        WorkspaceCommand::Show => {
-            let config = workspace_config_for(&paths)?;
-            if cli.json {
-                println!("{}", serde_json::to_string_pretty(&config.public_value())?);
-            } else {
-                println!("{}", paint.bold(&config.name));
-                println!(
-                    "  {}",
-                    paint.dim(&format!(
-                        "id {}  config {}",
-                        config.id,
-                        paths.workspace_config().display()
-                    ))
-                );
-                println!(
-                    "  {} member(s), {} token(s), {} webhook(s)",
-                    config.members.len(),
-                    config.tokens.len(),
-                    config.webhooks.len()
-                );
-            }
-            Ok(())
-        }
-    }
-}
-
 fn print_serve_status(paths: &DataPaths, paint: &Paint) -> Result<()> {
     let agent = crate::serve::agent::installed();
     let healthy = crate::serve::agent::healthy();
@@ -3288,188 +2453,6 @@ fn open_store_with_session(cli: &Cli, use_session: bool) -> Result<Store> {
         eprintln!("\x1b[33mwarning:\x1b[0m {warning}");
     }
     Ok(store)
-}
-
-fn optional_workspace_config(
-    paths: &DataPaths,
-) -> Option<crate::workspace_config::WorkspaceConfig> {
-    crate::workspace_config::WorkspaceConfig::load_if_exists(&paths.workspace_config())
-        .ok()
-        .flatten()
-}
-
-fn resolve_cli_actor(
-    cli: &Cli,
-    config: Option<&crate::workspace_config::WorkspaceConfig>,
-) -> Result<Option<Actor>> {
-    if let Some(spec) = cli
-        .actor
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        let actor = match config {
-            Some(config) => {
-                let actor = config.resolve_actor(spec, None, None)?;
-                if config.active_member(&actor).is_none() {
-                    bail!(
-                        "actor {} ({}) is not an active workspace member",
-                        actor.id,
-                        actor.provider
-                    );
-                }
-                actor
-            }
-            None => crate::workspace_config::parse_actor_spec(spec, None, None)?,
-        };
-        return Ok(Some(actor));
-    }
-    Ok(config.and_then(|config| config.me().cloned()))
-}
-
-fn resolve_actor_arg(
-    value: &str,
-    config: Option<&crate::workspace_config::WorkspaceConfig>,
-    current: Option<&Actor>,
-) -> Result<Actor> {
-    let value = value.trim();
-    if value.eq_ignore_ascii_case("me") {
-        return current.cloned().ok_or_else(|| {
-            anyhow!(
-                "no workspace actor selected; run `flowlist workspace me <ACTOR>` or pass --actor"
-            )
-        });
-    }
-    match config {
-        Some(config) => {
-            let actor = config.resolve_actor(value, None, None)?;
-            if config.active_member(&actor).is_none() {
-                bail!(
-                    "actor {} ({}) is not an active workspace member",
-                    actor.id,
-                    actor.provider
-                );
-            }
-            Ok(actor)
-        }
-        None => crate::workspace_config::parse_actor_spec(value, None, None),
-    }
-}
-
-fn parse_external_ref_arg(
-    value: &str,
-    url: Option<&str>,
-    summary: Option<&str>,
-) -> Result<ExternalRef> {
-    let clean = value.trim();
-    if clean.is_empty() {
-        bail!("external reference cannot be empty");
-    }
-    let mut reference: ExternalRef = if clean.starts_with('{') {
-        serde_json::from_str(clean).context("external reference must be a JSON object")?
-    } else {
-        let mut parts = clean.splitn(4, ':');
-        let provider = parts.next().unwrap_or("").trim();
-        let workspace_id = parts.next().unwrap_or("").trim();
-        let entity_type = parts.next().unwrap_or("").trim();
-        let entity_id = parts.next().unwrap_or("").trim();
-        if provider.is_empty()
-            || workspace_id.is_empty()
-            || entity_type.is_empty()
-            || entity_id.is_empty()
-        {
-            bail!(
-                "--external-ref expects a JSON object or provider:workspace_id:entity_type:entity_id"
-            );
-        }
-        ExternalRef {
-            provider: provider.to_string(),
-            workspace_id: workspace_id.to_string(),
-            company_id: None,
-            entity_type: entity_type.to_string(),
-            entity_id: entity_id.to_string(),
-            url: None,
-            summary: None,
-        }
-    };
-    if let Some(url) = url {
-        reference.url = Some(url.trim().to_string()).filter(|value| !value.is_empty());
-    }
-    if let Some(summary) = summary {
-        reference.summary = Some(summary.trim().to_string()).filter(|value| !value.is_empty());
-    }
-    reference.validate()?;
-    Ok(reference)
-}
-
-fn filter_groups_by_assignee(
-    db: &Db,
-    groups: Vec<Group>,
-    spec: &str,
-    config: Option<&crate::workspace_config::WorkspaceConfig>,
-    current: Option<&Actor>,
-) -> Result<Vec<Group>> {
-    let spec = spec.trim();
-    enum Filter {
-        Unassigned,
-        Actor(Actor),
-    }
-    let filter = if spec.eq_ignore_ascii_case("unassigned") || spec.eq_ignore_ascii_case("none") {
-        Filter::Unassigned
-    } else if spec.eq_ignore_ascii_case("me") {
-        let actor = current.cloned().ok_or_else(|| {
-            anyhow!(
-                "no workspace actor selected; run `flowlist workspace me <ACTOR>` or pass --actor"
-            )
-        })?;
-        Filter::Actor(actor)
-    } else {
-        Filter::Actor(resolve_actor_arg(spec, config, current)?)
-    };
-    Ok(groups
-        .into_iter()
-        .filter_map(|mut group| {
-            group.rows.retain(|row| {
-                db.tasks.get(&row.id).is_some_and(|task| match &filter {
-                    Filter::Unassigned => task.assignee.is_none(),
-                    Filter::Actor(actor) => task
-                        .assignee
-                        .as_ref()
-                        .is_some_and(|value| value.same_actor(actor)),
-                })
-            });
-            (!group.rows.is_empty()).then_some(group)
-        })
-        .collect())
-}
-
-fn actor_detail_label(actor: &Actor) -> String {
-    if actor.name.trim().is_empty() {
-        format!("{}:{}", actor.provider, actor.id)
-    } else {
-        format!("{} ({}:{})", actor.name, actor.provider, actor.id)
-    }
-}
-
-fn external_ref_detail_label(reference: &ExternalRef) -> String {
-    let mut parts = vec![format!(
-        "{}:{}:{}:{}",
-        reference.provider, reference.workspace_id, reference.entity_type, reference.entity_id
-    )];
-    if let Some(company) = reference.company_id {
-        parts.push(format!("company {company}"));
-    }
-    if let Some(summary) = reference
-        .summary
-        .as_deref()
-        .filter(|value| !value.is_empty())
-    {
-        parts.push(summary.to_string());
-    }
-    if let Some(url) = reference.url.as_deref().filter(|value| !value.is_empty()) {
-        parts.push(url.to_string());
-    }
-    parts.join(" · ")
 }
 
 fn cmd_unlock(cli: &Cli, args: UnlockArgs, paint: &Paint) -> Result<()> {
@@ -3617,11 +2600,7 @@ fn parse_custom_notification(
     Ok(stamp.with_time(time))
 }
 
-fn task_from_add_args(
-    cli: &Cli,
-    store: &Store,
-    args: AddArgs,
-) -> Result<flowlist_core::command::NewTask> {
+fn task_from_add_args(store: &Store, args: AddArgs) -> Result<flowlist_core::command::NewTask> {
     let mut text = args.text.join(" ");
     if args.stdin {
         if !text.trim().is_empty() {
@@ -3728,38 +2707,12 @@ fn task_from_add_args(
     if !args.udas.is_empty() {
         task.udas = parse_uda_pairs(&args.udas)?;
     }
-    let workspace_config = optional_workspace_config(store.paths());
-    let current_actor = resolve_cli_actor(cli, workspace_config.as_ref())?;
-    if let Some(value) = &args.assignee
-        && !value.trim().eq_ignore_ascii_case("none")
-    {
-        task.assignee = Some(resolve_actor_arg(
-            value,
-            workspace_config.as_ref(),
-            current_actor.as_ref(),
-        )?);
-    }
-    if let Some(value) = &args.external_ref {
-        if !value.trim().eq_ignore_ascii_case("none") {
-            task.external_ref = Some(parse_external_ref_arg(
-                value,
-                args.external_ref_url.as_deref(),
-                args.external_ref_summary.as_deref(),
-            )?);
-        }
-    } else if args.external_ref_url.is_some() || args.external_ref_summary.is_some() {
-        bail!("--external-ref-url and --external-ref-summary require --external-ref");
-    }
-    if let Some(actor) = &current_actor {
-        task.created_by = Some(actor.clone());
-        task.updated_by = Some(actor.clone());
-    }
     Ok(task)
 }
 
 fn cmd_add(cli: &Cli, args: AddArgs, paint: &Paint) -> Result<()> {
     let mut store = open_store(cli)?;
-    let task = task_from_add_args(cli, &store, args)?;
+    let task = task_from_add_args(&store, args)?;
     let outcome = store.execute(CoreCommand::CreateTask(task))?;
     let created = outcome
         .created
@@ -3918,8 +2871,6 @@ fn cmd_list(cli: &Cli, args: ListArgs, paint: &Paint) -> Result<()> {
     let mut store = open_store(cli)?;
     store.refresh()?;
     let at = now();
-    let workspace_config = optional_workspace_config(store.paths());
-    let current_actor = resolve_cli_actor(cli, workspace_config.as_ref())?;
     let db = store.db();
     let context = active_context_node(store.paths(), db)?;
     let sort_spec = args.sort.trim().to_ascii_lowercase();
@@ -4245,15 +3196,6 @@ fn cmd_list(cli: &Cli, args: ListArgs, paint: &Paint) -> Result<()> {
             .filter(|group| !group.rows.is_empty())
             .collect();
     }
-    if let Some(assignee) = &args.assignee {
-        groups = filter_groups_by_assignee(
-            db,
-            groups,
-            assignee,
-            workspace_config.as_ref(),
-            current_actor.as_ref(),
-        )?;
-    }
     let total_matches: usize = groups.iter().map(|group| group.rows.len()).sum();
     if let Some(limit) = args.limit {
         let mut remaining = limit;
@@ -4503,35 +3445,6 @@ fn task_detail_text(
 
     let project = detail_project_label(db, task);
     push_detail_field(&mut lines, paint, "Project", Some(project), all);
-
-    push_detail_field(
-        &mut lines,
-        paint,
-        "Assignee",
-        task.assignee.as_ref().map(actor_detail_label),
-        all,
-    );
-    push_detail_field(
-        &mut lines,
-        paint,
-        "Created by",
-        task.created_by.as_ref().map(actor_detail_label),
-        all,
-    );
-    push_detail_field(
-        &mut lines,
-        paint,
-        "Updated by",
-        task.updated_by.as_ref().map(actor_detail_label),
-        all,
-    );
-    push_detail_field(
-        &mut lines,
-        paint,
-        "External",
-        task.external_ref.as_ref().map(external_ref_detail_label),
-        all,
-    );
 
     let parent = task.parent.as_ref().map(|parent| {
         db.tasks
@@ -5743,8 +4656,6 @@ fn cmd_convert(cli: &Cli, args: ConvertArgs, paint: &Paint) -> Result<()> {
 
 fn cmd_edit(cli: &Cli, args: EditArgs, paint: &Paint) -> Result<()> {
     let mut store = open_store(cli)?;
-    let workspace_config = optional_workspace_config(store.paths());
-    let current_actor = resolve_cli_actor(cli, workspace_config.as_ref())?;
     let reference = now();
     let ids = {
         let context = active_context_node(store.paths(), store.db())?;
@@ -5899,36 +4810,6 @@ fn cmd_edit(cli: &Cli, args: EditArgs, paint: &Paint) -> Result<()> {
         } else {
             Some(Some(parse_repeat(repeat, reference)?))
         };
-    }
-    if let Some(value) = &args.assignee {
-        patch.assignee = if value.trim().eq_ignore_ascii_case("none") {
-            Some(None)
-        } else {
-            Some(Some(resolve_actor_arg(
-                value,
-                workspace_config.as_ref(),
-                current_actor.as_ref(),
-            )?))
-        };
-    }
-    if let Some(value) = &args.external_ref {
-        if value.trim().eq_ignore_ascii_case("none") {
-            if args.external_ref_url.is_some() || args.external_ref_summary.is_some() {
-                bail!("--external-ref-url and --external-ref-summary require --external-ref");
-            }
-            patch.external_ref = Some(None);
-        } else {
-            patch.external_ref = Some(Some(parse_external_ref_arg(
-                value,
-                args.external_ref_url.as_deref(),
-                args.external_ref_summary.as_deref(),
-            )?));
-        }
-    } else if args.external_ref_url.is_some() || args.external_ref_summary.is_some() {
-        bail!("--external-ref-url and --external-ref-summary require --external-ref");
-    }
-    if let Some(actor) = &current_actor {
-        patch.updated_by = Some(Some(actor.clone()));
     }
     if let Some(project) = &args.project {
         patch.project = if project.eq_ignore_ascii_case("inbox") {
@@ -6125,51 +5006,6 @@ fn cmd_start_stop(cli: &Cli, args: BulkArgs, started: bool, paint: &Paint) -> Re
         );
     } else if let Some(message) = outcome.message {
         inform!("{}", paint.green(&message));
-    }
-    Ok(())
-}
-
-fn cmd_claim(cli: &Cli, args: BulkArgs, paint: &Paint) -> Result<()> {
-    let mut store = open_store(cli)?;
-    let workspace_config = optional_workspace_config(store.paths());
-    let actor = resolve_cli_actor(cli, workspace_config.as_ref())?.ok_or_else(|| {
-        anyhow!("no workspace actor selected; run `flowlist workspace me <ACTOR>` or pass --actor")
-    })?;
-    let ids = {
-        let context = active_context_node(store.paths(), store.db())?;
-        resolve_targets(
-            store.db(),
-            &args.ids,
-            args.filter.as_deref(),
-            false,
-            context.as_ref().map(|(_, node)| node),
-        )?
-    };
-    for id in &ids {
-        store.execute(CoreCommand::ClaimTask {
-            id: id.clone(),
-            actor: actor.clone(),
-        })?;
-    }
-    if cli.json {
-        inform!(
-            "{}",
-            serde_json::to_string_pretty(&json!({
-                "actor": actor,
-                "claimed": ids.iter().map(ToString::to_string).collect::<Vec<_>>(),
-                "tasks": ids.iter().map(|id| render::task_value(store.db(), id)).collect::<Vec<_>>(),
-            }))?
-        );
-    } else if ids.is_empty() {
-        inform!("{}", paint.dim("No matching tasks to claim."));
-    } else {
-        inform!(
-            "{} {} {} as {}",
-            paint.green("Claimed"),
-            ids.len(),
-            if ids.len() == 1 { "task" } else { "tasks" },
-            actor_detail_label(&actor)
-        );
     }
     Ok(())
 }
@@ -8820,7 +7656,7 @@ fn cmd_board(cli: &Cli, args: BoardArgs, paint: &Paint) -> Result<()> {
             let column_id = resolve_board_column(store.db(), &board_id, &args.column)?;
             let position =
                 card_position(store.db(), args.top, args.bottom, &args.before, &args.after)?;
-            let task = task_from_add_args(cli, &store, args.add)?;
+            let task = task_from_add_args(&store, args.add)?;
             let outcome = store.execute(CoreCommand::CreateBoardTask {
                 board: board_id.clone(),
                 column: column_id.clone(),

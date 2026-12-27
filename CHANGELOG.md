@@ -1,16 +1,5 @@
 # Changelog
 
-## Unreleased
-
-### Core
-
-- **Flowlist Workspace foundations (opt-in).** Added optional task collaboration metadata — single `assignee`, `created_by`, `updated_by` and an idempotent `external_ref` — plus the atomic `ClaimTask` command and assignee/external-reference query helpers. Added the separate opt-in `flowlist workspace serve` server: scoped bearer token, project allowlist, create/list/get/update/claim/comment endpoints, idempotent external-ref creates, `assignee=me`, and actor attribution. Added managed Workspace config (`flowlist workspace init|show|member|token|webhook|deliveries`): private `workspace.json`, mapped members and active-member enforcement, per-token project allowlists and `tasks.read`/`tasks.create`/`tasks.update`/`comments.create`/`webhooks.manage` scopes, hashed token storage with immediate revocation, and signed outgoing webhooks (HMAC-SHA256, delivery IDs, retry backoff, `webhook.ping`, persistent delivery log). Task responses include `flowlist://task/<id>` and workspace links; macOS packaging registers the URL scheme, desktop GUI opens incoming task links and Android accepts `flowlist://task/<id>` to open task detail. Personal tasks omit collaboration fields from JSON/storage, no personal-sync endpoints are exposed, and normal Flowlist UI/reminder/sync behaviour is unchanged unless Workspace fields or its explicit commands are used. Integration contract: `docs/workspace-integration.md`.
-
-### Flowlist Workspace clients (opt-in)
-
-- **Signed identity handoff.** Workspace config now carries a private HMAC-SHA256 handoff key (`flowlist workspace handoff-key [--rotate]`). `workspace handoff-token <ACTOR> --ttl 15m` issues short-lived `flwh_...` tokens and `flowlist://link?token=...` URLs; `workspace link <TOKEN|URL>` verifies signature, workspace id, expiry and active membership and connects the member as `me` until expiry. `workspace me` reports `linked_until`; manual `workspace me` stays non-expiring, removed members/expired links stop resolving, key rotation invalidates old tokens, and the desktop app handles `flowlist://link?token=...` URLs. Existing personal libraries never read or create the handoff key.
-- **Local actor, CLI/MCP and desktop Workspace views.** `flowlist workspace me <ACTOR>` sets or clears the device member used for “Assigned to me” and actor attribution; the global `--actor` flag / `FLOWLIST_ACTOR` and MCP `actor` argument override it. CLI `add`/`edit` accept `--assignee` and `--external-ref` (JSON or compact string, optional URL/summary, `none` clears), `claim` runs atomic ClaimTask, `list --assignee me|unassigned|<actor>` filters task groups, and `show` prints workspace fields. MCP `capture`/`add_task`/`update_task`/`list_tasks` support the same fields and `claim_task`; managed workspaces enforce active members. The desktop app shows a compact Workspace sidebar section with Assigned to me and Unassigned views over shared projects, plus inspector assignee/attribution, Claim and external-link actions, only when a managed config with an active local actor exists. Android DTOs pass the four optional collaboration fields through snapshot loads/saves so editing on mobile preserves them. Ordinary personal libraries and tasks without the actor/config remain unchanged.
-
 ## 0.19.0 — 2026-12-26
 
 ### CLI

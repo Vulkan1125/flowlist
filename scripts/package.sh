@@ -96,17 +96,6 @@ cat >"$app/Contents/Info.plist" <<PLIST
 			</array>
 		</dict>
 	</array>
-	<key>CFBundleURLTypes</key>
-	<array>
-		<dict>
-			<key>CFBundleURLName</key>
-			<string>Flowlist Task Links</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>flowlist</string>
-			</array>
-		</dict>
-	</array>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
 	<key>NSHighResolutionCapable</key>

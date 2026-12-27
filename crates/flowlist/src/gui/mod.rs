@@ -71,9 +71,9 @@ use flowlist_core::ids::{
     BoardId, ChecklistId, ColumnId, ContainerId, FolderId, HeadingId, ProjectId, TagId, TaskId,
 };
 use flowlist_core::model::{
-    Actor, BoardCardField, BoardColumn, BoardColumnKind, BoardSwimlane, BuiltinPerspective,
-    CardPosition, FilterNode, GroupBy, Priority, ProjectKind, ProjectStatus, RepeatEnd, SortBy,
-    TagStatus, TaskAlert, WipPolicy, tag::Geo,
+    BoardCardField, BoardColumn, BoardColumnKind, BoardSwimlane, BuiltinPerspective, CardPosition,
+    FilterNode, GroupBy, Priority, ProjectKind, ProjectStatus, RepeatEnd, SortBy, TagStatus,
+    TaskAlert, WipPolicy, tag::Geo,
 };
 use flowlist_core::parse::{parse_duration, parse_quick, parse_stamp};
 use flowlist_core::paths::DataPaths;
@@ -87,7 +87,7 @@ use background::AbstractStyle;
 use drag::{DragBoardCard, DragFolder, DragProject, DragTask};
 use icons::Icon;
 
-pub use session::{FocusTarget, Session, View, WorkspaceView};
+pub use session::{FocusTarget, Session, View};
 /// Hand a path, folder or URL to the operating system. Windows has no
 /// `open`/`xdg-open`; ShellExecuteW is the shell's own launcher and handles
 /// both local files and http(s) addresses.
@@ -1012,27 +1012,8 @@ pub(super) enum NearbyKeyBusy {
     Removing,
 }
 
-/// Managed Workspace config plus this device's selected actor. Present only
-/// when `workspace.json` exists and has an active local member (`workspace me`).
-#[derive(Clone, Debug)]
-pub(super) struct WorkspaceContext {
-    pub config: crate::workspace_config::WorkspaceConfig,
-    pub actor: Actor,
-}
-
-fn load_workspace_context(paths: &DataPaths) -> Option<WorkspaceContext> {
-    let config =
-        crate::workspace_config::WorkspaceConfig::load_if_exists(&paths.workspace_config())
-            .ok()
-            .flatten()?;
-    let actor = config.me()?.clone();
-    Some(WorkspaceContext { config, actor })
-}
-
 pub struct FlowlistApp {
     store: Store,
-    /// Opt-in Workspace identity/context; `None` for ordinary personal libraries.
-    workspace: Option<WorkspaceContext>,
     theme: Theme,
     /// GUI language, saved with the session; applied immediately from
     /// Settings because repaints read it through [`Self::strings`].
@@ -1704,9 +1685,8 @@ impl FlowlistApp {
     fn new(store: Store, cx: &mut Context<Self>) -> Self {
         crate::presence::install_screen_lock_observer();
         let session: Session = store.read_session().unwrap_or_default();
-        let workspace = load_workspace_context(store.paths());
         let mut view = session.view(store.db());
-        if !view_exists(store.db(), &view, workspace.is_some()) {
+        if !view_exists(store.db(), &view) {
             view = View::Builtin(BuiltinPerspective::Inbox);
         }
         let mut focus_targets: Vec<FocusTarget> = session
@@ -1984,7 +1964,6 @@ impl FlowlistApp {
 
         let mut app = Self {
             store,
-            workspace,
             theme,
             language,
             solid_chrome,
@@ -2809,7 +2788,7 @@ impl FlowlistApp {
     pub(super) fn after_vault_changed(&mut self, cx: &mut Context<Self>) {
         self.prune_selection();
         self.prune_focus();
-        if !view_exists(self.store.db(), &self.view, self.workspace.is_some()) {
+        if !view_exists(self.store.db(), &self.view) {
             self.view = View::Builtin(BuiltinPerspective::Inbox);
             self.inspector_project = None;
         }
@@ -3317,7 +3296,6 @@ impl FlowlistApp {
             sidebar::SidebarTarget::Builtin(perspective) => {
                 self.focus_perspective_relevant(*perspective)
             }
-            sidebar::SidebarTarget::Workspace(_) => true,
             sidebar::SidebarTarget::Custom(id) => db
                 .perspectives
                 .get(id)
@@ -3341,7 +3319,6 @@ impl FlowlistApp {
             sidebar::SidebarTarget::Builtin(perspective) => {
                 (perspective.label().to_string(), false)
             }
-            sidebar::SidebarTarget::Workspace(view) => (view.label().to_string(), false),
             sidebar::SidebarTarget::Custom(id) => (
                 db.perspectives
                     .get(id)
@@ -3713,61 +3690,6 @@ impl FlowlistApp {
         groups
     }
 
-    fn workspace_groups(
-        &self,
-        view: WorkspaceView,
-        at: chrono::DateTime<chrono::Utc>,
-    ) -> Vec<Group> {
-        let Some(workspace) = &self.workspace else {
-            return Vec::new();
-        };
-        let db = self.store.db();
-        let shared = workspace.config.shared_projects();
-        let title = view.label().to_string();
-        if shared.is_empty() {
-            return vec![Group {
-                projects: Vec::new(),
-                key: format!("workspace:{}", view.slug()),
-                title,
-                position: 0,
-                rows: Vec::new(),
-            }];
-        }
-        let ids: Vec<TaskId> = db
-            .tasks
-            .values()
-            .filter_map(|task| {
-                if task.is_trashed() || (task.completed && !self.show_completed) {
-                    return None;
-                }
-                if db.task_project_is_archived(&task.id) {
-                    return None;
-                }
-                let project = db.effective_project(&task.id)?;
-                if !shared.contains(&project) {
-                    return None;
-                }
-                match view {
-                    WorkspaceView::Assigned => task
-                        .assignee
-                        .as_ref()
-                        .is_some_and(|actor| actor.same_actor(&workspace.actor))
-                        .then(|| task.id.clone()),
-                    WorkspaceView::Unassigned => task.assignee.is_none().then(|| task.id.clone()),
-                }
-            })
-            .collect();
-        let mut rows = query::rows_for(db, &ids, at);
-        query::sort::sort_rows(db, &mut rows, SortBy::Urgency);
-        vec![Group {
-            projects: Vec::new(),
-            key: format!("workspace:{}", view.slug()),
-            title,
-            position: 0,
-            rows,
-        }]
-    }
-
     fn compute_groups(&self) -> Vec<Group> {
         let db = self.store.db();
         let at = now();
@@ -3844,7 +3766,6 @@ impl FlowlistApp {
                 }]
             }
             View::Builtin(BuiltinPerspective::Today) => query::today(db, !self.hide_past, at),
-            View::Workspace(view) => self.workspace_groups(*view, at),
             View::Builtin(BuiltinPerspective::Forecast) => {
                 let mut groups = query::forecast_view(
                     db,
@@ -4927,7 +4848,7 @@ impl FlowlistApp {
         match self.store.undo() {
             Ok(outcome) => {
                 self.toast = Some(outcome.label);
-                if !view_exists(self.store.db(), &self.view, self.workspace.is_some()) {
+                if !view_exists(self.store.db(), &self.view) {
                     self.view = View::Builtin(BuiltinPerspective::Inbox);
                     self.selected.clear();
                     self.anchor = None;
@@ -4944,7 +4865,7 @@ impl FlowlistApp {
         match self.store.redo() {
             Ok(outcome) => {
                 self.toast = Some(outcome.label);
-                if !view_exists(self.store.db(), &self.view, self.workspace.is_some()) {
+                if !view_exists(self.store.db(), &self.view) {
                     self.view = View::Builtin(BuiltinPerspective::Inbox);
                     self.selected.clear();
                     self.anchor = None;
@@ -5128,43 +5049,6 @@ impl FlowlistApp {
             }
         };
         self.open_modal(modals::Modal::remove_attachment(target, path), cx);
-    }
-
-    fn link_workspace_handoff(&mut self, token: &str, cx: &mut Context<Self>) {
-        let path = self.store.paths().workspace_config();
-        let mut config = match crate::workspace_config::WorkspaceConfig::load_if_exists(&path) {
-            Ok(Some(config)) => config,
-            Ok(None) => {
-                self.toast = Some("No workspace config found for this identity link".to_string());
-                cx.notify();
-                return;
-            }
-            Err(error) => {
-                self.toast = Some(format!("Could not read workspace config: {error}"));
-                cx.notify();
-                return;
-            }
-        };
-        let verified = match crate::workspace_handoff::link_config(&mut config, token) {
-            Ok(verified) => verified,
-            Err(error) => {
-                self.toast = Some(format!("Could not link workspace actor: {error}"));
-                cx.notify();
-                return;
-            }
-        };
-        if let Err(error) = config.save(&path) {
-            self.toast = Some(format!("Could not save workspace link: {error}"));
-            cx.notify();
-            return;
-        }
-        self.workspace = load_workspace_context(self.store.paths());
-        self.toast = Some(format!(
-            "Linked workspace actor {} until {}",
-            verified.actor.display_name(),
-            verified.expires_at.to_rfc3339()
-        ));
-        cx.notify();
     }
 
     fn open_attachment(&mut self, path: String) {
@@ -5899,7 +5783,6 @@ impl FlowlistApp {
                 return;
             }
             sidebar::SidebarTarget::Builtin(_)
-            | sidebar::SidebarTarget::Workspace(_)
             | sidebar::SidebarTarget::Priority(_)
             | sidebar::SidebarTarget::Report(_) => {
                 self.toast = Some("This sidebar row cannot be deleted".to_string());
@@ -8680,11 +8563,7 @@ impl FlowlistApp {
             View::Folder(id) => Some(modals::EntityRef::Folder(id.clone())),
             View::Tag(id) => Some(modals::EntityRef::Tag(id.clone())),
             View::Custom(id) => Some(modals::EntityRef::Perspective(id.clone())),
-            View::Builtin(_)
-            | View::Workspace(_)
-            | View::Priority(_)
-            | View::Report(_)
-            | View::Board(_) => None,
+            View::Builtin(_) | View::Priority(_) | View::Report(_) | View::Board(_) => None,
         }
     }
 
@@ -9126,7 +9005,7 @@ impl FlowlistApp {
             ContainerId::Folder(id) => View::Folder(id.clone()),
             ContainerId::Project(id) => View::Project(id.clone()),
         };
-        if !view_exists(self.store.db(), &view, self.workspace.is_some()) {
+        if !view_exists(self.store.db(), &view) {
             return;
         }
         let sidebar_target = match target {
@@ -9563,7 +9442,7 @@ impl FlowlistApp {
                     folders: folders.clone(),
                 });
                 self.sidebar_selection.clear();
-                if !view_exists(self.store.db(), &self.view, self.workspace.is_some()) {
+                if !view_exists(self.store.db(), &self.view) {
                     self.view = View::Builtin(BuiltinPerspective::Inbox);
                     self.selected.clear();
                     self.anchor = None;
@@ -12735,7 +12614,6 @@ impl FlowlistApp {
                 return;
             }
             sidebar::SidebarTarget::Builtin(_)
-            | sidebar::SidebarTarget::Workspace(_)
             | sidebar::SidebarTarget::Priority(_)
             | sidebar::SidebarTarget::Report(_) => {
                 self.toast = Some("This sidebar row cannot be renamed".to_string());
@@ -13492,10 +13370,9 @@ fn plain_error(error: impl ToString) -> String {
         .to_string()
 }
 
-fn view_exists(db: &Db, view: &View, has_workspace: bool) -> bool {
+fn view_exists(db: &Db, view: &View) -> bool {
     match view {
         View::Builtin(_) => true,
-        View::Workspace(_) => has_workspace,
         View::Project(id) => db.projects.contains_key(id),
         View::Folder(id) => db.folders.contains_key(id),
         View::Tag(id) => db.tags.contains_key(id),
@@ -16522,41 +16399,17 @@ pub fn run(paths: DataPaths, open_task: Option<String>, open_emails: Vec<PathBuf
         cx.spawn(async move |cx| {
             use futures::StreamExt as _;
             while let Some(urls) = open_rx.next().await {
-                let mut files = Vec::new();
-                let mut tasks = Vec::new();
-                let mut links = Vec::new();
-                for url in &urls {
-                    if let Some(path) = file_url_path(url) {
-                        files.push(path);
-                    } else if let Some(id) = crate::workspace::task_url_id(url) {
-                        tasks.push(id);
-                    } else if let Some(token) = crate::workspace_handoff::token_from_url(url) {
-                        links.push(token);
-                    }
-                }
-                if files.is_empty() && tasks.is_empty() && links.is_empty() {
+                let files: Vec<String> = urls.iter().filter_map(|url| file_url_path(url)).collect();
+                if files.is_empty() {
                     continue;
                 }
                 let _ = cx.update(|cx| {
                     for window in cx.windows() {
                         if let Some(handle) = window.downcast::<FlowlistApp>() {
                             let files = files.clone();
-                            let tasks = tasks.clone();
-                            let links = links.clone();
                             let _ = handle.update(cx, |app, _, cx| {
-                                for id in tasks {
-                                    let id = TaskId::from(id);
-                                    if app.store.db().tasks.contains_key(&id) {
-                                        app.reveal_task(id, cx);
-                                    }
-                                }
-                                for token in links {
-                                    app.link_workspace_handoff(&token, cx);
-                                }
-                                if !files.is_empty() {
-                                    app.focus = FocusArea::Content;
-                                    app.import_email_paths(files, cx);
-                                }
+                                app.focus = FocusArea::Content;
+                                app.import_email_paths(files, cx);
                             });
                         }
                     }

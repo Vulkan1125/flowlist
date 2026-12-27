@@ -93,17 +93,6 @@ impl DataPaths {
         self.sync_dir().join("ops.jsonl")
     }
 
-    /// Opt-in Workspace server configuration. Created only by explicit
-    /// `flowlist workspace` commands; personal libraries never need it.
-    pub fn workspace_config(&self) -> PathBuf {
-        self.root.join("workspace.json")
-    }
-
-    /// Opt-in Workspace outgoing-webhook delivery log.
-    pub fn workspace_deliveries(&self) -> PathBuf {
-        self.root.join("workspace-deliveries.json")
-    }
-
     pub fn ensure(&self) -> Result<()> {
         std::fs::create_dir_all(&self.root)?;
         Ok(())

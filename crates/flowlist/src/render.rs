@@ -38,7 +38,7 @@ fn task_value_with_blocking(
         .iter()
         .filter_map(|tag| tag_path(db, tag))
         .collect();
-    let mut value = json!({
+    json!({
         "id": task.id.to_string(),
         "short_id": task.id.short(),
         "title": task.title,
@@ -117,24 +117,7 @@ fn task_value_with_blocking(
         "depth": db.task_depth(id),
         "created_at": task.created_at.to_rfc3339(),
         "modified_at": task.modified_at.to_rfc3339(),
-    });
-    // Collaboration fields are opt-in. Omitting them keeps ordinary personal
-    // task JSON byte-for-byte compatible with older Flowlist clients.
-    if let Some(object) = value.as_object_mut() {
-        if let Some(assignee) = &task.assignee {
-            object.insert("assignee".into(), json!(assignee));
-        }
-        if let Some(created_by) = &task.created_by {
-            object.insert("created_by".into(), json!(created_by));
-        }
-        if let Some(updated_by) = &task.updated_by {
-            object.insert("updated_by".into(), json!(updated_by));
-        }
-        if let Some(external_ref) = &task.external_ref {
-            object.insert("external_ref".into(), json!(external_ref));
-        }
-    }
-    value
+    })
 }
 
 /// Everything about one task: the list shape plus its heading, parent title
@@ -583,55 +566,5 @@ pub fn tag_status_key(status: flowlist_core::model::TagStatus) -> &'static str {
         TagStatus::Blocked => "blocked",
         TagStatus::OnHold => "on_hold",
         TagStatus::Dropped => "dropped",
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use flowlist_core::command::{Command, NewTask};
-    use flowlist_core::model::{Actor, ExternalRef};
-    use flowlist_core::paths::DataPaths;
-    use flowlist_core::store::Store;
-
-    #[test]
-    fn task_json_keeps_personal_shape_and_includes_workspace_fields_only_when_set() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::new(dir.path().join("library"));
-        let mut store = Store::open(paths).unwrap();
-        let id = store
-            .execute(Command::CreateTask(NewTask::new("Personal")))
-            .unwrap()
-            .created[0]
-            .clone();
-        let id = store.db().resolve_task(&id).unwrap();
-        let personal = task_value(store.db(), &id);
-        for key in ["assignee", "created_by", "updated_by", "external_ref"] {
-            assert!(
-                personal.get(key).is_none(),
-                "{key} leaked into personal JSON"
-            );
-        }
-
-        let actor = Actor::new("acme", "42", "Reviewer");
-        let mut shared = NewTask::new("Shared review");
-        shared.assignee = Some(actor.clone());
-        shared.created_by = Some(actor);
-        shared.external_ref = Some(ExternalRef {
-            provider: "acme".into(),
-            workspace_id: "acme-hub-1".into(),
-            company_id: Some(1),
-            entity_type: "approval".into(),
-            entity_id: "123".into(),
-            url: None,
-            summary: None,
-        });
-        let shared_id = store.execute(Command::CreateTask(shared)).unwrap().created[0].clone();
-        let shared_id = store.db().resolve_task(&shared_id).unwrap();
-        let value = task_value(store.db(), &shared_id);
-        assert_eq!(value["assignee"]["id"], "42");
-        assert_eq!(value["created_by"]["provider"], "acme");
-        assert_eq!(value["external_ref"]["entity_id"], "123");
-        assert_eq!(value["external_ref"]["company_id"], 1);
     }
 }
