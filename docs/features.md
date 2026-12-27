@@ -997,3 +997,8 @@ Outstanding work lives in [backlog.md](backlog.md) and the durable
 `flowlist.md` list in the project root. The short version:
 
 - Additional automation coverage for mouse-only entity management flows.
+
+## Flowlist Workspace (opt-in)
+
+- [x] Optional task collaboration fields: single assignee, created_by, updated_by and idempotent external_ref with duplicate validation; atomic ClaimTask; assignee/external-ref query helpers. Ordinary personal tasks and existing clients keep their exact JSON/behaviour; no Workspace UI or server is required unless explicitly enabled.
+- [x] Opt-in `flowlist workspace serve` integration server with scoped bearer token and project allowlist: create/list/get/update/claim/comment task API, idempotent external_ref, `assignee=me`, actor headers and 401/403 isolation from personal libraries. No personal-sync snapshot or file routes. Integration contract: [workspace-integration.md](workspace-integration.md).

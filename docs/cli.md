@@ -1108,6 +1108,25 @@ are still macOS-only. Start the server manually with `flowlist serve`; remove
 the app through Settings → Apps; `flowlist uninstall-cli` removes only the
 command. The Windows installer will own startup and uninstall.
 
+## Flowlist Workspace server
+
+The opt-in shared-workspace integration API is a separate command from the
+personal mobile-sync server:
+
+```sh
+flowlist --data-dir /path/to/workspace-library workspace serve \
+  --port 3031 --token "$FLOWLIST_WORKSPACE_TOKEN" \
+  --project "Folder / Shared project"
+```
+
+`--token` (or `FLOWLIST_WORKSPACE_TOKEN`) is a scoped bearer token and
+`--project` (repeatable) is the only project allowlist that token can see or
+write. It exposes `/api/v1/info`, `/api/v1/tasks` (create/list/get/update),
+`/api/v1/tasks/:id/claim` and `/api/v1/tasks/:id/comments`; it never exposes
+personal snapshots, undo/redo or files. See
+[workspace-integration.md](workspace-integration.md) for the contract and
+authorization headers. Normal Flowlist users never need to run it.
+
 ## MCP server
 
 ```sh

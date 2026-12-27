@@ -1207,3 +1207,16 @@ All six follow-up candidates from this list are now implemented and verified:
 - [x] **Launch update prompt** — opening the app checks the latest GitHub release in the background and shows an **Update available** dialog naming the new/current versions, with **Update** to open the APK or release download and **Cancel** to dismiss it for that launch; check failures stay silent. Version comparison covered by JVM tests.
 - [x] **Nearby and query performance** — Nearby place counts match the shared nearest-located-tag rule; tag lists compute all usage counts in one pass and cache sorting; manual library order no longer scans every task per node; board task lookups build one view. Backed by JVM `AndroidQaTest` (22 new tests) and Rust JNI/serve tests; emulator smoke passed.
 - [ ] **Android local-core startup recovery** — if the native local library cannot open at launch, show a recoverable error and backup/restore path instead of failing repository construction (deferred; needs lazy `LocalApi` initialisation across the repository).
+
+## Flowlist Workspace and InsightBooks integration (in progress)
+
+Tracked as 23 open tasks in the Flowlist app project **Flowlist / Workspace**. The
+collaboration shape and Phase 0 contract live in
+[`workspace-integration.md`](workspace-integration.md).
+
+- [x] **Phase 0 integration contract** — boundary between Flowlist tasks and InsightBooks accounting/approvals, external-ref schema, actor identity, REST endpoints, events/webhooks, permission rules, opt-in isolation and the rule that completing a task never approves a bill.
+- [x] **Core collaboration metadata** — optional `assignee`, `created_by`, `updated_by`, `external_ref` on tasks with validation/uniqueness, `ClaimTask`, assignee/external-ref query helpers, export/import and JSON rendering; personal libraries are unchanged and omit the fields.
+- [x] **Opt-in Workspace server and integration API** — `flowlist workspace serve` with bearer token, project allowlist, create/list/get/update/claim/comment endpoints, idempotent external_ref creates, `assignee=me` actor queries, actor attribution and scoped-project isolation. Separate from personal `serve`; no personal library/snapshot exposure.
+- [ ] **Phase 1a identity/team foundation** — persistent workspace/member records, scoped token management/scopes, webhooks, deep links and Flowlist UI Assigned-to-me workspace view.
+- [ ] **InsightBooks connector and approval slice** — settings/connection health, outbox, bill-submitted task, approve/reject close, minimal linked-task UI and compact Assigned-to-me surface.
+- [ ] **Later phases** — two-way timelines/follow-up actions, full Teams foundation, SSO/OIDC + Android workspace join, automation/SLA/compliance.

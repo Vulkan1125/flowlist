@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Core
+
+- **Flowlist Workspace foundations (opt-in).** Added optional task collaboration metadata — single `assignee`, `created_by`, `updated_by` and an idempotent `external_ref` — plus the atomic `ClaimTask` command and assignee/external-reference query helpers. Added the separate opt-in `flowlist workspace serve` server: scoped bearer token, project allowlist, create/list/get/update/claim/comment endpoints, idempotent external-ref creates, `assignee=me`, and actor attribution. Personal tasks omit these fields from JSON and storage, no personal-sync endpoints are exposed, and normal Flowlist UI/reminder/sync behaviour is unchanged unless Workspace fields are explicitly set. Added the Phase 0 integration contract in `docs/workspace-integration.md`.
+
 ## 0.19.0 — 2026-12-26
 
 ### CLI

@@ -182,6 +182,26 @@ impl Db {
             .ok_or_else(|| Error::not_found(TaskId::label(), id.to_string()))
     }
 
+    /// Find a task by its stable external reference, used for idempotent
+    /// integration writes.
+    pub fn task_by_external_ref(&self, reference: &crate::model::ExternalRef) -> Option<&Task> {
+        self.tasks
+            .values()
+            .find(|task| task.external_ref.as_ref() == Some(reference))
+    }
+
+    /// Tasks currently assigned to an actor.
+    pub fn tasks_assigned_to(&self, actor: &crate::model::Actor) -> Vec<&Task> {
+        self.tasks
+            .values()
+            .filter(|task| {
+                task.assignee
+                    .as_ref()
+                    .is_some_and(|assignee| assignee.same_actor(actor))
+            })
+            .collect()
+    }
+
     pub fn project(&self, id: &ProjectId) -> Result<&Project> {
         self.projects
             .get(id)
@@ -1852,6 +1872,31 @@ impl Db {
                     problems.push(format!(
                         "task {id} has a duplicate checklist item {}",
                         item.id
+                    ));
+                }
+            }
+            for actor in [&task.assignee, &task.created_by, &task.updated_by]
+                .into_iter()
+                .flatten()
+            {
+                if let Err(error) = actor.validate() {
+                    problems.push(format!("task {id}: {error}"));
+                }
+            }
+            if let Some(reference) = &task.external_ref
+                && let Err(error) = reference.validate()
+            {
+                problems.push(format!("task {id}: {error}"));
+            }
+        }
+        let mut external_refs: BTreeMap<(String, String, Option<i64>, String, String), TaskId> =
+            BTreeMap::new();
+        for (id, task) in &self.tasks {
+            if let Some(reference) = &task.external_ref {
+                let key = reference.identity_key();
+                if let Some(previous) = external_refs.insert(key, id.clone()) {
+                    problems.push(format!(
+                        "tasks {previous} and {id} share the same external reference"
                     ));
                 }
             }

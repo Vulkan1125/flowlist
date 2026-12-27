@@ -28,6 +28,7 @@ mod sync_https;
 mod toast_payload;
 #[cfg(target_os = "windows")]
 mod win_shortcut;
+mod workspace;
 
 fn main() {
     std::process::exit(cli::run());

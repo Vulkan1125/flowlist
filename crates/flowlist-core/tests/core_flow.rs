@@ -8,9 +8,9 @@ use flowlist_core::command::{
 use flowlist_core::db::{ContainerPosition, Position};
 use flowlist_core::ids::{FolderId, HeadingId, ProjectId, TagId, TaskId};
 use flowlist_core::model::{
-    AlertEvent, BuiltinPerspective, Condition, DefaultNotification, FilterNode, GroupBy, IconSpec,
-    Perspective, Priority, ProjectKind, ProjectStatus, RepeatMode, RepeatPattern, RepeatRule,
-    SortBy, TagStatus, Task, TaskAlert,
+    Actor, AlertEvent, BuiltinPerspective, Condition, DefaultNotification, ExternalRef, FilterNode,
+    GroupBy, IconSpec, Perspective, Priority, ProjectKind, ProjectStatus, RepeatMode,
+    RepeatPattern, RepeatRule, SortBy, TagStatus, Task, TaskAlert,
 };
 use flowlist_core::paths::DataPaths;
 use flowlist_core::store::Store;
@@ -5785,4 +5785,111 @@ fn project_date_conflicts_and_clamping_include_inherited_subtasks() {
         store.db().tasks[&parent].due,
         Some(Stamp::date_only(earlier))
     );
+}
+
+#[test]
+fn personal_tasks_omit_collaboration_fields_from_storage() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths.clone()).unwrap();
+    let task = add_task(&mut store, "Ordinary personal task");
+    let raw: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(paths.data()).unwrap()).unwrap();
+    let stored = &raw["db"]["tasks"][task.to_string()];
+    for key in ["assignee", "created_by", "updated_by", "external_ref"] {
+        assert!(
+            stored.get(key).is_none(),
+            "{key} leaked into a personal task: {stored}"
+        );
+    }
+    assert!(store.db().task(&task).unwrap().assignee.is_none());
+    assert!(store.db().task(&task).unwrap().external_ref.is_none());
+}
+
+#[test]
+fn workspace_assignment_external_ref_and_claim_round_trip() {
+    let (_dir, paths) = setup();
+    let mut store = Store::open(paths).unwrap();
+    let hub = Actor::new("insightbooks", "42", "Reviewer");
+    let other = Actor::new("insightbooks", "77", "Other checker");
+    let reference = ExternalRef {
+        provider: "insightbooks".into(),
+        workspace_id: "ib-hub-1".into(),
+        company_id: Some(1),
+        entity_type: "approval".into(),
+        entity_id: "123".into(),
+        url: Some("http://hub/my-entries/vouchers?review=123".into()),
+        summary: Some("Review purchase bill".into()),
+    };
+    let mut new_task = NewTask::new("Review purchase bill");
+    new_task.assignee = Some(hub.clone());
+    new_task.created_by = Some(other.clone());
+    new_task.external_ref = Some(reference.clone());
+    let outcome = store.execute(Command::CreateTask(new_task)).unwrap();
+    let id = store.db().resolve_task(&outcome.created[0]).unwrap();
+    let task = store.db().task(&id).unwrap();
+    assert_eq!(task.assignee.as_ref(), Some(&hub));
+    assert_eq!(task.created_by.as_ref(), Some(&other));
+    assert_eq!(task.updated_by.as_ref(), Some(&other));
+    assert_eq!(task.external_ref.as_ref(), Some(&reference));
+    assert_eq!(
+        store
+            .db()
+            .task_by_external_ref(&reference)
+            .map(|task| &task.id),
+        Some(&id)
+    );
+    assert_eq!(store.db().tasks_assigned_to(&hub), vec![task]);
+    assert!(store.db().tasks_assigned_to(&other).is_empty());
+
+    // A retry with the same external reference cannot create a second task.
+    let mut duplicate = NewTask::new("Duplicate approval");
+    duplicate.external_ref = Some(reference.clone());
+    assert!(store.execute(Command::CreateTask(duplicate)).is_err());
+    assert_eq!(store.db().tasks.len(), 1);
+
+    // Claiming is atomic: an unassigned task can be claimed once.
+    let open = add_task(&mut store, "Unassigned approval");
+    store
+        .execute(Command::ClaimTask {
+            id: open.clone(),
+            actor: hub.clone(),
+        })
+        .unwrap();
+    assert_eq!(
+        store.db().task(&open).unwrap().assignee.as_ref(),
+        Some(&hub)
+    );
+    assert_eq!(
+        store.db().task(&open).unwrap().updated_by.as_ref(),
+        Some(&hub)
+    );
+    assert!(
+        store
+            .execute(Command::ClaimTask {
+                id: open.clone(),
+                actor: other.clone(),
+            })
+            .is_err()
+    );
+    // Claiming again by the same actor is idempotent.
+    store
+        .execute(Command::ClaimTask {
+            id: open.clone(),
+            actor: hub.clone(),
+        })
+        .unwrap();
+
+    // JSON null clears collaboration fields through the normal patch path.
+    let patch: TaskPatch =
+        serde_json::from_str(r#"{"assignee": null, "external_ref": null}"#).unwrap();
+    store
+        .execute(Command::UpdateTask {
+            id: id.clone(),
+            patch,
+        })
+        .unwrap();
+    assert!(store.db().task(&id).unwrap().assignee.is_none());
+    assert!(store.db().task(&id).unwrap().external_ref.is_none());
+    let imported = flowlist_core::export::from_json(&store.export_json().unwrap()).unwrap();
+    assert_eq!(imported.task(&open).unwrap().assignee.as_ref(), Some(&hub));
 }

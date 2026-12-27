@@ -221,6 +221,8 @@ per-command file (add the printed script to $PROFILE).")]
     Uninstall(UninstallArgs),
     /// Serve the library to the Android app over the local network.
     Serve(ServeArgs),
+    /// Serve shared tasks to an authorized integration client (Flowlist Workspace).
+    Workspace(WorkspaceArgs),
     /// Run the MCP server on stdio.
     Mcp,
     /// Open the graphical application.
@@ -244,6 +246,37 @@ pub struct ServeArgs {
     /// Print whether the server is running and the current pairing code.
     #[arg(long)]
     pub status: bool,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct WorkspaceArgs {
+    #[command(subcommand)]
+    pub command: WorkspaceCommand,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum WorkspaceCommand {
+    /// Serve allow-listed shared projects over the scoped integration API.
+    Serve(WorkspaceServeArgs),
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct WorkspaceServeArgs {
+    /// Port to listen on (default 3031).
+    #[arg(long)]
+    pub port: Option<u16>,
+    /// Interface to bind (default 0.0.0.0; keep it on LAN/Tailscale).
+    #[arg(long)]
+    pub bind: Option<String>,
+    /// Scoped service token for the integration client (or FLOWLIST_WORKSPACE_TOKEN).
+    #[arg(long, env = "FLOWLIST_WORKSPACE_TOKEN", hide_env_values = true)]
+    pub token: String,
+    /// Project id/short id/name/path allowed for this token; repeat for more.
+    #[arg(long = "project", value_name = "PROJECT")]
+    pub projects: Vec<String>,
+    /// Workspace display name returned by /api/v1/info.
+    #[arg(long, default_value = "Flowlist Workspace")]
+    pub name: String,
 }
 
 #[derive(Args, Debug, Clone, Default)]
@@ -2214,6 +2247,7 @@ fn try_run() -> Result<()> {
         CliCommand::UninstallCli => cmd_uninstall_cli(&paint),
         CliCommand::Uninstall(args) => cmd_uninstall(&cli, args, &paint),
         CliCommand::Serve(args) => cmd_serve(&cli, args, &paint),
+        CliCommand::Workspace(args) => cmd_workspace(&cli, args, &paint),
         CliCommand::Mcp => {
             let paths = DataPaths::discover(cli.data_dir.clone())?;
             crate::mcp::serve(paths)
@@ -2337,6 +2371,43 @@ fn cmd_serve(cli: &Cli, args: ServeArgs, paint: &Paint) -> Result<()> {
     }
     running.wait();
     Ok(())
+}
+
+fn cmd_workspace(cli: &Cli, args: WorkspaceArgs, paint: &Paint) -> Result<()> {
+    let paths = DataPaths::discover(cli.data_dir.clone()).context("locating the library")?;
+    match args.command {
+        WorkspaceCommand::Serve(args) => {
+            let options = crate::workspace::Options {
+                port: args.port.unwrap_or(crate::workspace::DEFAULT_PORT),
+                bind: args
+                    .bind
+                    .unwrap_or_else(|| crate::workspace::DEFAULT_BIND.to_string()),
+                token: args.token,
+                projects: args.projects,
+                workspace_name: args.name,
+            };
+            let running = crate::workspace::start(&paths, options)?;
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "port": running.port,
+                        "library": paths.root,
+                    }))?
+                );
+            } else {
+                println!("{}", paint.bold("Flowlist Workspace server"));
+                println!("  {}", paint.dim(&paths.root.display().to_string()));
+                println!("  Listening on port {}", running.port);
+                println!(
+                    "{}",
+                    paint.dim("Scoped integration API only; personal libraries are not exposed.")
+                );
+            }
+            running.wait();
+            Ok(())
+        }
+    }
 }
 
 fn print_serve_status(paths: &DataPaths, paint: &Paint) -> Result<()> {
