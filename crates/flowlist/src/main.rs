@@ -30,6 +30,7 @@ mod toast_payload;
 mod win_shortcut;
 mod workspace;
 mod workspace_config;
+mod workspace_handoff;
 mod workspace_webhook;
 
 fn main() {

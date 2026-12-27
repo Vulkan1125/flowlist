@@ -2008,6 +2008,7 @@ name = "flowlist"
 version = "0.19.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "block",
  "chrono",
  "clap",

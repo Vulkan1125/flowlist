@@ -325,3 +325,74 @@ fn workspace_actor_flags_assignee_claim_filter_and_external_ref_round_trip() {
         "claimed by another actor should fail"
     );
 }
+
+#[test]
+fn workspace_signed_handoff_links_actor_and_rotates_key() {
+    let (_dir, root) = library();
+    json(&root, &["workspace", "init", "--name", "Accounts Team"]);
+    json(
+        &root,
+        &[
+            "workspace",
+            "member",
+            "add",
+            "42",
+            "--name",
+            "Reviewer",
+            "--role",
+            "admin",
+        ],
+    );
+    let key = json(&root, &["workspace", "handoff-key", "--rotate"]);
+    let secret = key["secret"].as_str().unwrap();
+    assert!(secret.starts_with("flwhsec_"));
+    assert_eq!(key["algorithm"], "HMAC-SHA256");
+    assert_eq!(key["token_prefix"], "flwh_");
+
+    let issued = json(&root, &["workspace", "handoff-token", "42", "--ttl", "5m"]);
+    let token = issued["token"].as_str().unwrap();
+    let url = issued["url"].as_str().unwrap();
+    assert!(token.starts_with("flwh_"));
+    assert_eq!(url, format!("flowlist://link?token={token}"));
+    assert_eq!(issued["actor"]["id"], "42");
+
+    let cleared = json(&root, &["workspace", "me", "--clear"]);
+    assert!(cleared["actor"].is_null());
+    let linked = json(&root, &["workspace", "link", url]);
+    assert_eq!(linked["actor"]["id"], "42");
+    assert_eq!(linked["actor"]["name"], "Reviewer");
+    assert!(linked["expires_at"].is_string());
+    let me = json(&root, &["workspace", "me"]);
+    assert_eq!(me["actor"]["id"], "42");
+    assert!(me["linked_until"].is_string());
+
+    let mut tampered = token.to_string();
+    let last = tampered.pop().unwrap();
+    tampered.push(if last == 'a' { 'b' } else { 'a' });
+    let failed = run(&root, &["--json", "workspace", "link", &tampered]);
+    assert!(!failed.status.success(), "tampered handoff token must fail");
+
+    let rotated = json(&root, &["workspace", "handoff-key", "--rotate"]);
+    assert_ne!(rotated["secret"].as_str().unwrap(), secret);
+    let failed = run(&root, &["--json", "workspace", "link", token]);
+    assert!(!failed.status.success(), "old key must invalidate tokens");
+
+    let fresh = json(&root, &["workspace", "handoff-token", "42", "--ttl", "5m"]);
+    let relinked = json(
+        &root,
+        &["workspace", "link", fresh["token"].as_str().unwrap()],
+    );
+    assert_eq!(relinked["actor"]["id"], "42");
+
+    json(&root, &["workspace", "member", "remove", "42"]);
+    let failed = run(
+        &root,
+        &[
+            "--json",
+            "workspace",
+            "link",
+            fresh["token"].as_str().unwrap(),
+        ],
+    );
+    assert!(!failed.status.success(), "removed members cannot be linked");
+}

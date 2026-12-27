@@ -340,10 +340,18 @@ pub struct WorkspaceConfig {
     pub tokens: Vec<ServiceToken>,
     #[serde(default)]
     pub webhooks: Vec<WebhookEndpoint>,
+    /// Shared HMAC key for verifying signed identity handoff tokens. Created
+    /// with the workspace config and kept private like webhook secrets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff_secret: Option<String>,
     /// This device's local actor for "Assigned to me" and actor-attributed
     /// edits. Optional; ordinary personal libraries never have a config.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_actor: Option<Actor>,
+    /// Expiry of a linked local actor when it came from a signed handoff
+    /// token. Manual `workspace me` selections have no expiry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_link_expires_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -370,7 +378,9 @@ impl WorkspaceConfig {
             members: Vec::new(),
             tokens: Vec::new(),
             webhooks: Vec::new(),
+            handoff_secret: Some(format!("flwhsec_{}", random_hex(32))),
             local_actor: None,
+            local_link_expires_at: None,
             created_at: at,
             updated_at: at,
         })
@@ -427,6 +437,11 @@ impl WorkspaceConfig {
                     member.actor.provider
                 );
             }
+        }
+        if let Some(secret) = &self.handoff_secret
+            && secret.trim().is_empty()
+        {
+            bail!("workspace handoff secret cannot be empty");
         }
         if let Some(actor) = &self.local_actor {
             actor
@@ -486,14 +501,21 @@ impl WorkspaceConfig {
     }
 
     /// The configured local actor, resolved to the current active member entry
-    /// so a renamed member keeps its latest display name.
+    /// so a renamed member keeps its latest display name. A linked actor stops
+    /// resolving once its signed handoff expires.
     pub fn me(&self) -> Option<&Actor> {
+        if self
+            .local_link_expires_at
+            .is_some_and(|expires| expires <= now())
+        {
+            return None;
+        }
         let actor = self.local_actor.as_ref()?;
         self.active_member(actor).map(|member| &member.actor)
     }
 
-    /// Select the local actor. It must be an active workspace member so a
-    /// removed member cannot keep acting locally.
+    /// Select the local actor manually (no expiry). It must be an active
+    /// workspace member so a removed member cannot keep acting locally.
     pub fn set_me(&mut self, actor: &Actor) -> Result<()> {
         let Some(member) = self.active_member(actor) else {
             bail!(
@@ -503,11 +525,49 @@ impl WorkspaceConfig {
             );
         };
         self.local_actor = Some(member.actor.clone());
+        self.local_link_expires_at = None;
+        Ok(())
+    }
+
+    /// Install an active member as the local actor until a signed handoff
+    /// expires. The caller has already verified the handoff signature.
+    pub fn set_linked_me(&mut self, actor: &Actor, expires_at: DateTime<Utc>) -> Result<()> {
+        if expires_at <= now() {
+            bail!("handoff token has expired");
+        }
+        let Some(member) = self.active_member(actor) else {
+            bail!(
+                "actor {} ({}) is not an active workspace member",
+                actor.id,
+                actor.provider
+            );
+        };
+        self.local_actor = Some(member.actor.clone());
+        self.local_link_expires_at = Some(expires_at);
         Ok(())
     }
 
     pub fn clear_me(&mut self) {
         self.local_actor = None;
+        self.local_link_expires_at = None;
+    }
+
+    pub fn linked_until(&self) -> Option<DateTime<Utc>> {
+        let expires = self.local_link_expires_at?;
+        (expires > now()).then_some(expires)
+    }
+
+    pub fn handoff_secret(&self) -> Option<&str> {
+        self.handoff_secret
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    }
+
+    pub fn rotate_handoff_secret(&mut self) -> String {
+        let secret = format!("flwhsec_{}", random_hex(32));
+        self.handoff_secret = Some(secret.clone());
+        secret
     }
 
     /// Resolve an actor spec such as `42`, `provider:42`, or a unique member id
@@ -751,6 +811,8 @@ impl WorkspaceConfig {
             "tokens": self.tokens.iter().map(ServiceToken::public_value).collect::<Vec<_>>(),
             "webhooks": self.webhooks.iter().map(WebhookEndpoint::public_value).collect::<Vec<_>>(),
             "me": self.me(),
+            "linked_until": self.linked_until().map(|at| at.to_rfc3339()),
+            "has_handoff_key": self.handoff_secret().is_some(),
             "created_at": self.created_at.to_rfc3339(),
             "updated_at": self.updated_at.to_rfc3339(),
         })

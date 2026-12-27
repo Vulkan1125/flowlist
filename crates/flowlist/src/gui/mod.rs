@@ -5130,6 +5130,43 @@ impl FlowlistApp {
         self.open_modal(modals::Modal::remove_attachment(target, path), cx);
     }
 
+    fn link_workspace_handoff(&mut self, token: &str, cx: &mut Context<Self>) {
+        let path = self.store.paths().workspace_config();
+        let mut config = match crate::workspace_config::WorkspaceConfig::load_if_exists(&path) {
+            Ok(Some(config)) => config,
+            Ok(None) => {
+                self.toast = Some("No workspace config found for this identity link".to_string());
+                cx.notify();
+                return;
+            }
+            Err(error) => {
+                self.toast = Some(format!("Could not read workspace config: {error}"));
+                cx.notify();
+                return;
+            }
+        };
+        let verified = match crate::workspace_handoff::link_config(&mut config, token) {
+            Ok(verified) => verified,
+            Err(error) => {
+                self.toast = Some(format!("Could not link workspace actor: {error}"));
+                cx.notify();
+                return;
+            }
+        };
+        if let Err(error) = config.save(&path) {
+            self.toast = Some(format!("Could not save workspace link: {error}"));
+            cx.notify();
+            return;
+        }
+        self.workspace = load_workspace_context(self.store.paths());
+        self.toast = Some(format!(
+            "Linked workspace actor {} until {}",
+            verified.actor.display_name(),
+            verified.expires_at.to_rfc3339()
+        ));
+        cx.notify();
+    }
+
     fn open_attachment(&mut self, path: String) {
         let target = flowlist_core::model::attachment::attachment_url(&path).to_string();
         match open_external(&target) {
@@ -16487,14 +16524,17 @@ pub fn run(paths: DataPaths, open_task: Option<String>, open_emails: Vec<PathBuf
             while let Some(urls) = open_rx.next().await {
                 let mut files = Vec::new();
                 let mut tasks = Vec::new();
+                let mut links = Vec::new();
                 for url in &urls {
                     if let Some(path) = file_url_path(url) {
                         files.push(path);
                     } else if let Some(id) = crate::workspace::task_url_id(url) {
                         tasks.push(id);
+                    } else if let Some(token) = crate::workspace_handoff::token_from_url(url) {
+                        links.push(token);
                     }
                 }
-                if files.is_empty() && tasks.is_empty() {
+                if files.is_empty() && tasks.is_empty() && links.is_empty() {
                     continue;
                 }
                 let _ = cx.update(|cx| {
@@ -16502,12 +16542,16 @@ pub fn run(paths: DataPaths, open_task: Option<String>, open_emails: Vec<PathBuf
                         if let Some(handle) = window.downcast::<FlowlistApp>() {
                             let files = files.clone();
                             let tasks = tasks.clone();
+                            let links = links.clone();
                             let _ = handle.update(cx, |app, _, cx| {
                                 for id in tasks {
                                     let id = TaskId::from(id);
                                     if app.store.db().tasks.contains_key(&id) {
                                         app.reveal_task(id, cx);
                                     }
+                                }
+                                for token in links {
+                                    app.link_workspace_handoff(&token, cx);
                                 }
                                 if !files.is_empty() {
                                     app.focus = FocusArea::Content;

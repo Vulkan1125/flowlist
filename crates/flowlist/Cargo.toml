@@ -20,6 +20,7 @@ gui = ["dep:gpui"]
 [dependencies]
 flowlist-core = { path = "../flowlist-core" }
 anyhow.workspace = true
+base64.workspace = true
 chrono.workspace = true
 clap.workspace = true
 clap_complete.workspace = true

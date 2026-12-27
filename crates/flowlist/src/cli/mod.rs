@@ -271,6 +271,12 @@ pub enum WorkspaceCommand {
     Member(WorkspaceMemberArgs),
     /// Select the local workspace actor used for "me" and actor-attributed edits.
     Me(WorkspaceMeArgs),
+    /// Show or rotate the shared HMAC key for signed identity handoff tokens.
+    HandoffKey(WorkspaceHandoffKeyArgs),
+    /// Issue a short-lived signed identity handoff token for an active member.
+    HandoffToken(WorkspaceHandoffTokenArgs),
+    /// Link this device from a signed handoff token or flowlist://link URL.
+    Link(WorkspaceLinkArgs),
     /// Manage scoped service tokens (stored hashed).
     Token(WorkspaceTokenArgs),
     /// Manage signed outbound webhooks.
@@ -354,6 +360,33 @@ pub struct WorkspaceMeArgs {
     /// Clear the local workspace actor.
     #[arg(long, conflicts_with = "actor")]
     pub clear: bool,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct WorkspaceHandoffKeyArgs {
+    /// Replace the current signing key; existing handoff tokens stop working.
+    #[arg(long)]
+    pub rotate: bool,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct WorkspaceHandoffTokenArgs {
+    /// Active member id, member prefix, or provider:id.
+    #[arg(value_name = "ACTOR")]
+    pub actor: String,
+    /// Identity provider used for a plain actor id.
+    #[arg(long)]
+    pub provider: Option<String>,
+    /// Token lifetime, for example 15m, 1h or 1d (max 7d).
+    #[arg(long, default_value = "15m")]
+    pub ttl: String,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct WorkspaceLinkArgs {
+    /// Handoff token, or a flowlist://link?token=... URL.
+    #[arg(value_name = "TOKEN")]
+    pub token: String,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -2746,18 +2779,24 @@ fn cmd_workspace(cli: &Cli, args: WorkspaceArgs, paint: &Paint) -> Result<()> {
                 workspace_save_config(&paths, &mut config)?;
             }
             let current = config.me().cloned();
+            let linked_until = config.linked_until();
             if cli.json {
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&json!({
                         "actor": current,
+                        "linked_until": linked_until.map(|at| at.to_rfc3339()),
                     }))?
                 );
             } else if let Some(actor) = current {
+                let suffix = linked_until
+                    .map(|at| format!(" until {}", at.to_rfc3339()))
+                    .unwrap_or_default();
                 println!(
-                    "{} {}",
+                    "{} {}{}",
                     paint.green("Workspace actor:"),
-                    actor_detail_label(&actor)
+                    actor_detail_label(&actor),
+                    paint.dim(&suffix)
                 );
             } else {
                 println!(
@@ -2765,6 +2804,107 @@ fn cmd_workspace(cli: &Cli, args: WorkspaceArgs, paint: &Paint) -> Result<()> {
                     paint.dim(
                         "No local workspace actor selected. Run `flowlist workspace me <ACTOR>`."
                     )
+                );
+            }
+            Ok(())
+        }
+        WorkspaceCommand::HandoffKey(args) => {
+            let mut config = workspace_config_for(&paths)?;
+            let existing = config.handoff_secret().map(str::to_string);
+            let secret = if args.rotate || existing.is_none() {
+                let secret = config.rotate_handoff_secret();
+                workspace_save_config(&paths, &mut config)?;
+                secret
+            } else {
+                existing.expect("checked above")
+            };
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "workspace_id": config.id,
+                        "secret": secret,
+                        "algorithm": "HMAC-SHA256",
+                        "token_prefix": crate::workspace_handoff::TOKEN_PREFIX,
+                    }))?
+                );
+            } else {
+                println!("{}", paint.bold("Workspace handoff key"));
+                println!("  Workspace {}", config.id);
+                println!("  Secret {}", paint.bold(&secret));
+                println!(
+                    "{}",
+                    paint.dim(
+                        "Share this key only with the identity authority; keep workspace.json private."
+                    )
+                );
+            }
+            Ok(())
+        }
+        WorkspaceCommand::HandoffToken(args) => {
+            let config = workspace_config_for(&paths)?;
+            let actor = config.resolve_actor(&args.actor, args.provider.as_deref(), None)?;
+            if config.active_member(&actor).is_none() {
+                bail!(
+                    "actor {} ({}) is not an active workspace member",
+                    actor.id,
+                    actor.provider
+                );
+            }
+            let secret = config.handoff_secret().ok_or_else(|| {
+                anyhow!(
+                    "workspace has no handoff signing key; run `flowlist workspace handoff-key --rotate`"
+                )
+            })?;
+            let minutes = flowlist_core::parse::parse_duration(args.ttl.trim())? as i64;
+            let token =
+                crate::workspace_handoff::issue_handoff_token(secret, &config.id, &actor, minutes)?;
+            let expires_at = now() + Duration::minutes(minutes);
+            let url = crate::workspace_handoff::link_url(&token);
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "workspace_id": config.id,
+                        "token": token,
+                        "url": url,
+                        "actor": actor,
+                        "expires_at": expires_at.to_rfc3339(),
+                    }))?
+                );
+            } else {
+                println!(
+                    "{} {} {}",
+                    paint.green("Handoff token for"),
+                    actor_detail_label(&actor),
+                    paint.dim(&format!("(valid until {})", expires_at.to_rfc3339()))
+                );
+                println!("  {}", paint.bold(&token));
+                println!("  {}", paint.dim(&url));
+            }
+            Ok(())
+        }
+        WorkspaceCommand::Link(args) => {
+            let mut config = workspace_config_for(&paths)?;
+            let raw = crate::workspace_handoff::token_from_url(&args.token)
+                .unwrap_or_else(|| args.token.trim().to_string());
+            let verified = crate::workspace_handoff::link_config(&mut config, &raw)?;
+            workspace_save_config(&paths, &mut config)?;
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "workspace_id": config.id,
+                        "actor": verified.actor,
+                        "expires_at": verified.expires_at.to_rfc3339(),
+                    }))?
+                );
+            } else {
+                println!(
+                    "{} {} {}",
+                    paint.green("Linked workspace actor"),
+                    actor_detail_label(&verified.actor),
+                    paint.dim(&format!("until {}", verified.expires_at.to_rfc3339()))
                 );
             }
             Ok(())

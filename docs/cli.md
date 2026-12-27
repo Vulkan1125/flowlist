@@ -1136,6 +1136,27 @@ access (token secrets are shown once on create and only ever stored as hashes),
 shows the signed webhook delivery log with attempts and errors. All workspace
 commands respect `--json`.
 
+### Signed identity handoff
+
+`flowlist workspace handoff-key [--rotate]` shows (or rotates) the private
+HMAC-SHA256 key shared with an identity authority; `workspace show` only reports
+whether a key exists. `flowlist workspace handoff-token <ACTOR> --ttl 15m`
+issues a short-lived `flwh_` token and `flowlist://link?token=...` URL for an
+active member (a local admin/testing helper using the same format an external
+hub signs). `flowlist workspace link <TOKEN|URL>` verifies the signature,
+workspace id, expiry and active membership and installs the member as the
+local actor until expiry:
+
+```sh
+flowlist --data-dir /path/to/workspace-library workspace link \
+  "flowlist://link?token=flwh_..."
+flowlist --data-dir /path/to/workspace-library workspace me
+```
+
+Manual `workspace me` selections do not expire; a linked actor clears itself
+when the handoff expires. Rotating the handoff key invalidates older tokens.
+The desktop app also accepts `flowlist://link?token=...` URLs.
+
 Workspace task commands read the local actor from `workspace me` (or the global
 `--actor` / `FLOWLIST_ACTOR` override, accepting an actor id or `provider:id`):
 
