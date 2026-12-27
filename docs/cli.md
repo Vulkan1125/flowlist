@@ -1119,7 +1119,7 @@ ordinary personal libraries never create it.
 flowlist --data-dir /path/to/workspace-library workspace init --name "Accounts Team"
 flowlist --data-dir /path/to/workspace-library workspace member add 42 --name Reviewer --role admin
 flowlist --data-dir /path/to/workspace-library workspace token create \
-  --name "InsightBooks Hub" --project "Folder / Shared project" \
+  --name "Directory Hub" --project "Folder / Shared project" \
   --scope tasks.read --scope tasks.create --scope tasks.update \
   --scope comments.create --scope webhooks.manage
 flowlist --data-dir /path/to/workspace-library workspace webhook add \

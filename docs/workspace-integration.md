@@ -1,14 +1,14 @@
 # Flowlist Workspace integration contract
 
-_Integration contract for the opt-in shared team task mode and the InsightBooks connector._
+_Integration contract for the opt-in shared team task mode and external business-system connectors._
 
 ## Boundaries
 
 - **Flowlist owns tasks, projects, reminders and task activity.** Personal Flowlist stays local-first and unchanged.
-- **InsightBooks owns users, roles, permissions, accounting, approvals and audit.**
-- **No direct database coupling.** InsightBooks talks to the Flowlist Workspace over HTTP; the personal mobile-sync server and personal library are never exposed to integration tokens.
+- **External systems own users, roles, permissions, business records, approvals and audit.**
+- **No direct database coupling.** External clients talk to the Flowlist Workspace over HTTP; the personal mobile-sync server and personal library are never exposed to integration tokens.
 - **Opt-in isolation:** Workspace is a separate mode/server command with its own scoped tokens and allowed projects. Ordinary users who do not configure Workspace see no new UI, reminders, filters or required fields, and their task JSON omits the collaboration fields entirely.
-- **Completing a Flowlist task never approves a bill.** Approval happens only in InsightBooks through its maker–checker flow.
+- **Completing a Flowlist task never performs an external business action such as approving a bill.** Approval stays in the external system through its own controls.
 
 ## Core data model (implemented in `flowlist-core`)
 
@@ -16,38 +16,38 @@ Collaboration metadata is optional on a task and omitted from serialized JSON wh
 
 ```json
 {
-  "assignee": { "provider": "insightbooks", "id": "42", "name": "Reviewer" },
-  "created_by": { "provider": "insightbooks", "id": "7", "name": "Submitter" },
-  "updated_by": { "provider": "insightbooks", "id": "42", "name": "Reviewer" },
+  "assignee": { "provider": "acme", "id": "42", "name": "Reviewer" },
+  "created_by": { "provider": "acme", "id": "7", "name": "Submitter" },
+  "updated_by": { "provider": "acme", "id": "42", "name": "Reviewer" },
   "external_ref": {
-    "provider": "insightbooks",
-    "workspace_id": "ib-hub-1",
+    "provider": "acme",
+    "workspace_id": "external-hub-1",
     "company_id": 1,
     "entity_type": "approval",
     "entity_id": "123",
-    "url": "http://hub/my-entries/vouchers?review=123",
+    "url": "https://example.test/review/123",
     "summary": "Review purchase bill"
   }
 }
 ```
 
-- **Actor:** stable `provider + id`, with a display name snapshot. InsightBooks user ids are canonical; email is never the join key and passwords are never shared.
+- **Actor:** stable `provider + id`, with a display name snapshot. External directory user ids are canonical; email is never the join key and passwords are never shared.
 - **Assignee:** one assignee or `null` (unassigned). Multiple assignees/watchers are deferred.
 - **External reference:** unique on `(provider, workspace_id, company_id, entity_type, entity_id)` across the library. Creating or updating a task with a duplicate reference is rejected. `entity_id` accepts a JSON string or number and is stored as a string.
 - **Claim:** `ClaimTask { id, actor }` is atomic — an unassigned open task is assigned to the actor; a task assigned to another actor is rejected. Re-claiming by the same actor is idempotent.
-- **Sensitive data:** keep bill amounts and other financial details out of the Flowlist task by default; InsightBooks enforces permissions when opening the linked record. `summary` must be safe for any workspace member who can see the task.
+- **Sensitive data:** keep bill amounts and other financial details out of the Flowlist task by default; the external system enforces permissions when opening the linked record. `summary` must be safe for any workspace member who can see the task.
 - **Task duplication/repeats:** duplicating a task clears collaboration metadata; a spawned repeat retains assignee/creator but never copies `external_ref`.
 
 ## Identity and authorization
 
-- **InsightBooks hub is the identity authority.** Users sign in to the hub; the hub maps its stable user id to a Flowlist `Actor { provider: "insightbooks", id, name }`.
-- **v1 server-to-server auth:** scoped Workspace service token in `Authorization: Bearer …`; the authenticated hub passes the acting user using `X-Flowlist-Actor` (actor id), optional `X-Flowlist-Actor-Name` (percent-encoded display name) and optional `X-Flowlist-Actor-Provider` (default `insightbooks`). Mutations may also pass `actor` in the JSON body. These are trusted only together with a valid service token and only on the Workspace API.
+- **The external identity provider is the authority.** Users sign in upstream; the client maps the stable user id to a Flowlist `Actor { provider: "acme", id, name }`.
+- **v1 server-to-server auth:** scoped Workspace service token in `Authorization: Bearer …`; the authenticated hub passes the acting user using `X-Flowlist-Actor` (actor id), optional `X-Flowlist-Actor-Name` (percent-encoded display name) and optional `X-Flowlist-Actor-Provider` (default `external`). Mutations may also pass `actor` in the JSON body. These are trusted only together with a valid service token and only on the Workspace API.
 - **Managed workspace config (`workspace.json`):** created only by explicit `flowlist workspace init` commands beside a dedicated workspace library. It stores mapped members (`provider + actor id`, role `owner|admin|member`, status), hashed service tokens (only a SHA-256 hash and display hint are stored; the secret is shown once), and webhook endpoints/secrets. The file is private (`0600` on Unix) and workspace commands create it only on request; normal personal libraries never gain it.
 - **Members:** in managed mode every acting/assigned/created-by actor must be an active workspace member. Add/remove mappings with `flowlist workspace member add|remove|list`; removed actors are rejected with `403 actor_not_member`.
 - **Scoped tokens:** `tasks.read`, `tasks.create`, `tasks.update`, `comments.create`, `webhooks.manage`. Each token has its own project allow-list; a missing scope returns `403 insufficient_scope`. Token create/list/revoke never prints a stored secret, and revocation takes effect on the next request because the config is re-read per request. The earlier single-token `--token --project` mode remains for quick local setups and grants all task/comment scopes for its explicit project allow-list.
 - **No personal data routes:** snapshots, undo/redo, personal projects, Inbox tasks, vault contents and file endpoints are never exposed.
-- **InsightBooks permission check:** the hub checks `entries.approve`/role rules before creating, returning, claiming or showing approval-linked tasks. Flowlist stores the actor and records who updated/claimed/completed it.
-- **Later:** standard OIDC/“Sign in with InsightBooks” for Flowlist desktop/Android workspace members; lightweight signed handoff comes before full OIDC.
+- **External permission check:** the client checks its own role rules before creating, returning, claiming or showing linked tasks. Flowlist stores the actor and records who updated/claimed/completed it.
+- **Later:** standard OIDC or another external sign-in flow for Flowlist desktop/Android workspace members; lightweight signed handoff comes before full OIDC.
 
 ## Phase 1a REST API (implemented on the separate Workspace server, default port 3031)
 
@@ -59,7 +59,7 @@ webhooks in `workspace.json` and re-reads it for every request:
 flowlist --data-dir /path/to/workspace-library workspace init --name "Accounts Team"
 flowlist --data-dir /path/to/workspace-library workspace member add 42 --name Reviewer --role admin
 flowlist --data-dir /path/to/workspace-library workspace token create \
-  --name "InsightBooks Hub" --project "Folder / Shared project" \
+  --name "Directory Hub" --project "Folder / Shared project" \
   --scope tasks.read --scope tasks.create --scope tasks.update \
   --scope comments.create --scope webhooks.manage
 flowlist --data-dir /path/to/workspace-library workspace webhook add \
@@ -115,14 +115,14 @@ All endpoints return JSON and require the scoped service token unless noted. Err
 ## Deep links
 
 - `flowlist://task/<id>` opens the task in Flowlist desktop/Android. The macOS app bundle registers the `flowlist` URL scheme (packaging script), the GUI handles incoming task URLs, and Android's manifest accepts `flowlist://task/<id>` and opens the task detail when the library is loaded. `workspace` responses include the link beside the task.
-- Workspace web links use `/tasks/<id>`; InsightBooks links directly to its own review screen for approvals.
+- Workspace web links use `/tasks/<id>`; external systems link directly to their own review screens.
 - Links carry identity only; they never encode amounts or permission-gated data.
 
 ## Acceptance checks for the first slice
 
-1. Submit an InsightBooks bill → exactly one Flowlist task with `external_ref` appears, assigned or unassigned.
+1. Submit a bill in an external system → exactly one Flowlist task with `external_ref` appears, assigned or unassigned.
 2. Retrying the same request returns the same task; no duplicates.
 3. An eligible checker can see/claim an unassigned approval task; an ineligible user cannot.
 4. `assignee=me` returns only the authenticated actor's tasks.
-5. Approve/reject in InsightBooks closes the linked Flowlist task with a comment; ticking the task in Flowlist changes nothing in accounting.
+5. Approve/reject in the external system closes the linked Flowlist task with a comment; ticking the task in Flowlist changes nothing in external accounting.
 6. A completely personal Flowlist library has no collaboration fields in `data.json`, no new UI, and no dependency on the Workspace server.

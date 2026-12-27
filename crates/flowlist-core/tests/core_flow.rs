@@ -5809,11 +5809,11 @@ fn personal_tasks_omit_collaboration_fields_from_storage() {
 fn workspace_assignment_external_ref_and_claim_round_trip() {
     let (_dir, paths) = setup();
     let mut store = Store::open(paths).unwrap();
-    let hub = Actor::new("insightbooks", "42", "Reviewer");
-    let other = Actor::new("insightbooks", "77", "Other checker");
+    let hub = Actor::new("acme", "42", "Reviewer");
+    let other = Actor::new("acme", "77", "Other checker");
     let reference = ExternalRef {
-        provider: "insightbooks".into(),
-        workspace_id: "ib-hub-1".into(),
+        provider: "acme".into(),
+        workspace_id: "acme-hub-1".into(),
         company_id: Some(1),
         entity_type: "approval".into(),
         entity_id: "123".into(),

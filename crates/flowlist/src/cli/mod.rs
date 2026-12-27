@@ -261,7 +261,7 @@ pub enum WorkspaceCommand {
     Init(WorkspaceInitArgs),
     /// Serve allow-listed shared projects over the scoped integration API.
     Serve(WorkspaceServeArgs),
-    /// Manage workspace members mapped from InsightBooks actors.
+    /// Manage workspace members mapped from external directory actors.
     Member(WorkspaceMemberArgs),
     /// Manage scoped service tokens (stored hashed).
     Token(WorkspaceTokenArgs),
@@ -310,15 +310,15 @@ pub struct WorkspaceMemberArgs {
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum WorkspaceMemberCommand {
-    /// Add or reactivate a member mapped from an InsightBooks actor.
+    /// Add or reactivate a member mapped from an external identity provider.
     Add {
         #[arg(value_name = "ACTOR_ID")]
         actor_id: String,
         /// Display name snapshot shown in Flowlist.
         #[arg(long)]
         name: Option<String>,
-        /// Identity provider (default insightbooks).
-        #[arg(long, default_value = "insightbooks")]
+        /// Identity provider (default external).
+        #[arg(long, default_value = "external")]
         provider: String,
         /// owner | admin | member.
         #[arg(long, default_value = "member")]
@@ -330,7 +330,7 @@ pub enum WorkspaceMemberCommand {
     Remove {
         #[arg(value_name = "ACTOR_ID")]
         actor_id: String,
-        #[arg(long, default_value = "insightbooks")]
+        #[arg(long, default_value = "external")]
         provider: String,
     },
 }

@@ -545,7 +545,7 @@ fn actor_from_request(
             .header("x-flowlist-actor-provider")
             .map(str::trim)
             .filter(|value| !value.is_empty())
-            .unwrap_or("insightbooks");
+            .unwrap_or("external");
         Actor::new(provider, percent_decode(id), name)
     };
     actor
@@ -981,7 +981,7 @@ fn list_tasks(request: &Request, shared: &Shared, auth: &AuthContext) -> Respons
         } else {
             let provider = request
                 .query("provider")
-                .unwrap_or_else(|| "insightbooks".to_string());
+                .unwrap_or_else(|| "external".to_string());
             let actor = Actor::new(provider, assignee, "");
             tasks.retain(|task| {
                 task.assignee
@@ -1347,7 +1347,7 @@ mod tests {
             Some("01ABC".to_string())
         );
         assert_eq!(
-            task_url_id("flowlist://task/01ABC?from=insightbooks#top"),
+            task_url_id("flowlist://task/01ABC?from=acme#top"),
             Some("01ABC".to_string())
         );
         assert_eq!(
@@ -1443,9 +1443,7 @@ mod tests {
         let paths = DataPaths::new(dir.path().join("workspace"));
         let mut store = Store::open(paths.clone()).unwrap();
         let shared = store
-            .execute(Command::CreateProject(NewProject::new(
-                "InsightBooks approvals",
-            )))
+            .execute(Command::CreateProject(NewProject::new("Shared approvals")))
             .unwrap()
             .created[0]
             .clone();
@@ -1457,7 +1455,7 @@ mod tests {
             .clone();
         let personal = store.db().resolve_project(&personal).unwrap();
         let mut private_task = NewTask::in_project("Private note", personal.clone());
-        private_task.assignee = Some(Actor::new("insightbooks", "42", "Reviewer"));
+        private_task.assignee = Some(Actor::new("acme", "42", "Reviewer"));
         store.execute(Command::CreateTask(private_task)).unwrap();
         (dir, paths, shared, personal)
     }
@@ -1496,7 +1494,7 @@ mod tests {
         }
         if let Some((id, name)) = actor {
             request.push_str(&format!(
-                "X-Flowlist-Actor: {id}\r\nX-Flowlist-Actor-Name: {name}\r\n"
+                "X-Flowlist-Actor: {id}\r\nX-Flowlist-Actor-Name: {name}\r\nX-Flowlist-Actor-Provider: acme\r\n"
             ));
         }
         request.push_str("\r\n");
@@ -1530,10 +1528,10 @@ mod tests {
         let create = json!({
             "title": "Review purchase bill",
             "project": shared.to_string(),
-            "assignee": { "provider": "insightbooks", "id": "42", "name": "Reviewer" },
+            "assignee": { "provider": "acme", "id": "42", "name": "Reviewer" },
             "external_ref": {
-                "provider": "insightbooks",
-                "workspace_id": "ib-hub-1",
+                "provider": "acme",
+                "workspace_id": "acme-hub-1",
                 "company_id": 1,
                 "entity_type": "approval",
                 "entity_id": 123,
@@ -1642,10 +1640,10 @@ mod tests {
             &format!("/api/v1/tasks/{id}"),
             Some("test-token"),
             Some(("42", "Reviewer")),
-            Some(r#"{"title":"Review SVVF/75","completed":true}"#),
+            Some(r#"{"title":"Review PO/75","completed":true}"#),
         );
         assert_eq!(status, 200, "{patched}");
-        assert_eq!(patched["task"]["title"], "Review SVVF/75");
+        assert_eq!(patched["task"]["title"], "Review PO/75");
         assert_eq!(patched["task"]["completed"], true);
         assert_eq!(patched["task"]["updated_by"]["id"], "42");
         let (status, commented) = http(
@@ -1654,7 +1652,7 @@ mod tests {
             &format!("/api/v1/tasks/{id}/comments"),
             Some("test-token"),
             Some(("42", "Reviewer")),
-            Some(r#"{"text":"Approved in InsightBooks"}"#),
+            Some(r#"{"text":"Approved upstream"}"#),
         );
         assert_eq!(status, 201, "{commented}");
         assert!(
@@ -1662,10 +1660,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|item| item["text"]
-                    .as_str()
-                    .unwrap()
-                    .contains("Approved in InsightBooks"))
+                .any(|item| item["text"].as_str().unwrap().contains("Approved upstream"))
         );
 
         // A token scoped to this project cannot create in another project.
@@ -1689,20 +1684,14 @@ mod tests {
 
         let mut config = WorkspaceConfig::new("Accounts Team").unwrap();
         config
-            .add_member(
-                Actor::new("insightbooks", "7", "Submitter"),
-                MemberRole::Member,
-            )
+            .add_member(Actor::new("acme", "7", "Submitter"), MemberRole::Member)
             .unwrap();
         config
-            .add_member(
-                Actor::new("insightbooks", "42", "Reviewer"),
-                MemberRole::Admin,
-            )
+            .add_member(Actor::new("acme", "42", "Reviewer"), MemberRole::Admin)
             .unwrap();
         let (writer, writer_raw) = config
             .add_token(
-                "InsightBooks Hub",
+                "Directory Hub",
                 TokenScope::ALL.into_iter().collect(),
                 projects.clone(),
             )
@@ -1760,10 +1749,10 @@ mod tests {
         let create_body = json!({
             "title": "Review purchase bill",
             "project": shared.to_string(),
-            "assignee": { "provider": "insightbooks", "id": "42", "name": "Reviewer" },
+            "assignee": { "provider": "acme", "id": "42", "name": "Reviewer" },
             "external_ref": {
-                "provider": "insightbooks",
-                "workspace_id": "ib-hub-1",
+                "provider": "acme",
+                "workspace_id": "acme-hub-1",
                 "company_id": 1,
                 "entity_type": "approval",
                 "entity_id": 123,

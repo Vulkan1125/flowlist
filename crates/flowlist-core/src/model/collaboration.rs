@@ -9,8 +9,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::error::{Error, Result};
 
-/// A stable person or service actor. InsightBooks user ids are expected to use
-/// the `insightbooks` provider; Flowlist never stores their password.
+/// A stable person or service actor. External directory user ids are
+/// canonical; Flowlist never stores their password.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Actor {
     #[serde(default)]
@@ -58,8 +58,8 @@ impl Actor {
     }
 }
 
-/// Link from a Flowlist task to an external record (for example an
-/// InsightBooks purchase bill awaiting approval).
+/// Link from a Flowlist task to an external record (for example a purchase
+/// bill awaiting approval).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ExternalRef {
     pub provider: String,

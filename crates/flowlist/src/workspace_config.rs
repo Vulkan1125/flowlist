@@ -514,7 +514,7 @@ impl WorkspaceConfig {
     }
 
     pub fn resolve_member_spec(&self, spec: &str, provider: Option<&str>) -> Result<String> {
-        let provider = provider.unwrap_or("insightbooks");
+        let provider = provider.unwrap_or("external");
         if self
             .members
             .iter()
@@ -761,15 +761,12 @@ mod tests {
         let path = dir.path().join("workspace.json");
         let mut config = WorkspaceConfig::new("Accounts").unwrap();
         config
-            .add_member(
-                Actor::new("insightbooks", "42", "Reviewer"),
-                MemberRole::Admin,
-            )
+            .add_member(Actor::new("acme", "42", "Reviewer"), MemberRole::Admin)
             .unwrap();
         let project = ProjectId::from("01PROJECT");
         let (token, raw) = config
             .add_token(
-                "InsightBooks",
+                "Directory Hub",
                 TokenScope::ALL.into_iter().collect(),
                 [project.clone()].into_iter().collect(),
             )
@@ -788,7 +785,7 @@ mod tests {
         assert!(loaded.token_by_raw("wrong").is_none());
         assert!(
             loaded
-                .active_member(&Actor::new("insightbooks", "42", "Renamed"))
+                .active_member(&Actor::new("acme", "42", "Renamed"))
                 .is_some()
         );
         let mut loaded = loaded;

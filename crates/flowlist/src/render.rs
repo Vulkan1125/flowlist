@@ -613,13 +613,13 @@ mod tests {
             );
         }
 
-        let actor = Actor::new("insightbooks", "42", "Reviewer");
+        let actor = Actor::new("acme", "42", "Reviewer");
         let mut shared = NewTask::new("Shared review");
         shared.assignee = Some(actor.clone());
         shared.created_by = Some(actor);
         shared.external_ref = Some(ExternalRef {
-            provider: "insightbooks".into(),
-            workspace_id: "ib-hub-1".into(),
+            provider: "acme".into(),
+            workspace_id: "acme-hub-1".into(),
             company_id: Some(1),
             entity_type: "approval".into(),
             entity_id: "123".into(),
@@ -630,7 +630,7 @@ mod tests {
         let shared_id = store.db().resolve_task(&shared_id).unwrap();
         let value = task_value(store.db(), &shared_id);
         assert_eq!(value["assignee"]["id"], "42");
-        assert_eq!(value["created_by"]["provider"], "insightbooks");
+        assert_eq!(value["created_by"]["provider"], "acme");
         assert_eq!(value["external_ref"]["entity_id"], "123");
         assert_eq!(value["external_ref"]["company_id"], 1);
     }

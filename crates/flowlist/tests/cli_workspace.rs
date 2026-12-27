@@ -109,7 +109,7 @@ fn workspace_cli_manages_members_tokens_webhooks_and_redacts_secrets() {
             "token",
             "create",
             "--name",
-            "InsightBooks Hub",
+            "Directory Hub",
             "--project",
             "Approvals",
             "--scope",

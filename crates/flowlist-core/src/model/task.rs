@@ -314,7 +314,7 @@ pub struct Task {
     pub created_by: Option<Actor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated_by: Option<Actor>,
-    /// Stable link to an external record such as an InsightBooks approval.
+    /// Stable link to an external record such as an approval or business object.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub external_ref: Option<ExternalRef>,
     #[serde(default)]
