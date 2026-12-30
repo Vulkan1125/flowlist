@@ -18,6 +18,7 @@ working domain and GUI. This page tracks what is implemented and verified.
 - [x] Project types: parallel, sequential and single actions
 - [x] Optional High / Medium / Low task priorities
 - [x] Task and project attachments stored as referenced file paths
+- [x] Optional task contact snapshot (display name + phone number) with search, CLI/MCP flags, JSON output and Mac inspector call link
 - [x] Fixed 63-icon project set covering work, home, people, health, travel,
       food, study, sport, nature, media, tools and nine currencies (dollar,
       rupee, euro, pound, yen, won, ruble, bitcoin, franc and lira); new
@@ -624,9 +625,12 @@ working domain and GUI. This page tracks what is implemented and verified.
       also search by project or folder name. Back exits selection mode.
 - [x] Android task inspector tabs: **Info** lists only fields that are set
       (project, heading, priority, flag, dates, repeat, estimate, reminder,
-      tags, notifications, subtasks, notes preview, attachments) and is
-      read-only with no Save button; **Edit** exposes the full editable form,
-      title field and Save.
+      tags, notifications, subtasks, notes preview, attachments, contact) and
+      is read-only with no Save button; **Edit** exposes the full editable
+      form, title field and Save. A task contact card opens the dialer with the
+      saved number prefilled; Edit can pick one contact via the system picker
+      or enter a number manually. No contacts permission is requested and only
+      the selected name/number is stored; search matches both.
 - [x] Android attachments overhaul: task Info/Edit, project editor and the
       Attachments perspective use grouped card rows with icon tiles, link
       domains/file types, offline status, a single overflow menu for

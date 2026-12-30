@@ -60,7 +60,8 @@ Tap a task to open the editor. Change the title and notes, then set:
 - repeat rules: hourly and minute intervals, daily through yearly, a weekday strip for day-based rules, a **Repeat on** dropdown with **Same date**, full choices such as **1st Monday** through **5th Monday**, or **Last weekend day**, fixed or after-completion, due-again or defer-another, and an end that never stops, stops on a date, or stops after N times. Sub-day rules need a time on the due or defer date; a date-only task stops with a message naming that date, such as **Add a time to the due date first**. The editor shows how many occurrences are already done and, for fixed schedules, the projected last date,
 - project, priority (H, M or L), the flag and an estimate. The selected pill and the task circle share the priority colour: red for H, yellow for M and blue for L,
 - any existing tag,
-- files through **Add attachment**, and web links through **Add link**.
+- files through **Add attachment**, and web links through **Add link**,
+- a phone number through **Pick contact** (Android's system phone picker) or **Enter number**, with an optional name. Flowlist never requests contacts permission or imports the address book; only the chosen name and number are saved with the task.
 
 **Save** sends one `update_task` command through the same engine as the Mac, plus a `set_task_tags` command when tags changed. On a repeating task, changing the priority asks whether to apply it to **This task** or **All repeats**; the series choice uses `set_task_priority` with `series: true`.
 
@@ -78,8 +79,10 @@ tasks, opens the new project, and undoes as one step.
 - **Browse** lists boards and projects with their open counts.
 - **Capture** parses the same syntax: `#tag`, `#parent/child`, `::Project`,
   `due:friday`, `defer:tomorrow`, `est:45m`, `repeat:every week` and `!`.
-- **Task detail** shows notes, dates, tags and subtasks, with complete,
-  reopen and move to Trash.
+- **Task detail** shows notes, dates, tags, subtasks and any saved contact,
+  with complete, reopen and move to Trash. Tapping the Contact card opens the
+  dialer prefilled with the saved number — Flowlist never places a call on its
+  own and does not need call permission.
 - Lists that support bulk actions have a checklist button at the top right.
   Tap it to enter select mode; it becomes a close button, and tapping it again
   leaves select mode. The pencil in the selection bar opens **Batch edit**:

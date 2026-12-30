@@ -410,3 +410,66 @@ fn show_hints_unlock_when_locked_items_hide_the_task() {
     assert!(!json_output.status.success());
     assert!(json_output.stdout.is_empty(), "{json_output:?}");
 }
+
+#[test]
+fn contact_phone_round_trips_in_show_edit_and_search() {
+    let (_dir, root) = library();
+    let created = json(
+        &root,
+        &[
+            "add",
+            "Call Ramesh about the GST number",
+            "--phone",
+            "+91 98765 43210",
+            "--contact-name",
+            "Ramesh",
+            "--json",
+        ],
+    );
+    let id = created["id"].as_str().unwrap().to_string();
+    assert_eq!(created["contact"]["name"], "Ramesh");
+    assert_eq!(created["contact"]["phone"], "+91 98765 43210");
+
+    let shown = json(&root, &["show", &id, "--json"]);
+    assert_eq!(shown["contact"]["phone"], "+91 98765 43210");
+    let text = stdout(&run(&root, &["show", &id]));
+    assert!(text.contains("Contact"), "{text}");
+    assert!(text.contains("Ramesh · +91 98765 43210"), "{text}");
+
+    // Phone search finds the task through the contact snapshot.
+    let hits = json(&root, &["search", "98765", "--json"]);
+    assert!(
+        hits["hits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|hit| hit["id"] == id),
+        "{hits}"
+    );
+
+    ok(
+        &root,
+        &[
+            "edit",
+            &id,
+            "--phone",
+            "+91 99999 00000",
+            "--contact-name",
+            "Ramesh Kumar",
+            "-q",
+        ],
+    );
+    let edited = json(&root, &["show", &id, "--json"]);
+    assert_eq!(edited["contact"]["name"], "Ramesh Kumar");
+    assert_eq!(edited["contact"]["phone"], "+91 99999 00000");
+
+    // `--contact-name` alone updates the label while keeping the number.
+    ok(&root, &["edit", &id, "--contact-name", "Ramesh", "-q"]);
+    let renamed = json(&root, &["show", &id, "--json"]);
+    assert_eq!(renamed["contact"]["name"], "Ramesh");
+    assert_eq!(renamed["contact"]["phone"], "+91 99999 00000");
+
+    ok(&root, &["edit", &id, "--phone", "none", "-q"]);
+    let cleared = json(&root, &["show", &id, "--json"]);
+    assert_eq!(cleared["contact"], Value::Null);
+}

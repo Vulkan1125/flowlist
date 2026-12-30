@@ -202,6 +202,7 @@ fun TaskEditSheet(
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var title by remember(task.id) { mutableStateOf(task.title) }
     var notes by remember(task.id) { mutableStateOf(task.notes) }
+    var contact by remember(task.id) { mutableStateOf(task.contact) }
     var noteEditing by remember(task.id) { mutableStateOf(false) }
     var inspectorTab by remember(task.id) { mutableStateOf("info") }
     var showBoardPicker by remember { mutableStateOf(false) }
@@ -579,6 +580,7 @@ fun TaskEditSheet(
                     tagNames = tags.filter { it.id in selectedTags }.map { it.name },
                     boardNames = taskBoardNames,
                     attachments = task.attachments,
+                    contact = contact,
                     savedAttachments = savedAttachments,
                     notes = notes,
                     noteColors = noteColors,
@@ -598,6 +600,14 @@ fun TaskEditSheet(
                     onPreviewAttachment = onPreviewAttachment,
                 )
             } else {
+            ContactEditorSection(
+                contact = contact,
+                onChange = { contact = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 14.dp),
+            )
+            Spacer(modifier = Modifier.height(12.dp))
             NoteEditor(
                 value = notes,
                 onValueChange = { notes = it },
@@ -1909,6 +1919,7 @@ fun TaskEditSheet(
                             alerts = alerts,
                             removedNotifications = removedNotifications,
                             customNotifications = customNotifications,
+                            contact = contact?.takeIf { it.phone.isNotBlank() },
                         )
                         val dueDate = due?.local()?.toLocalDate()
                         val deferDate = defer?.local()?.toLocalDate()
@@ -2451,6 +2462,7 @@ private fun TaskInfoTab(
     tagNames: List<String>,
     boardNames: List<String> = emptyList(),
     attachments: List<String>,
+    contact: dev.flowlist.android.data.TaskContactDto? = null,
     savedAttachments: Set<String>,
     notes: String,
     noteColors: Boolean,
@@ -2508,8 +2520,9 @@ private fun TaskInfoTab(
         }
     }
     val subtaskDone = subtasks.count { it.second }
+    val hasContact = contact?.phone?.isNotBlank() == true
     val hasAnything = rows.isNotEmpty() || notes.isNotBlank() ||
-        attachments.isNotEmpty() || subtasks.isNotEmpty()
+        attachments.isNotEmpty() || subtasks.isNotEmpty() || hasContact
     if (!hasAnything) {
         Column(
             modifier = Modifier
@@ -2536,6 +2549,9 @@ private fun TaskInfoTab(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (hasContact) {
+            ContactCallCard(contact = contact)
+        }
         if (rows.isNotEmpty()) {
             Column(
                 modifier = Modifier

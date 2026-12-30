@@ -20,8 +20,8 @@ use flowlist_core::ids::{
 use flowlist_core::model::{
     BoardCardField, BoardColumn, BoardColumnKind, BoardSwimlane, BuiltinPerspective, CardPosition,
     ColumnPosition, Condition, DefaultNotification, FilterNode, Geo, GroupBy, IconSpec,
-    Perspective, Priority, ProjectKind, ProjectStatus, SortBy, TagStatus, TaskAlert, TaskStatus,
-    UdaType, WipPolicy,
+    Perspective, Priority, ProjectKind, ProjectStatus, SortBy, TagStatus, TaskAlert, TaskContact,
+    TaskStatus, UdaType, WipPolicy,
 };
 use flowlist_core::parse::{
     parse_duration, parse_quick, parse_repeat, parse_stamp, with_default_time,
@@ -373,6 +373,13 @@ impl Server {
             new_task.fullscreen_reminder = true;
         }
         new_task.attachments = string_array(args, "attachments")?;
+        if let Some(phone) = string_arg(args, "phone")? {
+            let name = string_arg(args, "contact_name")?.unwrap_or_default();
+            let contact = TaskContact { name, phone }.cleaned();
+            if let Some(contact) = contact {
+                new_task.contact = Some(contact);
+            }
+        }
         if let Some(values) = args.get("depends").and_then(Value::as_array) {
             for value in values {
                 let spec = value
@@ -496,6 +503,28 @@ impl Server {
             patch.attachments = Some(Vec::new());
         } else if args.get("attachments").is_some() {
             patch.attachments = Some(string_array(args, "attachments")?);
+        }
+        if args.get("phone") == Some(&Value::Null) {
+            patch.contact = Some(None);
+        } else if let Some(phone) = string_arg(args, "phone")? {
+            let name = string_arg(args, "contact_name")?.unwrap_or_default();
+            patch.contact = Some(TaskContact { name, phone }.cleaned());
+        } else if let Some(name) = string_arg(args, "contact_name")? {
+            let existing = self
+                .store
+                .db()
+                .tasks
+                .get(&id)
+                .and_then(|task| task.contact.clone());
+            if let Some(existing) = existing {
+                patch.contact = Some(
+                    TaskContact {
+                        name,
+                        phone: existing.phone,
+                    }
+                    .cleaned(),
+                );
+            }
         }
         if args.get("depends") == Some(&Value::Null) {
             patch.depends = Some(None);

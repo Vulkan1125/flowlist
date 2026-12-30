@@ -190,6 +190,12 @@ data class SidebarDto(
 }
 
 @Serializable
+data class TaskContactDto(
+    val name: String = "",
+    val phone: String = "",
+)
+
+@Serializable
 data class TaskDto(
     val id: String,
     val title: String = "",
@@ -201,6 +207,7 @@ data class TaskDto(
     val tags: List<String> = emptyList(),
     val checklist: List<ChecklistDto> = emptyList(),
     val attachments: List<String> = emptyList(),
+    val contact: TaskContactDto? = null,
     val due: StampDto? = null,
     val defer: StampDto? = null,
     val planned: StampDto? = null,
@@ -494,6 +501,7 @@ data class TaskEdit(
     val alerts: List<TaskAlertDto> = emptyList(),
     val removedNotifications: Set<String> = emptySet(),
     val customNotifications: List<StampDto> = emptyList(),
+    val contact: TaskContactDto? = null,
 )
 
 data class TaskView(
@@ -527,6 +535,7 @@ data class TaskView(
     val checklistTotal: Int,
     val estimateMin: Int?,
     val attachments: List<String> = emptyList(),
+    val contact: TaskContactDto? = null,
     val completedAt: String? = null,
     val createdAt: String = "",
     val modifiedAt: String = "",
@@ -775,6 +784,10 @@ fun Db.searchText(task: TaskDto): String {
     val parts = mutableListOf(task.title, task.notes)
     task.annotations.forEach { parts.add(it.text) }
     task.checklist.forEach { parts.add(it.title) }
+    task.contact?.let { contact ->
+        parts.add(contact.name)
+        parts.add(contact.phone)
+    }
     effectiveProject(task)?.let { project ->
         parts.add(project.name)
         parts.add(project.notes)
@@ -1120,6 +1133,7 @@ fun Db.viewOf(task: TaskDto, pending: Set<String> = emptySet()): TaskView {
         checklistTotal = task.checklist.size,
         estimateMin = task.estimateMin,
         attachments = task.attachments,
+        contact = task.contact,
         completedAt = task.completedAt,
         createdAt = task.createdAt,
         modifiedAt = task.modifiedAt,

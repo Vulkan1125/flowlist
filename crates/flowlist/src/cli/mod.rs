@@ -22,7 +22,7 @@ use flowlist_core::model::{
     BoardCardField, BoardColumn, BoardSwimlane, BuiltinPerspective, CardPosition, ColumnPosition,
     Condition, DefaultNotification, DueWindow, FilterNode, GroupBy, IconSpec, Perspective,
     Priority, ProjectKind, ProjectStatus, RepeatRule, SortBy, TagStatus, Task, TaskAlert,
-    TaskStatus, UdaDef, UdaType, WipPolicy,
+    TaskContact, TaskStatus, UdaDef, UdaType, WipPolicy,
 };
 use flowlist_core::parse::{
     parse_duration, parse_quick, parse_repeat, parse_stamp, with_default_time,
@@ -302,6 +302,12 @@ pub struct AddArgs {
     /// Attach a file path or http(s) link; repeat for several attachments.
     #[arg(long = "attach")]
     pub attachments: Vec<String>,
+    /// Phone number for calling/contacting someone about this task.
+    #[arg(long)]
+    pub phone: Option<String>,
+    /// Name shown alongside --phone.
+    #[arg(long = "contact-name")]
+    pub contact_name: Option<String>,
     /// Alerts such as `due:-15m, defer` relative to the event.
     #[arg(long)]
     pub alerts: Option<String>,
@@ -1051,6 +1057,12 @@ pub struct EditArgs {
     /// Remove every attachment.
     #[arg(long)]
     pub clear_attachments: bool,
+    /// Phone number for calling/contacting someone; `none` clears it.
+    #[arg(long)]
+    pub phone: Option<String>,
+    /// Name shown alongside --phone.
+    #[arg(long = "contact-name")]
+    pub contact_name: Option<String>,
     /// Extra relative alerts such as `due:-15m, defer`; `none` clears them.
     #[arg(long)]
     pub alerts: Option<String>,
@@ -2667,6 +2679,19 @@ fn task_from_add_args(store: &Store, args: AddArgs) -> Result<flowlist_core::com
         .map(|path| path.trim().to_string())
         .filter(|path| !path.is_empty())
         .collect();
+    if let Some(phone) = &args.phone {
+        let contact = TaskContact {
+            name: args.contact_name.clone().unwrap_or_default(),
+            phone: phone.clone(),
+        }
+        .cleaned();
+        if contact.is_none() {
+            bail!("--phone cannot be empty");
+        }
+        task.contact = contact;
+    } else if args.contact_name.is_some() {
+        bail!("--contact-name requires --phone");
+    }
     if let Some(parent) = args.parent {
         task.parent = Some(store.db().resolve_task(&parent)?);
     }
@@ -3712,6 +3737,17 @@ fn task_detail_text(
         }
     }
 
+    if let Some(contact) = &task.contact {
+        lines.push(String::new());
+        lines.push(paint.bold("Contact"));
+        let label = if contact.name.is_empty() {
+            contact.phone.clone()
+        } else {
+            format!("{} · {}", contact.name, contact.phone)
+        };
+        lines.push(format!("  {label}"));
+    }
+
     if !task.attachments.is_empty() || all {
         lines.push(String::new());
         lines.push(paint.bold(&format!("Attachments ({})", task.attachments.len())));
@@ -4679,9 +4715,11 @@ fn cmd_edit(cli: &Cli, args: EditArgs, paint: &Paint) -> Result<()> {
         || args.clear_custom_notifications
         || !args.custom_notifications.is_empty()
         || !args.attachments.is_empty()
-        || args.clear_attachments;
+        || args.clear_attachments
+        || args.phone.is_some()
+        || args.contact_name.is_some();
     if bulk && needs_single {
-        bail!("notification and attachment edits apply to one task at a time");
+        bail!("notification, attachment and contact edits apply to one task at a time");
     }
     let step_mode = match &args.step_mode {
         Some(mode) => Some(match mode.to_lowercase().as_str() {
@@ -4802,6 +4840,45 @@ fn cmd_edit(cli: &Cli, args: EditArgs, paint: &Paint) -> Result<()> {
                 }
             }
             patch.attachments = Some(attachments);
+        }
+        if let Some(phone) = &args.phone {
+            if phone.eq_ignore_ascii_case("none") {
+                patch.contact = Some(None);
+            } else {
+                let existing_name = store
+                    .db()
+                    .tasks
+                    .get(&id)
+                    .and_then(|task| task.contact.as_ref())
+                    .map(|contact| contact.name.clone())
+                    .unwrap_or_default();
+                let name = args.contact_name.clone().unwrap_or(existing_name);
+                let contact = TaskContact {
+                    name,
+                    phone: phone.clone(),
+                }
+                .cleaned();
+                if contact.is_none() {
+                    bail!("--phone cannot be empty");
+                }
+                patch.contact = Some(contact);
+            }
+        } else if let Some(name) = &args.contact_name {
+            let Some(existing) = store
+                .db()
+                .tasks
+                .get(&id)
+                .and_then(|task| task.contact.clone())
+            else {
+                bail!("--contact-name requires an existing contact or --phone");
+            };
+            patch.contact = Some(
+                TaskContact {
+                    name: name.clone(),
+                    phone: existing.phone,
+                }
+                .cleaned(),
+            );
         }
     }
     if let Some(repeat) = &args.repeat {

@@ -1589,6 +1589,7 @@ class Repository(context: Context) {
             alerts = edit.alerts,
             removedNotifications = edit.removedNotifications,
             customNotifications = edit.customNotifications,
+            contact = edit.contact,
             modifiedAt = java.time.Instant.now().toString(),
         )
         val updated = snapshot.copy(db = db.copy(tasks = db.tasks + (task.id to updatedTask)))
@@ -1634,6 +1635,15 @@ class Repository(context: Context) {
             if (edit.customNotifications != task.customNotifications) {
                 put("custom_notifications", stampsJson(edit.customNotifications))
             }
+            put(
+                "contact",
+                edit.contact?.takeIf { it.phone.isNotBlank() }?.let { contact ->
+                    buildJsonObject {
+                        put("name", contact.name)
+                        put("phone", contact.phone)
+                    }
+                } ?: JsonNull,
+            )
         }
         enqueue(
             PendingOp(

@@ -2072,6 +2072,7 @@ impl FlowlistApp {
         let estimate = task.estimate_min.map(format_duration);
         let repeat_rule = task.repeat.clone();
         let attachments = task.attachments.clone();
+        let contact = task.contact.clone();
         let availability = flowlist_core::query::availability::availability(db, &id, now());
         let created = task
             .created_at
@@ -2155,6 +2156,40 @@ impl FlowlistApp {
                 cx,
             ))
             .into_any_element();
+        let has_contact = contact.is_some();
+        let contact_content = match &contact {
+            Some(contact) => {
+                let title = if contact.name.trim().is_empty() {
+                    "Contact".to_string()
+                } else {
+                    contact.name.clone()
+                };
+                let number = contact.phone.clone();
+                let dial = format!("tel:{}", number.replace(' ', ""));
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(div().text_xs().text_color(theme.text_faint).child(title))
+                    .child(
+                        div()
+                            .id("task-contact-call")
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .cursor_pointer()
+                            .text_sm()
+                            .text_color(theme.accent)
+                            .hover(|style| style.underline())
+                            .child(number)
+                            .on_click(cx.listener(move |_this, _, _, _cx| {
+                                let _ = super::open_external(&dial);
+                            })),
+                    )
+                    .into_any_element()
+            }
+            None => div().into_any_element(),
+        };
         let mut body = div()
             .flex()
             .flex_col()
@@ -2228,6 +2263,13 @@ impl FlowlistApp {
                 "Notes & Attachments",
                 has_notes,
                 notes_content,
+                cx,
+            ))
+            .child(self.inspector_section(
+                "task:contact",
+                "Contact",
+                has_contact,
+                contact_content,
                 cx,
             ))
             .child(self.inspector_section("task:dates", "Dates", has_dates, dates_content, cx))

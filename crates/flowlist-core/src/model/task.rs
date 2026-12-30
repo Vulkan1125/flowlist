@@ -236,6 +236,30 @@ fn format_alert_minutes(minutes: u32) -> String {
     }
 }
 
+/// Optional phone/contact snapshot attached to a task. The name is a display
+/// label captured when the user picked or entered the number; it is not a live
+/// address-book reference and never leaves the library except through sync.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskContact {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    pub phone: String,
+}
+
+impl TaskContact {
+    /// Trim a contact snapshot and return `None` when there is no phone number.
+    pub fn cleaned(self) -> Option<Self> {
+        let phone = self.phone.trim().to_string();
+        if phone.is_empty() {
+            return None;
+        }
+        Some(Self {
+            name: self.name.trim().to_string(),
+            phone,
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Task {
     pub id: TaskId,
@@ -328,6 +352,10 @@ pub struct Task {
     /// referenced, never copied, so the library stays a single JSON file.
     #[serde(default)]
     pub attachments: Vec<String>,
+    /// Optional phone number and display label for calling/contacting someone
+    /// about this task. Omitted from JSON when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact: Option<TaskContact>,
     /// When the task was moved to Trash. Trashed tasks stay in the library so
     /// they can be restored, but every normal perspective hides them.
     #[serde(default)]
@@ -376,6 +404,7 @@ impl Task {
             sequential: false,
             steps_one_off: false,
             attachments: Vec::new(),
+            contact: None,
             trashed_at: None,
             child_order: Vec::new(),
             created_at: at,

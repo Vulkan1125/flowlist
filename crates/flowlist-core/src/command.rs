@@ -17,7 +17,7 @@ use crate::model::{
     CardPosition, ChecklistItem, ColumnPosition, DefaultNotification, FilterNode, Folder, Geo,
     IconSpec, Perspective, PreviousPlacement, Priority, Project, ProjectHeading, ProjectKind,
     ProjectStatus, RepeatEnd, RepeatMode, RepeatRule, ReportDef, Tag, TagStatus, Task, TaskAlert,
-    UdaDef, UdaType, WipPolicy, default_card_fields, increment_repeat_title,
+    TaskContact, UdaDef, UdaType, WipPolicy, default_card_fields, increment_repeat_title,
     uda::normalize_uda_name,
 };
 use crate::time::{Stamp, local_date, now};
@@ -80,6 +80,8 @@ pub struct NewTask {
     pub custom_notifications: Vec<Stamp>,
     pub priority: Option<Priority>,
     pub attachments: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact: Option<TaskContact>,
     pub repeat: Option<RepeatRule>,
     pub sequential: bool,
     pub position: Position,
@@ -125,6 +127,7 @@ impl NewTask {
             custom_notifications: Vec::new(),
             priority: None,
             attachments: Vec::new(),
+            contact: None,
             repeat: None,
             sequential: false,
             position: Position::End,
@@ -210,6 +213,9 @@ pub struct TaskPatch {
     #[serde(default)]
     pub custom_notifications: Option<Vec<Stamp>>,
     pub attachments: Option<Vec<String>>,
+    /// Set or clear the optional phone/contact snapshot.
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub contact: Option<Option<TaskContact>>,
     #[serde(deserialize_with = "deserialize_double_option")]
     pub repeat: Option<Option<RepeatRule>>,
     pub sequential: Option<bool>,
@@ -997,6 +1003,7 @@ fn create_task(db: &mut Db, mut new_task: NewTask, at: DateTime<Utc>) -> Result<
     task.custom_notifications = new_task.custom_notifications;
     task.priority = new_task.priority;
     task.attachments = new_task.attachments;
+    task.contact = new_task.contact.and_then(TaskContact::cleaned);
     task.annotations = new_task.annotations;
     task.started_at = new_task.started_at;
     task.completed = new_task.completed;
@@ -1617,6 +1624,9 @@ impl Command {
                             .map(|path| path.trim().to_string())
                             .filter(|path| !path.is_empty())
                             .collect();
+                    }
+                    if let Some(contact) = patch.contact {
+                        task.contact = contact.and_then(TaskContact::cleaned);
                     }
                     if let Some(repeat) = patch.repeat {
                         if let Some(rule) = &repeat {

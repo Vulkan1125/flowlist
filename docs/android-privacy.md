@@ -59,6 +59,14 @@ only where you choose to send them.
   a reminder card for tasks you marked for full-screen reminders. These
   features are controlled by you in Settings and Android's special app access
   screens.
+- **Phone/contact (optional):** on a task you can tap **Pick contact** to
+  choose one phone number through Android's system contacts picker, or type a
+  name and number manually. Flowlist does not request the contacts permission,
+  does not read or import your address book, and only stores the selected name
+  and number with that task in your library (and therefore in Mac sync if
+  enabled). Tapping the Contact card opens the dialer with the number
+  prefilled; Flowlist does not request call permission and never places a call
+  itself. Contact numbers are not shown in notifications or widgets.
 - **Files and attachments:** Flowlist only accesses files you pick with the
   Android file picker or share to Flowlist.
 

@@ -307,6 +307,7 @@ while CI owns build and test.
 
 ### Phase 6 — Android parity and reminder polish
 
+- [x] **Task contact phone numbers** — optional name + phone snapshot on tasks across core JSON, CLI/MCP and search; Mac inspector shows a Contact call link; Android Info shows a tap-to-call card (dialer prefilled, no call permission) and Edit can pick a contact through the system phone picker or enter a number manually (no contacts permission, no address-book import, local search included).
 - [x] **Local-first Android with optional Mac sync** — the phone always keeps
       its own library; pairing a Mac from welcome or Settings → Connection is
       optional. Phone edits apply through the local core at once and queue for

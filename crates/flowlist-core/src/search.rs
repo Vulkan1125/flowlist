@@ -181,6 +181,11 @@ pub fn task_score_normalized(db: &Db, task: &crate::model::Task, needle: &str) -
         .map(|item| score(&item.title, needle))
         .max()
         .unwrap_or(0);
+    let contact_score = task
+        .contact
+        .as_ref()
+        .map(|contact| score(&contact.name, needle).max(score(&contact.phone, needle)))
+        .unwrap_or(0);
     let tag_score = task
         .tags
         .iter()
@@ -192,7 +197,13 @@ pub fn task_score_normalized(db: &Db, task: &crate::model::Task, needle: &str) -
         .effective_project(&task.id)
         .map(|project| score(&db.project_path(&project), needle))
         .unwrap_or(0);
-    title_score + notes_score + annotation_score + checklist_score + tag_score + project_score
+    title_score
+        + notes_score
+        + annotation_score
+        + checklist_score
+        + contact_score
+        + tag_score
+        + project_score
 }
 
 /// Search restricted to tasks, for the CLI's `flowlist list --search`.

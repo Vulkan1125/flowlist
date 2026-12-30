@@ -971,6 +971,12 @@ fn search_text(db: &Db, task: &Task) -> String {
         text.push('\n');
         text.push_str(&item.title.to_lowercase());
     }
+    if let Some(contact) = &task.contact {
+        text.push('\n');
+        text.push_str(&contact.name.to_lowercase());
+        text.push('\n');
+        text.push_str(&contact.phone.to_lowercase());
+    }
     if let Some(project_id) = db.effective_project(&task.id) {
         if let Some(project) = db.projects.get(&project_id) {
             text.push('\n');

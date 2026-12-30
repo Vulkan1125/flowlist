@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Core
+
+- **Task contact phone numbers.** Tasks can carry an optional contact snapshot — a display name and phone number — stored in the library and passed through JSON, search, CLI/MCP and Mac sync. `flowlist add "Call Ramesh" --phone "+91 98765 43210" --contact-name Ramesh`, `flowlist edit ID --phone …|none` or `--contact-name …`, `show` (text and JSON), `search` by name or number, and MCP `phone`/`contact_name` on `add_task`/`update_task` all use the same core field. The Mac inspector shows a Contact section with a click-to-dial link.
+
+### Android
+
+- **Call from a task.** The task Info tab shows a Contact card with name and number; tapping it opens the dialer prefilled with the number (`ACTION_DIAL`, no call permission). The Edit tab can pick one contact through Android's system phone picker or enter a name and number manually, then edit or remove it. No contacts permission or background address-book import is added; only the chosen name and number are stored with the task, searched locally and synced like any other field. The number is not shown in notifications or widgets.
+
 ## 0.19.0 — 2026-12-26
 
 ### CLI

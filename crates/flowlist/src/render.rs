@@ -110,6 +110,7 @@ fn task_value_with_blocking(
         "sequential": task.sequential,
         "one_off": task.steps_one_off,
         "attachments": task.attachments,
+        "contact": task.contact,
         "availability": status.label(),
         "availability_key": availability_key(&status),
         "availability_detail": status.detail(db),

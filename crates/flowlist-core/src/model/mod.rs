@@ -35,5 +35,5 @@ pub use report::{ReportDef, ReportKind, ReportPeriod, SummaryBy};
 pub use settings::{ColumnAlign, MapProvider, Settings, SidebarOptions};
 pub use tag::{Geo, Tag, TagStatus};
 pub use task::ChecklistItem;
-pub use task::{AlertEvent, DefaultNotification, Priority, Task, TaskAlert};
+pub use task::{AlertEvent, DefaultNotification, Priority, Task, TaskAlert, TaskContact};
 pub use uda::{UdaDef, UdaType};
